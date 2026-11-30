@@ -43,6 +43,15 @@ if (typeof window !== 'undefined') {
   });
 }
 
+// Batch 70: iPhone and iPad Safari never fire the browser's install pop-up,
+// so there the Install button keeps opening the how-to guide. Everywhere
+// else the pop-up is fired straight from the button.
+const isIOSDevice = (): boolean =>
+  typeof navigator !== 'undefined' && (
+    /iphone|ipad|ipod/i.test(navigator.userAgent || '') ||
+    (navigator.platform === 'MacIntel' && (navigator as any).maxTouchPoints > 1)
+  );
+
 const LandingInstallPill: React.FC<{
   centreName: string;
   accent: string;
@@ -50,16 +59,18 @@ const LandingInstallPill: React.FC<{
   radius: number;
   installUrl?: string;
 }> = ({ centreName, accent, on, radius, installUrl }) => {
-  // Tapping Install app always opens the animated install guide first; the
-  // guide's own Install app button fires the native install prompt.
+  // Batch 70: on Android (Chrome and friends) tapping Install app fires the
+  // browser's own install pop-up straight away, no guide. On iPhone the
+  // pop-up does not exist, so the button opens the how-to guide. If the
+  // pop-up is not ready at tap time, the guide opens as the fallback.
   const [guide, setGuide] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<null | 'cancelled' | 'noprompt'>(null);
-  const doInstall = async () => {
+  const doInstall = async (): Promise<'installed' | 'dismissed' | 'none'> => {
     setNote(null);
     // The pop-up is offered once per page: after a cancellation the next tap
     // reloads into a clean page so the pop-up can come back.
-    if (note === 'cancelled') { reloadForFreshInstallPrompt(); return; }
+    if (note === 'cancelled') { reloadForFreshInstallPrompt(); return 'dismissed'; }
     if (!installPromptEvent) {
       // The browser has not offered the pop-up yet: give it a moment rather
       // than sending anyone to the browser menu.
@@ -87,21 +98,33 @@ const LandingInstallPill: React.FC<{
       installPromptEvent = null;
       if (dismissed) {
         setNote('cancelled');
-        return;
+        return 'dismissed';
       }
       setBusy(true);
       window.setTimeout(() => setBusy(false), 2000);
-    } else {
-      setNote('noprompt');
+      return 'installed';
     }
+    setNote('noprompt');
+    return 'none';
   };
   const openInstall = () => setGuide(true);
+
+  // The header Install button: Android users get the browser's install
+  // pop-up immediately; iPhone users (and any browser that has not offered
+  // the pop-up) get the how-to guide.
+  const handleInstall = async () => {
+    setNote(null);
+    if (note === 'cancelled') { reloadForFreshInstallPrompt(); return; }
+    if (isIOSDevice()) { openInstall(); return; }
+    const outcome = await doInstall();
+    if (outcome === 'none') openInstall();
+  };
   return (
     <>
       <button
         type="button"
         className="lpb-installbtn"
-        onClick={openInstall}
+        onClick={handleInstall}
         style={{
           border: `1.5px solid ${accent}`,
           color: accent,
