@@ -30,9 +30,15 @@ check('the manifest follows the link facility, remembered one only as fallback',
 check('the module scope no longer hard-points the manifest at the remembered facility',
   !/if \(parsed && parsed\.slug\) \{\s*appCentre = parsed;\s*const link/.test(page));
 
-// 2. The "Chrome didn't offer the install pop-up this time" copy never shows.
+// 2. The "Chrome didn't offer the install pop-up this time" copy never shows,
+// on the install page or inside the how-to guide's own default text.
 check('the Chrome pop-up message is gone from the install page',
   !page.includes("didn't offer the install pop-up") && !page.includes("didn&apos;t offer the install pop-up"));
+const guide = readFileSync(`${root}/src/components/public/landing/InstallGuide.tsx`, 'utf8');
+check('the Chrome pop-up message is gone from the how-to guide too',
+  !guide.includes("didn't offer the install pop-up"));
+check('the guide falls back to plain words instead',
+  guide.includes('follow the steps above to install the app'));
 check('a tap with no pop-up opens the how-to guide instead (batch 80 pattern)',
   /noPrompt && !cancelled && \(/.test(page) && page.includes('<InstallGuide'));
 
