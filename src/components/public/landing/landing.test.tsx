@@ -50,9 +50,11 @@ assert.ok(!html.includes('Sign in instead'), 'no Sign in instead link may appear
 console.log('✓ no sign-in or sign-up buttons');
 
 // The trial form fields: the landing form keeps the owner's details only
-// (facility details moved to the /start page) and a Login button opens the
-// centre access-code gate. No discount request and no city anywhere.
-has('Facility owner or admin name', 'First name', 'Last name', 'Email', 'Phone', 'State', 'Start free. No card needed.', 'Login');
+// (facility details moved to the /start page). Batch 75 removed the header
+// Login button: facility staff sign in from their own facility's landing
+// page, so the TOS landing carries no sign-in entry at all. No discount
+// request and no city anywhere.
+has('Facility owner or admin name', 'First name', 'Last name', 'Email', 'Phone', 'State', 'Start free. No card needed.');
 assert.ok(!html.includes('Full name'), 'full name split into first and last');
 assert.ok(!html.includes('Upgrade to paid seats any time'), 'pricing lead must not quote the old per-seat price');
 assert.ok(!html.includes('₦3,500'), 'old premium price gone');

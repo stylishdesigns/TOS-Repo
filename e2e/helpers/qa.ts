@@ -40,14 +40,17 @@ async function qaPoseAsInstalledApp(page: Page): Promise<void> {
   });
 }
 
-// Sign a QA facility account in through the same flow every real user walks:
-// the landing Login button, the 6-digit access-code gate, then the facility's
-// own email + password sign-in form. Nothing is written to any facility's
-// data; this only establishes the signed-in session for one account.
+// Sign a QA facility account in through the same flow every real user walks
+// (batch 75): the facility's own landing page, its Staff sign-in link, the
+// facility access-code gate, the facility welcome screen, then the facility's
+// own email + password sign-in form. The TOS landing no longer carries a
+// Login button, so facility staff always start from their own facility's
+// page. Nothing is written to any facility's data; this only establishes the
+// signed-in session for one account.
 export async function qaPortalSignin(page: Page, email: string, password: string): Promise<void> {
   await qaPoseAsInstalledApp(page);
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Login', exact: true }).click();
+  await page.goto(`/${QA_FACILITY_NAME.toLowerCase().replace(/[^a-z0-9]+/g, '')}`);
+  await page.getByRole('link', { name: 'Staff sign-in' }).click();
 
   const codeBoxes = page.locator('form').getByRole('textbox');
   await expect(codeBoxes).toHaveCount(6, { timeout: 30_000 });
@@ -60,6 +63,9 @@ export async function qaPortalSignin(page: Page, email: string, password: string
   // The gate binds the code to the facility before it opens the sign-in form.
   await expect(page.getByText('You are entering')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
+
+  // The facility's welcome screen follows the gate; real users tap Log In.
+  await page.getByRole('button', { name: 'Log In' }).click();
 
   const emailBox = page.getByPlaceholder('e.g. name@yourfacility.com');
   await emailBox.waitFor({ state: 'visible', timeout: 30_000 });

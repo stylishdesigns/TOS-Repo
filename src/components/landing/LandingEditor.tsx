@@ -3,7 +3,7 @@ import {
   ExternalLink, Loader2, Plus, Trash2, Check, Image as ImageIcon,
 } from 'lucide-react';
 import { api, Card, Field, inputCls, btnPrimary, btnGhost } from '../tos/tosShared';
-import { LandingContent, LandingCard, LandingTestimonial, TEMPLATE_PRESETS, normalizeTemplateId, ACCENTS } from '../../landing/landingContent';
+import { LandingContent, LandingCard, LandingTestimonial, TEMPLATE_PRESETS, normalizeTemplateId } from '../../landing/landingContent';
 import { LandingBody, LandingFormApi } from '../../landing/LandingBody';
 
 /**
@@ -168,7 +168,7 @@ export const LandingEditor: React.FC<{ apiPath: string; refreshKey?: number; sho
         <div className="grid lg:grid-cols-[1fr_340px] gap-5 items-start">
           <div className="space-y-5">
             <Card title="Template">
-              <p className="text-[12px] text-slate-500 mb-3">Pick a look for your website. Your text, photos and details stay exactly as they are; each look brings its own fonts, corners and colour mood. You can still fine-tune the accent colour under Top of page.</p>
+              <p className="text-[12px] text-slate-500 mb-3">Pick a look for your website. Your text, photos and details stay exactly as they are; each look brings its own fonts, corners and colour mood. The page colour itself is the facility's accent, set in Settings.</p>
               <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
                 {TEMPLATE_PRESETS.map((p) => {
                   const on = content.templateId === p.id;
@@ -246,21 +246,6 @@ export const LandingEditor: React.FC<{ apiPath: string; refreshKey?: number; sho
                     {content.hero.badges.length < 8 ? (
                       <AddChip label="Add badge" onAdd={(v) => setHero({ badges: [...content.hero.badges, v.slice(0, 48)] })} placeholder="e.g. WAEC" />
                     ) : null}
-                  </div>
-                </Field>
-                <Field label="Accent colour">
-                  <div className="flex gap-2 items-center">
-                    {ACCENTS.map((a) => (
-                      <button key={a} onClick={() => set({ accent: a })} aria-label={`Accent ${a}`} className={`w-9 h-9 rounded-full border-2 ${content.accent === a ? 'border-white' : 'border-transparent'}`} style={{ background: a }} />
-                    ))}
-                    <input
-                      type="color"
-                      value={/^#[0-9a-fA-F]{6}$/i.test(content.accent) ? content.accent : '#F2A93B'}
-                      onChange={(e) => set({ accent: e.target.value.toUpperCase() })}
-                      aria-label="Custom accent colour"
-                      title="Pick any colour"
-                      className="w-9 h-9 rounded-full border-2 border-dashed border-slate-300 bg-transparent p-0 cursor-pointer"
-                    />
                   </div>
                 </Field>
               </div>

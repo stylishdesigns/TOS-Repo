@@ -376,7 +376,7 @@ export const FinanceManager: React.FC = () => {
           <p className="text-sm sm:text-[15px] font-bold text-slate-900 mt-1">
             Track tuition fee collections, outstanding student balances, and official receipts
           </p>
-          <div className="mt-3">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <button
               onClick={() => {
                 setPaymentFrom(todayISO());
@@ -388,23 +388,21 @@ export const FinanceManager: React.FC = () => {
               <Plus className="w-4 h-4" />
               <span>Record Payment</span>
             </button>
-          </div>
-        </div>
 
-        {/* "Exam program fee" button placed at the top right corner */}
-        <div className="flex items-center sm:self-start">
-          <button
-            type="button"
-            onClick={() => {
-              setShowTariffModal(true);
-              setEditingProgrammeId(null);
-            }}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-orange-50 hover:text-orange-600 hover:border-orange-300 border border-slate-200 rounded-xl shadow-xs transition-all group cursor-pointer"
-            title="Configure Exam Program Fees, Bank Details & Cash Guide"
-          >
-            <Settings className="w-4 h-4 text-slate-400 group-hover:text-orange-600 group-hover:rotate-90 transition-transform duration-500" />
-            <span>Exam program fee</span>
-          </button>
+            {/* Exam program fee settings sit beside Record Payment, right-hand side */}
+            <button
+              type="button"
+              onClick={() => {
+                setShowTariffModal(true);
+                setEditingProgrammeId(null);
+              }}
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-orange-50 hover:text-orange-600 hover:border-orange-300 border border-slate-200 rounded-xl shadow-xs transition-all group cursor-pointer"
+              title="Configure Exam Program Fees, Bank Details & Cash Guide"
+            >
+              <Settings className="w-4 h-4 text-slate-400 group-hover:text-orange-600 group-hover:rotate-90 transition-transform duration-500" />
+              <span>Exam program fee</span>
+            </button>
+          </div>
         </div>
       </div>
 

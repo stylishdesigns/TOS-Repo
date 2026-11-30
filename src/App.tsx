@@ -769,11 +769,23 @@ const MainLayout: React.FC = () => {
           // address), and no state change can leave that context: clearing
           // the gate flags only makes the same branch render the gate again,
           // and the bound-facility belt below holds the loading screen. The
-          // back button therefore navigates for real: /#landing is a fresh
-          // load with no ?centre=, so the public Tutorial OS landing shows.
+          // back button therefore navigates for real. Batch 75: facility
+          // staff sign in from their own facility's landing page now, so the
+          // back returns there, never the Tutorial OS landing. The plain
+          // address is the facility name with every space and symbol removed
+          // (the same slug the landing lookup resolves); a name too short
+          // for the plain-address rule falls back to the /c/<centreId> form.
           // Inside the installed app the control is hidden (data-gate-back +
           // the standalone CSS rule), so this navigation never fires there.
-          window.location.href = '/#landing';
+          const fac = appFacility;
+          if (fac && fac.centreName) {
+            const slug = fac.centreName.toLowerCase().replace(/[^a-z0-9]+/g, '');
+            window.location.href = slug.length >= 3
+              ? `${window.location.origin}/${slug}`
+              : `${window.location.origin}/c/${fac.centreId}`;
+          } else {
+            window.location.href = '/';
+          }
         }}
       />
     );
