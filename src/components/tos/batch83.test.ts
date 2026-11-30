@@ -65,6 +65,17 @@ const roles = readFileSync('src/server/adminRoles.ts', 'utf8');
 check('server reads the admins record', roles.includes("collection('admins')"));
 check('tos claim passes', roles.includes('tosClaim'));
 
+// The seat control room is owner-only, client blank + server refused.
+const sl = readFileSync('src/components/students/StudentsList.tsx', 'utf8');
+check('seat area blanks for non-owners', sl.includes("const seatAreaAllowed = activeUser?.role === 'Super Admin'"));
+check('seat tabs hidden for non-owners', sl.includes('{seatAreaAllowed && (<button'));
+check('seat panels gated', sl.includes("seatAreaAllowed && activeViewTab === 'seats'"));
+check('seat plan route owner-only', er.includes("app.get('/api/centre/seats/plan', requireAdminRole(['Super Admin'])"));
+check('seat history route owner-only', er.includes("app.get('/api/centre/seats/payment-history', requireAdminRole(['Super Admin'])"));
+const srvTs = srv;
+check('seat switch/assign owner-only', srvTs.includes('app.post("/api/centre/seats/seat-switch", requireAdminRole(["Super Admin"])'));
+check('no repeated popups', ctx.includes('toastDedupe.sig === sig'));
+
 // The rules file the owner publishes carries the same enforcement.
 const rules = readFileSync('firestore.rules', 'utf8');
 check('rules read the role', rules.includes('function adminRole()'));

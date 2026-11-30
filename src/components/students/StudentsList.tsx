@@ -26,7 +26,10 @@ import { SeatsManagementPanel } from './SeatsManagementPanel';
 import { SeatPaymentsHistoryPanel } from './SeatPaymentsHistoryPanel';
 
 export const StudentsList: React.FC = () => {
-  const { students, programmes, branches, subjects, addStudent, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast } = useApp();
+  const { students, programmes, branches, subjects, addStudent, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast, activeUser } = useApp();
+  // Batch 83: the seat control room is the owner's area. Any other role sees
+  // a blank space here, and the server refuses them anyway.
+  const seatAreaAllowed = activeUser?.role === 'Super Admin';
 
 
   const [activeViewTab, setActiveViewTab] = useState<'directory' | 'seats' | 'payments'>('directory');
@@ -355,7 +358,7 @@ export const StudentsList: React.FC = () => {
         >
           Students Directory
         </button>
-        <button
+        {seatAreaAllowed && (<button
           type="button"
           role="tab"
           aria-selected={activeViewTab === 'seats'}
@@ -381,13 +384,15 @@ export const StudentsList: React.FC = () => {
           }`}
         >
           Seat Payment History
-        </button>
+        </button>)}
       </div>
 
-      {activeViewTab === 'seats' ? (
+      {seatAreaAllowed && activeViewTab === 'seats' ? (
         <SeatsManagementPanel students={students || []} />
-      ) : activeViewTab === 'payments' ? (
+      ) : seatAreaAllowed && activeViewTab === 'payments' ? (
         <SeatPaymentsHistoryPanel />
+      ) : !seatAreaAllowed ? (
+        null
       ) : (
         <>
       {/* Students Data Table (matches video 00:23 - 00:26) */}

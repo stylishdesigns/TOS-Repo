@@ -679,7 +679,7 @@ async function startServer() {
   //     - the signed-in student's own memberships and statuses, for the
   //       contact-admin banner on the login screen. Server-side enforcement
   //       itself stays in requireMembership on every student endpoint.
-  app.post("/api/centre/seats/seat-switch", async (req, res) => {
+  app.post("/api/centre/seats/seat-switch", requireAdminRole(["Super Admin"]), async (req, res) => {
     try {
       const caller = await getCaller(req);
       const { centreId, seatId, active } = req.body;
@@ -701,7 +701,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/centre/seats/assign", async (req, res) => {
+  app.post("/api/centre/seats/assign", requireAdminRole(["Super Admin"]), async (req, res) => {
     try {
       const caller = await getCaller(req);
       const { centreId, seatId, studentUid } = req.body;

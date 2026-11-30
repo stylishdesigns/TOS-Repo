@@ -349,7 +349,7 @@ export function registerExtendedRoutes(app: express.Express): void {
   // plan bills every seat the facility creates) and an on-demand run of the
   // seat-policy sweep, for testing and for a "run now" button later.
   // ==========================================================================
-  app.get('/api/centre/seats/plan', async (req, res) => {
+  app.get('/api/centre/seats/plan', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.query.centreId || '').trim().slice(0, 120);
@@ -407,7 +407,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.post('/api/centre/seats/plan', async (req, res) => {
+  app.post('/api/centre/seats/plan', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '').trim().slice(0, 120);
@@ -435,7 +435,7 @@ export function registerExtendedRoutes(app: express.Express): void {
 
   // Batch 23: the facility creates its own paid seat from the control room.
   // One seat per call; the cap and plan rules are the same ones payments use.
-  app.post('/api/centre/seats/add', async (req, res) => {
+  app.post('/api/centre/seats/add', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '').trim().slice(0, 120);
@@ -462,7 +462,7 @@ export function registerExtendedRoutes(app: express.Express): void {
   // its receipt; a TOS admin confirms and the seats auto-populate. The
   // paid-seat minimum and cap are checked here and again on approval.
   // ==========================================================================
-  app.post('/api/centre/seats/upgrade-request', async (req, res) => {
+  app.post('/api/centre/seats/upgrade-request', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '').trim().slice(0, 120);
@@ -510,7 +510,7 @@ export function registerExtendedRoutes(app: express.Express): void {
 
   // The payment receipt: a PNG/JPG/WebP image or a PDF, up to 4 MB. It uploads
   // straight into the request and lands on the TOS admin console.
-  app.post('/api/centre/seats/upgrade-request/receipt', async (req, res) => {
+  app.post('/api/centre/seats/upgrade-request/receipt', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '').trim().slice(0, 120);
@@ -549,7 +549,7 @@ export function registerExtendedRoutes(app: express.Express): void {
 
   // Seat payment history for a facility: every seat payment made, with the
   // receipt, when it was paid and when Tutorial OS confirmed it.
-  app.get('/api/centre/seats/payment-history', async (req, res) => {
+  app.get('/api/centre/seats/payment-history', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.query.centreId || '').trim().slice(0, 120);
@@ -596,7 +596,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.post('/api/centre/seats/sweep', async (req, res) => {
+  app.post('/api/centre/seats/sweep', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '').trim().slice(0, 120);

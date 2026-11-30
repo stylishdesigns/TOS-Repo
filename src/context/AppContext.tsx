@@ -89,6 +89,8 @@ import { deviceKey } from '../lib/sessions';
 // -------------------------------------------------------------------------
 // CONSTANTS
 // -------------------------------------------------------------------------
+const toastDedupe = { sig: '', at: 0 };
+
 const ROLE_MAP: Record<string, string> = {
   'Super Administrator': 'Super Admin',
   'Facility Administrator': 'Facility Admin',
@@ -1889,6 +1891,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ]);
 
   const addToast = (toast: Omit<ToastMessage, 'id'>) => {
+    // Batch 83: the same pop-up never repeats. One identical toast within
+    // ten seconds is shown once; the rest are dropped, so a denied read can
+    // never spam the admin.
+    const sig = `${toast.type}|${toast.title}|${toast.description || ''}`;
+    const now = Date.now();
+    if (toastDedupe.sig === sig && now - toastDedupe.at < 10000) return;
+    toastDedupe.sig = sig;
+    toastDedupe.at = now;
     const id = `toast-${Date.now()}-${Math.random()}`;
     setToasts((prev) => [...prev, { ...toast, id }]);
     const dwell = toast.type === 'error' ? 6000 : 4200;
