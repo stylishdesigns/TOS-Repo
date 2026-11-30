@@ -37,7 +37,7 @@ expect(srv.includes('sanitizeFacilityExams'), 'exam programmes are sanitized (up
 
 // --- Console tab ---------------------------------------------------------
 const portal = read('src/components/tos/TosPortal.tsx');
-expect(portal.includes("{ id: 'ftypes', label: 'Facility types', mlabel: 'Types', icon: Shapes, group: 'System' }"), 'the Facility types tab sits in the System group');
+expect(portal.includes("{ id: 'ftypes', label: 'Facility types', mlabel: 'Types', icon: Shapes, group: 'Settings' }"), 'the Facility types tab sits in the Settings group (batch 89 moved the settings-type tabs into the Settings group)');
 expect(portal.includes("<TosFacilityTypes refreshKey={refreshKey} />"), 'the tab renders the registry component');
 expect(portal.includes("The signup form reads this list live"), 'the tab description says the signup form reads the list live');
 

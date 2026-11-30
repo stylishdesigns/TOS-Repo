@@ -249,7 +249,7 @@ const PALETTES = {
     backBtn: 'text-slate-400 hover:text-orange-400 hover:bg-orange-500/10',
     ghostBtn: 'text-slate-400 hover:text-orange-400 hover:bg-orange-500/10',
     aiBubble: 'bg-slate-800/90 text-white',
-    aiText: 'text-white font-semibold',
+    aiText: 'text-white font-bold',
     aiTime: 'text-slate-500',
     imgBorder: 'border-slate-700/60',
     dayChip: 'text-slate-500 bg-slate-800/60',

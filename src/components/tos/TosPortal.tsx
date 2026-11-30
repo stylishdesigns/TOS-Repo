@@ -407,8 +407,15 @@ const SettingsTab: React.FC = () => {
   const load = useCallback(async () => {
     try {
       const d = await api('/api/tos/plans');
-      setConfig(d.config || {});
-      saveLastGood('tos:plansConfig', d.config || {});
+      const merged = {
+        tutorAiCostMessage: 1,
+        tutorAiCostImage: 5,
+        tutorAiQgPool: 200,
+        tutorAiAllowance: { centre_free: 50, standard: 200, premium: 500 },
+        ...(d.config || {}),
+      };
+      setConfig(merged);
+      saveLastGood('tos:plansConfig', merged);
       setError('');
     } catch (e: any) {
       setError(e.message);
@@ -495,6 +502,32 @@ const SettingsTab: React.FC = () => {
         <p className="text-[11px] text-slate-500 mt-3">
           Facilities see these details on the payment step of the upgrade flow, and the WhatsApp button opens this number.
           Leave a field empty to keep its current value.
+        </p>
+      </Card>
+
+      <Card title="AI credits">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <Field label="Credits per text message">
+            <input type="number" min="1" value={config.tutorAiCostMessage ?? 1} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiCostMessage: e.target.value }))} className={inputCls} />
+          </Field>
+          <Field label="Credits per message with a photo">
+            <input type="number" min="1" value={config.tutorAiCostImage ?? 5} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiCostImage: e.target.value }))} className={inputCls} />
+          </Field>
+          <Field label="Question generation pool size">
+            <input type="number" min="1" value={config.tutorAiQgPool ?? 200} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiQgPool: e.target.value }))} className={inputCls} />
+          </Field>
+          <Field label="AI credits per seat (Free plan)">
+            <input type="number" min="1" value={config.tutorAiAllowance?.centre_free ?? 50} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), centre_free: e.target.value } }))} className={inputCls} />
+          </Field>
+          <Field label="AI credits per seat (Standard plan)">
+            <input type="number" min="1" value={config.tutorAiAllowance?.standard ?? 200} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), standard: e.target.value } }))} className={inputCls} />
+          </Field>
+          <Field label="AI credits per seat (Premium plan)">
+            <input type="number" min="1" value={config.tutorAiAllowance?.premium ?? 500} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), premium: e.target.value } }))} className={inputCls} />
+          </Field>
+        </div>
+        <p className="text-[11px] text-slate-500 mt-3">
+          Every student spends from the pool riding their seat, and tutors and admins from their own free monthly pool sized by the facility's plan. A plain message costs the per-message number; a message with a photo costs the photo number. The question generation pool is its own separate pool for AI question generation. Saving applies live; the server reads these numbers fresh on every message.
         </p>
       </Card>
 
@@ -957,12 +990,12 @@ const AccountTab: React.FC = () => {
   );
 };
 
-// N2: the sidebar groups its items into Business / Content / System. The
+// N2: the sidebar groups its items into Business / Content / Settings / System. The
 // same nav array and groups drive the desktop sidebar and the phone panel:
 // on phones the sections sit by the side exactly as arranged on the desktop,
 // with a collapse button that closes the panel and a round button that
 // brings it back.
-const GROUPS = ['Business', 'Content', 'System'] as const;
+const GROUPS = ['Business', 'Content', 'Settings', 'System'] as const;
 
 // ---------------------------------------------------------------------------
 // BATCH 27: UPGRADE REQUESTS
@@ -1161,13 +1194,13 @@ const TABS = [
   { id: 'plans', label: 'Plans', mlabel: 'Plans', icon: Wallet, group: 'Business' },
   { id: 'upgrades', label: 'Upgrade Requests', mlabel: 'Upgrades', icon: FileText, group: 'Business' },
   { id: 'proposals', label: 'Proposals', mlabel: 'Proposals', icon: Share2, group: 'Business' },
-  { id: 'settings', label: 'Settings', mlabel: 'Settings', icon: Settings, group: 'Business' },
+  { id: 'settings', label: 'Settings', mlabel: 'Settings', icon: Settings, group: 'Settings' },
   { id: 'questions', label: 'Question Bank', mlabel: 'Bank', icon: BookOpen, group: 'Content' },
   { id: 'mocks', label: 'Mocks', mlabel: 'Mocks', icon: CalendarDays, group: 'Content' },
   { id: 'videos', label: 'Learning Resources', mlabel: 'Learning', icon: MonitorPlay, group: 'Content' },
   { id: 'chat', label: 'Chat', mlabel: 'Chat', icon: MessageSquare, group: 'Content' },
   { id: 'website', label: 'Website', mlabel: 'Website', icon: Globe, group: 'Content' },
-  { id: 'ftypes', label: 'Facility types', mlabel: 'Types', icon: Shapes, group: 'System' },
+  { id: 'ftypes', label: 'Facility types', mlabel: 'Types', icon: Shapes, group: 'Settings' },
   { id: 'audit', label: 'Audit log', mlabel: 'Audit', icon: ScrollText, group: 'System' },
   { id: 'team', label: 'Team', mlabel: 'Team', icon: Users, group: 'System' },
   { id: 'account', label: 'Account', mlabel: 'Account', icon: UserRound, group: 'System' },
@@ -1560,7 +1593,7 @@ export const TosPortal: React.FC = () => {
             {tab === 'plans' && 'Pricing and feature flags. All stored as data. Seat settings live under Settings.'}
             {tab === 'upgrades' && 'Facilities that paid for seats and are waiting on your word. Approving creates their seats and emails them.'}
             {tab === 'proposals' && 'Generate a partnership proposal link or PDF for any facility, addressed to them by name.'}
-            {tab === 'settings' && 'Seat policy and platform settings. Saved values are enforced live and checked on the server.'}
+            {tab === 'settings' && 'Seat policy, payment account, platform settings and AI credits. Saved values are enforced live and checked on the server.'}
             {tab === 'questions' && 'Two separate banks: Practice and Mock. Pick one on the hub to work in.'}
             {tab === 'mocks' && "One mock a day for every facility's students. Create, freeze and manage them from here."}
             {tab === 'videos' && 'YouTube lesson videos for students. Add a link, preview and watch it here, and every facility\'s Learning Resources shows it.'}

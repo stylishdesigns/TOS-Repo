@@ -34,7 +34,6 @@ import { FieldPath } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
 import {
   requireMembership,
-  getCentreSubscriptionStatus,
   getPlatformConfig,
   getPlatformPlan,
   httpError,
@@ -145,6 +144,12 @@ async function planAllowanceFor(centreId: string): Promise<number> {
     const billing = await adminDb.collection('centreBilling').doc(centreId).get();
     planId = String((billing.data() as any)?.planId || '').trim() || 'centre_free';
   } catch { /* the fallback allowance covers a missing billing doc */ }
+  // The TOS console's AI credits settings win when they name this plan.
+  try {
+    const config = await getPlatformConfig();
+    const n = Number((config as any)?.tutorAiAllowance?.[planId]);
+    if (Number.isFinite(n) && n > 0) return Math.floor(n);
+  } catch { /* the plan document covers a missing config */ }
   try {
     const plan = await getPlatformPlan(planId);
     const n = Number((plan as any)?.aiCreditsPerSeat);
@@ -905,11 +910,6 @@ export function registerTutorAiRoutes(app: express.Express) {
       if (rawText.length > MAX_TEXT_CHARS) throw httpError(400, `Messages are limited to ${MAX_TEXT_CHARS.toLocaleString()} characters.`);
 
       const centreId = await resolveCentreId(caller, String(body.centreId || '').slice(0, 128));
-
-      const status = await getCentreSubscriptionStatus(centreId) as string;
-      if (status !== 'active' && status !== 'lead') {
-        throw httpError(403, 'Tutor AI is unavailable while the facility\'s subscription is not active.');
-      }
 
       const config = await getPlatformConfig();
       const msgCost = Math.max(1, Number((config as any)?.tutorAiCostMessage) || DEFAULT_COST_MESSAGE);

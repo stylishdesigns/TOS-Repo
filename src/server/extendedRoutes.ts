@@ -3094,6 +3094,25 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         ['payAccountName', 'payAccountNumber', 'payBank', 'tosWhatsappNumber'].forEach((k) => {
           if (config[k] !== undefined) update[k] = String(config[k]).trim().slice(0, 120);
         });
+        // Batch 89: the AI credit numbers are platform settings too.
+        ['tutorAiCostMessage', 'tutorAiCostImage', 'tutorAiQgPool'].forEach((k) => {
+          if (config[k] !== undefined && config[k] !== '') {
+            const n = Number(config[k]);
+            if (!Number.isFinite(n) || n < 1) throw httpError(400, `${k} must be one or more.`);
+            update[k] = Math.floor(n);
+          }
+        });
+        if (config.tutorAiAllowance && typeof config.tutorAiAllowance === 'object') {
+          const clean: Record<string, number> = {};
+          (['centre_free', 'standard', 'premium'] as const).forEach((k) => {
+            if (config.tutorAiAllowance[k] !== undefined && config.tutorAiAllowance[k] !== '') {
+              const n = Number(config.tutorAiAllowance[k]);
+              if (!Number.isFinite(n) || n < 1) throw httpError(400, `AI credits per seat for ${k} must be one or more.`);
+              clean[k] = Math.floor(n);
+            }
+          });
+          if (Object.keys(clean).length) update.tutorAiAllowance = clean;
+        }
         if (Object.keys(update).length) {
           await adminDb.collection('platformConfig').doc('global').update(update);
           // Batch 25: the saved numbers reach every facility NOW. The sweep
