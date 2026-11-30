@@ -1,7 +1,8 @@
 import express from 'express';
 import * as crypto from 'crypto';
 import { STARTING_CONFIG } from './platformDefaults';
-import { adminAuth, adminDb } from './firebaseAdmin';
+import { adminAuth, adminDb, projectId } from './firebaseAdmin';
+import { GoogleAuth } from 'google-auth-library';
 import { runStaffPayReminderSweep } from './staffPayReminders';
 import { provisionSeats, getSeatPool, facilityTier, countPaidSeatsForCentre, addSeatsForCentre, enforceSeatConfigAcrossFacilities } from './seatDays';
 import { runSeatPolicySweep } from './seatSweep';
@@ -208,6 +209,56 @@ async function verifyCaptcha(token: any): Promise<boolean> {
 }
 
 export function registerExtendedRoutes(app: express.Express): void {
+/**
+ * Batch 84: Firestore rules publishing from the TOS console. The rules text
+ * goes to Firebase's Rules API, which validates the file first; the live
+ * release only moves to the new ruleset after Firebase accepts it, so a bad
+ * file is refused and the live rules are never touched. TOS staff only.
+ */
+app.post('/api/tos/firestore-rules/publish', async (req, res) => {
+  try { requireTos(req); } catch (e: any) { return res.status(e?.status || 403).json({ error: e?.message || 'TOS staff only.' }); }
+  const rules = typeof req.body?.rules === 'string' ? req.body.rules : '';
+  if (!rules.trim()) return res.status(400).json({ error: 'Paste the rules file to publish.' });
+  if (rules.length > 200000) return res.status(400).json({ error: 'The rules file is too large (over 200,000 characters).' });
+  if (!/service\s+cloud\.firestore/.test(rules)) return res.status(400).json({ error: 'That does not look like a Firestore rules file.' });
+  try {
+    const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] });
+    const client = await auth.getClient();
+    const tokenRes: any = await client.getAccessToken();
+    const token = typeof tokenRes === 'string' ? tokenRes : (tokenRes?.token || null);
+    if (!token) return res.status(500).json({ error: 'The server could not get a Google access token.' });
+    const pid = projectId || (await auth.getProjectId());
+    const base = 'https://firebaserules.googleapis.com/v1';
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } as Record<string, string>;
+    const createRes = await fetch(`${base}/projects/${pid}/rulesets`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ source: { files: [{ name: 'firestore.rules', content: rules }] } }),
+    });
+    const created: any = await createRes.json().catch(() => ({}));
+    if (!createRes.ok) {
+      return res.status(400).json({
+        error: created?.error?.message || `Firebase refused the rules file (HTTP ${createRes.status}). The live rules were not changed.`,
+        details: created?.error?.details ?? undefined,
+      });
+    }
+    const releaseRes = await fetch(`${base}/projects/${pid}/releases/cloud.firestore?update_mask=ruleset_name`, {
+      method: 'PATCH', headers,
+      body: JSON.stringify({ name: `projects/${pid}/releases/cloud.firestore`, rulesetName: created.name }),
+    });
+    const released: any = await releaseRes.json().catch(() => ({}));
+    if (!releaseRes.ok) {
+      return res.status(500).json({
+        error: released?.error?.message || `The ruleset was created but switching the live release failed (HTTP ${releaseRes.status}). Ruleset: ${created.name}`,
+        rulesetName: created.name,
+      });
+    }
+    return res.json({ ok: true, rulesetName: created.name, release: released?.name || `projects/${pid}/releases/cloud.firestore` });
+  } catch (e: any) {
+    return res.status(500).json({ error: e?.message || 'Publishing the rules failed.' });
+  }
+});
+
+
   // ==========================================================================
   // PUBLIC: lead capture (Prompt C Part B)
   // ==========================================================================

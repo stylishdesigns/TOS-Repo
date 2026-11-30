@@ -14,6 +14,9 @@ import {
 import { loadLastGood, saveLastGood } from '../../lib/lastGood';
 import { CentrePeople } from './TosDirectory';
 import { CentresTab, CentreDetail, CentreSlideOver, ConfirmBulkDelete } from './TosCentres';
+// Batch 84: the repo's rules file rides in the bundle so the console can
+// publish exactly what the repo holds.
+import { firestoreRulesText as rulesRaw } from '../../lib/firestoreRulesText';
 import { QuestionBankTab } from './TosQuestionBank';
 import { QuestionLibraryTab } from './TosQuestionLibrary';
 import { QuestionBankHub, MockPapersTab } from './TosQuestionHub';
@@ -825,6 +828,23 @@ const AccountTab: React.FC = () => {
     finally { setAppOnlyBusy(false); }
   };
 
+
+  // Batch 84: Firestore rules publishing. The server sends the file to
+  // Firebase's Rules API, which validates it before the live release moves,
+  // so a refused file leaves the live rules untouched.
+  const [rulesText, setRulesText] = useState<string>(() => rulesRaw);
+  const [rulesBusy, setRulesBusy] = useState(false);
+  const [rulesDone, setRulesDone] = useState('');
+  const [rulesErr, setRulesErr] = useState('');
+  const publishRules = async () => {
+    setRulesBusy(true); setRulesDone(''); setRulesErr('');
+    try {
+      const d: any = await api('/api/tos/firestore-rules/publish', { method: 'POST', body: { rules: rulesText } });
+      setRulesDone(`Live. Ruleset ${String(d?.rulesetName || '').split('/').pop() || 'updated'}.`);
+    } catch (e: any) { setRulesErr(e.message || 'Could not publish the rules.'); }
+    finally { setRulesBusy(false); }
+  };
+
   const signOutEverywhere = async () => {
     // Signing out of the TOS console returns to the TOS staff sign-in door,
     // never the landing page or a facility's access-code gate.
@@ -906,6 +926,27 @@ const AccountTab: React.FC = () => {
           {appOnlyBusy && <Loader2 className="w-4 h-4 animate-spin text-orange-400" />}
         </div>
         {appOnlyDone && <p className="text-emerald-300 text-xs mt-2">{appOnlyDone}</p>}
+      </Card>
+
+      <Card title="Firestore rules">
+        <p className="text-[11px] text-slate-500 mb-2">
+          Publishes the rules file to the live database. Firebase validates the file first, so a bad file is refused and the live rules stay untouched.
+        </p>
+        <textarea
+          value={rulesText}
+          onChange={(e: any) => setRulesText(e.target.value)}
+          rows={10}
+          spellCheck={false}
+          className="w-full rounded-xl border border-slate-700 bg-slate-900 p-3 font-mono text-[11px] leading-4 text-slate-100 focus:outline-none focus:ring-2 focus:ring-orange-500/40"
+        />
+        <div className="flex items-center gap-2 mt-2">
+          <button onClick={publishRules} disabled={rulesBusy || !rulesText.trim()} className={btnPrimary}>
+            {rulesBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Publish rules'}
+          </button>
+          <button onClick={() => setRulesText(rulesRaw)} disabled={rulesBusy} className={btnGhost}>Reset to bundled copy</button>
+        </div>
+        {rulesDone && <p className="text-emerald-300 text-xs mt-2">{rulesDone}</p>}
+        {rulesErr && <p className="text-rose-300 text-xs mt-2">{rulesErr}</p>}
       </Card>
 
       <Card title="Session">

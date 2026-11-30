@@ -68,7 +68,7 @@ check('tos claim passes', roles.includes('tosClaim'));
 // The seat control room is owner-only, client blank + server refused.
 const sl = readFileSync('src/components/students/StudentsList.tsx', 'utf8');
 check('seat area blanks for non-owners', sl.includes("const seatAreaAllowed = activeUser?.role === 'Super Admin'"));
-check('seat tabs hidden for non-owners', sl.includes('{seatAreaAllowed && (<button'));
+check('seat tabs hidden for non-owners', sl.includes('{seatAreaAllowed && (<>'));
 check('seat panels gated', sl.includes("seatAreaAllowed && activeViewTab === 'seats'"));
 check('seat plan route owner-only', er.includes("app.get('/api/centre/seats/plan', requireAdminRole(['Super Admin'])"));
 check('seat history route owner-only', er.includes("app.get('/api/centre/seats/payment-history', requireAdminRole(['Super Admin'])"));
