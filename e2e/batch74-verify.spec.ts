@@ -12,20 +12,15 @@ test.skip(!(ADMIN_EMAIL && ADMIN_PASSWORD), 'TOS_CHECK_ADMIN_* secrets are not c
 
 async function signInAsFacilityAdmin(page: Page) {
   await page.goto('/?centre=godzilla', { waitUntil: 'domcontentloaded' });
-  const digits = GATE_CODE.split('');
-  await page.locator('input').first().waitFor({ timeout: 30000 });
-  const inputs = page.locator('input');
-  for (let i = 0; i < digits.length; i++) {
-    await inputs.nth(i).fill(digits[i]);
-  }
-  await page.getByRole('button', { name: /Find my facility|Continue/ }).click();
-  await Promise.race([
-    page.getByRole('button', { name: 'Log In' }).waitFor({ timeout: 20000 }),
-    page.getByRole('button', { name: 'Continue' }).waitFor({ timeout: 20000 }),
-  ]);
-  // Confirmation screen: "You are entering <facility>" with a Continue button.
-  const confirmBtn = page.getByRole('button', { name: 'Continue' });
-  if (await confirmBtn.isVisible().catch(() => false)) await confirmBtn.click();
+  // Batch 80 rebuilt the gate on ONE real input behind the six display
+  // boxes, so the helper types the whole code into that single field, the
+  // way a fast typist does (same pattern as e2e/helpers/qa.ts).
+  const codeInput = page.locator('form input');
+  await expect(codeInput).toHaveCount(1, { timeout: 30000 });
+  await codeInput.fill(GATE_CODE);
+  await page.getByRole('button', { name: 'Find my facility' }).click();
+  await expect(page.getByText('You are entering')).toBeVisible({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('button', { name: 'Log In' }).click();
   await page.locator('input[placeholder="e.g. name@yourfacility.com"]').fill(ADMIN_EMAIL);
   await page.locator('input[placeholder="••••••••"]').fill(ADMIN_PASSWORD);
