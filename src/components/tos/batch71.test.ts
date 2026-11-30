@@ -48,7 +48,7 @@ check('the facility website loads on a neutral splash, then the facility splash'
   plp.includes('window.setTimeout(() => setSplashHold(false), 1100)'));
 check('the boot splash treats a facility-landing address as a facility door',
   boot.includes('var pFacility') && boot.includes('var wantFacility = facilityRoute || pFacility') &&
-  boot.includes('var hex = wantFacility && brandOk && !pFacility ? String(b.accent)'));
+  boot.includes('var hex = wantFacility && brandOk && !pFacility && !qFacility ? String(b.accent)')); // batch 78: ?centre= doors stay neutral until the lookup lands
 check('the reserved addresses still load on the TOS splash',
   boot.includes("['app', 'start', 'api', 'tos', 'login', 'admin', 'support', 'preview', 'terms', 'privacy']"));
 check('batch 71 registered in the test chain',
