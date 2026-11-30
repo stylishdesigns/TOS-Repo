@@ -2226,7 +2226,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Tutors listener
     const unsubTutors = onSnapshot(centreQuery('tutors'), (snapshot) => {
-      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Tutor)));
+      // Batch 86: a staff record whose password was already settled shows as
+      // Active in the directory, even when its stored status still reads
+      // Invited (older records never had the status flipped at first login).
+      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Tutor)))
+        .map((t: any) => (t.status === 'Invited' && t.hasChangedPassword === true ? { ...t, status: 'Active' } : t));
       setTutors(data);
       
       // Keep activeTutor in sync with real-time data
@@ -2249,7 +2253,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } as AdminUser;
       });
       // Tenant scope: only the active centre's admin records render.
-      const scopedAdmins = activeCentreId ? data.filter((a: any) => a.centreId === activeCentreId) : [];
+      const scopedAdmins = (activeCentreId ? data.filter((a: any) => a.centreId === activeCentreId) : [])
+        .map((a: any) => (a.status === 'Invited' && a.hasChangedPassword === true ? { ...a, status: 'Active' } : a));
       setAdmins(scopedAdmins);
       
       // Update activeUser if applicable

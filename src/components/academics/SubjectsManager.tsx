@@ -180,13 +180,13 @@ export const SubjectsManager: React.FC = () => {
 
     if (editingSubject) {
       updateSubject(editingSubject.id, {
-        name: formData.name.trim(),
+        name: formData.name.trim().toUpperCase(),
         department: formData.department,
         description: formData.description.trim(),
       });
     } else {
       addSubject({
-        name: formData.name.trim(),
+        name: formData.name.trim().toUpperCase(),
         department: formData.department,
         description: formData.description.trim(),
       });
@@ -384,9 +384,9 @@ export const SubjectsManager: React.FC = () => {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Further Mathematics"
+                  placeholder="e.g. FURTHER MATHEMATICS"
                   value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value.toUpperCase() })}
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
                 />
               </div>

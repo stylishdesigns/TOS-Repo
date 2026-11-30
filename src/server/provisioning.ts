@@ -443,11 +443,15 @@ export async function completeFirstLogin(uid: string): Promise<{ ok: true; chang
   try {
     for (const coll of ['tutors', 'admins']) {
       const staffDoc = await adminDb.collection(coll).doc(uid).get();
-      if (staffDoc.exists && (staffDoc.data() as any).hasChangedPassword !== true) {
+      // Batch 86: a staff whose password was already settled but whose record
+      // still reads Invited (older records) gets the status flipped here too.
+      // A Suspended record is never reactivated by signing in.
+      const staffData = (staffDoc.data() || {}) as any;
+      if (staffDoc.exists && (staffData.hasChangedPassword !== true || staffData.status === 'Invited')) {
         await staffDoc.ref.update({
           hasChangedPassword: true,
           temporaryPassword: null,
-          status: 'Active',
+          ...(staffData.status === 'Invited' ? { status: 'Active' } : {}),
           updatedAt: new Date().toISOString(),
         });
       }

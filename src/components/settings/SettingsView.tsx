@@ -191,7 +191,6 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
 
   // Centre Configuration state
   const [centreForm, setCentreForm] = useState({
@@ -686,32 +685,6 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
             </form>
           </div>
 
-          {/* 2FA Card */}
-          <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs flex items-center justify-between">
-            <div>
-              <h4 className="text-sm font-bold text-slate-900">Two-Factor Authentication (2FA)</h4>
-              <p className="text-[13px] text-slate-700 mt-0.5">
-                Require an SMS OTP code or Authenticator app token on login.
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                setTwoFactorEnabled(!twoFactorEnabled);
-                addToast({
-                  type: 'info',
-                  title: '2FA Status',
-                  description: !twoFactorEnabled ? 'Two-Factor Authentication activated.' : '2FA disabled.',
-                });
-              }}
-              className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-all ${
-                twoFactorEnabled
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              {twoFactorEnabled ? '✓ Enabled' : 'Enable 2FA'}
-            </button>
-          </div>
         </div>
       )}
 

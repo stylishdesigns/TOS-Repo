@@ -55,7 +55,9 @@ check('server: /api/auth/begin-staff-first-login route registered', routes.inclu
 //    the old inline flow never has to run again.
 check('server: completeFirstLogin clears tutors and admins flags', provisioning.includes("for (const coll of ['tutors', 'admins'])"));
 const staffClear = provisioning.slice(provisioning.indexOf('staff flag clear failed') - 900, provisioning.indexOf('staff flag clear failed'));
-check('server: staff record gets hasChangedPassword true + temporaryPassword null + Active', /hasChangedPassword: true,\s*\n\s*temporaryPassword: null,\s*\n\s*status: 'Active'/.test(staffClear));
+// Batch 86 extended this: the status flip is conditional, so an already-settled
+// record still reading Invited also becomes Active, and Suspended is never touched.
+check('server: staff record gets hasChangedPassword true + temporaryPassword null + Active', /hasChangedPassword: true,\s*\n\s*temporaryPassword: null,\s*\n\s*\.\.\.\(staffData\.status === 'Invited' \? \{ status: 'Active' \} : \{\}\)/.test(staffClear));
 check('server: already-activated records are left untouched', staffClear.includes('hasChangedPassword !== true'));
 
 // 4. The login form steps aside for a claim before any document lookup, so
