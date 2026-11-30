@@ -55,7 +55,7 @@ export const WebsiteLanding: React.FC = () => {
               role="tab"
               aria-selected={tab === id}
               onClick={() => setTab(id)}
-              className={`flex items-center gap-2 px-4 h-11 rounded-xl text-sm font-bold border transition-colors ${
+              className={`flex flex-1 min-w-0 items-center justify-center gap-2 px-3 sm:px-4 h-11 rounded-xl text-[13px] sm:text-sm font-bold border transition-colors sm:flex-none ${
                 tab === id
                   ? 'bg-orange-600 text-white border-orange-600'
                   : 'bg-[#0F1B2E] text-slate-300 border-slate-800 hover:bg-[#15233C]'

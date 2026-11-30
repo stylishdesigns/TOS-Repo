@@ -440,9 +440,8 @@ export const DashboardOverview: React.FC = () => {
         </div>
       </div>
 
-      {/* Middle Row: Today's Scheduled Classes (left) & Recent Activities (right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Left: Today's Scheduled Classes Panel */}
+      {/* Today's Scheduled Classes: a full-width section since batch 74,
+          when Recent Facility Activities moved to the foot of the page. */}
         <div id="dash-sec-classes" className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 md:p-6 flex flex-col justify-between scroll-mt-24">
           <div>
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
@@ -507,64 +506,6 @@ export const DashboardOverview: React.FC = () => {
             </span>
           </div>
         </div>
-
-        {/* Right: Recent Activities Panel */}
-        <div id="dash-sec-activities" className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 md:p-6 flex flex-col justify-between scroll-mt-24">
-          <div>
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-                            <button onClick={() => flipSec('activities')} className="lg:hidden w-7 h-7 shrink-0 rounded-lg border border-slate-200 bg-white text-slate-500 grid place-items-center" aria-label="Collapse Recent activities" title="Collapse or expand this section">
-                <ChevronDown className={`w-4 h-4 transition-transform ${secCollapsed.activities ? '-rotate-90' : ''}`} />
-              </button>
-<h3 className="text-base font-bold text-slate-900">Recent Facility Activities</h3>
-            </div>
-
-            <div className={`mt-4 space-y-3 ${secCollapsed.activities ? 'hidden' : ''}`}>
-              {activities.length === 0 ? (
-                <div className="p-5 rounded-xl border border-dashed border-slate-200 text-center">
-                  <Inbox className="w-6 h-6 text-slate-300 mx-auto" />
-                  <p className="text-sm font-bold text-slate-700 mt-2">No activity recorded yet</p>
-                  <p className="text-[13px] font-semibold text-slate-700 mt-0.5">Approvals, payments and updates will show here.</p>
-                </div>
-              ) : (
-                activities.slice(0, 5).map((act) => {
-                  const isRejected = act.title.toLowerCase().includes('reject') || act.title.toLowerCase().includes('suspend');
-                  return (
-                    <div
-                      key={act.id}
-                      className="p-2.5 rounded-lg hover:bg-slate-50 transition-colors flex items-start space-x-3"
-                    >
-                      <div
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs mt-0.5 ${
-                          isRejected
-                            ? 'bg-rose-50 text-rose-600'
-                            : 'bg-emerald-50 text-emerald-600'
-                        }`}
-                      >
-                        {isRejected ? <X className="w-4 h-4" /> : <Check className="w-4 h-4" />}
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-bold text-slate-900 leading-snug truncate">
-                          {act.title}
-                        </p>
-                        <div className="flex items-center space-x-1.5 mt-0.5">
-                          <span className="text-xs font-semibold text-slate-500">{act.actorName ? `${act.actorName} · ${act.subtitle || 'Facility record'}` : (act.subtitle || 'Facility record')}</span>
-                          <span className="text-[10px] text-slate-300">•</span>
-                          <span className="text-xs font-semibold text-slate-500">{formatActivityTime(act.createdAt) || 'Earlier'}</span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          <div className={`mt-4 pt-3 border-t border-slate-100 text-right ${secCollapsed.activities ? 'hidden' : ''}`}>
-            <span className="text-xs font-semibold text-slate-500">Showing last 5 activity logs</span>
-          </div>
-        </div>
-      </div>
 
       {/* Bottom Row: Top Performers (left) & Programme Capacities (right) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -662,6 +603,66 @@ export const DashboardOverview: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Bottom: Recent Facility Activities sits at the foot of the page
+          (batch 74, user): after Top Performers and Programme Capacities. */}
+      {/* Right: Recent Activities Panel */}
+      <div id="dash-sec-activities" className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 md:p-6 flex flex-col justify-between scroll-mt-24">
+        <div>
+          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+                          <button onClick={() => flipSec('activities')} className="lg:hidden w-7 h-7 shrink-0 rounded-lg border border-slate-200 bg-white text-slate-500 grid place-items-center" aria-label="Collapse Recent activities" title="Collapse or expand this section">
+              <ChevronDown className={`w-4 h-4 transition-transform ${secCollapsed.activities ? '-rotate-90' : ''}`} />
+            </button>
+<h3 className="text-base font-bold text-slate-900">Recent Facility Activities</h3>
+          </div>
+
+          <div className={`mt-4 space-y-3 ${secCollapsed.activities ? 'hidden' : ''}`}>
+            {activities.length === 0 ? (
+              <div className="p-5 rounded-xl border border-dashed border-slate-200 text-center">
+                <Inbox className="w-6 h-6 text-slate-300 mx-auto" />
+                <p className="text-sm font-bold text-slate-700 mt-2">No activity recorded yet</p>
+                <p className="text-[13px] font-semibold text-slate-700 mt-0.5">Approvals, payments and updates will show here.</p>
+              </div>
+            ) : (
+              activities.slice(0, 5).map((act) => {
+                const isRejected = act.title.toLowerCase().includes('reject') || act.title.toLowerCase().includes('suspend');
+                return (
+                  <div
+                    key={act.id}
+                    className="p-2.5 rounded-lg hover:bg-slate-50 transition-colors flex items-start space-x-3"
+                  >
+                    <div
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs mt-0.5 ${
+                        isRejected
+                          ? 'bg-rose-50 text-rose-600'
+                          : 'bg-emerald-50 text-emerald-600'
+                      }`}
+                    >
+                      {isRejected ? <X className="w-4 h-4" /> : <Check className="w-4 h-4" />}
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-slate-900 leading-snug truncate">
+                        {act.title}
+                      </p>
+                      <div className="flex items-center space-x-1.5 mt-0.5">
+                        <span className="text-xs font-semibold text-slate-500">{act.actorName ? `${act.actorName} · ${act.subtitle || 'Facility record'}` : (act.subtitle || 'Facility record')}</span>
+                        <span className="text-[10px] text-slate-300">•</span>
+                        <span className="text-xs font-semibold text-slate-500">{formatActivityTime(act.createdAt) || 'Earlier'}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        <div className={`mt-4 pt-3 border-t border-slate-100 text-right ${secCollapsed.activities ? 'hidden' : ''}`}>
+          <span className="text-xs font-semibold text-slate-500">Showing last 5 activity logs</span>
+        </div>
+      </div>
+
 
       {/* Calendar planner: the facility master timetable plus the admin's own
           day plan, opened from the greeting card button. */}

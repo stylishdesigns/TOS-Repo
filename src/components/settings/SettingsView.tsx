@@ -199,7 +199,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
     tagline: settings.tagline,
     academicSession: settings.academicSession,
     currencySymbol: settings.currencySymbol,
-    address: settings.address,
+    address: settings.address || activeCentre?.address || '',
     state: settings.state,
     phone: settings.phone,
     email: settings.email,
@@ -213,6 +213,12 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
     if (activeCentre?.name && !centreForm.centreName) {
       const official = activeCentre.name;
       setCentreForm((f) => ({ ...f, centreName: official }));
+    }
+    // The main campus address entered at onboarding prefills the settings
+    // field, so the owner never types it a second time (batch 74).
+    if (activeCentre?.address && !centreForm.address) {
+      const onboardAddress = activeCentre.address;
+      setCentreForm((f) => ({ ...f, address: onboardAddress }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCentre]);
@@ -370,6 +376,16 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
 
   const handleSaveCentreSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    // The WhatsApp number is compulsory and must be exactly 11 digits
+    // (batch 74): the save is refused until it is.
+    if ((centreForm.whatsapp || '').replace(/\D/g, '').length !== 11) {
+      addToast({
+        type: 'error',
+        title: 'WhatsApp number required',
+        description: 'The WhatsApp number must be exactly 11 digits.',
+      });
+      return;
+    }
     updateSettings({
       centreName: centreForm.centreName,
       tagline: centreForm.tagline,
@@ -1045,10 +1061,12 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  WhatsApp number (optional)
+                  WhatsApp number (11 digits)
                 </label>
                 <input
                   type="tel"
+                  required
+                  inputMode="numeric"
                   value={centreForm.whatsapp || ''}
                   onChange={(e) =>
                     setCentreForm({ ...centreForm, whatsapp: e.target.value })
