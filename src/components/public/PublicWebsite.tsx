@@ -227,10 +227,7 @@ export const PublicWebsite: React.FC = () => {
               >
                 <div>
                   <div className="flex justify-between items-start">
-                    <span className="px-2.5 py-1 rounded-md text-xs font-mono font-bold bg-amber-50 text-amber-900 border border-amber-200">
-                      {prog.code}
-                    </span>
-                    <div className="text-right">
+                    <div className="text-right ml-auto">
                       <span className="text-xl font-black text-slate-900">
                         {settings.currencySymbol}
                         {(prog.fee || 0).toLocaleString()}

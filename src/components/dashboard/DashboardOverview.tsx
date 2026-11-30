@@ -7,7 +7,6 @@ import {
   AlertCircle,
   BookOpen,
   Calendar,
-  PanelLeft,
   Check,
   X,
   UserCheck,
@@ -60,7 +59,6 @@ export const DashboardOverview: React.FC = () => {
   const [showPlanner, setShowPlanner] = React.useState(false);
   // Mobile sections rail: on phones the dashboard's sections open from a
   // collapsible left panel instead of piling at the bottom of the scroll.
-  const [sectionsOpen, setSectionsOpen] = React.useState(false);
   const [secCollapsed, setSecCollapsed] = React.useState<Record<string, boolean>>({});
   const flipSec = (k: string) => setSecCollapsed((sc) => ({ ...sc, [k]: !sc[k] }));
 
@@ -172,46 +170,6 @@ export const DashboardOverview: React.FC = () => {
 
   return (
     <div id="dashboard-overview-page" className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
-      {/* Mobile sections rail: on phones the dashboard's sections open from a
-          collapsible left panel instead of piling at the bottom of the scroll. */}
-      <button
-        onClick={() => setSectionsOpen(true)}
-        className="lg:hidden fixed left-2 top-1/2 -translate-y-1/2 z-40 w-11 h-11 rounded-full bg-white border border-slate-200 shadow-lg grid place-items-center text-slate-600 active:scale-95 transition-transform"
-        title="Dashboard sections"
-        aria-label="Open dashboard sections"
-      >
-        <PanelLeft className="w-5 h-5" />
-      </button>
-      {sectionsOpen && (
-        <>
-          <div className="lg:hidden fixed inset-0 bg-black/50 z-50" onClick={() => setSectionsOpen(false)} />
-          <div className="lg:hidden fixed left-0 top-0 bottom-0 z-50 w-60 bg-white border-r border-slate-200 shadow-2xl p-4 overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-2">
-              <p className="text-sm font-black text-slate-900">Sections</p>
-              <button onClick={() => setSectionsOpen(false)} className="w-8 h-8 rounded-lg grid place-items-center text-slate-400 hover:bg-slate-100" aria-label="Close sections"><X className="w-4 h-4" /></button>
-            </div>
-            {([
-              { k: 'classes', label: "Today's Classes", icon: CalendarDays },
-              { k: 'activities', label: 'Recent Activities', icon: Inbox },
-              { k: 'performers', label: 'Top Performers', icon: Trophy },
-              { k: 'programmes', label: 'Programme Capacities', icon: BookOpen },
-            ]).map(({ k, label, icon: Icon }) => (
-              <button
-                key={k}
-                onClick={() => {
-                  setSectionsOpen(false);
-                  window.setTimeout(() => document.getElementById(`dash-sec-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
-                }}
-                className="w-full flex items-center space-x-2.5 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-100 transition-colors text-left"
-              >
-                <Icon className="w-4 h-4 text-orange-600" />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
       {/* 1. Greeting card */}
       <div
         id="admin-greeting-card"

@@ -221,7 +221,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
                   placeholder="Reminder name, e.g. Physics practice"
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-3 text-sm font-bold outline-none focus:border-orange-400"
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-3 text-sm font-bold text-slate-900 outline-none focus:border-orange-400"
                 />
                 <div>
                   <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1.5">Reminder time</p>

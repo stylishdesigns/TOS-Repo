@@ -119,7 +119,6 @@ export const ExamProgrammesFeesTab: React.FC = () => {
                   <td className="py-3.5 px-4">
                     <div>
                       <p className="font-bold text-slate-900">{programme.name}</p>
-                      <p className="text-[11px] text-slate-400 font-mono">{programme.code}</p>
                     </div>
                   </td>
                   <td className="py-3.5 px-4 font-bold text-slate-900">

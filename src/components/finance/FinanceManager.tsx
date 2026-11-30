@@ -854,9 +854,6 @@ export const FinanceManager: React.FC = () => {
                       <div className="space-y-1">
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-slate-900 text-sm">{p.name}</span>
-                          <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-slate-200/70 text-slate-700">
-                            {p.code}
-                          </span>
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-orange-100 text-orange-800">
                             {p.category}
                           </span>
