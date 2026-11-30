@@ -74,13 +74,29 @@
                 var pm88 = (window.location.pathname || '').match(/^\/c\/([A-Za-z0-9_-]+)\/?$/) || (window.location.pathname || '').match(/^\/([A-Za-z0-9][A-Za-z0-9_-]{2,159})\/?$/);
                 if (pm88) slug88 = pm88[1];
               }
-              if (!slug88 || tosRoute88) return;
+              if (tosRoute88) return;
               var hint88 = null;
               try { hint88 = localStorage.getItem('tos:last-surface'); } catch (e2) { hint88 = null; }
               var wantFacility88 = pFacility88 || !!qm88 || (appLike88 && hint88 === 'facility');
               if (!wantFacility88) return;
               var acc88 = null;
-              try { acc88 = localStorage.getItem('tos:accent:' + String(slug88).toLowerCase()); } catch (e3) { acc88 = null; }
+              if (slug88) { try { acc88 = localStorage.getItem('tos:accent:' + String(slug88).toLowerCase()); } catch (e3) { acc88 = null; } }
+              // Batch 92: an installed facility app can open on a bare path
+              // with no door in the URL; it alone may trust the device's
+              // remembered launch brand (a browser tab never does).
+              if (!acc88 && appLike88) {
+                try { var lb88 = JSON.parse(localStorage.getItem('tos:launch-brand') || 'null'); if (lb88 && /^#[0-9a-fA-F]{6}$/.test(String(lb88.accent || ''))) acc88 = String(lb88.accent); } catch (e6) { acc88 = null; }
+              }
+              // Batch 92: the phone-browser strip follows the facility too, so
+              // a facility door never boots on Tutorial OS orange. The
+              // remembered colour paints straight away; a first-ever visit
+              // loads neutral white until the lookup lands, the same loading
+              // state the boot splash already uses. Tutorial OS surfaces keep
+              // their orange.
+              try {
+                var meta88 = document.querySelector('meta[name="theme-color"]');
+                if (meta88) meta88.setAttribute('content', (acc88 && /^#[0-9a-fA-F]{6}$/.test(acc88)) ? acc88 : '#ffffff');
+              } catch (e5) { /* the strip is progressive */ }
               if (!acc88 || !/^#[0-9a-fA-F]{6}$/.test(acc88)) return;
               var rs88 = document.documentElement.style;
               rs88.setProperty('--brand', acc88);
