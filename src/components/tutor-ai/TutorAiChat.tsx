@@ -279,7 +279,22 @@ interface Props {
   bottomInset?: number;
   mode?: 'light' | 'dark';
   onBack?: () => void;
+  // Which portal opened the AI: it sets the opening line. The AI's answers are
+  // already scoped to the portal in view server-side.
+  portal?: 'student' | 'tutor' | 'admin';
 }
+
+// The first message speaks to whoever opened the AI: students get study help,
+// tutors get teaching help, admins get centre-administration help.
+const portalGreeting = (portal?: 'student' | 'tutor' | 'admin'): string => {
+  if (portal === 'admin') {
+    return "Hi! I'm Tutor AI, your admin assistant. Ask me about enrolment, fees and payments, attendance, tutors or anything about running your centre.";
+  }
+  if (portal === 'tutor') {
+    return "Hi! I'm Tutor AI, your teaching assistant. Ask me anything about your classes, your students or planning your lessons.";
+  }
+  return "Hi! I'm Tutor AI, your study assistant. Ask me anything about your schoolwork, or send a photo of a question or your work and I'll help you with it.";
+};
 
 const TutorAiChat: React.FC<Props> = ({
   embedded = false,
@@ -287,6 +302,7 @@ const TutorAiChat: React.FC<Props> = ({
   bottomInset = 0,
   mode = 'dark',
   onBack,
+  portal,
 }) => {
   const { activeCentreId, activeCentre } = useApp();
   const th = PALETTES[mode];
@@ -627,8 +643,7 @@ const TutorAiChat: React.FC<Props> = ({
             </div>
             <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl rounded-tl-md ${th.aiBubble}`}>
               <p className="text-[15px] leading-relaxed font-medium">
-                Hi! I'm Tutor AI, your study assistant. Ask me anything about your schoolwork, or send a
-                photo of a question or your work and I'll help you with it.
+                {portalGreeting(portal)}
               </p>
               <p className={`text-[10px] font-bold mt-1 ${th.aiTime}`}>Just now</p>
             </div>

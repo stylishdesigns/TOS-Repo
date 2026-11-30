@@ -814,7 +814,7 @@ export const StudentPortal: React.FC = () => {
                 bgTheme === 'dark' ? 'bg-slate-950' : 'bg-white'
               }`}
             >
-              <TutorAiChat bottomInset={0} mode={bgTheme} onBack={() => openChatFan()} />
+              <TutorAiChat bottomInset={0} mode={bgTheme} portal="student" onBack={() => openChatFan()} />
             </div>
           )}
 

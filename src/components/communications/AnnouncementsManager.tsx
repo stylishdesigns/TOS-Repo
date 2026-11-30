@@ -35,7 +35,7 @@ interface AnnouncementItem {
 }
 
 export const AnnouncementsManager: React.FC = () => {
-  const { programmes, addToast, activeCentreId } = useApp();
+  const { programmes, addToast, activeCentreId, planCaps } = useApp();
 
   const [studentGroups, setStudentGroups] = useState<{ id: string; name: string; kind: string }[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState('');
@@ -395,7 +395,7 @@ export const AnnouncementsManager: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-4">
                 <div>
                   <ModernSelect
                     label="Target Audience"
@@ -554,7 +554,17 @@ export const AnnouncementsManager: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSend('Parents')}
+                  onClick={() => {
+                    if (!planCaps?.whatsappNotifications) {
+                      addToast({
+                        type: 'info',
+                        title: 'Premium Feature',
+                        description: 'Push to Parents is a Premium feature. Upgrade to Premium to reach parents directly on WhatsApp: your announcements, fee reminders and results land right on their phones.',
+                      });
+                      return;
+                    }
+                    handleSend('Parents');
+                  }}
                   className="flex-1 py-4 font-black text-orange-600 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-[20px] shadow-sm flex items-center justify-center space-x-2.5 uppercase tracking-[0.2em] text-[10px] transition-all active:scale-95"
                 >
                   <Users className="w-4 h-4" />

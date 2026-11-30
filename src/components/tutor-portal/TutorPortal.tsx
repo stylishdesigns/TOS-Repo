@@ -261,7 +261,7 @@ export const TutorPortal: React.FC = () => {
               header covered the AI's own back button and trapped the portal. */}
           {activeTab === 'chat' && chatMode === 'tito' && (
             <div className="fixed inset-0 z-50 bg-white">
-              <TutorAiChat mode="light" onBack={() => setChatMode('chat')} />
+              <TutorAiChat mode="light" portal="tutor" onBack={() => setChatMode('chat')} />
             </div>
           )}
 
