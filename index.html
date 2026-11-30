@@ -85,7 +85,13 @@
               // device that has never been classified: facility portals open on
               // the facility's brand, the TOS console and the landing on TOS's
               // own white style.
-              var wantFacility = facilityRoute || pFacility || (!tosRoute && appLike && (hint === 'facility' || (hint === null && brandOk)));
+              // Batch 78: an /app or /start link that carries ?centre= is a
+              // facility door even though its path is reserved: the owner is
+              // arriving at a facility's install guide, so the boot splash
+              // stays neutral (no Tutorial OS wordmark) until the facility
+              // is known.
+              var qFacility = /(?:^|[?&])centre=[^&]/.test(window.location.search || '');
+              var wantFacility = facilityRoute || pFacility || qFacility || (!tosRoute && appLike && (hint === 'facility' || (hint === null && brandOk)));
               var el = document.getElementById('boot-splash');
               var nm = document.getElementById('boot-name');
               var img = document.getElementById('boot-logo');
