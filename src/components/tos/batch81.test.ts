@@ -63,7 +63,8 @@ check('server: already-activated records are left untouched', staffClear.include
 check('client: a first-login claim returns before the document lookups', /if \(claimNeedsPassword\) \{\s*\n\s*setIsLoading\(false\);\s*\n\s*return;\s*\n\s*\}/.test(portal));
 check('client: the stamp endpoint is called for staff without a claim', portal.includes("fetch('/api/auth/begin-staff-first-login'"));
 check('client: claims are refreshed after stamping so the screen sees them at once', portal.includes('getIdToken(true)'));
-check('client: the old inline step survives only as the stamp\u2019s fallback', portal.includes('setPasswordChangeStep(\'new\')'));
+// Batch 82 removed the old inline password-change form; a failed stamp still hands the page to the app-level screen.
+check('client: a failed stamp still hands the page to the app-level screen', portal.includes('setStaffFirstLoginPending(true);'));
 
 // 5. The app shows the owner's screen for the stamped staff hold, and
 //    automatic facility entry waits for it (no more racing the dashboard).

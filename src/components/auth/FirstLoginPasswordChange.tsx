@@ -3,6 +3,7 @@ import { updatePassword } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { KeyRound, Loader2, AlertCircle, CheckCircle2, Lock, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 import { brandVars } from '../../lib/brand';
+import { friendlyAuthError } from './AuthPortal';
 
 /**
  * Forced first-password change for provisioned centre owners (Prompt C Part C).
@@ -55,8 +56,12 @@ export const FirstLoginPasswordChange: React.FC<{ onDone: () => void; centre?: F
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (password.length < 8) {
-      setError('Use at least 8 characters for your new password.');
+    // Batch 82: the full password policy is enforced here, not just length:
+    // 8+ characters with an uppercase letter, a lowercase letter, a number
+    // and a symbol, the same rules the signup forms use.
+    const rulesOk = password.length >= 8 && /[A-Z]/.test(password) && /[a-z]/.test(password) && /\d/.test(password) && /[^A-Za-z0-9]/.test(password);
+    if (!rulesOk) {
+      setError('Use 8+ characters with at least one uppercase letter, one lowercase letter, one number and one symbol.');
       return;
     }
     if (password !== confirm) {
@@ -82,9 +87,9 @@ export const FirstLoginPasswordChange: React.FC<{ onDone: () => void; centre?: F
       if (code === 'auth/requires-recent-login') {
         setError('For security, sign in again and set your password right away.');
       } else if (code === 'auth/weak-password') {
-        setError('That password is too weak. Use at least 8 characters.');
+        setError('That password is too weak. Use 8+ characters with upper and lower case letters, a number and a symbol.');
       } else {
-        setError(err?.message || 'Could not set your password. Please try again.');
+        setError(friendlyAuthError(err, 'Could not set your password. Please try again.'));
       }
     } finally {
       setBusy(false);
@@ -187,6 +192,22 @@ export const FirstLoginPasswordChange: React.FC<{ onDone: () => void; centre?: F
                 >
                   {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
+              </div>
+
+              {/* Batch 82: live requirement checklist; every rule must pass. */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 pt-1">
+                {[
+                  { label: '8+ characters', ok: password.length >= 8 },
+                  { label: 'Uppercase letter (A-Z)', ok: /[A-Z]/.test(password) },
+                  { label: 'Lowercase letter (a-z)', ok: /[a-z]/.test(password) },
+                  { label: 'Number (0-9)', ok: /\d/.test(password) },
+                  { label: 'Symbol (!@#$%)', ok: /[^A-Za-z0-9]/.test(password) },
+                ].map((r) => (
+                  <div key={r.label} className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 transition-colors" style={{ color: r.ok ? accent : '#475569' }} />
+                    <span className={`text-[11px] font-medium transition-colors ${r.ok ? 'text-slate-200' : 'text-slate-500'}`}>{r.label}</span>
+                  </div>
+                ))}
               </div>
 
               {error && (

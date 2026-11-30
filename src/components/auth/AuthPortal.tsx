@@ -2,7 +2,7 @@ import { brandVars } from '../../lib/brand';
 import React, { useEffect, useState } from 'react';
 import { useFirebase } from '../../context/FirebaseContext';
 import { useApp } from '../../context/AppContext';
-import { db, auth as firebaseAuth } from '../../firebase';
+import { db } from '../../firebase';
 import { doc, getDoc, updateDoc, query, collection, where, getDocs, setDoc, deleteDoc } from 'firebase/firestore';
 import { 
   GraduationCap, 
@@ -102,10 +102,9 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   onPasswordChange,
   accent
 }) => {
-  const { loginWithEmail, loginWithGoogle, signUpWithEmail, resetPassword, updatePassword, logout } = useFirebase();
-  const { addToast, activeCentreId, centreName, setPasswordChangePending, setStaffFirstLoginPending } = useApp();
+  const { loginWithEmail, loginWithGoogle, signUpWithEmail, resetPassword, logout } = useFirebase();
+  const { addToast, activeCentreId, centreName, setLoginHandoffPending, setStaffFirstLoginPending } = useApp();
   
-  const [currentPassword, setCurrentPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -113,58 +112,6 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   const [resetSent, setResetSent] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>(entryMode === 'signup' ? 'signup' : 'login');
 
-  // New Password Flow
-  const [needsPasswordChange, setNeedsPasswordChange] = useState(forcePasswordChange === true);
-  const [passwordChangeStep, setPasswordChangeStep] = useState<'verify' | 'new'>('verify');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [userDocInfo, setUserDocInfo] = useState<{ id: string, collection: string } | null>(null);
-
-  // The app holds the whole page while this screen is up: a first-login
-  // password change outranks the splash, the facility entry and the portals.
-  // It clears only when the change completes or the account signs out, never
-  // on an unmount, so a splash or branch switch mid-flow cannot drop it.
-  useEffect(() => {
-    setPasswordChangePending(!!needsPasswordChange);
-  }, [needsPasswordChange, setPasswordChangePending]);
-
-  // Standalone first-login password screen: re-detect the account's own
-  // staff or tutor record on mount, so a remount mid-flow never loses the
-  // change. The first sign-in already ran any legacy migration, so the
-  // record is read by its uid key directly.
-  useEffect(() => {
-    if (!forcePasswordChange) return;
-    const u = firebaseAuth.currentUser;
-    if (!u?.uid || !u.email) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const tutor = await getDoc(doc(db, 'tutors', u.uid));
-        const adminSnap = tutor.exists() ? null : await getDoc(doc(db, 'admins', u.uid));
-        const hit = tutor.exists()
-          ? { id: u.uid, collection: 'tutors' as string, data: tutor.data() }
-          : adminSnap && adminSnap.exists()
-            ? { id: u.uid, collection: 'admins' as string, data: adminSnap.data() }
-            : null;
-        if (cancelled) return;
-        if (hit && !(hit.data as any).hasChangedPassword) {
-          setUserDocInfo({ id: hit.id, collection: hit.collection });
-          setNeedsPasswordChange(true);
-          setPasswordChangeStep('new');
-        } else {
-          // Nothing pending: the flag was stale, hand the app back.
-          setNeedsPasswordChange(false);
-          setPasswordChangePending(false);
-        }
-      } catch (e) {
-        console.error('Password-change re-detection failed:', e);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [forcePasswordChange]);
 
   const validatePassword = (pass: string) => {
     const hasUpper = /[A-Z]/.test(pass);
@@ -223,6 +170,9 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
     // credentials even though the owner copied the exact password. Trim
     // before sign-in and before the change-password verification.
     const cleanPassword = password.trim();
+    // Batch 82: the whole app holds from the moment the credentials leave
+    // this form; no portal paints until the first-login check below decides.
+    setLoginHandoffPending(true);
     try {
       const userCredential = await loginWithEmail(cleanEmail, cleanPassword);
       const uid = (userCredential as any)?.user?.uid;
@@ -346,9 +296,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
             if (await stampStaff()) {
               passwordChangeNeeded = true;
             } else {
-              setUserDocInfo({ id: tutorInfo.id, collection: 'tutors' });
-              setNeedsPasswordChange(true);
-              setPasswordChangeStep('new');
+              // Batch 82: the server could not stamp the claim (network down).
+              // The app-level permanent-password screen still takes the page;
+              // its own claim check bounces back to the dashboard if the claim
+              // truly never arrived, and the next sign-in stamps again.
+              setStaffFirstLoginPending(true);
               passwordChangeNeeded = true;
             }
           }
@@ -360,9 +312,8 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
               if (await stampStaff()) {
                 passwordChangeNeeded = true;
               } else {
-                setUserDocInfo({ id: adminInfo.id, collection: 'admins' });
-                setNeedsPasswordChange(true);
-                setPasswordChangeStep('new');
+                // Batch 82: same fallback as the tutor branch above.
+                setStaffFirstLoginPending(true);
                 passwordChangeNeeded = true;
               }
             }
@@ -403,6 +354,9 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
         title: `Welcome Back, ${displayRole}!`,
         description: `We're glad to have you back at ${centreName}.`
       });
+      // Batch 82: the checks are done and no password screen is pending;
+      // the portal may paint now.
+      setLoginHandoffPending(false);
       onSuccess();
     } catch (err: any) {
       console.error("Login handle error:", err);
@@ -411,6 +365,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
         ? 'The email or password you entered is incorrect. Please try again.'
         : (err.message || 'Login failed. Please check your credentials.');
       
+      setLoginHandoffPending(false);
       setError(errorMessage);
       setIsLoading(false);
     } finally {
@@ -469,73 +424,15 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
     }
   };
 
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    if (passwordChangeStep === 'verify') {
-      // Logic to verify current password
-      // Since we just logged in with 'password' (state variable from login form), 
-      // we check against that.
-      if (currentPassword.trim() !== password.trim()) {
-        setError('The password entered does not match your current login password.');
-        return;
-      }
-      setPasswordChangeStep('new');
-      setError(null);
-      setCurrentPassword(currentPassword); // Keep it verified
-      return;
-    }
-    
-    if (newPassword !== confirmPassword) {
-      setError('New passwords do not match.');
-      return;
-    }
-    
-    if (newPassword === currentPassword) {
-      setError('New password cannot be the same as the temporary password.');
-      return;
-    }
-    
-    const passError = validatePassword(newPassword);
-    if (passError) {
-      setError(passError);
-      return;
-    }
-
-    setIsLoading(true);
-    setError(null);
-    try {
-      await updatePassword(newPassword);
-      if (userDocInfo) {
-        const updateData: any = {
-          hasChangedPassword: true,
-          temporaryPassword: null,
-          status: 'Active' // Always set to Active upon activation
-        };
-        
-        await updateDoc(doc(db, userDocInfo.collection, userDocInfo.id), updateData);
-      }
-      addToast({
-        type: 'success',
-        title: 'Account Activated',
-        description: 'Your permanent password has been set. Welcome!'
-      });
-      setPasswordChangePending(false);
-      onSuccess();
-    } catch (err: any) {
-      setError(friendlyAuthError(err, 'Could not set the new password. Try again in a moment.'));
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
   const handleLogout = async () => {
     setIsLoading(true);
     try {
       await logout();
-      setNeedsPasswordChange(false);
-      setPasswordChangeStep('verify');
+      // Batch 82: the old inline password-change flow is gone; a fresh
+      // sign-in starts from a clean hold.
       setStaffFirstLoginPending(false);
+      setLoginHandoffPending(false);
       setError(null);
     } catch (e: any) {
       setError(e.message || 'Failed to sign out.');
@@ -645,9 +542,15 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
 
         <div className="p-8">
           {error && (
-              <div className="mb-6 p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-start space-x-3 text-rose-600 animate-in slide-in-from-top-2">
-                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-                <p className="text-sm font-bold">{error}</p>
+              <div
+                className="mb-6 p-4 rounded-xl flex items-start space-x-3 animate-in slide-in-from-top-2"
+                style={{
+                  background: 'color-mix(in srgb, var(--brand, #EA580C) 10%, #ffffff)',
+                  border: '1px solid color-mix(in srgb, var(--brand, #EA580C) 45%, #ffffff)'
+                }}
+              >
+                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--brand, #EA580C)' }} />
+                <p className="text-sm font-bold text-slate-800">{error}</p>
               </div>
           )}
 
@@ -681,137 +584,6 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                 Back to Login
               </button>
             </div>
-          ) : needsPasswordChange ? (
-            <form onSubmit={handleChangePassword} className="space-y-4">
-              <div className="p-3 bg-blue-50 border border-blue-100 rounded-xl text-blue-700 text-[10px] font-black uppercase tracking-widest mb-4">
-                Mandatory Security Update Required
-              </div>
-              
-              {passwordChangeStep === 'verify' ? (
-                <div className="space-y-1.5 animate-in slide-in-from-right-4 duration-300">
-                  <label className="text-[10px] font-black text-slate-700 uppercase tracking-[0.2em] px-1">
-                    Enter Current (Temporary) Password
-                  </label>
-                  <div className="relative group">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                    <input
-                      type={showCurrentPassword ? 'text' : 'password'}
-                      required
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      placeholder="Enter current password to continue"
-                      className="w-full pl-10 pr-12 py-3 bg-[#f8fafc] text-[#0f172a] placeholder:text-[#94a3b8] border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-4 focus:ring-slate-100 focus:border-slate-900 outline-none transition-all font-medium"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition-colors"
-                    >
-                      {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                  <p className="text-[9px] text-slate-400 font-medium px-1 mt-2 uppercase tracking-wider">
-                    * Verifying identity before password change
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-4 animate-in slide-in-from-right-4 duration-300">
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-slate-700 uppercase tracking-[0.2em] px-1">
-                      New Permanent Password
-                    </label>
-                    <div className="relative group">
-                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                      <input
-                        type={showNewPassword ? 'text' : 'password'}
-                        required
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="Min 8 chars, A-z, 0-9, symbol"
-                        className="w-full pl-10 pr-12 py-3 bg-[#f8fafc] text-[#0f172a] placeholder:text-[#94a3b8] border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-4 focus:ring-slate-100 focus:border-slate-900 outline-none transition-all font-medium"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowNewPassword(!showNewPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition-colors"
-                      >
-                        {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-slate-700 uppercase tracking-[0.2em] px-1">
-                      Confirm New Password
-                    </label>
-                    <div className="relative group">
-                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                      <input
-                        type={showConfirmPassword ? 'text' : 'password'}
-                        required
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Repeat new password"
-                        className="w-full pl-10 pr-12 py-3 bg-[#f8fafc] text-[#0f172a] placeholder:text-[#94a3b8] border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-4 focus:ring-slate-100 focus:border-slate-900 outline-none transition-all font-medium"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition-colors"
-                      >
-                        {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="text-[10px] text-slate-500 font-bold px-1 py-2 opacity-60">
-                    <p className="uppercase tracking-widest mb-1 font-black text-slate-400">Security Requirements:</p>
-                    <ul className="grid grid-cols-2 gap-x-2 list-disc list-inside">
-                      <li>8+ Characters</li>
-                      <li>Uppercase</li>
-                      <li>Lowercase</li>
-                      <li>Special Symbol</li>
-                    </ul>
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={isLoading}
-                className={`w-full py-4 rounded-xl text-white font-black text-[10px] uppercase tracking-[0.2em] shadow-xl flex items-center justify-center space-x-2 transition-all ${style.accent} hover:shadow-2xl active:scale-[0.98] disabled:opacity-50 mt-4`}
-              >
-                {isLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <>
-                    <span>{passwordChangeStep === 'verify' ? 'Verify & Proceed' : 'Activate My Account'}</span>
-                    <ArrowRight className="w-4 h-4 text-white/50" />
-                  </>
-                )}
-              </button>
-
-              {passwordChangeStep === 'new' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPasswordChangeStep('verify');
-                    setError(null);
-                  }}
-                  className="w-full text-[9px] font-black text-slate-400 hover:text-slate-600 uppercase tracking-widest transition-colors py-2"
-                >
-                  Go Back
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full text-[10px] font-black text-slate-400 hover:text-slate-600 uppercase tracking-widest transition-colors py-2 mt-4 border-t border-slate-100 pt-4"
-              >
-                Sign Out & Start Over
-              </button>
-            </form>
           ) : (
             <div className="space-y-6">
               <form onSubmit={authMode === 'login' ? handleEmailLogin : handleStudentSignup} className="space-y-4">

@@ -25,7 +25,7 @@ import { getAuth } from 'firebase/auth';
 import { fireFirstLook } from './lib/welcome';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
-import { AlertCircle, MessageCircle, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Loader2, MessageCircle, ShieldCheck } from 'lucide-react';
 
 // The #tos door shows nothing to anyone who is not platform staff.
 const TosNotFound: React.FC = () => (
@@ -61,7 +61,9 @@ const MainLayout: React.FC = () => {
     brandAccent,
     passwordChangePending,
     staffFirstLoginPending,
-    setStaffFirstLoginPending
+    setStaffFirstLoginPending,
+    loginHandoffPending,
+    setLoginHandoffPending
   } = useApp();
 
   // Batch 58: the welcome trio fires once, on the admin's first look.
@@ -473,6 +475,15 @@ const MainLayout: React.FC = () => {
     })();
     return () => { cancelled = true; };
   }, [currentUser?.uid, centreAppRequested, tosDoorAttempt]);
+  // Batch 82: release the login hand-off once the first-login decision is
+  // known and no password screen is pending. The login form raises the hold
+  // at the click; the claim sync, the staff stamp and the document lookups
+  // all finish under it, so a portal never paints only to flip back.
+  useEffect(() => {
+    if (!loginHandoffPending || !currentUser) return;
+    if (passwordChangePending || staffFirstLoginPending || mustChangePassword === true) return;
+    if (tosClaimsSettled) setLoginHandoffPending(false);
+  }, [loginHandoffPending, currentUser, passwordChangePending, staffFirstLoginPending, mustChangePassword, tosClaimsSettled, setLoginHandoffPending]);
   // The verified `tos` claim is the whole client-side test (Prompt D).
   const isTosAdmin = hasTosClaim;
   // The TOS staff door (#tos) and the console itself are web surfaces. The
@@ -617,6 +628,18 @@ const MainLayout: React.FC = () => {
         onDone={() => { setMustChangePassword(false); setStaffFirstLoginPending(false); }}
         centre={authCentre ? { name: authCentre.centreName, accent: authCentre.accent || '', logo: authCentre.logoUrl || '' } : null}
       />
+    );
+  }
+
+  // Batch 82: between a successful sign-in and the first-login decision the
+  // app holds here. The permanent-password screen above outranks this hold;
+  // once the checks settle with nothing pending, the hold releases and the
+  // portal paints. The dashboard never shows for a moment and flips back.
+  if (loginHandoffPending && currentUser) {
+    return (
+      <div className="min-h-screen w-full bg-slate-950 flex items-center justify-center" style={brandVars(authCentre?.accent)}>
+        <Loader2 className="w-6 h-6 animate-spin" style={{ color: authCentre?.accent || '#EA580C' }} />
+      </div>
     );
   }
 

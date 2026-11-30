@@ -338,6 +338,11 @@ interface AppContextType {
   // password and the server stamps their first-login claim.
   staffFirstLoginPending: boolean;
   setStaffFirstLoginPending: (v: boolean) => void;
+  // Batch 82: raised at the login click, released once the first-login
+  // check settles, so the app never paints a portal before it knows
+  // whether a permanent password must be set first.
+  loginHandoffPending: boolean;
+  setLoginHandoffPending: (v: boolean) => void;
   enterCentreByCode: (code: string, centreId?: string) => Promise<{ success: boolean; centreId?: string; error?: string }>;
   resumeCentreSession: (centreId: string) => Promise<void>;
   enterSoleCentre: () => Promise<{ entered: boolean; count: number; error?: string; whatsapp?: string }>;
@@ -621,6 +626,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Set the moment a tutor or centre admin signs in with their temporary
   // password and the server stamps their first-login claim.
   const [staffFirstLoginPending, setStaffFirstLoginPending] = useState(false);
+  // Batch 82: the login hand-off hold (see the interface note above).
+  const [loginHandoffPending, setLoginHandoffPending] = useState(false);
 
 
   const addStudyMaterial = async (materialData: Omit<StudyMaterial, 'id' | 'uploadedAt'>) => {
@@ -3777,6 +3784,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPasswordChangePending,
         staffFirstLoginPending,
         setStaffFirstLoginPending,
+        loginHandoffPending,
+        setLoginHandoffPending,
         enterCentreByCode,
         enterSoleCentre,
         resumeCentreSession,
