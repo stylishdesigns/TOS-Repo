@@ -333,6 +333,11 @@ interface AppContextType {
   hasCheckedActiveCentre: boolean;
   passwordChangePending: boolean;
   setPasswordChangePending: (v: boolean) => void;
+  // Batch 81: the owner's permanent-password screen takes over for staff too.
+  // Set the moment a tutor or centre admin signs in with their temporary
+  // password and the server stamps their first-login claim.
+  staffFirstLoginPending: boolean;
+  setStaffFirstLoginPending: (v: boolean) => void;
   enterCentreByCode: (code: string, centreId?: string) => Promise<{ success: boolean; centreId?: string; error?: string }>;
   resumeCentreSession: (centreId: string) => Promise<void>;
   enterSoleCentre: () => Promise<{ entered: boolean; count: number; error?: string; whatsapp?: string }>;
@@ -612,6 +617,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // True while a staff or tutor account is mid-way through its first-login
   // password change: the whole app holds on that one screen until it is done.
   const [passwordChangePending, setPasswordChangePending] = useState(false);
+  // Batch 81: the owner's permanent-password screen takes over for staff too.
+  // Set the moment a tutor or centre admin signs in with their temporary
+  // password and the server stamps their first-login claim.
+  const [staffFirstLoginPending, setStaffFirstLoginPending] = useState(false);
 
 
   const addStudyMaterial = async (materialData: Omit<StudyMaterial, 'id' | 'uploadedAt'>) => {
@@ -3397,6 +3406,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try { sessionStorage.removeItem('tos_activeCentreId'); } catch { /* ignore */ }
     try { sessionStorage.removeItem('tos_activeCentreOwner'); } catch { /* ignore */ }
     setPasswordChangePending(false);
+    setStaffFirstLoginPending(false);
     await signOut(firebaseAuth);
   };
 
@@ -3765,6 +3775,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         hasCheckedActiveCentre,
         passwordChangePending,
         setPasswordChangePending,
+        staffFirstLoginPending,
+        setStaffFirstLoginPending,
         enterCentreByCode,
         enterSoleCentre,
         resumeCentreSession,

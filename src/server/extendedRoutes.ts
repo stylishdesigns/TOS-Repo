@@ -25,6 +25,7 @@ import {
   sendOtpEmail,
 } from './email';
 import {
+  beginStaffFirstLogin,
   completeFirstLogin,
   normalizeEmail,
   provisionCentre,
@@ -1926,6 +1927,24 @@ export function registerExtendedRoutes(app: express.Express): void {
       }
     }
     res.json({ success: true });
+  });
+
+  // Batch 81: one first-login path for everybody. A tutor or centre admin
+  // who has just signed in with their temporary password stamps their OWN
+  // account with the same first-login claim the owner's account carries, so
+  // the app shows them the owner's permanent-password screen. The server
+  // decides: only the caller's own account, and only when their staff record
+  // still shows an unchanged password (see beginStaffFirstLogin).
+  app.post('/api/auth/begin-staff-first-login', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const result = await beginStaffFirstLogin(caller.uid);
+      res.json(result);
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[first-login] begin-staff failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not start the first-login step. Please try again.' });
+    }
   });
 
   app.post('/api/auth/complete-first-login', async (req, res) => {

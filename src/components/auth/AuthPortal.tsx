@@ -103,7 +103,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   accent
 }) => {
   const { loginWithEmail, loginWithGoogle, signUpWithEmail, resetPassword, updatePassword, logout } = useFirebase();
-  const { addToast, activeCentreId, centreName, setPasswordChangePending } = useApp();
+  const { addToast, activeCentreId, centreName, setPasswordChangePending, setStaffFirstLoginPending } = useApp();
   
   const [currentPassword, setCurrentPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -303,12 +303,47 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
         } catch {
           /* claim unreadable: fall back to the document check below */
         }
+        // Batch 81: one first-login path for everybody. The claim IS the
+        // first-login state (owner accounts carry it; staff accounts get it
+        // stamped the moment they sign in with their temporary password), so
+        // the app-level permanent-password screen takes over here and the
+        // document lookups below are skipped entirely. Nothing to look up on
+        // a slow connection, so this screen never hangs waiting on Firestore.
+        if (claimNeedsPassword) {
+          setIsLoading(false);
+          return;
+        }
+
+        // Check Tutors and centre admins. Without the claim, the staff
+        // member just signed in with their temporary password: stamp their
+        // own account with the first-login claim (the server only stamps
+        // unchanged staff records), then let the app-level screen that the
+        // owner sees take over. The inline step stays only as the fallback
+        // for the rare case the stamp call cannot reach the server.
+        const stampStaff = async () => {
+          try {
+            const token = await userCredential?.user?.getIdToken();
+            const res = await fetch('/api/auth/begin-staff-first-login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            });
+            if (!res.ok) return false;
+            const data = await res.json().catch(() => ({}));
+            if (data?.stamped !== true) return false;
+            // Fresh claims so the screen's own check sees the flag at once.
+            await userCredential?.user?.getIdToken(true);
+            setStaffFirstLoginPending(true);
+            return true;
+          } catch {
+            return false;
+          }
+        };
 
         // Check Tutors
         const tutorInfo = await findUserDoc('tutors');
         if (tutorInfo) {
           if (!tutorInfo.data.hasChangedPassword) {
-            if (claimNeedsPassword) {
+            if (await stampStaff()) {
               passwordChangeNeeded = true;
             } else {
               setUserDocInfo({ id: tutorInfo.id, collection: 'tutors' });
@@ -322,7 +357,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
           const adminInfo = await findUserDoc('admins');
           if (adminInfo) {
             if (!adminInfo.data.hasChangedPassword) {
-              if (claimNeedsPassword) {
+              if (await stampStaff()) {
                 passwordChangeNeeded = true;
               } else {
                 setUserDocInfo({ id: adminInfo.id, collection: 'admins' });
@@ -500,6 +535,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
       await logout();
       setNeedsPasswordChange(false);
       setPasswordChangeStep('verify');
+      setStaffFirstLoginPending(false);
       setError(null);
     } catch (e: any) {
       setError(e.message || 'Failed to sign out.');

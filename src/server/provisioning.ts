@@ -437,12 +437,61 @@ export async function completeFirstLogin(uid: string): Promise<{ ok: true; chang
   } catch (err: any) {
     console.error('[first-login] onboarding flag failed:', err?.message || err);
   }
+  // Batch 81: staff (tutors and centre admins) finish on the same screen as
+  // the owner, so their document flags clear here too. Idempotent: an
+  // already-activated record is left exactly as it is.
+  try {
+    for (const coll of ['tutors', 'admins']) {
+      const staffDoc = await adminDb.collection(coll).doc(uid).get();
+      if (staffDoc.exists && (staffDoc.data() as any).hasChangedPassword !== true) {
+        await staffDoc.ref.update({
+          hasChangedPassword: true,
+          temporaryPassword: null,
+          status: 'Active',
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+  } catch (err: any) {
+    console.error('[first-login] staff flag clear failed:', err?.message || err);
+  }
   if (!claims.mustChangePassword) return { ok: true, changed: false };
   const next = { ...claims };
   delete next.mustChangePassword;
   delete next.tempPasswordExpiresAt;
   await adminAuth.setCustomUserClaims(uid, next);
   return { ok: true, changed: true };
+}
+
+/** Batch 81: one first-login path for everybody. A tutor or centre admin
+ * signing in with their temporary password stamps their own account the same
+ * first-login claim the owner's account carries, so the app shows them the
+ * owner's permanent-password screen instead of the old inline flow that could
+ * hang on the client-side document lookups. Only tightens: the claim is set
+ * for the caller's own account and only when their staff record still shows
+ * an unchanged password. Non-staff accounts are refused, so a stray call can
+ * never pull a student or a platform admin into the screen.
+ */
+export async function beginStaffFirstLogin(uid: string): Promise<{ ok: boolean; stamped: boolean }> {
+  let staffPending = false;
+  for (const coll of ['tutors', 'admins']) {
+    try {
+      const snap = await adminDb.collection(coll).doc(uid).get();
+      if (snap.exists && (snap.data() as any).hasChangedPassword !== true) staffPending = true;
+    } catch (err: any) {
+      console.error(`[first-login] ${coll} lookup failed:`, err?.message || err);
+    }
+  }
+  if (!staffPending) return { ok: true, stamped: false };
+  const user = await adminAuth.getUser(uid);
+  const claims = (user.customClaims || {}) as Record<string, any>;
+  if (claims.mustChangePassword) return { ok: true, stamped: false };
+  await adminAuth.setCustomUserClaims(uid, {
+    ...claims,
+    mustChangePassword: true,
+    tempPasswordExpiresAt: new Date(Date.now() + 7 * DAY_MS).toISOString(),
+  });
+  return { ok: true, stamped: true };
 }
 
 /**

@@ -59,7 +59,9 @@ const MainLayout: React.FC = () => {
     updateAdmin,
     logout,
     brandAccent,
-    passwordChangePending
+    passwordChangePending,
+    staffFirstLoginPending,
+    setStaffFirstLoginPending
   } = useApp();
 
   // Batch 58: the welcome trio fires once, on the admin's first look.
@@ -306,7 +308,7 @@ const MainLayout: React.FC = () => {
     // tenant is always re-validated with the server before it is trusted; a
     // A first-login password change holds the app: facility entry waits
     // until the permanent password is set, then runs from the same state.
-    if (passwordChangePending) {
+    if (passwordChangePending || staffFirstLoginPending) {
       centreEntryKeyRef.current = null;
       return;
     }
@@ -391,7 +393,7 @@ const MainLayout: React.FC = () => {
         });
       })
       .finally(() => setCentreEntryBusy(false));
-  }, [currentUser, hasCheckedActiveCentre, activeCentreId, pendingCentre, centreEntryRetry, appWelcomeCentre, appWelcomeMode, appFacility, verifyPending, passwordChangePending, enterCentreByCode, enterSoleCentre, resumeCentreSession, hasTosClaim]);
+  }, [currentUser, hasCheckedActiveCentre, activeCentreId, pendingCentre, centreEntryRetry, appWelcomeCentre, appWelcomeMode, appFacility, verifyPending, passwordChangePending, staffFirstLoginPending, enterCentreByCode, enterSoleCentre, resumeCentreSession, hasTosClaim]);
 
   // The centre code gate appears only after a login button on the landing
   // page is clicked; the platform-staff door (#tos-admin) never shows it.
@@ -603,11 +605,16 @@ const MainLayout: React.FC = () => {
     );
   }
 
-  // Forced first-password change for provisioned owners (Prompt C Part C).
-  if (currentUser && mustChangePassword === true) {
+  // Forced first-password change (Prompt C Part C + batch 81): the owner's
+  // permanent-password screen is the ONE first-login screen for everybody.
+  // Owners arrive through their mustChangePassword claim; tutors and centre
+  // admins arrive through the same claim, stamped at their first sign-in with
+  // the temporary password (staffFirstLoginPending holds the page until the
+  // fresh claims are on the screen).
+  if (staffFirstLoginPending || (currentUser && mustChangePassword === true)) {
     return (
       <FirstLoginPasswordChange
-        onDone={() => setMustChangePassword(false)}
+        onDone={() => { setMustChangePassword(false); setStaffFirstLoginPending(false); }}
         centre={authCentre ? { name: authCentre.centreName, accent: authCentre.accent || '', logo: authCentre.logoUrl || '' } : null}
       />
     );
