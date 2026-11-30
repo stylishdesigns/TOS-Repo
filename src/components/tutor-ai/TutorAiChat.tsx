@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   PanelLeft,
   MessageSquarePlus,
+  Zap,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../tos/tosShared';
@@ -210,6 +211,7 @@ const PALETTES = {
     header: 'bg-white/95 border-slate-200',
     headerTitle: 'text-slate-900',
     headerSub: 'text-slate-500',
+    creditsChip: 'bg-orange-50 text-orange-700 border-orange-100',
     backBtn: 'text-slate-500 hover:text-orange-600 hover:bg-orange-50',
     ghostBtn: 'text-slate-500 hover:text-orange-600 hover:bg-orange-50',
     aiBubble: 'bg-slate-100 text-slate-800',
@@ -243,6 +245,7 @@ const PALETTES = {
     header: 'bg-slate-950/95 border-slate-800',
     headerTitle: 'text-white',
     headerSub: 'text-slate-400',
+    creditsChip: 'bg-slate-800 text-orange-300 border-slate-700',
     backBtn: 'text-slate-400 hover:text-orange-400 hover:bg-orange-500/10',
     ghostBtn: 'text-slate-400 hover:text-orange-400 hover:bg-orange-500/10',
     aiBubble: 'bg-slate-800/90 text-white',
@@ -321,6 +324,10 @@ const TutorAiChat: React.FC<Props> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [chipTurn, setChipTurn] = useState(0);
   const [typing, setTyping] = useState<{ tokens: string[]; shown: number } | null>(null);
+  // Batch 88: the member's personal AI credit pool, shown live in the header.
+  // The server is the only accountant: every response carries the remaining
+  // balance, so the number drops the moment a message is answered.
+  const [credits, setCredits] = useState<{ remaining: number; allowance: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -346,6 +353,7 @@ const TutorAiChat: React.FC<Props> = ({
         if (!cancelled) {
           setMsgs(Array.isArray(res?.messages) ? res.messages : []);
           setActiveId(res?.conversationId || null);
+          if (res?.allowance != null) setCredits({ remaining: Number(res.remaining) || 0, allowance: Number(res.allowance) });
         }
       } catch {
         // History is a nicety: a fresh screen is fine if it will not load.
@@ -399,6 +407,7 @@ const TutorAiChat: React.FC<Props> = ({
       });
       setMsgs(Array.isArray(res?.messages) ? res.messages : []);
       if (res?.conversationId) setActiveId(res.conversationId);
+      if (res?.allowance != null) setCredits({ remaining: Number(res.remaining) || 0, allowance: Number(res.allowance) });
       const freshAi = (Array.isArray(res?.messages) ? (res.messages as TitoMessage[]) : [])
         .filter((m) => m.role === 'ai')
         .pop();
@@ -434,6 +443,7 @@ const TutorAiChat: React.FC<Props> = ({
         const res: any = await api(`/api/tutor-ai/history?${q}`);
         setMsgs(Array.isArray(res?.messages) ? res.messages : []);
         setActiveId(id);
+        if (res?.allowance != null) setCredits({ remaining: Number(res.remaining) || 0, allowance: Number(res.allowance) });
         setError('');
         setChipTurn((t) => t + 1);
       } catch {
@@ -621,6 +631,16 @@ const TutorAiChat: React.FC<Props> = ({
             {activeCentre?.name || 'Your study assistant'}
           </p>
         </div>
+        {credits && (
+          <div
+            className={`shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full border ${th.creditsChip}`}
+            title="Your AI credits: 1 per message, 5 with a photo attached"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span className="text-[12px] font-black leading-none">{credits.remaining}</span>
+            <span className="text-[10px] font-bold leading-none opacity-70">left</span>
+          </div>
+        )}
         <button
           type="button"
           onClick={() => {

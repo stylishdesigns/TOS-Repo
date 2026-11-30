@@ -10,6 +10,11 @@ import './index.css';
 import {registerSW} from 'virtual:pwa-register';
 import { installServerApiFetch } from './utils/serverApi';
 import './components/public/landing/design.css';
+import { applyAccentToRoot, cachedAccentFor, doorSlug } from './lib/brandCache';
+
+// Batch 88: paint the facility's remembered colour before the app renders, so
+// a returning visitor on a facility door never sees Tutorial OS orange first.
+applyAccentToRoot(cachedAccentFor(doorSlug()));
 
 
 // Register PWA service worker with auto-update

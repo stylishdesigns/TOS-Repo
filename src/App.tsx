@@ -19,6 +19,7 @@ import { AppWelcomePage } from './components/auth/AppWelcomePage';
 import { StudentSignupFlow } from './components/auth/StudentSignupFlow';
 import { EmailVerificationGate } from './components/auth/EmailVerificationGate';
 import { brandVars, setThemeColor } from './lib/brand';
+import { applyAccentToRoot, doorSlug, rememberAccent } from './lib/brandCache';
 import { JoinCentreScreen } from './components/auth/JoinCentreScreen';
 
 import { PasswordChangeOverlay } from './components/auth/PasswordChangeOverlay';
@@ -568,6 +569,18 @@ const MainLayout: React.FC = () => {
       : appWelcomeCentre
         ? { centreName: appWelcomeCentre.centreName, accent: appWelcomeCentre.accent, logoUrl: appWelcomeCentre.logoUrl }
         : null;
+
+  // Batch 88: the facility's own colour is remembered on the device, keyed to
+  // the facility door, and painted on the document root as soon as it is
+  // known. The next visit to this door paints the facility colour instantly
+  // instead of Tutorial OS orange first.
+  const rememberedAccent = String(appFacility?.accent || authCentre?.accent || brandAccent || (activeCentre as any)?.accentColor || '');
+  useEffect(() => {
+    const slug = doorSlug();
+    if (!slug) return;
+    applyAccentToRoot(rememberedAccent);
+    rememberAccent(slug, rememberedAccent);
+  }, [rememberedAccent]);
 
   // FIRST-LOGIN PASSWORD HOLD: while a staff or tutor account is setting its
   // permanent password, the whole app stays on that one screen. No splash,

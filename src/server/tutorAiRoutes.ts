@@ -19,11 +19,14 @@
 // small thumbnails only, never the full upload. The legacy single-chat
 // collection `tutorAiChats` is no longer written and stays untouched.
 //
-// Monthly usage moves to its own counter document `tutorAiUsage/${centreId}__${uid}`
-// so the per-centre monthly cap counts across every conversation of a member.
-//
-// Caps (both overridable via platformConfig): a monthly per-centre message
-// cap and an hourly per-user burst cap, enforced server-side.
+// Personal credits (Batch 88): every member spends from their OWN pool, sized
+// by the facility plan's aiCreditsPerSeat (Free 50, Standard 200, Premium 500).
+// A student's pool rides their seat: fresh when the seat reopens, gone with an
+// expired seat. Tutors and admins get their own free monthly pool. A plain
+// message costs 1 credit and a message with a photo attached costs 5 (both
+// overridable via platformConfig), and every response carries the member's
+// remaining balance so the chat header can show it live. The hourly
+// per-user burst cap stays, also overridable via platformConfig.
 // ============================================================================
 
 import express from 'express';
@@ -33,6 +36,7 @@ import {
   requireMembership,
   getCentreSubscriptionStatus,
   getPlatformConfig,
+  getPlatformPlan,
   httpError,
   listActiveMembershipsForUser,
   type Caller,
@@ -42,7 +46,12 @@ const TUTOR_AI_MODEL = 'gemini-3.8-flash';
 const MESSAGES_KEPT = 60; // newest messages kept per conversation
 const CONTEXT_MESSAGES = 24; // newest messages sent to the model as context
 const CONVERSATIONS_LISTED = 50; // newest conversations shown in the sidebar
-const DEFAULT_MONTHLY_CAP = 300; // messages per centre per month
+// Personal credit pools (Batch 88): cost per message and the fallback pool
+// sizes when a facility's plan document cannot be read. The real pool size
+// comes from the facility plan's aiCreditsPerSeat.
+const DEFAULT_COST_MESSAGE = 1; // credits per plain message
+const DEFAULT_COST_IMAGE = 5; // credits per message with a photo attached
+const FALLBACK_ALLOWANCE: Record<string, number> = { centre_free: 50, standard: 200, premium: 500 };
 const DEFAULT_HOURLY_CAP = 30; // messages per user per hour
 const MAX_TEXT_CHARS = 4000;
 const MAX_IMAGE_BASE64_CHARS = 4_600_000; // ~3.4 MB binary
@@ -118,6 +127,93 @@ function validateConversationId(raw: string, centreId: string, uid: string): str
     throw httpError(400, 'That conversation could not be opened.');
   }
   return id;
+}
+
+// ---------------------------------------------------------------------------
+// Batch 88: personal AI credit pools. Every member spends from their own
+// pool: a student from the pool riding their seat (fresh when the seat
+// reopens, gone with an expired seat), tutors and admins from their own free
+// monthly pool. The pool size is the facility plan's aiCreditsPerSeat.
+// ---------------------------------------------------------------------------
+
+const seatCreditToken = (seat: any): string =>
+  `${Number(seat?.daysTotal || 0)}|${String(seat?.startedAt || '')}`;
+
+async function planAllowanceFor(centreId: string): Promise<number> {
+  let planId = 'centre_free';
+  try {
+    const billing = await adminDb.collection('centreBilling').doc(centreId).get();
+    planId = String((billing.data() as any)?.planId || '').trim() || 'centre_free';
+  } catch { /* the fallback allowance covers a missing billing doc */ }
+  try {
+    const plan = await getPlatformPlan(planId);
+    const n = Number((plan as any)?.aiCreditsPerSeat);
+    if (Number.isFinite(n) && n > 0) return Math.floor(n);
+  } catch { /* the fallback allowance covers a missing plan doc */ }
+  return FALLBACK_ALLOWANCE[planId] ?? FALLBACK_ALLOWANCE.centre_free;
+}
+
+// Students spend from their seat; every other member from their own monthly
+// pool. A student whose seat cannot be found falls back to the monthly pool
+// rather than being locked out of the assistant.
+async function memberRoleFor(centreId: string, caller: Caller): Promise<'student' | 'staff'> {
+  try {
+    const stu = await adminDb.collection('students').doc(caller.uid).get();
+    if (stu.exists) return 'student';
+  } catch { /* fall through */ }
+  try {
+    const mem = await adminDb.collection('memberships').doc(`${caller.uid}__${centreId}`).get();
+    if (mem.exists && String((mem.data() as any)?.role || '') === 'student') return 'student';
+  } catch { /* fall through */ }
+  return 'staff';
+}
+
+interface CreditState {
+  kind: 'seat' | 'monthly';
+  allowance: number;
+  remaining: number;
+  seatRef?: import('firebase-admin/firestore').DocumentReference;
+  seatToken?: string;
+}
+
+// The member's own pool, read-only: how many credits they have left right now.
+async function creditBalance(centreId: string, caller: Caller): Promise<CreditState> {
+  const allowance = await planAllowanceFor(centreId);
+  const role = await memberRoleFor(centreId, caller);
+  const monthKey = new Date().toISOString().slice(0, 7);
+  if (role === 'student') {
+    try {
+      const q = await adminDb
+        .collection('centreSeats')
+        .where('centreId', '==', centreId)
+        .where('studentUid', '==', caller.uid)
+        .limit(1)
+        .get();
+      if (!q.empty) {
+        const seat = q.docs[0].data() as any;
+        const token = seatCreditToken(seat);
+        const fresh = String(seat?.aiCreditsSeedToken || '') !== token;
+        const seedAllowance = fresh ? allowance : Math.max(1, Number(seat.aiCreditsSeedAllowance));
+        const left = fresh ? allowance : Math.max(0, Number(seat.aiCreditsLeft || 0));
+        const used = Math.max(0, seedAllowance - left);
+        return {
+          kind: 'seat',
+          allowance,
+          remaining: Math.max(0, Math.min(allowance - used, allowance)),
+          seatRef: q.docs[0].ref,
+          seatToken: token,
+        };
+      }
+    } catch { /* fall back to the monthly pool below */ }
+  }
+  try {
+    const usage = await adminDb.collection('tutorAiUsage').doc(`${centreId}__${caller.uid}`).get();
+    const u = (usage.exists ? usage.data() : null) as any;
+    const used = u && u.monthKey === monthKey ? Number(u.monthCount || 0) : 0;
+    return { kind: 'monthly', allowance, remaining: Math.max(0, allowance - used) };
+  } catch (err) {
+    return tutorAiFailure('creditBalance', err);
+  }
 }
 
 // Who the AI is talking to: their portal role (student, tutor or centre
@@ -816,7 +912,9 @@ export function registerTutorAiRoutes(app: express.Express) {
       }
 
       const config = await getPlatformConfig();
-      const monthlyCap = Number((config as any)?.tutorAiMonthlyCap) || DEFAULT_MONTHLY_CAP;
+      const msgCost = Math.max(1, Number((config as any)?.tutorAiCostMessage) || DEFAULT_COST_MESSAGE);
+      const imgCost = Math.max(1, Number((config as any)?.tutorAiCostImage) || DEFAULT_COST_IMAGE);
+      const cost = image ? imgCost : msgCost;
       await consumeBurstLimit(caller, config);
 
       const requestedId = validateConversationId(String(body.conversationId || ''), centreId, caller.uid);
@@ -824,30 +922,56 @@ export function registerTutorAiRoutes(app: express.Express) {
       const conversationId = requestedId || `${centreId}__${caller.uid}__${now}`;
       const convRef = adminDb.collection('tutorAiConversations').doc(conversationId);
 
-      // One transaction: enforce the monthly cap across all conversations,
-      // create the conversation when it is new, and store the user's message
-      // (thumbnail only, never the full upload). Firestore requires every
-      // read inside a transaction to run before any write, so both documents
-      // are read first and only then written.
+      // One transaction: enforce the member's personal AI credit pool across
+      // all conversations, create the conversation when it is new, and store
+      // the user's message (thumbnail only, never the full upload). Firestore
+      // requires every read inside a transaction to run before any write, so
+      // the documents are read first and only then written.
       let history: Array<{ role: 'user' | 'ai'; text: string }> = [];
       let remaining = 0;
+      let creditsKind: 'seat' | 'monthly' = 'monthly';
+      let allowance = 0;
+      let seatRef: import('firebase-admin/firestore').DocumentReference | null = null;
+      const credits = await creditBalance(centreId, caller);
+      allowance = credits.allowance;
+      creditsKind = credits.kind;
+      seatRef = credits.seatRef || null;
       await adminDb.runTransaction(async (tx) => {
         const usageRef = adminDb.collection('tutorAiUsage').doc(`${centreId}__${caller.uid}`);
         const usageSnap = await tx.get(usageRef);
         const convSnap = await tx.get(convRef);
         const u = (usageSnap.exists ? usageSnap.data() : null) as any;
         const monthKey = new Date().toISOString().slice(0, 7);
-        const monthCount = u && u.monthKey === monthKey ? (u.monthCount || 0) + 1 : 1;
-        if (monthCount > monthlyCap) {
-          throw httpError(429, 'Tutor AI has reached its message limit for this facility this month. Ask the facility admin for help.');
+        if (creditsKind === 'seat' && seatRef) {
+          // A student spends from their seat's pool, re-read inside the
+          // transaction so two open tabs cannot both spend the same credit.
+          const seatSnap = await tx.get(seatRef);
+          const seat = (seatSnap.exists ? seatSnap.data() : null) as any;
+          const token = seat ? seatCreditToken(seat) : credits.seatToken;
+          const fresh = !seat || String(seat.aiCreditsSeedToken || '') !== token;
+          const seedAllowance = fresh ? allowance : Math.max(1, Number(seat.aiCreditsSeedAllowance));
+          const left = fresh ? allowance : Math.max(0, Number(seat.aiCreditsLeft || 0));
+          const used = Math.max(0, seedAllowance - left);
+          const preRemaining = Math.max(0, Math.min(allowance - used, allowance));
+          if (preRemaining < cost) {
+            throw httpError(429, 'Your AI credits are used up for this period. They come back fresh when your seat renews.');
+          }
+          remaining = preRemaining - cost;
+        } else {
+          const monthCount = u && u.monthKey === monthKey ? (u.monthCount || 0) + cost : cost;
+          if (monthCount > allowance) {
+            throw httpError(429, 'Your AI credits for this month are used up. They refresh at the start of next month.');
+          }
+          remaining = Math.max(0, allowance - monthCount);
         }
-        remaining = Math.max(0, monthlyCap - monthCount);
         const data = (convSnap.exists ? convSnap.data() : null) as any;
         const previous: any[] = Array.isArray(data?.messages) ? data.messages : [];
         history = previous.slice(-CONTEXT_MESSAGES).map((m: any) => ({ role: m.role === 'ai' ? 'ai' : 'user', text: String(m.text || '') }));
         const userMsg = { role: 'user', text: rawText, img: thumb ? thumb.data : null, at: now };
         const messages = pruneOldImages([...previous, userMsg].slice(-MESSAGES_KEPT), now);
-        tx.set(usageRef, { centreId, uid: caller.uid, monthKey, monthCount, updatedAt: now }, { merge: false });
+        if (creditsKind !== 'seat') {
+          tx.set(usageRef, { centreId, uid: caller.uid, monthKey, monthCount: u && u.monthKey === monthKey ? (u.monthCount || 0) + cost : cost, updatedAt: now }, { merge: false });
+        }
         tx.set(convRef, {
           centreId,
           uid: caller.uid,
@@ -892,6 +1016,24 @@ export function registerTutorAiRoutes(app: express.Express) {
         const previous: any[] = Array.isArray(data?.messages) ? data.messages : [];
         const messages = pruneOldImages([...previous, { role: 'ai', text: reply, img: null, at: Date.now() }].slice(-MESSAGES_KEPT));
         tx.set(convRef, { ...(data || { centreId, uid: caller.uid }), messages, updatedAt: Date.now() }, { merge: false });
+        // Batch 88: a student's spend is recorded only once the model answered,
+        // so a question that fails never eats a credit.
+        if (creditsKind === 'seat' && seatRef) {
+          const seatSnap = await tx.get(seatRef);
+          const seat = (seatSnap.exists ? seatSnap.data() : null) as any;
+          const token = seat ? seatCreditToken(seat) : credits.seatToken;
+          const fresh = !seat || String(seat.aiCreditsSeedToken || '') !== token;
+          const seedAllowance = fresh ? allowance : Math.max(1, Number(seat.aiCreditsSeedAllowance));
+          const left = fresh ? allowance : Math.max(0, Number(seat.aiCreditsLeft || 0));
+          const used = Math.max(0, seedAllowance - left);
+          const afterCost = Math.max(0, Math.min(allowance - used, allowance)) - cost;
+          tx.set(seatRef, {
+            aiCreditsLeft: Math.max(0, afterCost),
+            aiCreditsSeedAllowance: seedAllowance,
+            aiCreditsSeedToken: token,
+            aiCreditsUpdatedAt: Date.now(),
+          }, { merge: true });
+        }
       }).catch((err) => tutorAiFailure('storeReply', err));
 
       const after = await convRef.get();
@@ -900,7 +1042,10 @@ export function registerTutorAiRoutes(app: express.Express) {
         conversationId,
         messages: (after.data() as any)?.messages || [],
         remaining,
-        cap: monthlyCap,
+        cap: allowance,
+        allowance,
+        kind: creditsKind,
+        cost,
       });
     } catch (error: any) {
       res.status(error.status || 500).json({ error: error.message || 'Tutor AI could not answer just now. Please try again.' });
@@ -936,7 +1081,8 @@ export function registerTutorAiRoutes(app: express.Express) {
       const caller = getCallerOr401(req);
       const centreId = await resolveCentreId(caller, String((req.query.centreId as string) || '').slice(0, 128));
       const config = await getPlatformConfig();
-      const monthlyCap = Number((config as any)?.tutorAiMonthlyCap) || DEFAULT_MONTHLY_CAP;
+      const msgCost = Math.max(1, Number((config as any)?.tutorAiCostMessage) || DEFAULT_COST_MESSAGE);
+      const imgCost = Math.max(1, Number((config as any)?.tutorAiCostImage) || DEFAULT_COST_IMAGE);
       let conversationId = validateConversationId(String((req.query.conversationId as string) || ''), centreId, caller.uid);
       if (!conversationId) {
         const latest = await adminDb
@@ -955,15 +1101,16 @@ export function registerTutorAiRoutes(app: express.Express) {
         const data = (snap.exists ? snap.data() : null) as any;
         messages = Array.isArray(data?.messages) ? data.messages : [];
       }
-      const usage = await adminDb.collection('tutorAiUsage').doc(`${centreId}__${caller.uid}`).get();
-      const u = (usage.exists ? usage.data() : null) as any;
-      const monthKey = new Date().toISOString().slice(0, 7);
-      const used = u && u.monthKey === monthKey ? u.monthCount || 0 : 0;
+      const credits = await creditBalance(centreId, caller);
       res.json({
         conversationId: conversationId || null,
         messages,
-        remaining: Math.max(0, monthlyCap - used),
-        cap: monthlyCap,
+        remaining: credits.remaining,
+        cap: credits.allowance,
+        allowance: credits.allowance,
+        kind: credits.kind,
+        messageCost: msgCost,
+        imageCost: imgCost,
       });
     } catch (error: any) {
       res.status(error.status || 500).json({ error: error.message || 'Could not load the conversation.' });

@@ -53,6 +53,48 @@
         <div class="wm"><span class="word">Tutorial</span><img src="/tos-brand-icon.png" alt="Tutorial OS" /><span class="word">OS</span></div>
         <div class="dots" id="boot-dots"><i></i><i></i><i></i></div>
         <script>
+          // Batch 88: paint the facility's remembered colour before anything
+          // renders, so a returning visitor on a facility portal never sees
+          // Tutorial OS orange flash first. The colour is keyed to the door
+          // (the ?centre= address or the facility's own path), so one device
+          // that uses two facilities paints the right one for each.
+        </script>
+        <script>
+          (function () {
+            try {
+              var h88 = (window.location.hash || '').toLowerCase();
+              var tosRoute88 = h88.indexOf('#tos') === 0 || h88 === '#landing';
+              var appLike88 = !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || !!(window.navigator && window.navigator.standalone === true);
+              var seg88 = (window.location.pathname || '/').match(/^\/([A-Za-z0-9][A-Za-z0-9_-]{2,159})\/?$/);
+              var reserved88 = ['app', 'start', 'api', 'tos', 'login', 'admin', 'support', 'preview', 'terms', 'privacy'];
+              var pFacility88 = /^\/c\/[A-Za-z0-9_-]{3,160}\/?$/.test(window.location.pathname || '/') || (!!seg88 && reserved88.indexOf(String(seg88[1]).toLowerCase()) === -1);
+              var qm88 = (window.location.search || '').match(/[?&]centre=([^&]+)/);
+              var slug88 = qm88 ? decodeURIComponent(qm88[1]) : '';
+              if (!slug88 && pFacility88) {
+                var pm88 = (window.location.pathname || '').match(/^\/c\/([A-Za-z0-9_-]+)\/?$/) || (window.location.pathname || '').match(/^\/([A-Za-z0-9][A-Za-z0-9_-]{2,159})\/?$/);
+                if (pm88) slug88 = pm88[1];
+              }
+              if (!slug88 || tosRoute88) return;
+              var hint88 = null;
+              try { hint88 = localStorage.getItem('tos:last-surface'); } catch (e2) { hint88 = null; }
+              var wantFacility88 = pFacility88 || !!qm88 || (appLike88 && hint88 === 'facility');
+              if (!wantFacility88) return;
+              var acc88 = null;
+              try { acc88 = localStorage.getItem('tos:accent:' + String(slug88).toLowerCase()); } catch (e3) { acc88 = null; }
+              if (!acc88 || !/^#[0-9a-fA-F]{6}$/.test(acc88)) return;
+              var rs88 = document.documentElement.style;
+              rs88.setProperty('--brand', acc88);
+              var n88 = parseInt(acc88.slice(1), 16);
+              var lum88 = (0.299 * ((n88 >> 16) & 255) + 0.587 * ((n88 >> 8) & 255) + 0.114 * (n88 & 255)) / 255;
+              rs88.setProperty('--on-brand', lum88 > 0.62 ? '#0f172a' : '#ffffff');
+              var mix88 = { 50: [9, 'white'], 100: [18, 'white'], 200: [30, 'white'], 300: [48, 'white'], 400: [74, 'white'], 700: [74, 'black'], 800: [60, 'black'], 900: [46, 'black'], 950: [30, 'black'] };
+              for (var k88 in mix88) rs88.setProperty('--color-orange-' + k88, 'color-mix(in oklab, ' + acc88 + ' ' + mix88[k88][0] + '%, ' + mix88[k88][1] + ')');
+              rs88.setProperty('--color-orange-500', acc88);
+              rs88.setProperty('--color-orange-600', acc88);
+            } catch (e) { /* painting the brand is progressive */ }
+          })();
+        </script>
+        <script>
           (function () {
             try {
               // The boot splash follows the door the visitor knocked on: facility
