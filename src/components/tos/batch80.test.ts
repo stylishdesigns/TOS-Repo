@@ -71,6 +71,8 @@ check('typing clears the error without shaking', gate.includes('setError(null);'
 check('the code field is uncontrolled', !gate.includes("value={digits.join('')}") && gate.includes('codeRef.current.value'));
 check('phone-keyboard helpers are off on the code field', gate.includes('autoCorrect="off"') && gate.includes('inputMode="numeric"'));
 check('the gate focuses the single code input on mount', gate.includes('codeRef.current?.focus()'));
+check('the six display boxes render even before typing', !gate.includes("padEnd(6, '')") && gate.includes('Array.from({ length: 6 }'));
+check('an empty slot is visible on the dark card', gate.includes('border-slate-600 bg-slate-800'));
 
 // 5. phone field: 11 digits
 check('the phone field caps at 11 characters', staff.includes('maxLength={11}'));

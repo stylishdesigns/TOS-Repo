@@ -80,7 +80,7 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
     const raw = codeRef.current?.value ?? '';
     const clean = raw.replace(/\D/g, '').slice(0, 6);
     if (clean !== raw && codeRef.current) codeRef.current.value = clean;
-    setDigits(clean.padEnd(6, '').split(''));
+    setDigits(Array.from({ length: 6 }, (_, i) => clean[i] ?? ''));
     // Batch 80: typing always clears the error and never shakes the page.
     setError(null);
   };
@@ -89,6 +89,9 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
   // backspace and fast typing all behave like an ordinary text box.
   const code = digits.join('');
   const isComplete = code.length === 6;
+  // The next slot the typist is about to fill, highlighted so the field is
+  // never a dark mystery on a phone.
+  const activeIdx = centre ? -1 : digits.findIndex((d) => !d);
 
   const handleLookup = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -180,11 +183,13 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
                 {digits.map((digit, idx) => (
                   <div
                     key={idx}
-                    className={`w-12 h-14 sm:w-13 sm:h-16 text-center text-2xl font-black rounded-2xl border grid place-items-center
+                    className={`w-12 h-14 sm:w-13 sm:h-16 text-center text-2xl font-black rounded-2xl border grid place-items-center transition-colors
                       ${
                         digit
                           ? 'border-orange-500 bg-orange-500/10 text-white shadow-lg shadow-orange-500/10'
-                          : 'border-slate-700 bg-slate-800/50 text-slate-300'
+                          : idx === activeIdx
+                            ? 'border-orange-400 bg-orange-500/5 text-slate-300'
+                            : 'border-slate-600 bg-slate-800 text-slate-500'
                       }`}
                   >
                     {digit}
