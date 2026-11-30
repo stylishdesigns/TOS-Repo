@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 // The two public tests always run; the TOS-console copy test skips itself
 // unless the E2E_TOS_ADMIN_* environment variables are configured.
 
-test('the facility-type dropdown lists tutorial centre, A-level centre, then schools first', async ({ page }) => {
+test('the facility-type dropdown lists tutorial centre, A-level centre, then school', async ({ page }) => {
   test.setTimeout(120_000);
   // A direct visit to /start bounces a fresh visitor back to the landing page
   // (the signup flow only opens once the owner's details are on file), so the
@@ -20,7 +20,9 @@ test('the facility-type dropdown lists tutorial centre, A-level centre, then sch
   await inputs.nth(1).fill('Landing Check');
   await inputs.nth(2).fill('e2e.landing.check@example.com');
   await inputs.nth(3).fill('08012345678');
-  await form.getByRole('button', { name: 'Choose a state' }).click();
+  // The landing form's State field is a custom dropdown: a button labelled
+  // "State" that opens the option list.
+  await form.getByRole('button', { name: 'State', exact: true }).click();
   await page.getByRole('option', { name: 'Lagos' }).click({ timeout: 10_000 });
   await form.getByRole('button', { name: 'Start free. No card needed.' }).click();
   // The facility step's type list is fetched, not hardcoded: wait for the
