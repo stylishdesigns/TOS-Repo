@@ -1,5 +1,5 @@
 import React, { useRef,  useState, useEffect, Component, ErrorInfo, ReactNode, lazy, Suspense } from 'react';
-import { AppProvider, useApp, BG_THEME_STORAGE_KEY } from './context/AppContext';
+import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { AppOnlyGate } from './components/portal/AppOnlyGate';
 import { LaunchSplash } from './components/student-portal/LaunchSplash';
@@ -66,17 +66,9 @@ const MainLayout: React.FC = () => {
   useEffect(() => {
     if (isAdmin && !isAuthLoading) fireFirstLook(currentUser?.uid);
   }, [isAdmin, isAuthLoading, currentUser?.uid]);
-  // Batch 58: the admin portal opens on dark mode by default. An explicit
-  // choice saved on this device always wins; a tutor or student keeps the
-  // light default and switches manually.
-  const adminThemeDefaulted = React.useRef(false);
-  useEffect(() => {
-    if (!isAdmin || adminThemeDefaulted.current) return;
-    adminThemeDefaulted.current = true;
-    try {
-      if (!localStorage.getItem(BG_THEME_STORAGE_KEY)) setBgTheme('dark');
-    } catch { /* storage unavailable: keep the current theme */ }
-  }, [isAdmin, setBgTheme]);
+  // Batch 58 seeded the admin's dark default here; batch 76 moved theme
+  // seeding into AppContext per account (admins open dark, students and
+  // tutors light), so App.tsx no longer touches it.
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState(true);
   // '#landing' forces the public Tutorial OS landing page for this visit,
@@ -146,7 +138,7 @@ const MainLayout: React.FC = () => {
   // always enter THIS facility, and signs out an account that does not
   // belong to it. undefined while the lookup runs, null when the visit
   // carries no ?centre= (a plain browser visit keeps today's behaviour).
-  const [appFacility, setAppFacility] = useState<{ centreId: string; centreName: string; accent: string; logoUrl: string; accessCodeRequired?: boolean } | null | undefined>(undefined);
+  const [appFacility, setAppFacility] = useState<{ centreId: string; centreName: string; accent: string; logoUrl: string; welcomeImageUrl?: string; accessCodeRequired?: boolean } | null | undefined>(undefined);
   // Batch 67: the facility's own splash holds briefly after the lookup lands,
   // before the gate or dashboard takes over.
   const [appSplashHold, setAppSplashHold] = useState(false);
@@ -169,7 +161,7 @@ const MainLayout: React.FC = () => {
         }
         setLandingLocked(null);
         if (d && d.centreId) {
-          const facility = { centreId: String(d.centreId), centreName: String(d.centreName || ''), accent: String(d.accent || ''), logoUrl: String(d.logoUrl || ''), accessCodeRequired: d.accessCodeRequired !== false };
+          const facility = { centreId: String(d.centreId), centreName: String(d.centreName || ''), accent: String(d.accent || ''), logoUrl: String(d.logoUrl || ''), welcomeImageUrl: String(d.welcomeImageUrl || ''), accessCodeRequired: d.accessCodeRequired !== false };
           // The facility app must never carry a TOS door in its address: if a
           // stale hash (#tos-admin or #landing) survived on the device, put the
           // app's own door (#access) back before anything renders.
@@ -182,7 +174,7 @@ const MainLayout: React.FC = () => {
           // paints: the TOS landing never flashes through the gap in between.
           setShowWelcome(false);
           setCentreGateRequested(true);
-          setAppWelcomeCentre({ centreId: facility.centreId, centreName: facility.centreName, accent: facility.accent, logoUrl: facility.logoUrl, welcomeImageUrl: '' });
+          setAppWelcomeCentre({ centreId: facility.centreId, centreName: facility.centreName, accent: facility.accent, logoUrl: facility.logoUrl, welcomeImageUrl: facility.welcomeImageUrl });
           // Batch 44: a facility that switched its access code off skips the
           // code gate and the welcome screen entirely: splash, then straight
           // to signing in. The centre is already known, so no code is needed.
@@ -206,7 +198,7 @@ const MainLayout: React.FC = () => {
     if (!appFacility) return;
     setShowWelcome(false);
     setCentreGateRequested(true);
-    setAppWelcomeCentre({ centreId: appFacility.centreId, centreName: appFacility.centreName, accent: appFacility.accent, logoUrl: appFacility.logoUrl, welcomeImageUrl: '' });
+    setAppWelcomeCentre({ centreId: appFacility.centreId, centreName: appFacility.centreName, accent: appFacility.accent, logoUrl: appFacility.logoUrl, welcomeImageUrl: appFacility.welcomeImageUrl || '' });
     // The phone's top strip (browser chrome and the installed app's bar)
     // follows the facility's colour, never platform orange.
     setThemeColor(appFacility.accent);
@@ -758,10 +750,10 @@ const MainLayout: React.FC = () => {
     return (
       <CentreCodeGate
         lockedCentre={{ centreId: appFacility.centreId, centreName: appFacility.centreName, accent: appFacility.accent, logoUrl: appFacility.logoUrl }}
-        onProceed={(code, centreName, centreId, accent, logoUrl) => {
+        onProceed={(code, centreName, centreId, accent, logoUrl, welcomeUrl) => {
           setShowWelcome(false);
           setPendingCentre({ code, centreName, centreId, accent, logoUrl: logoUrl || '' });
-          setAppWelcomeCentre({ centreId: centreId || appFacility.centreId, centreName, accent: accent || '', logoUrl: logoUrl || appFacility.logoUrl, welcomeImageUrl: '' });
+          setAppWelcomeCentre({ centreId: centreId || appFacility.centreId, centreName, accent: accent || '', logoUrl: logoUrl || appFacility.logoUrl, welcomeImageUrl: welcomeUrl || appFacility.welcomeImageUrl || '' });
           setAppWelcomeMode('welcome');
         }}
         onBack={() => {
@@ -836,7 +828,7 @@ const MainLayout: React.FC = () => {
   if ((!currentUser || facilityAppStaffSession) && !tosDoorActive && !pendingCentre && centreGateRequested && appFacility === null) {
     return (
       <CentreCodeGate
-        onProceed={(code, centreName, centreId, accent, logoUrl) => {
+        onProceed={(code, centreName, centreId, accent, logoUrl, welcomeUrl) => {
           // A code picked from a door that skipped the landing (the installed
           // app boots on #access) must still land on the login page, not the
           // landing: clear the welcome flag the gate ran past.
@@ -845,7 +837,7 @@ const MainLayout: React.FC = () => {
           // In the facility app the gate's Continue opens the app's own
           // welcome screen; login happens from there, never straight away.
           if (isAppContext) {
-            setAppWelcomeCentre({ centreId: centreId || '', centreName, accent: accent || '', logoUrl: logoUrl || '', welcomeImageUrl: '' });
+            setAppWelcomeCentre({ centreId: centreId || '', centreName, accent: accent || '', logoUrl: logoUrl || '', welcomeImageUrl: welcomeUrl || '' });
             setAppWelcomeMode('welcome');
           }
         }}

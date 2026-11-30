@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Shield, Eye, EyeOff, LogOut, GraduationCap } from 'lucide-react';
 import { useFirebase } from '../../context/FirebaseContext';
+import { friendlyAuthError } from './AuthPortal';
 import { brandVars } from '../../lib/brand';
 
 export interface PasswordCentreBranding { name?: string; accent?: string; logo?: string }
@@ -69,7 +70,7 @@ export const PasswordChangeOverlay: React.FC<PasswordChangeOverlayProps> = ({
       await updatePassword(newPassword);
       await onSuccess();
     } catch (err: any) {
-      setPasswordError(err.message || "Failed to update account. Ensure you are signed in.");
+      setPasswordError(friendlyAuthError(err, "Could not update the password. Ensure you are signed in and try again."));
     } finally {
       setIsChangingPassword(false);
     }

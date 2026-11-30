@@ -353,7 +353,12 @@ const STORAGE_KEY = 'EXCELLENCE_TUTORIAL_DATA_V1';
 
 /** Batch 58: the admin portal's dark-by-default rule keys off this exact
  *  key: no saved preference means the role default applies. */
-export const BG_THEME_STORAGE_KEY = `${STORAGE_KEY}_bgTheme`;
+// Batch 76: the display theme follows the person, not the device. Each
+// signed-in account keeps its own choice under its own key, and an account
+// without a choice starts light unless it is a platform admin (admins open
+// dark). The old single device-wide key let an admin's dark choice leak to
+// every student and tutor who signed in on the same device.
+export const bgThemeStorageKey = (uid?: string) => `${STORAGE_KEY}_bgTheme_${uid || 'anon'}`;
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Tenant-scoped cache keys: each centre's cached records live under their
@@ -1757,19 +1762,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
 
   // Background Theme for the application canvas alone
-  const [bgTheme, setBgThemeState] = useState<'light' | 'dark'>(() => {
-    try {
-      const saved = localStorage.getItem(BG_THEME_STORAGE_KEY);
-      return saved === 'dark' ? 'dark' : 'light';
-    } catch {
-      return 'light';
-    }
-  });
+  const [bgTheme, setBgThemeState] = useState<'light' | 'dark'>('light');
 
   const setBgTheme = (theme: 'light' | 'dark') => {
     setBgThemeState(theme);
     try {
-      localStorage.setItem(BG_THEME_STORAGE_KEY, theme);
+      localStorage.setItem(bgThemeStorageKey(firebaseAuth.currentUser?.uid), theme);
     } catch (e) {
       console.error(e);
     }
@@ -1778,6 +1776,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toggleBgTheme = () => {
     setBgTheme(bgTheme === 'light' ? 'dark' : 'light');
   };
+
+  // Batch 76: when an account signs in it gets its own saved choice, or the
+  // role default (admins open dark, students and tutors light) when it has
+  // none. The guard reads the same key the setter writes, so an in-session
+  // switch survives the role landing a moment later.
+  const themedForRef = React.useRef<string>('');
+  useEffect(() => {
+    const uid = user?.uid || '';
+    if (!uid) return;
+    const stamp = `${uid}:${isAdmin ? 'admin' : 'member'}`;
+    if (themedForRef.current === stamp) return;
+    themedForRef.current = stamp;
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(bgThemeStorageKey(uid)); } catch { /* storage unavailable */ }
+    setBgThemeState(saved === 'dark' ? 'dark' : saved === 'light' ? 'light' : isAdmin ? 'dark' : 'light');
+  }, [user?.uid, isAdmin]);
 
   // The dashboard brand follows the active centre, never a shared default.
   const centreName = activeCentre?.name || '';

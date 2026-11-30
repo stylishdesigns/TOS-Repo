@@ -64,6 +64,21 @@ interface AuthPortalProps {
   accent?: string;
 }
 
+// Batch 76: password setup and reset errors speak the app's voice. Firebase's
+// own wording (and its "Firebase:" prefix) never reaches the screen; each
+// known code maps to a plain sentence, anything unknown falls back to the
+// flow's own friendly line.
+export const friendlyAuthError = (err: any, fallback: string): string => {
+  const code = String(err?.code || '');
+  if (code.includes('weak-password')) return 'The new password is too weak; use at least 6 characters.';
+  if (code.includes('requires-recent-login')) return 'For security, sign in again and then set your new password.';
+  if (code.includes('too-many-requests')) return 'Too many attempts. Try again in a few minutes.';
+  if (code.includes('invalid-email')) return 'That email address does not look right. Check it and try again.';
+  if (code.includes('user-not-found')) return 'No account matches that email address.';
+  if (code.includes('network')) return 'Network problem. Check your connection and try again.';
+  return fallback;
+};
+
 export const AuthPortal: React.FC<AuthPortalProps> = ({ 
   portalType, 
   title, 
@@ -473,7 +488,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
       setPasswordChangePending(false);
       onSuccess();
     } catch (err: any) {
-      setError(err.message || 'Failed to update password.');
+      setError(friendlyAuthError(err, 'Could not set the new password. Try again in a moment.'));
     } finally {
       setIsLoading(false);
     }
@@ -508,7 +523,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
         description: 'Please check your inbox for instructions.'
       });
     } catch (err: any) {
-      setError(err.message || 'Could not send reset email.');
+      setError(friendlyAuthError(err, 'Could not send the reset email. Try again in a moment.'));
     } finally {
       setIsLoading(false);
     }

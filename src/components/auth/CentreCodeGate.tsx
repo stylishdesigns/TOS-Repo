@@ -10,7 +10,7 @@ import { isAppOnlyOn, isStandaloneDisplay, isDesktopBrowser } from '../portal/Ap
  * centre's login page follows. The code never reveals any centre data.
  */
 interface CentreCodeGateProps {
-  onProceed: (code: string, centreName: string, centreId?: string, accent?: string, logoUrl?: string) => void;
+  onProceed: (code: string, centreName: string, centreId?: string, accent?: string, logoUrl?: string, welcomeImageUrl?: string) => void;
   onBack: () => void;
   // Bound mode: the installed facility app belongs to ONE facility, so its
   // gate is locked to that facility. The facility's name and logo show up
@@ -23,7 +23,7 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [centre, setCentre] = useState<{ centreId?: string; centreName: string; suspended?: boolean; accentColor?: string } | null>(null);
+  const [centre, setCentre] = useState<{ centreId?: string; centreName: string; suspended?: boolean; accentColor?: string; welcomeImageUrl?: string } | null>(null);
   const [pendingCode, setPendingCode] = useState('');
   const [continuing, setContinuing] = useState(false);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -63,7 +63,7 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
       }
     } catch { /* check unavailable: sign in as usual */ }
     setContinuing(false);
-    onProceed(pendingCode, centre.centreName, centre.centreId, centre.accentColor, centre.logoUrl);
+    onProceed(pendingCode, centre.centreName, centre.centreId, centre.accentColor, centre.logoUrl, centre.welcomeImageUrl);
   };
 
   useEffect(() => {

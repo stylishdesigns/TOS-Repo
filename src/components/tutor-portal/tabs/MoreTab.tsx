@@ -149,6 +149,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
   const applyTheme = (id: 'light' | 'dark') => {
     setSelectedTheme(id);
     setBgTheme(id);
+    // Batch 76: the sheet closes itself on the pick; no Cancel tap needed.
+    setThemeOpen(false);
     addToast({ type: 'success', title: 'Theme Updated', description: `Display theme set to ${id === 'dark' ? 'Dark' : 'Light'}.` });
   };
 

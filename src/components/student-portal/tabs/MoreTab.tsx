@@ -2274,6 +2274,9 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                           window.matchMedia &&
                           window.matchMedia('(prefers-color-scheme: dark)').matches;
                         setBgTheme(id === 'system' ? (deviceDark ? 'dark' : 'light') : id);
+                        // Batch 76: picking a look closes the sheet at once;
+                        // no Cancel tap needed.
+                        setActiveModal(null);
                         addToast({
                           type: 'success',
                           title: 'Theme Updated',

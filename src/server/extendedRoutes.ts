@@ -307,6 +307,9 @@ export function registerExtendedRoutes(app: express.Express): void {
         centreName: String(data.name || '').slice(0, 60),
         accent: /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : '',
         logoUrl: String(data.logoUrl || ''),
+        // Batch 76: the facility's welcome image rides along, so the app's
+        // welcome screen shows the uploaded image instead of the default.
+        welcomeImageUrl: typeof data.welcomeImageUrl === 'string' ? data.welcomeImageUrl : '',
         // Batch 44: a facility that switched its access code off tells the
         // app here, so the gate never shows and sign-in follows the splash.
         accessCodeRequired: data.accessCodeRequired !== false,
