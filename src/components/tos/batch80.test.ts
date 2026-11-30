@@ -15,8 +15,9 @@
  *    falls on a shorter month's last day instead of spilling over.
  * 7. The facility-admin landing editor shows white cards like the rest of
  *    the portal, without touching the phone preview.
- * 8. Attendance timing settings use the app's branded AM/PM pickers instead
- *    of the browser's time field.
+ * 8. REVERTED at the user's request (30 Nov): attendance timing settings use
+ *    the browser's time field again; the branded AM/PM pickers felt too
+ *    complicated and are gone.
  */
 import { readFileSync } from 'fs';
 
@@ -90,10 +91,9 @@ check('the phone preview keeps the landing design', editor.includes('<PhonePrevi
 check('the facility website shell renders light', website.includes('bg-white text-slate-600 border-slate-200'));
 check('the website shell passes light to the editor', website.includes('showViewButton={false} light'));
 
-// 8. branded time pickers in attendance settings
-check('attendance timing uses the branded AM/PM picker', attendance.includes('<BrandedTimeField'));
-check("the browser's time field is gone from attendance settings", !attendance.includes('type="time"'));
-check('the picker lists 60 minutes', attendance.includes('length: 60'));
+// 8. REVERTED (30 Nov): the browser's time field is back; the branded pickers are gone
+check('attendance timing uses the browser time field again', attendance.includes('type="time"'));
+check('the branded AM/PM picker is gone from attendance settings', !attendance.includes('<BrandedTimeField'));
 
 for (const r of results) console.log(r);
 if (process.exitCode) process.exit(1);
