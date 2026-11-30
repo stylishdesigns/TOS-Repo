@@ -358,7 +358,7 @@ export const StudentsList: React.FC = () => {
         >
           Students Directory
         </button>
-        {seatAreaAllowed && (<button
+        {seatAreaAllowed && (<><button
           type="button"
           role="tab"
           aria-selected={activeViewTab === 'seats'}
@@ -384,7 +384,7 @@ export const StudentsList: React.FC = () => {
           }`}
         >
           Seat Payment History
-        </button>)}
+        </button></>)}
       </div>
 
       {seatAreaAllowed && activeViewTab === 'seats' ? (
