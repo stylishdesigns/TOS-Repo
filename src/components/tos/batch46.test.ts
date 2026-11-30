@@ -47,7 +47,10 @@ check('no stale state-only back on the app-context gate', !gateBlock.includes('s
 check('bound-facility belt still holds the loading screen', app.includes('isAppContext && appFacility && (!currentUser || facilityAppStaffSession) && (!appWelcomeCentre || appSplashHold)'));
 
 // 3. The /app page's back link is unchanged and hidden in the installed app.
-check('install page back link targets /#landing', install.includes('href="/#landing"'));
+// Batch 78: the install page's back link follows facility context like the
+// gate now does - the facility's own landing page when the page is in
+// facility context, /#landing only as the plain fallback.
+check('install page back targets the facility landing in facility context', install.includes("showCentre ? `/${showCentre.slug}` : '/#landing'"));
 check('gate back control marked data-gate-back', read('src/components/auth/CentreCodeGate.tsx').includes('data-gate-back'));
 check('standalone CSS hides the gate back control', css.includes('@media (display-mode: standalone){ [data-gate-back]{display:none!important} }'));
 
