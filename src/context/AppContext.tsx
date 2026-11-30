@@ -1,3 +1,4 @@
+import { allowedSectionsFor, isSectionInList } from '../lib/roleAccess';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { initialsAvatar } from '../lib/avatar';
 import { api } from '../components/tos/tosShared';
@@ -289,6 +290,7 @@ interface AppContextType {
   setViewMode: (mode: 'portal' | 'website' | 'student' | 'tutor') => void;
   adminSection: AdminSection;
   setAdminSection: (section: AdminSection) => void;
+  adminAllowedSections: string[];
   globalSearch: string;
   setGlobalSearch: (query: string) => void;
 
@@ -974,6 +976,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => { dead = true; };
   }, [activeCentreId]);
   const [adminSection, setAdminSectionState] = useState<AdminSection>(initialNav.adminSection);
+  const [adminAllowedSections, setAdminAllowedSections] = useState<string[]>([]);
 
   const setViewMode = (mode: 'portal' | 'website' | 'student' | 'tutor') => {
     setViewModeState(mode);
@@ -1000,6 +1003,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (section === 'tutor-portal') {
       setViewMode('tutor');
+      return;
+    }
+    // Batch 83: a role may only open the sections the server listed for it.
+    // The list comes from the staff record on the server; the role map fills
+    // it at sign-in, so no legitimate admin is ever locked out.
+    if (viewMode === 'portal' && !isSectionInList(adminAllowedSections, section)) {
+      addToast({
+        type: 'error',
+        title: 'No access',
+        description: `Your role doesn't include that section.`,
+      });
       return;
     }
     setAdminSectionState(section);
@@ -1175,6 +1189,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
             setActiveUser(adminProfile);
             
+            // Batch 83: the server decides what this role may open, reading
+            // the staff record itself. The role map is the offline fallback,
+            // so the portal still opens if the server is unreachable; the
+            // Firestore rules and the API routes carry the hard enforcement.
+            setAdminAllowedSections(allowedSectionsFor(adminProfile.role));
+            try {
+              const idToken = await u.getIdToken();
+              const res = await fetch('/api/admin/permissions', {
+                headers: { Authorization: `Bearer ${idToken}` },
+              });
+              if (res.ok) {
+                const perms = await res.json();
+                if (Array.isArray(perms.allowedSections) && perms.allowedSections.length > 0) {
+                  setAdminAllowedSections(perms.allowedSections);
+                }
+              }
+            } catch {
+              /* server unreachable: the role map stands */
+            }
+
             // Determine initial view mode based on role and status
             let targetViewMode: 'portal' | 'tutor' | 'student' = 'portal';
             
@@ -3747,6 +3781,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         viewMode,
         setViewMode,
         adminSection,
+        adminAllowedSections,
         setAdminSection,
         globalSearch,
         setGlobalSearch,

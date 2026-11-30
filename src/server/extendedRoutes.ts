@@ -37,6 +37,7 @@ import { registerChatRoutes } from './chatRoutes';
 import { registerQuestionBankRoutes } from './questionBankRoutes';
 import { registerProposalRoutes } from './proposalPage';
 import { registerProposalApiRoutes } from './proposalRoutes';
+import { adminRoleOf, requireAdminRole } from './adminRoles';
 
 /**
  * Prompt C routes: public lead capture and verification, the TOS platform
@@ -210,6 +211,28 @@ export function registerExtendedRoutes(app: express.Express): void {
   // ==========================================================================
   // PUBLIC: lead capture (Prompt C Part B)
   // ==========================================================================
+  // Batch 83: the portal asks the server what this admin's role may open.
+  // The answer comes from the staff record itself, so a client cannot widen
+  // its own access. src/lib/roleAccess.ts is the shared source of truth; the
+  // client keeps a copy of the same map as its offline fallback.
+  app.get('/api/admin/permissions', async (req, res) => {
+    const caller = (req as any).caller;
+    if (!caller) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    try {
+      const info = await adminRoleOf(caller.uid, caller.email, !!caller.tos);
+      if (!info.role) {
+        res.status(403).json({ error: 'No staff record found. Ask the facility owner.' });
+        return;
+      }
+      res.json(info);
+    } catch {
+      res.status(500).json({ error: 'Could not read your role.' });
+    }
+  });
+
   app.post('/api/public/leads', async (req, res) => {
     try {
       const ip = clientIp(req);
@@ -2070,7 +2093,7 @@ export function registerExtendedRoutes(app: express.Express): void {
   // The Netlify scheduled function (staff-pay-reminders.mts) does the same
   // sweep every morning in production; this route lets an owner test or run
   // it on demand. Sends are deduplicated per staff member, day and channel.
-  app.post('/api/centre/staff-pay-reminders/run', async (req, res) => {
+  app.post('/api/centre/staff-pay-reminders/run', requireAdminRole(['Super Admin', 'Finance Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '');
@@ -2110,7 +2133,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.post('/api/centre/staff-payments', async (req, res) => {
+  app.post('/api/centre/staff-payments', requireAdminRole(['Super Admin', 'Finance Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '');
@@ -2168,7 +2191,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.get('/api/centre/staff-payments', async (req, res) => {
+  app.get('/api/centre/staff-payments', requireAdminRole(['Super Admin', 'Finance Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.query?.centreId || '');
@@ -2213,7 +2236,7 @@ export function registerExtendedRoutes(app: express.Express): void {
   // CENTRE: staff details edit. Everything about a staff member is editable
   // here except their email, which stays fixed. Bank account details ride
   // along so the facility always has where to pay them.
-  app.patch('/api/centre/staff/details', async (req, res) => {
+  app.patch('/api/centre/staff/details', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '');
@@ -2283,7 +2306,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.patch('/api/centre/staff/pay', async (req, res) => {
+  app.patch('/api/centre/staff/pay', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '');
@@ -2322,7 +2345,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.post('/api/centre/staff/invite', async (req, res) => {
+  app.post('/api/centre/staff/invite', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '');

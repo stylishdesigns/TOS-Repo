@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 import { parseEssayBlock } from "./src/utils/essay";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminAuth, adminDb, adminCredentialSource, projectId, databaseId } from "./src/server/firebaseAdmin";
+import { requireAdminRole } from "./src/server/adminRoles";
 import {
   enterCentreService,
   validateActiveCentreService,
@@ -840,7 +841,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/centre/payments/confirm", async (req, res) => {
+  app.post("/api/centre/payments/confirm", requireAdminRole(["Super Admin", "Finance Admin", "Admin Secretary"]), async (req, res) => {
     try {
       const caller = await getCaller(req);
       const { paymentId, action, reason, effectiveFrom, expiresAt } = req.body || {};

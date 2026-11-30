@@ -1,4 +1,5 @@
 import React, { useRef,  useState, useEffect, Component, ErrorInfo, ReactNode, lazy, Suspense } from 'react';
+import { isSectionInList } from './lib/roleAccess';
 import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { AppOnlyGate } from './components/portal/AppOnlyGate';
@@ -40,6 +41,7 @@ const MainLayout: React.FC = () => {
     viewMode, 
     setViewMode, 
     adminSection, 
+  adminAllowedSections,
     selectedStudent, 
     bgTheme, 
     setBgTheme, 
@@ -65,6 +67,9 @@ const MainLayout: React.FC = () => {
     loginHandoffPending,
     setLoginHandoffPending
   } = useApp();
+  // Batch 83: the sections this role may open come from the server; anything
+  // else renders the overview instead.
+  const sectionAllowed = isSectionInList(adminAllowedSections, adminSection);
 
   // Batch 58: the welcome trio fires once, on the admin's first look.
   useEffect(() => {
@@ -1237,27 +1242,27 @@ const MainLayout: React.FC = () => {
         >
           <div className="pb-12">
             <Suspense fallback={<PageFallback />}>
-            {(adminSection === 'dashboard' || adminSection === 'overview') && <DashboardOverview />}
-            {adminSection === 'students' && <StudentsList />}
-            {adminSection === 'subjects' && <SubjectsManager />}
-            {adminSection === 'admissions' && <AdmissionsManager />}
-            {adminSection === 'tutors' && <TutorsManager />}
-            {adminSection === 'programmes' && <ProgrammesManager />}
-            {adminSection === 'cbt' && <CBTManager />}
-            {adminSection === 'resources' && <ResourcesManager />}
-            {adminSection === 'timetable' && <TimetableManager />}
-            {adminSection === 'attendance' && <AttendanceTracker />}
-            {adminSection === 'results' && <PerformanceManager />}
-            {adminSection === 'announcements' && <AnnouncementsManager />}
-            {adminSection === 'chat' && <AdminChatEntry />}
-            {adminSection === 'website' && <WebsiteLanding />}
-            {adminSection === 'student-portal' && <StudentPortal />}
-            {adminSection === 'tutor-portal' && <TutorPortal />}
-            {(adminSection === 'finance' || adminSection === 'payments') && <FinanceManager />}
-            {adminSection === 'staff-pay' && <StaffPayManager />}
+            {!sectionAllowed && <DashboardOverview />}{sectionAllowed && (adminSection === 'dashboard' || adminSection === 'overview') && <DashboardOverview />}
+            {sectionAllowed && adminSection === 'students' && <StudentsList />}
+            {sectionAllowed && adminSection === 'subjects' && <SubjectsManager />}
+            {sectionAllowed && adminSection === 'admissions' && <AdmissionsManager />}
+            {sectionAllowed && adminSection === 'tutors' && <TutorsManager />}
+            {sectionAllowed && adminSection === 'programmes' && <ProgrammesManager />}
+            {sectionAllowed && adminSection === 'cbt' && <CBTManager />}
+            {sectionAllowed && adminSection === 'resources' && <ResourcesManager />}
+            {sectionAllowed && adminSection === 'timetable' && <TimetableManager />}
+            {sectionAllowed && adminSection === 'attendance' && <AttendanceTracker />}
+            {sectionAllowed && adminSection === 'results' && <PerformanceManager />}
+            {sectionAllowed && adminSection === 'announcements' && <AnnouncementsManager />}
+            {sectionAllowed && adminSection === 'chat' && <AdminChatEntry />}
+            {sectionAllowed && adminSection === 'website' && <WebsiteLanding />}
+            {sectionAllowed && adminSection === 'student-portal' && <StudentPortal />}
+            {sectionAllowed && adminSection === 'tutor-portal' && <TutorPortal />}
+            {sectionAllowed && (adminSection === 'finance' || adminSection === 'payments') && <FinanceManager />}
+            {sectionAllowed && adminSection === 'staff-pay' && <StaffPayManager />}
             {(adminSection === 'account' || adminSection === 'staff-roles') && <StaffRolesManager />}
-            {adminSection === 'settings' && <SettingsView mode="facility" />}
-            {adminSection === 'profile' && <SettingsView mode="profile" />}
+            {sectionAllowed && adminSection === 'settings' && <SettingsView mode="facility" />}
+            {sectionAllowed && adminSection === 'profile' && <SettingsView mode="profile" />}
             {(adminSection === 'cms' || adminSection === 'cms-editor') && <CmsManager />}
             </Suspense>
           </div>

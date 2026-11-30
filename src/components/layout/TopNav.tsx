@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { isSectionInList } from '../../lib/roleAccess';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { RetryButton } from '../common/RetryButton';
@@ -40,6 +41,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
     admissions,
     payments,
     admins,
+    adminAllowedSections,
     activeCentreId,
     activeUser,
     viewMode,
@@ -171,8 +173,8 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
         section: 'chat',
       }));
 
-    return list;
-  }, [pendingAdmissions, payments, admins, channelGroups, channelSeenAt]);
+    return list.filter((n) => isSectionInList(adminAllowedSections, n.section));
+  }, [pendingAdmissions, payments, admins, channelGroups, channelSeenAt, adminAllowedSections]);
 
   const handleLogout = async () => {
     setShowLogoutConfirm(false);
