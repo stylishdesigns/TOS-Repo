@@ -602,7 +602,12 @@ const MainLayout: React.FC = () => {
 
   // Forced first-password change for provisioned owners (Prompt C Part C).
   if (currentUser && mustChangePassword === true) {
-    return <FirstLoginPasswordChange onDone={() => setMustChangePassword(false)} />;
+    return (
+      <FirstLoginPasswordChange
+        onDone={() => setMustChangePassword(false)}
+        centre={authCentre ? { name: authCentre.centreName, accent: authCentre.accent || '', logo: authCentre.logoUrl || '' } : null}
+      />
+    );
   }
 
   // Signed-in platform staff open the TOS console by default, TOS door or

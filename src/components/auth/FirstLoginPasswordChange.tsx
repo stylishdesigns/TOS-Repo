@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { updatePassword } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { KeyRound, Loader2, AlertCircle, CheckCircle2, Lock, ShieldCheck, Eye, EyeOff } from 'lucide-react';
+import { brandVars } from '../../lib/brand';
 
 /**
  * Forced first-password change for provisioned centre owners (Prompt C Part C).
@@ -11,7 +12,13 @@ import { KeyRound, Loader2, AlertCircle, CheckCircle2, Lock, ShieldCheck, Eye, E
  * and the page reloads so the fresh claims and session sync apply.
  */
 
-export const FirstLoginPasswordChange: React.FC<{ onDone: () => void }> = ({ onDone }) => {
+export interface FirstLoginCentreBranding { name?: string; accent?: string; logo?: string }
+
+export const FirstLoginPasswordChange: React.FC<{ onDone: () => void; centre?: FirstLoginCentreBranding | null }> = ({ onDone, centre }) => {
+  // Batch 69: the owner's first-password screen is the facility's own. The
+  // facility's logo, name and picked colour lead; the TOS style stays only
+  // as the fallback when no facility context or colour is known.
+  const accent = /^#[0-9a-fA-F]{6}$/.test(String(centre?.accent || '')) ? String(centre?.accent) : '#EA580C';
   const [expired, setExpired] = useState(false);
   const [checking, setChecking] = useState(true);
   const [password, setPassword] = useState('');
@@ -91,33 +98,40 @@ export const FirstLoginPasswordChange: React.FC<{ onDone: () => void }> = ({ onD
 
   if (checking) {
     return (
-      <div className="min-h-screen w-full bg-slate-950 flex items-center justify-center">
-        <Loader2 className="w-6 h-6 text-orange-400 animate-spin" />
+      <div className="min-h-screen w-full bg-slate-950 flex items-center justify-center" style={brandVars(accent)}>
+        <Loader2 className="w-6 h-6 animate-spin" style={{ color: accent }} />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen w-full bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="absolute top-[-20%] left-[-10%] w-[55%] h-[55%] bg-orange-600/10 rounded-full blur-[150px]" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[55%] h-[55%] bg-amber-600/10 rounded-full blur-[150px]" />
+    <div className="min-h-screen w-full bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden" style={brandVars(accent)}>
+      <div className="absolute top-[-20%] left-[-10%] w-[55%] h-[55%] rounded-full blur-[150px]" style={{ backgroundColor: accent, opacity: 0.1 }} />
+      <div className="absolute bottom-[-20%] right-[-10%] w-[55%] h-[55%] rounded-full blur-[150px]" style={{ backgroundColor: accent, opacity: 0.1 }} />
 
       <div className="w-full max-w-md relative z-10">
         <div className="text-center mb-8">
           <div className="w-16 h-16 mx-auto mb-6 relative">
-            <div className="absolute inset-0 bg-orange-500/20 rounded-2xl rotate-6" />
-            <div className="absolute inset-0 bg-slate-900 rounded-2xl flex items-center justify-center border border-orange-500/30">
-              <ShieldCheck className="w-8 h-8 text-orange-400" />
-            </div>
+            {centre?.logo ? (
+              <img src={centre.logo} alt="Facility logo" className="w-16 h-16 rounded-2xl object-contain bg-white p-1.5 mx-auto shadow-lg border border-black/5" />
+            ) : (
+              <>
+                <div className="absolute inset-0 rounded-2xl rotate-6" style={{ backgroundColor: accent, opacity: 0.2 }} />
+                <div className="absolute inset-0 bg-slate-900 rounded-2xl flex items-center justify-center border" style={{ borderColor: `${accent}4D` }}>
+                  <ShieldCheck className="w-8 h-8" style={{ color: accent }} />
+                </div>
+              </>
+            )}
           </div>
-          <p className="text-[10px] font-black uppercase tracking-[0.5em] text-orange-400 mb-2">Tutorial OS</p>
+          <p className="text-[10px] font-black uppercase tracking-[0.5em] mb-2" style={{ color: centre?.name ? 'rgba(255,255,255,0.85)' : accent }}>{centre?.name || 'Tutorial OS'}</p>
           {expired ? (
             <>
               <h1 className="text-2xl font-black text-white tracking-tight">Temporary password expired</h1>
               <p className="text-slate-400 text-sm mt-3 leading-relaxed">
                 The temporary password only works for 7 days. Contact the Tutorial OS team and we will send you fresh login details.
               </p>
-              <button onClick={signOut} className="mt-6 text-orange-300 hover:text-orange-200 text-sm font-bold">
+              <button onClick={signOut} className="mt-6 text-sm font-bold hover:opacity-80"
+              style={{ color: accent }}>
                 Sign out
               </button>
             </>
@@ -143,7 +157,7 @@ export const FirstLoginPasswordChange: React.FC<{ onDone: () => void }> = ({ onD
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="New password"
                   autoComplete="new-password"
-                  className="w-full bg-slate-950/60 border border-white/10 focus:border-orange-500/60 rounded-xl pl-11 pr-11 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-colors"
+                  className="w-full bg-slate-950/60 border border-white/10 focus:border-[var(--brand,#EA580C)] rounded-xl pl-11 pr-11 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-colors"
                 />
                 <button
                   type="button"
@@ -163,7 +177,7 @@ export const FirstLoginPasswordChange: React.FC<{ onDone: () => void }> = ({ onD
                   onChange={(e) => setConfirm(e.target.value)}
                   placeholder="Confirm new password"
                   autoComplete="new-password"
-                  className="w-full bg-slate-950/60 border border-white/10 focus:border-orange-500/60 rounded-xl pl-11 pr-11 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-colors"
+                  className="w-full bg-slate-950/60 border border-white/10 focus:border-[var(--brand,#EA580C)] rounded-xl pl-11 pr-11 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-colors"
                 />
                 <button
                   type="button"
@@ -185,7 +199,8 @@ export const FirstLoginPasswordChange: React.FC<{ onDone: () => void }> = ({ onD
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full flex items-center justify-center px-4 py-3.5 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white font-bold text-sm transition-all"
+                className="w-full flex items-center justify-center px-4 py-3.5 rounded-xl hover:brightness-110 disabled:opacity-50 text-white font-bold text-sm transition-all"
+                style={{ backgroundColor: accent }}
               >
                 {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <><KeyRound className="w-4 h-4 mr-2" /> Set my password</>}
               </button>
