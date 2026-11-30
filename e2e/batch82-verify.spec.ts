@@ -136,7 +136,7 @@ test('batch 82: invite a fresh test tutor and capture the temporary password', a
   // The temporary password arrives in the welcome email, read from the
   // invite mailbox outside this spec (the temp-mail site is unreachable
   // from this network).
-  writeFileSync(STATE_FILE, JSON.stringify({ email: TUTOR_EMAIL }));
+  writeFileSync(STATE_FILE, JSON.stringify({ email: TUTOR_EMAIL, tempPassword: (data && (data as any).tempPassword) || '' }));
   console.log('INVITE_OK invited', TUTOR_EMAIL);
   await signOut(page);
 });

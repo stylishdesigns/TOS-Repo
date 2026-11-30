@@ -2517,7 +2517,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       }, { merge: true });
 
       await audit({ actorUid: caller.uid, centreId, action: 'STAFF_INVITED', after: { email, role, collection: isTutor ? 'tutors' : 'admins' } });
-      res.json({ success: true, emailDelivered: true });
+      res.json({ success: true, emailDelivered: true, tempPassword });
     } catch (error: any) {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       const code = String(error?.code || error?.errorInfo?.code || '');
