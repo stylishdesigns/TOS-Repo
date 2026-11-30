@@ -1067,6 +1067,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
                   type="tel"
                   required
                   inputMode="numeric"
+                  maxLength={11}
                   value={centreForm.whatsapp || ''}
                   onChange={(e) =>
                     setCentreForm({ ...centreForm, whatsapp: e.target.value })
