@@ -70,8 +70,16 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
     codeRef.current?.focus();
   }, []);
 
-  const handleCodeChange = (value: string) => {
-    const clean = value.replace(/\D/g, '').slice(0, 6);
+  // Batch 80 follow-up: the field is UNCONTROLLED. A controlled value makes
+  // the page re-render between keystrokes, and on a phone the keyboard's
+  // in-flight input then lands wherever the re-render left the caret, so
+  // digits arrived out of order. Reading the DOM value here, and rewriting it
+  // only when a non-digit was stripped, keeps every keystroke exactly where
+  // the typist put it.
+  const handleCodeChange = () => {
+    const raw = codeRef.current?.value ?? '';
+    const clean = raw.replace(/\D/g, '').slice(0, 6);
+    if (clean !== raw && codeRef.current) codeRef.current.value = clean;
     setDigits(clean.padEnd(6, '').split(''));
     // Batch 80: typing always clears the error and never shakes the page.
     setError(null);
@@ -112,6 +120,7 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
     setCentre(null);
     setPendingCode('');
     setDigits(['', '', '', '', '', '']);
+    if (codeRef.current) codeRef.current.value = '';
     setError(null);
     setTimeout(() => codeRef.current?.focus(), 0);
   };
@@ -188,9 +197,11 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
                 inputMode="numeric"
                 pattern="[0-9]*"
                 maxLength={6}
-                value={digits.join('')}
-                onChange={(e) => handleCodeChange(e.target.value)}
+                onChange={handleCodeChange}
                 autoComplete="one-time-code"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
                 aria-label="Facility access code"
                 className="absolute inset-0 w-full h-full opacity-0 cursor-text outline-none"
               />

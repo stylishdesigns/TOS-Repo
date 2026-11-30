@@ -68,6 +68,8 @@ check('the gate has one real input behind the boxes', gate.includes('opacity-0 c
 check('the boxes are display only', gate.includes('pointer-events-none'));
 check('the per-digit focus dance is gone', !gate.includes('handleDigitChange') && !gate.includes('handlePaste'));
 check('typing clears the error without shaking', gate.includes('setError(null);'));
+check('the code field is uncontrolled', !gate.includes("value={digits.join('')}") && gate.includes('codeRef.current.value'));
+check('phone-keyboard helpers are off on the code field', gate.includes('autoCorrect="off"') && gate.includes('inputMode="numeric"'));
 check('the gate focuses the single code input on mount', gate.includes('codeRef.current?.focus()'));
 
 // 5. phone field: 11 digits
