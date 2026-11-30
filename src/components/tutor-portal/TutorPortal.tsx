@@ -37,7 +37,7 @@ import { useScrollLock } from '../../hooks/useScrollLock';
 type TabType = 'home' | 'classes' | 'assessment' | 'chat' | 'more';
 
 export const TutorPortal: React.FC = () => {
-  const { tutors, settings, setViewMode, isAdmin, activeTutor: contextTutor, updateTutor, logout, bgTheme, activeCentre } = useApp();
+  const { tutors, settings, setViewMode, isAdmin, activeTutor: contextTutor, updateTutor, logout, bgTheme, activeCentre, brandAccent } = useApp();
   const centreName = activeCentre?.name || (settings as any)?.centreName || 'Tutor Portal';
   const { updatePassword } = useFirebase();
   // Batch 58: the welcome trio fires once, on the tutor's first look.
@@ -169,6 +169,7 @@ export const TutorPortal: React.FC = () => {
           userId={activeTutor.id}
           onSuccess={handlePasswordSuccess}
           onLogout={handleLogout}
+          centre={{ name: centreName, accent: String(brandAccent || (activeCentre as any)?.accentColor || ''), logo: String((activeCentre as any)?.logoUrl || (activeCentre as any)?.branding?.logo || '') }}
         />
       )}
 

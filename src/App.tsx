@@ -891,6 +891,13 @@ const MainLayout: React.FC = () => {
         userId={activeUser.id}
         onSuccess={handleAdminPasswordSuccess}
         onLogout={handleLogout}
+        centre={activeCentre
+          ? { name: String(activeCentre.name || ''), accent: String(brandAccent || (activeCentre as any).accentColor || ''), logo: String((activeCentre as any).logoUrl || (activeCentre as any)?.branding?.logo || '') }
+          : pendingCentre
+            ? { name: pendingCentre.centreName, accent: pendingCentre.accent || '', logo: pendingCentre.logoUrl || '' }
+            : appFacility
+              ? { name: appFacility.centreName, accent: appFacility.accent || '', logo: appFacility.logoUrl || '' }
+              : null}
       />
     );
   }
