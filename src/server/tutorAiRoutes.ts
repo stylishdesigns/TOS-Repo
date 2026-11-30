@@ -147,8 +147,14 @@ async function planAllowanceFor(centreId: string): Promise<number> {
   // The TOS console's AI credits settings win when they name this plan.
   try {
     const config = await getPlatformConfig();
-    const n = Number((config as any)?.tutorAiAllowance?.[planId]);
-    if (Number.isFinite(n) && n > 0) return Math.floor(n);
+    const table = (config as any)?.tutorAiAllowance;
+    // Real plan ids first (centre_free, centre_standard, centre_plus); the
+    // short names some earlier console saves wrote stay readable (batch 91).
+    const alias: Record<string, string> = { centre_standard: "standard", centre_plus: "premium", centre_premium: "premium" };
+    for (const key of [planId, alias[planId]].filter(Boolean) as string[]) {
+      const n = Number(table?.[key]);
+      if (Number.isFinite(n) && n > 0) return Math.floor(n);
+    }
   } catch { /* the plan document covers a missing config */ }
   try {
     const plan = await getPlatformPlan(planId);

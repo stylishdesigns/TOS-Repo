@@ -407,12 +407,24 @@ const SettingsTab: React.FC = () => {
   const load = useCallback(async () => {
     try {
       const d = await api('/api/tos/plans');
+      // Batch 91: the AI credit tables use the REAL plan ids
+      // (centre_free, centre_standard, centre_plus). Short names older saves
+      // wrote are folded onto their real id so nothing saved is lost.
+      const foldLegacy = (t: any) => {
+        const out: any = { ...(t || {}) };
+        if (out.standard !== undefined && out.centre_standard === undefined) out.centre_standard = out.standard;
+        if (out.premium !== undefined && out.centre_plus === undefined) out.centre_plus = out.premium;
+        if (out.centre_premium !== undefined && out.centre_plus === undefined) out.centre_plus = out.centre_premium;
+        return out;
+      };
+      const savedConfig: any = d.config || {};
       const merged = {
         tutorAiCostMessage: 1,
         tutorAiCostImage: 5,
-        tutorAiQgPool: 200,
-        tutorAiAllowance: { centre_free: 50, standard: 200, premium: 500 },
-        ...(d.config || {}),
+        tutorAiQgMaxPerRun: 30,
+        ...savedConfig,
+        tutorAiAllowance: foldLegacy({ centre_free: 50, centre_standard: 200, centre_plus: 500, ...(foldLegacy(savedConfig.tutorAiAllowance) || {}) }),
+        tutorAiQgAllowance: foldLegacy({ centre_free: 0, centre_standard: 300, centre_plus: 1000, ...(foldLegacy(savedConfig.tutorAiQgAllowance) || {}) }),
       };
       setConfig(merged);
       saveLastGood('tos:plansConfig', merged);
@@ -513,21 +525,27 @@ const SettingsTab: React.FC = () => {
           <Field label="Credits per message with a photo">
             <input type="number" min="1" value={config.tutorAiCostImage ?? 5} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiCostImage: e.target.value }))} className={inputCls} />
           </Field>
-          <Field label="Question generation pool size">
-            <input type="number" min="1" value={config.tutorAiQgPool ?? 200} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiQgPool: e.target.value }))} className={inputCls} />
+          <Field label="Question generation credits per month (Standard)">
+            <input type="number" min="0" value={config.tutorAiQgAllowance?.centre_standard ?? 300} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiQgAllowance: { ...(c.tutorAiQgAllowance || {}), centre_standard: e.target.value } }))} className={inputCls} />
+          </Field>
+          <Field label="Question generation credits per month (Premium)">
+            <input type="number" min="0" value={config.tutorAiQgAllowance?.centre_plus ?? 1000} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiQgAllowance: { ...(c.tutorAiQgAllowance || {}), centre_plus: e.target.value } }))} className={inputCls} />
+          </Field>
+          <Field label="Max questions per single generation">
+            <input type="number" min="1" value={config.tutorAiQgMaxPerRun ?? 30} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiQgMaxPerRun: e.target.value }))} className={inputCls} />
           </Field>
           <Field label="AI credits per seat (Free plan)">
             <input type="number" min="1" value={config.tutorAiAllowance?.centre_free ?? 50} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), centre_free: e.target.value } }))} className={inputCls} />
           </Field>
           <Field label="AI credits per seat (Standard plan)">
-            <input type="number" min="1" value={config.tutorAiAllowance?.standard ?? 200} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), standard: e.target.value } }))} className={inputCls} />
+            <input type="number" min="1" value={config.tutorAiAllowance?.centre_standard ?? 200} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), centre_standard: e.target.value } }))} className={inputCls} />
           </Field>
           <Field label="AI credits per seat (Premium plan)">
-            <input type="number" min="1" value={config.tutorAiAllowance?.premium ?? 500} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), premium: e.target.value } }))} className={inputCls} />
+            <input type="number" min="1" value={config.tutorAiAllowance?.centre_plus ?? 500} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), centre_plus: e.target.value } }))} className={inputCls} />
           </Field>
         </div>
         <p className="text-[11px] text-slate-500 mt-3">
-          Every student spends from the pool riding their seat, and tutors and admins from their own free monthly pool sized by the facility's plan. A plain message costs the per-message number; a message with a photo costs the photo number. The question generation pool is its own separate pool for AI question generation. Saving applies live; the server reads these numbers fresh on every message.
+          Every student spends from the pool riding their seat, and tutors and admins from their own free monthly pool sized by the facility's plan. A plain message costs the per-message number; a message with a photo costs the photo number. Question-generation credits are their own separate pool: every tutor and admin gets the plan's monthly allowance for AI question generation, one credit per generated question (theory or objective alike), refreshed on the 1st of every month. Question generation is not available on the Free plan. Saving applies live; the server reads these numbers fresh on every generation.
         </p>
       </Card>
 

@@ -1100,6 +1100,10 @@ async function startServer() {
         await requireMembership(caller, candidate, ["owner", "admin", "tutor"]);
         centreId = candidate;
       }
+      // Batch 91: stash the resolved centre and caller for the handler, which
+      // reads and spends the question-generation credits.
+      (req as any).aiCentreId = centreId;
+      (req as any).aiCallerUid = caller.uid;
       const status = await getCentreSubscriptionStatus(centreId);
       if (status !== "trial" && status !== "active") {
         throw httpError(
@@ -1128,6 +1132,98 @@ async function startServer() {
       res.status(error.status || 500).json({ error: error.message || "Unauthorized" });
     }
   };
+
+
+  // ---------------------------------------------------------------------------
+  // Batch 91: AI question generation has its OWN credit pool, completely
+  // separate from the Tutor AI chat credits. Tutors and admins spend from
+  // their own monthly allowance: one credit per generated question, theory
+  // or objective alike. The Free plan has none, so question generation is a
+  // Standard and Premium feature. The TOS console sets each plan's monthly
+  // allowance and the most questions one generation may ask for.
+  // ---------------------------------------------------------------------------
+  const QGEN_FALLBACK_ALLOWANCE: Record<string, number> = {
+    centre_free: 0,
+    centre_standard: 300,
+    centre_plus: 1000,
+    // Older billing docs may still carry these plan names; they stay priced.
+    standard: 300,
+    premium: 1000,
+    centre_premium: 1000,
+  };
+  const QGEN_PLAN_ALIAS: Record<string, string> = {
+    centre_standard: "standard",
+    centre_plus: "premium",
+    centre_premium: "premium",
+  };
+  const DEFAULT_QGEN_MAX_PER_RUN = 30;
+
+  const qgenMonthKey = () => new Date().toISOString().slice(0, 7);
+  const qgenResetIso = () => {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
+  };
+
+  const qgenAllowanceFor = async (centreId: string): Promise<number> => {
+    let planId = "centre_free";
+    try {
+      const billing = await adminDb.collection("centreBilling").doc(centreId).get();
+      planId = String((billing.data() as any)?.planId || "").trim() || "centre_free";
+    } catch { /* the fallback allowance covers a missing billing doc */ }
+    const keys = [planId, QGEN_PLAN_ALIAS[planId]].filter(Boolean) as string[];
+    try {
+      const config = await getPlatformConfig();
+      const table = (config as any)?.tutorAiQgAllowance;
+      for (const key of keys) {
+        const n = Number(table?.[key]);
+        if (Number.isFinite(n) && n > 0) return Math.floor(n);
+      }
+    } catch { /* the fallback allowance covers a missing config */ }
+    for (const key of keys) {
+      const fallback = QGEN_FALLBACK_ALLOWANCE[key];
+      if (typeof fallback === "number" && fallback > 0) return fallback;
+    }
+    return 0;
+  };
+
+  const qgenState = async (centreId: string, uid: string) => {
+    const allowance = await qgenAllowanceFor(centreId);
+    const config = await getPlatformConfig();
+    const maxPerRun = Math.max(1, Math.floor(Number((config as any)?.tutorAiQgMaxPerRun) || DEFAULT_QGEN_MAX_PER_RUN));
+    const monthKey = qgenMonthKey();
+    let used = 0;
+    try {
+      const snap = await adminDb.collection("aiQgenUsage").doc(`${centreId}__${uid}`).get();
+      const u = (snap.exists ? snap.data() : null) as any;
+      used = u && u.monthKey === monthKey ? Math.max(0, Number(u.used || 0)) : 0;
+    } catch { /* a missing usage doc means nothing spent yet */ }
+    return { allowance, used, remaining: Math.max(0, allowance - used), resetAt: qgenResetIso(), maxPerRun };
+  };
+
+  // Batch 91: the balance a tutor or admin sees on the question-generation
+  // screen before generating. Same access rule as generation, but a read
+  // never burns the AI rate limit.
+  app.get("/api/ai-question-credits", async (req, res) => {
+    try {
+      const caller = await getCaller(req);
+      const headerCentre = String((req.headers["x-centre-id"] as string) || "").slice(0, 128);
+      let centreId = "";
+      if (headerCentre) {
+        const m = await requireMembership(caller, headerCentre, ["owner", "admin", "tutor"]);
+        centreId = m.centreId;
+      } else {
+        const m = caller.claims?.m || {};
+        const candidate = Object.keys(m).find((cid) => ["owner", "admin", "tutor"].includes(ROLE_CODES[m[cid]]));
+        if (!candidate) throw httpError(403, "You do not have access to this feature.");
+        await requireMembership(caller, candidate, ["owner", "admin", "tutor"]);
+        centreId = candidate;
+      }
+      const state = await qgenState(centreId, caller.uid);
+      res.json({ available: state.allowance > 0, ...state });
+    } catch (error: any) {
+      res.status(error.status || 500).json({ error: error.message || "Unauthorized" });
+    }
+  });
 
   const aiEssayGate = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     try {
@@ -1196,6 +1292,22 @@ async function startServer() {
   app.post("/api/generate-questions", aiQuestionsGate, async (req, res) => {
     try {
       const { subject, programme, count, type, prompt: userPrompt, topic } = req.body;
+      // Batch 91: question-generation credits. The caller spends from their
+      // own monthly pool, completely separate from the chat credits; a
+      // generation that fails never reaches the charge below.
+      const centreId = String((req as any).aiCentreId || "");
+      const callerUid = String((req as any).aiCallerUid || "");
+      const qg = await qgenState(centreId, callerUid);
+      if (qg.allowance <= 0) {
+        return res.status(403).json({ error: "Not available on your plan", detail: "AI question generation is available on the Standard and Premium plans only." });
+      }
+      const askCount = Math.max(1, Math.floor(Number(count) || 10));
+      if (askCount > qg.maxPerRun) {
+        return res.status(400).json({ error: "Too many questions for one generation", detail: `One generation can ask for at most ${qg.maxPerRun} questions. Lower the question count and generate again.` });
+      }
+      if (askCount > qg.remaining) {
+        return res.status(429).json({ error: "Not enough question credits", detail: `This generation needs ${askCount} credits and you have ${qg.remaining} left this month. Fresh credits arrive on the 1st of next month.`, remaining: qg.remaining, allowance: qg.allowance, resetAt: qg.resetAt });
+      }
       const { Type } = await import("@google/genai");
       const ai = await getAiClient();
 
@@ -1377,10 +1489,31 @@ RULES:
         }
       }
 
+      // Batch 91: the charge is the number of questions actually generated,
+      // objective and theory alike, one credit each, written in a transaction
+      // so two open tabs cannot spend the same credit twice.
+      let creditsState: { allowance: number; remaining: number; used: number; resetAt: string } | null = null;
+      const generatedCount = mcqQuestions.length + validEssayBlocks.length;
+      if (generatedCount > 0 && centreId && callerUid) {
+        const charge = Math.min(generatedCount, askCount, qg.remaining);
+        if (charge > 0) {
+          const usageRef = adminDb.collection("aiQgenUsage").doc(`${centreId}__${callerUid}`);
+          const monthKey = qgenMonthKey();
+          creditsState = await adminDb.runTransaction(async (tx) => {
+            const snap = await tx.get(usageRef);
+            const u = (snap.exists ? snap.data() : null) as any;
+            const base = u && u.monthKey === monthKey ? Math.max(0, Number(u.used || 0)) : 0;
+            const newUsed = base + charge;
+            tx.set(usageRef, { monthKey, used: newUsed, allowance: qg.allowance, centreId, uid: callerUid, updatedAt: new Date().toISOString() }, { merge: true });
+            return { allowance: qg.allowance, remaining: Math.max(0, qg.allowance - newUsed), used: newUsed, resetAt: qg.resetAt };
+          });
+        }
+      }
       res.json({
         questions: mcqQuestions,
         essays: validEssayBlocks,
-        warnings
+        warnings,
+        credits: creditsState
       });
     } catch (error: any) {
       console.error("Question Generation Error:", error);

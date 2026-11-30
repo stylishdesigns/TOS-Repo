@@ -130,6 +130,19 @@ export const CBTManager: React.FC = () => {
   const [aiPrompt, setAiPrompt] = useState('');
   const [generatedQuestions, setGeneratedQuestions] = useState<QuizQuestion[]>([]);
 
+  // Batch 91: question-generation credits, a pool separate from the chat
+  // credits. The balance and its monthly reset date show on the AI toggle
+  // bar, and the cost of a generation shows before it runs.
+  const [qgenCredits, setQgenCredits] = useState<{ available: boolean; allowance: number; remaining: number; resetAt: string; maxPerRun: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/ai-question-credits')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (alive && d && typeof d.remaining === 'number') setQgenCredits(d); })
+      .catch(() => { /* the chip simply stays hidden */ });
+    return () => { alive = false; };
+  }, []);
+
   // Assessment Setup Form State
   const [setupData, setSetupData] = useState({
     frequency: 'General' as 'General' | 'Mock',
@@ -532,6 +545,8 @@ export const CBTManager: React.FC = () => {
         throw new Error(errData.detail || errData.error || `Server returned error (${response.status})`);
       }
       const data = await response.json();
+      // Batch 91: the generation's own balance updates on the toggle bar.
+      if (data.credits) setQgenCredits({ available: data.credits.allowance > 0, allowance: data.credits.allowance, remaining: data.credits.remaining, resetAt: data.credits.resetAt, maxPerRun: qgenCredits?.maxPerRun || 30 });
       const formattedQuestions: QuizQuestion[] = [];
 
       // 1. Process structured essays if returned
@@ -1723,6 +1738,13 @@ export const CBTManager: React.FC = () => {
                         <span className="text-[10px] font-black uppercase tracking-widest">AI Generation</span>
                       </button>
                     </div>
+                      {setupData.questionInputMode === 'AI' && qgenCredits && (
+                        <p className={`text-[10px] font-bold tracking-wide ${qgenCredits.available ? 'text-slate-500' : 'text-red-500'}`}>
+                          {qgenCredits.available
+                            ? `${qgenCredits.remaining} question credits left · resets ${new Date(qgenCredits.resetAt).toLocaleDateString('en-GB', { month: 'short', day: 'numeric' })}`
+                            : 'AI question generation is not available on the Free plan'}
+                        </p>
+                      )}
                   </div>
 
                   {setupData.frequency === 'Mock' && setupData.subjectIds.length > 0 && (
@@ -1966,6 +1988,11 @@ Number of Questions: ${setupData.questionCount}`;
                               </button>
                             )}
                           </div>
+                          {setupData.questionInputMode === 'AI' && qgenCredits?.available && (
+                            <p className="text-[10px] font-bold text-slate-500 tracking-wide">
+                              This generation will use {setupData.questionCount || 40} question credits · {qgenCredits.remaining} left
+                            </p>
+                          )}
                           {(() => {
                             const hasGeneratedBefore = setupData.frequency === 'Mock' 
                               ? Boolean(activeMockSubjectId && (mockSubjectData[activeMockSubjectId]?.questions?.length || 0) > 0) 

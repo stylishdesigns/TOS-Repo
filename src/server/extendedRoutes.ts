@@ -3094,25 +3094,40 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         ['payAccountName', 'payAccountNumber', 'payBank', 'tosWhatsappNumber'].forEach((k) => {
           if (config[k] !== undefined) update[k] = String(config[k]).trim().slice(0, 120);
         });
-        // Batch 89: the AI credit numbers are platform settings too.
-        ['tutorAiCostMessage', 'tutorAiCostImage', 'tutorAiQgPool'].forEach((k) => {
+        // Batch 89/91: the AI credit numbers are platform settings too. The
+        // per-plan tables use the REAL plan ids (centre_free, centre_standard,
+        // centre_plus); the short names earlier saves wrote are merged onto
+        // their real id. Question generation is never free: a Free-plan
+        // number above zero is refused.
+        ['tutorAiCostMessage', 'tutorAiCostImage', 'tutorAiQgMaxPerRun'].forEach((k) => {
           if (config[k] !== undefined && config[k] !== '') {
             const n = Number(config[k]);
             if (!Number.isFinite(n) || n < 1) throw httpError(400, `${k} must be one or more.`);
             update[k] = Math.floor(n);
           }
         });
-        if (config.tutorAiAllowance && typeof config.tutorAiAllowance === 'object') {
+        const LEGACY_PLAN_KEY: Record<string, string> = { standard: 'centre_standard', premium: 'centre_plus', centre_premium: 'centre_plus' };
+        const cleanPlanTable = (table: any, qgen: boolean): Record<string, number> => {
           const clean: Record<string, number> = {};
-          (['centre_free', 'standard', 'premium'] as const).forEach((k) => {
-            if (config.tutorAiAllowance[k] !== undefined && config.tutorAiAllowance[k] !== '') {
-              const n = Number(config.tutorAiAllowance[k]);
-              if (!Number.isFinite(n) || n < 1) throw httpError(400, `AI credits per seat for ${k} must be one or more.`);
-              clean[k] = Math.floor(n);
+          if (!table || typeof table !== 'object') return clean;
+          Object.keys(table).forEach((rawKey) => {
+            if (table[rawKey] === undefined || table[rawKey] === '') return;
+            const n = Number(table[rawKey]);
+            if (!Number.isFinite(n) || n < 0) throw httpError(400, `AI credits for ${rawKey} must be zero or more.`);
+            const isLegacy = Boolean(LEGACY_PLAN_KEY[rawKey]);
+            const key = isLegacy ? LEGACY_PLAN_KEY[rawKey] : rawKey;
+            const val = Math.floor(n);
+            if (qgen && key === 'centre_free' && val > 0) {
+              throw httpError(400, 'Question generation is not available on the Free plan; its number stays at zero.');
             }
+            if (!(key in clean) || !isLegacy) clean[key] = val;
           });
-          if (Object.keys(clean).length) update.tutorAiAllowance = clean;
-        }
+          return clean;
+        };
+        const chatAllowance = cleanPlanTable(config.tutorAiAllowance, false);
+        if (Object.keys(chatAllowance).length) update.tutorAiAllowance = chatAllowance;
+        const qgAllowance = cleanPlanTable(config.tutorAiQgAllowance, true);
+        if (Object.keys(qgAllowance).length) update.tutorAiQgAllowance = qgAllowance;
         if (Object.keys(update).length) {
           await adminDb.collection('platformConfig').doc('global').update(update);
           // Batch 25: the saved numbers reach every facility NOW. The sweep
