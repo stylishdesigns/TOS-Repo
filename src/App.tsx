@@ -591,6 +591,11 @@ const MainLayout: React.FC = () => {
         if (/^#tos(-admin)?$/.test(h) || h === '#landing') return true;
         if (/^#(student|tutor|install|access|centre|admin)/.test(h)) return false;
         if (isAppContext) return false;
+        // Batch 70: a browser tab never boots from what the installed app
+        // remembered on this device; only the app's own standalone window
+        // resumes its last surface. The landing always loads as Tutorial OS.
+        const appLike = (!!window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || (window.navigator as any)?.standalone === true;
+        if (!appLike) return true;
         if (!currentUser) return true;
         try { return localStorage.getItem('tos:last-surface') === 'tos'; } catch { return false; }
       } catch { return false; }

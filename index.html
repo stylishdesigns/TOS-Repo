@@ -62,6 +62,13 @@
               var h = (window.location.hash || '').toLowerCase();
               var facilityRoute = h.indexOf('#student') === 0 || h.indexOf('#tutor') === 0 || h.indexOf('#install') === 0 || h.indexOf('#access') === 0 || h.indexOf('#centre') === 0 || h.indexOf('#admin') === 0;
               var tosRoute = h.indexOf('#tos') === 0 || h === '#landing';
+              // Batch 70: the installed app and the website share one storage
+              // bucket on Android, so what the app remembers must never repaint
+              // a web browser tab. Only the installed app itself (its own
+              // standalone window) boots from the device memory; a browser tab
+              // follows the door in the URL alone, so the landing always loads
+              // as Tutorial OS no matter what a facility app saved here.
+              var appLike = !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || !!(window.navigator && window.navigator.standalone === true);
               var hint = null;
               try { hint = localStorage.getItem('tos:last-surface'); } catch (e2) { hint = null; }
               var b = null;
@@ -71,7 +78,7 @@
               // device that has never been classified: facility portals open on
               // the facility's brand, the TOS console and the landing on TOS's
               // own white style.
-              var wantFacility = facilityRoute || (!tosRoute && (hint === 'facility' || (hint === null && brandOk)));
+              var wantFacility = facilityRoute || (!tosRoute && appLike && (hint === 'facility' || (hint === null && brandOk)));
               var el = document.getElementById('boot-splash');
               var nm = document.getElementById('boot-name');
               var img = document.getElementById('boot-logo');
