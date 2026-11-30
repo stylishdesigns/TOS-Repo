@@ -32,6 +32,7 @@ import {
   provisionCentre,
   regenerateAccessCode,
   resendCredentials,
+  repairTrialLeftovers,
   runBillingSweep, resendLoginDetails } from './provisioning';
 import { deleteCentreCascade, loadBillingMap, registerTosRoutes2 } from './tosRoutes2';
 import { registerChatRoutes } from './chatRoutes';
@@ -3177,6 +3178,21 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     } catch (error: any) {
       console.error('[billing-sweep] manual run failed:', error?.message || error);
       res.status(500).json({ error: 'Billing sweep failed.' });
+    }
+  });
+
+  // Batch 92: trial-leftover repair. First call (apply false) is a dry run
+  // that only reports what would change; the console's second click sends
+  // apply true and the repair is written and audited.
+  app.post('/api/tos/trial-leftovers/repair', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const apply = req.body?.apply === true;
+      const result = await repairTrialLeftovers(apply, caller.uid);
+      res.json({ success: true, ...result });
+    } catch (error: any) {
+      console.error('[trial-leftover-repair] failed:', error?.message || error);
+      res.status(500).json({ error: 'The trial-leftover repair failed.' });
     }
   });
 

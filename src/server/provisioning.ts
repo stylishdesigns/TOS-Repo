@@ -1,6 +1,12 @@
 import * as crypto from 'crypto';
 import { WHATSAPP_GROUP_URL, renderWelcomeTemplate } from './welcomeTemplate';
 import { adminAuth, adminDb } from './firebaseAdmin';
+import { FieldValue } from 'firebase-admin/firestore';
+
+// The exact reason text the billing sweep writes when it suspends a facility.
+// The batch-92 trial-leftover repair uses it to recognise the sweep's own
+// suspensions; a suspension a person recorded is never touched.
+export const BILLING_SWEEP_SUSPENSION_REASON = 'Billing sweep: trial or paid period ended plus the grace days.';
 import {
   effectiveStatus,
   getPlatformConfig,
@@ -532,7 +538,7 @@ export async function runBillingSweep(): Promise<{
         await doc.ref.update({ billingStatus: derived, billingStatusSyncedAt: new Date().toISOString() });
       }
       if (derived === 'suspended' && centre.status !== 'suspended') {
-        await doc.ref.update({ status: 'suspended', suspendedReason: 'Billing sweep: trial or paid period ended plus the grace days.' });
+        await doc.ref.update({ status: 'suspended', suspendedReason: BILLING_SWEEP_SUSPENSION_REASON });
         suspended.push(doc.id);
         await adminDb.collection('auditLogs').add({
           actorUid: 'system:billing-sweep',
@@ -549,4 +555,81 @@ export async function runBillingSweep(): Promise<{
   }
 
   return { scanned: centresSnap.size, suspended, skipped, errors };
+}
+
+/**
+ * Batch 92 repair: finish what the batch-26 trial removal started.
+ * The free trial no longer exists in the product, so trial-era data left on a
+ * billing document (a trial end date, trial seat fields, or the old trial
+ * plan id) is dead data that used to drive the subscription status and could
+ * even suspend a lead. This repair always runs as a dry run first:
+ *  - clears leftover trial fields from every billing document;
+ *  - lifts a stored suspension ONLY when the billing sweep itself recorded it
+ *    (its own reason text) and the facility has never held a paid period —
+ *    a suspension a person wrote, or one from a real expired paid period,
+ *    stays exactly as it is.
+ * Applying is audited with TRIAL_LEFTOVER_REPAIR.
+ */
+export async function repairTrialLeftovers(apply: boolean, actorUid: string): Promise<{
+  scanned: number;
+  lifted: Array<{ centreId: string; name: string }>;
+  clearedTrialFields: Array<{ centreId: string; fields: string[] }>;
+  applied: boolean;
+}> {
+  const centresSnap = await adminDb.collection('centres').limit(200).get();
+  const lifted: Array<{ centreId: string; name: string }> = [];
+  const clearedTrialFields: Array<{ centreId: string; fields: string[] }> = [];
+
+  for (const doc of centresSnap.docs) {
+    try {
+      const centre = { id: doc.id, ...(doc.data() as any) };
+      const bDoc = await adminDb.collection('centreBilling').doc(doc.id).get();
+      const billing = bDoc.exists ? (bDoc.data() as any) : null;
+
+      // 1. Lift only the billing sweep's own suspension on a facility that
+      // has never held a paid period (a lead). Anything else stays.
+      const paidThrough = billing?.paidThrough ? new Date(billing.paidThrough) : null;
+      const neverPaid = !paidThrough || isNaN(paidThrough.getTime());
+      if (
+        centre.status === 'suspended' &&
+        neverPaid &&
+        String(centre.suspendedReason || '') === BILLING_SWEEP_SUSPENSION_REASON
+      ) {
+        lifted.push({ centreId: doc.id, name: String(centre.name || doc.id) });
+        if (apply) {
+          await doc.ref.update({
+            status: 'active',
+            suspendedReason: FieldValue.delete(),
+          });
+        }
+      }
+
+      // 2. Clear leftover trial fields on the billing document.
+      if (billing) {
+        const updates: Record<string, any> = {};
+        for (const field of ['trialEndsAt', 'trialStartedAt', 'trialMaxSeats']) {
+          if (billing[field] !== undefined && billing[field] !== null) updates[field] = FieldValue.delete();
+        }
+        if (String(billing.planId || '') === 'centre_trial') updates.planId = FieldValue.delete();
+        const touched = Object.keys(updates);
+        if (touched.length) {
+          clearedTrialFields.push({ centreId: doc.id, fields: touched });
+          if (apply) await bDoc.ref.update(updates);
+        }
+      }
+    } catch (err: any) {
+      console.error('[trial-leftover-repair] centre failed:', doc.id, err?.message || err);
+    }
+  }
+
+  if (apply) {
+    await adminDb.collection('auditLogs').add({
+      actorUid,
+      action: 'TRIAL_LEFTOVER_REPAIR',
+      at: new Date().toISOString(),
+      after: { lifted: lifted.map((l) => l.centreId), clearedTrialFields },
+    });
+  }
+
+  return { scanned: centresSnap.size, lifted, clearedTrialFields, applied: apply };
 }

@@ -49,6 +49,9 @@ const OverviewTab: React.FC<{ onOpenCentre: (id: string) => void; refreshKey: nu
   const [error, setError] = useState('');
   const [sweeping, setSweeping] = useState(false);
   const [sweepResult, setSweepResult] = useState<string>('');
+  const [repairing, setRepairing] = useState(false);
+  const [repairPreview, setRepairPreview] = useState<any>(null);
+  const [repairMsg, setRepairMsg] = useState<string>('');
   const [noMockToday, setNoMockToday] = useState<boolean | null>(null);
 
   // MB2: computed from the real mock list, never a hard-coded date. A mock
@@ -81,6 +84,13 @@ const OverviewTab: React.FC<{ onOpenCentre: (id: string) => void; refreshKey: nu
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
+  const repairSummary = (r: any) => {
+    const lifts = (r.lifted || []).map((x: any) => x.name || x.centreId);
+    const cleaned = (r.clearedTrialFields || []).length;
+    if (!lifts.length && !cleaned) return 'Nothing to repair: no leftover trial data and no sweep-recorded suspensions.';
+    return `Would lift ${lifts.length} suspension${lifts.length === 1 ? '' : 's'}${lifts.length ? ` (${lifts.join(', ')})` : ''} and clean leftover trial data on ${cleaned} billing record${cleaned === 1 ? '' : 's'}.`;
+  };
+
   const runSweep = async () => {
     setSweeping(true);
     setSweepResult('');
@@ -92,6 +102,27 @@ const OverviewTab: React.FC<{ onOpenCentre: (id: string) => void; refreshKey: nu
       setSweepResult(e.message);
     } finally {
       setSweeping(false);
+    }
+  };
+
+  const runRepair = async (apply: boolean) => {
+    setRepairing(true);
+    setRepairMsg('');
+    try {
+      const r = await api('/api/tos/trial-leftovers/repair', { method: 'POST', body: { apply } });
+      if (apply) {
+        setRepairPreview(null);
+        const lifts = (r.lifted || []).length;
+        const cleaned = (r.clearedTrialFields || []).length;
+        setRepairMsg(`Repair applied: ${lifts} suspension${lifts === 1 ? '' : 's'} lifted, ${cleaned} billing record${cleaned === 1 ? '' : 's'} cleaned.`);
+        await load();
+      } else {
+        setRepairPreview(r);
+      }
+    } catch (e: any) {
+      setRepairMsg(e.message);
+    } finally {
+      setRepairing(false);
     }
   };
 
@@ -157,9 +188,22 @@ const OverviewTab: React.FC<{ onOpenCentre: (id: string) => void; refreshKey: nu
             {sweeping ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4 text-orange-400" />}
             Run billing sweep
           </button>
-          <p className="text-xs text-slate-500">Suspends facilities whose trial or paid period ended plus the grace days. Every suspension is audited. Also runs on the nightly schedule when one is set up.</p>
+          <p className="text-xs text-slate-500">Suspends facilities whose paid period ended plus the grace days. Every suspension is audited. Also runs on the nightly schedule when one is set up.</p>
         </div>
         {sweepResult && <p className="text-xs text-emerald-300 mt-3">{sweepResult}</p>}
+        <div className="flex flex-wrap items-center gap-3 mt-3 pt-3 border-t border-white/5">
+          <button
+            onClick={() => runRepair(repairPreview ? true : false)}
+            disabled={repairing}
+            className={repairPreview ? btnPrimary : btnGhost}
+          >
+            {repairing ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4 text-orange-400" />}
+            {repairPreview ? 'Apply trial repair' : 'Check trial leftovers'}
+          </button>
+          <p className="text-xs text-slate-500">Finds leftover trial data from before the trial was removed, and suspensions the billing sweep recorded on facilities that never paid. The first click only checks; the second click repairs. A suspension a person recorded is never touched.</p>
+        </div>
+        {repairPreview && <p className="text-xs text-amber-300 mt-2">{repairSummary(repairPreview)}</p>}
+        {repairMsg && <p className="text-xs text-emerald-300 mt-3">{repairMsg}</p>}
       </Card>
 
       <Card title="Recent platform activity">

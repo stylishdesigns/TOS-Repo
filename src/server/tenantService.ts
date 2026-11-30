@@ -184,12 +184,13 @@ export function effectiveStatus(
 
   if (billing.skippedTrial) return 'pending_payment';
 
-  const trialEndsAt = billing.trialEndsAt ? new Date(billing.trialEndsAt) : null;
-  if (trialEndsAt && !isNaN(trialEndsAt.getTime())) {
-    if (trialEndsAt.getTime() >= t) return 'trial';
-    return trialEndsAt.getTime() + graceMs >= t ? 'overdue' : 'suspended';
-  }
-
+  // Batch 92: the free trial no longer exists in the product (removed in
+  // batch 26), so a trial date left on a billing document is leftover data.
+  // It must never drive a status again: no 'trial' label, and never 'overdue'
+  // or 'suspended'. Leftover trial data keeps the centre open as awaiting
+  // payment, exactly like a lead that has not upgraded yet, so the billing
+  // sweep can never suspend a lead on leftover trial data. The trial-leftover
+  // repair (provisioning.ts) clears the dead fields for good.
   return 'pending_payment';
 }
 
