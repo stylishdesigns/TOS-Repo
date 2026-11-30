@@ -43,7 +43,14 @@ function readableOn(hex: string): boolean {
 }
 
 export function LaunchSplash({ tos, plain, neutral, persistOff, facility }: { tos?: boolean; plain?: boolean; neutral?: boolean; persistOff?: boolean; facility?: { centreName?: string; accent?: string; logoUrl?: string } | null } = {}) {
-  const { centreName, activeCentre, brandAccent } = useApp() as any;
+  // Safe context read: the landing pages render this splash outside the
+  // AppProvider, so a missing provider must degrade to prop-driven branding,
+  // never crash the page.
+  let appCtx: any = null;
+  try { appCtx = useApp() as any; } catch { appCtx = null; }
+  const centreName = appCtx?.centreName;
+  const activeCentre = appCtx?.activeCentre;
+  const brandAccent = appCtx?.brandAccent;
 
   const branding = React.useMemo<LaunchBranding>(() => {
     // Start from what the device already knows (survives app cold starts), so
