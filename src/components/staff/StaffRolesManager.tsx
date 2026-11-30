@@ -104,7 +104,20 @@ const getRoleInfo = (role: string) => {
 };
 
 export const StaffRolesManager: React.FC = () => {
-  const { addToast, admins, deleteAdmin, toggleAdminSuspend, activeUser, activeCentreId } = useApp();
+  const { addToast, admins, deleteAdmin, toggleAdminSuspend, tutors, deleteTutor, toggleTutorSuspend, activeUser, activeCentreId } = useApp();
+
+  // Staff & Roles is the whole staff directory. The invite route writes Tutor
+  // role accounts to the tutors collection (the Tutors page reads it there),
+  // so without this merge the page listed only the admins collection and
+  // every tutor was invisible in the staff directory.
+  const tutorRows = (tutors || []).map((t) => ({
+    ...t,
+    role: 'Tutor' as StaffRole,
+    department: t.departments && t.departments.length ? t.departments.join(', ') : '',
+    jobTitle: 'Tutor',
+  })) as AdminUser[];
+  const allStaff = [...(admins || []), ...tutorRows];
+  const tutorIds = new Set(tutorRows.map((t) => t.id));
 
   const [selectedRoleFilter, setSelectedRoleFilter] = useState<string>('All');
   const [search, setSearch] = useState('');
@@ -128,7 +141,7 @@ export const StaffRolesManager: React.FC = () => {
     bankAccountNumber: '',
   });
 
-  const filteredStaff = (admins || []).filter((s) => {
+  const filteredStaff = allStaff.filter((s) => {
     const matchesRole = selectedRoleFilter === 'All' || s.role === selectedRoleFilter;
     const matchesSearch =
       !search ||
@@ -198,7 +211,8 @@ export const StaffRolesManager: React.FC = () => {
   };
 
   const handleToggleStatus = (staffId: string) => {
-    toggleAdminSuspend(staffId);
+    if (tutorIds.has(staffId)) toggleTutorSuspend(staffId);
+    else toggleAdminSuspend(staffId);
   };
 
   return (
@@ -250,7 +264,7 @@ export const StaffRolesManager: React.FC = () => {
                   : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
               }`}
             >
-              All Staff ({(admins || []).length})
+              All Staff ({allStaff.length})
             </button>
             {(['Super Admin', 'Facility Admin', 'Admin Secretary', 'Finance Admin', 'Tutor'] as StaffRole[]).map((r) => (
               <button
@@ -358,7 +372,7 @@ export const StaffRolesManager: React.FC = () => {
       {/* Add Staff Member Modal */}
       {showAddModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center space-x-2">
                 <Briefcase className="w-5 h-5 text-orange-600" />
@@ -372,7 +386,7 @@ export const StaffRolesManager: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleCreateStaff} className="mt-4 space-y-3.5 text-xs">
+            <form onSubmit={handleCreateStaff} className="mt-4 space-y-3.5 text-xs flex-1 min-h-0 overflow-y-auto">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Full Name *
@@ -619,7 +633,8 @@ export const StaffRolesManager: React.FC = () => {
         onClose={() => setShowDeleteConfirm(false)}
         onConfirm={async () => {
           if (viewingStaff) {
-            await deleteAdmin(viewingStaff.id);
+            if (tutorIds.has(viewingStaff.id)) await deleteTutor(viewingStaff.id);
+            else await deleteAdmin(viewingStaff.id);
             setViewingStaff(null);
             setShowDeleteConfirm(false);
           }
