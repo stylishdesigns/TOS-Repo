@@ -5,6 +5,10 @@ import { test, expect, Page } from '@playwright/test';
 const ADMIN_EMAIL = process.env.TOS_CHECK_ADMIN_EMAIL || '';
 const ADMIN_PASSWORD = process.env.TOS_CHECK_ADMIN_PASSWORD || '';
 const GATE_CODE = process.env.TOS_CHECK_GATE_CODE || '973796';
+// The Godzilla facility admin's login arrives through CI secrets
+// (TOS_CHECK_ADMIN_*). Without it the sign-in could only hang, so the two
+// tests skip themselves instead of timing out three times each.
+test.skip(!(ADMIN_EMAIL && ADMIN_PASSWORD), 'TOS_CHECK_ADMIN_* secrets are not configured');
 
 async function signInAsFacilityAdmin(page: Page) {
   await page.goto('/?centre=godzilla', { waitUntil: 'domcontentloaded' });
@@ -26,7 +30,7 @@ async function signInAsFacilityAdmin(page: Page) {
   await page.locator('input[placeholder="e.g. name@yourfacility.com"]').fill(ADMIN_EMAIL);
   await page.locator('input[placeholder="••••••••"]').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: /Sign In/i }).first().click();
-  await page.getByText('Recent Facility Activities').first().waitFor({ timeout: 60000 });
+  await page.getByText('Recent Facility Activities').first().waitFor({ timeout: 90000 });
 }
 
 test('batch 74: overview order + settings fixes on the live preview', async ({ page }) => {

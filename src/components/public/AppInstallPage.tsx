@@ -351,8 +351,17 @@ export function AppInstallPage() {
   return (
     <div style={{ minHeight: '100dvh', background: '#0F172A', color: '#F8FAFC', display: 'flex', flexDirection: 'column', fontFamily: 'Inter, sans-serif' }}>
       <header style={{ padding: '18px 24px', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', gap: 10 }}>
-        <img src="/tos-brand-icon.png" alt="Tutorial OS" style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'contain', flexShrink: 0 }} />
-        <span style={{ fontWeight: 800, fontSize: 17 }}>Tutorial OS</span>
+        {showCentre ? (
+          <>
+            {showCentre.logo ? <img src={showCentre.logo} alt={showCentre.name} style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} /> : <span style={{ width: 38, height: 38, borderRadius: 10, background: showCentre.accent || '#EA580C', color: '#fff', fontWeight: 800, fontSize: 15, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{initialsOf(showCentre.name)}</span>}
+            <span style={{ fontWeight: 800, fontSize: 17 }}>{showCentre.name}</span>
+          </>
+        ) : (
+          <>
+            <img src="/tos-brand-icon.png" alt="Tutorial OS" style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'contain', flexShrink: 0 }} />
+            <span style={{ fontWeight: 800, fontSize: 17 }}>Tutorial OS</span>
+          </>
+        )}
       </header>
 
       <main style={{ flex: 1, display: 'grid', placeItems: 'center', padding: '40px 20px', width: '100%', boxSizing: 'border-box' }}>
@@ -364,7 +373,7 @@ export function AppInstallPage() {
       {appOnly && (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '0 24px 6px' }}>
           <a
-            href="/#landing"
+            href={showCentre ? `/${showCentre.slug}` : '/#landing'}
             style={{
               color: '#F1F5F9',
               textDecoration: 'none',
@@ -381,7 +390,7 @@ export function AppInstallPage() {
         </div>
       )}
       <footer style={{ padding: '18px 24px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between', color: '#64748B', fontSize: 13 }}>
-        <span style={{ fontWeight: 700, color: '#94A3B8' }}>Tutorial OS</span>
+        <span style={{ fontWeight: 700, color: '#94A3B8' }}>{showCentre ? showCentre.name : 'Tutorial OS'}</span>
         <span>One system for educational facilities.</span>
       </footer>
     </div>
