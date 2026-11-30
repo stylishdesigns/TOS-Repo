@@ -3,7 +3,7 @@ import {
   ExternalLink, Loader2, Plus, Trash2, Check, Image as ImageIcon,
 } from 'lucide-react';
 import { api, Card, Field, inputCls, btnPrimary, btnGhost } from '../tos/tosShared';
-import { LandingContent, LandingCard, LandingTestimonial, TEMPLATE_PRESETS, normalizeTemplateId } from '../../landing/landingContent';
+import { LandingContent, LandingCard, LandingTestimonial, normalizeTemplateId } from '../../landing/landingContent';
 import { LandingBody, LandingFormApi } from '../../landing/LandingBody';
 
 /**
@@ -167,34 +167,6 @@ export const LandingEditor: React.FC<{ apiPath: string; refreshKey?: number; sho
       ) : (
         <div className="grid lg:grid-cols-[1fr_340px] gap-5 items-start">
           <div className="space-y-5">
-            <Card title="Template">
-              <p className="text-[12px] text-slate-500 mb-3">Pick a look for your website. Your text, photos and details stay exactly as they are; each look brings its own fonts, corners and colour mood. The page colour itself is the facility's accent, set in Settings.</p>
-              <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
-                {TEMPLATE_PRESETS.map((p) => {
-                  const on = content.templateId === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => set({ templateId: p.id, accent: p.accent })}
-                      className={`text-left rounded-xl p-4 border transition ${on ? 'border-orange-400 bg-orange-500/10' : 'border-white/10 bg-slate-950/40 hover:border-white/25'}`}
-                    >
-                      <div className="flex h-10 rounded-lg overflow-hidden mb-3">
-                        <span className="flex-[2]" style={{ background: p.swatch[0] }} />
-                        <span className="flex-[3]" style={{ background: p.swatch[1] }} />
-                        <span className="flex-[2]" style={{ background: p.swatch[2] }} />
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-bold text-white">{p.name}</p>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-none ${on ? 'bg-orange-500 text-white' : 'bg-slate-700 text-slate-300'}`}>{on ? 'In use' : 'Use'}</span>
-                      </div>
-                      <p className="text-[13px] text-slate-300 mt-1 leading-snug">{p.desc}</p>
-                    </button>
-                  );
-                })}
-              </div>
-            </Card>
-
             <Card title="Top of page">
               <div className="space-y-4">
                 <SectionHead n={1} title="Hero" />

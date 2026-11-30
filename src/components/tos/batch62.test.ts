@@ -32,9 +32,9 @@ for (const f of sampled) {
   check(`${f.split('/').pop()} carries text-[13px] text-slate-700`, s.includes('text-[13px]') && s.includes('text-slate-700'));
 }
 
-// 3. Landing editor's always-dark tiles keep light sub-text.
-const le = readFileSync('src/components/landing/LandingEditor.tsx', 'utf8');
-check('landing tile sub-text stays light (slate-300)', le.includes('text-[13px] text-slate-300'));
+// 3. (retired) The landing editor's slate-300 guard sat on the Template card's
+//    preset descriptions; batch 76 removed that card, so the guard retired
+//    with it. The editor carries no slate-300 sub-text any more by design.
 
 // 4. No malformed class leaked from the sweep.
 let bad = '';
