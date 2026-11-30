@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { getPendingInstallPrompt, waitForInstallPrompt, detectInstalledApp, resetPendingInstallPrompt, consumeInstallRetryFlag, reloadForFreshInstallPrompt } from '../../hooks/usePWAInstall';
 import { isAppOnlyOn } from '../portal/AppOnlyGate';
+import { InstallGuide } from './landing/InstallGuide';
 
 // Dedicated install page served at /app (the app-only gate links here, and so
 // does anyone who types the address). The facility's access code comes FIRST:
@@ -30,18 +31,33 @@ function mobileDevice(): boolean {
 // the browser judges installability, so the install pop-up offers the
 // facility's own app. The page reloads once right after a code lookup, so this
 // runs on a fresh load with the manifest already pointed at the facility.
+// Batch 84: the link's own ?centre= facility always wins. A tab remembers the
+// last facility it set up (tos:app-centre); when the user opens a SECOND
+// facility's install link in that same tab, the memory must not pick which app
+// Chrome is asked about, or Chrome reports the first facility's app as
+// installed, never offers the install pop-up, and the second facility can
+// never be installed on the same phone. The remembered facility is only a
+// fallback for links that carry no facility of their own.
+const urlCentreSlug = slugifyName((() => {
+  try { return new URLSearchParams(window.location.search).get('centre') || ''; } catch { return ''; }
+})());
 let appCentre: AppCentre | null = null;
 try {
   const raw = sessionStorage.getItem(CENTRE_KEY);
   if (raw) {
     const parsed = JSON.parse(raw) as AppCentre;
-    if (parsed && parsed.slug) {
-      appCentre = parsed;
-      const link = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
-      if (link) link.href = `/api/public/pwa-manifest?centre=${encodeURIComponent(parsed.slug)}`;
-    }
+    if (parsed && parsed.slug) appCentre = parsed;
   }
 } catch { /* storage unavailable: the page still works without branding */ }
+// A link to a different facility than the remembered one: the link wins and
+// the remembered one steps aside, so the page shows the link facility's own
+// name and logo and installs ITS app.
+if (urlCentreSlug && appCentre && urlCentreSlug !== appCentre.slug) appCentre = null;
+const manifestCentre = urlCentreSlug || appCentre?.slug || '';
+if (manifestCentre) {
+  const link = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
+  if (link) link.href = `/api/public/pwa-manifest?centre=${encodeURIComponent(manifestCentre)}`;
+}
 
 const initialsOf = (name: string) =>
   String(name || '').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join('') || 'TO';
@@ -319,10 +335,19 @@ export function AppInstallPage() {
             </p>
           )}
           {noPrompt && !cancelled && (
-            <p style={{ fontSize: 13.5, color: '#FDBA74', margin: 0, lineHeight: 1.6, maxWidth: 400 }}>
-              Chrome didn&apos;t offer the install pop-up this time. Wait a few seconds and tap Install again. If the app is
-              already on this phone, open it from your home screen.
-            </p>
+            <div style={{ width: '100%', maxWidth: 480 }}>
+              <InstallGuide
+                variant="overlay"
+                centreName={centre.name}
+                url={`tutorialos.com/${centre.slug}`}
+                accent={accent || '#EA580C'}
+                canPrompt={false}
+                noPrompt
+                onInstall={install}
+                onDone={() => { setNoPrompt(false); }}
+                onClose={() => { setNoPrompt(false); }}
+              />
+            </div>
           )}
           {cancelled && (
             <p style={{ fontSize: 13.5, color: '#FDBA74', margin: 0, lineHeight: 1.6, maxWidth: 400 }}>
