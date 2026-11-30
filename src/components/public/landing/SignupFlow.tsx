@@ -53,8 +53,8 @@ const ACCENT_PRESETS: Array<{ hex: string; name: string }> = [
 // console in a later batch, so it lives in one place here for now.
 const FACILITY_TYPES = [
   'Tutorial centre',
-  'School',
   'A-level centre',
+  'School',
   'Adult education centre',
   'Bridge programmes',
   'Professional exam centre',

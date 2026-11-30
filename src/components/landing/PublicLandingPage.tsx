@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { LandingContent } from '../../landing/landingContent';
 import { LandingBody, LandingFormApi } from '../../landing/LandingBody';
 import { setThemeColor } from '../../lib/brand';
+import { LaunchSplash } from '../student-portal/LaunchSplash';
 
 /**
  * Public centre landing page (piece 5).
@@ -46,6 +47,7 @@ function waLink(v: string | undefined): string {
 export const PublicLandingPage: React.FC<{ centreId: string }> = ({ centreId }) => {
   const [data, setData] = useState<ApiResult | null>(null);
   const [failed, setFailed] = useState(false);
+  const [splashHold, setSplashHold] = useState(true);
 
   // Enquiry form state
   const [form, setForm] = useState({ name: '', phone: '', email: '', message: '' });
@@ -67,6 +69,17 @@ export const PublicLandingPage: React.FC<{ centreId: string }> = ({ centreId }) 
       alive = false;
     };
   }, [centreId]);
+
+  // The facility's own splash (Nov 30): the facility's website opens on the
+  // facility's brand, never the Tutorial OS wordmark. The splash holds
+  // briefly once the lookup lands, then hands to the page. It writes nothing
+  // into the device memory the installed app boots from, so a visit to one
+  // facility's site can never repaint another facility's app splash.
+  React.useEffect(() => {
+    if (!data || !splashHold) return;
+    const t = window.setTimeout(() => setSplashHold(false), 1100);
+    return () => window.clearTimeout(t);
+  }, [data, splashHold]);
 
   // Piece 5: the landing link is what centres send students, so a visitor
   // here is installing THIS facility's app. Swap the page's manifest and
@@ -110,12 +123,18 @@ export const PublicLandingPage: React.FC<{ centreId: string }> = ({ centreId }) 
   }
 
   if (!data) {
+    // While the facility is being looked up nothing is known about it yet:
+    // dots only, no wordmark, no branding.
+    return <LaunchSplash neutral />;
+  }
+
+  // The facility's own splash, then the page.
+  if (splashHold) {
     return (
-      <div className="plp-root">
-        <div className="plp-shell" style={{ paddingTop: 120, paddingBottom: 120, textAlign: 'center', color: '#94a3b8' }}>
-          Loading…
-        </div>
-      </div>
+      <LaunchSplash
+        facility={{ centreName: data.centreName, accent: String(data.content?.accent || ''), logoUrl: String(data.appIcon || '') }}
+        persistOff
+      />
     );
   }
 

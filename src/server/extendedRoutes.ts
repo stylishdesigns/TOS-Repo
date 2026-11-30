@@ -1188,9 +1188,17 @@ export function registerExtendedRoutes(app: express.Express): void {
       await batch.commit();
       snap = await ref.get();
     }
+    // Order (Nov 30): tutorial centre first, then A-level centres, then
+    // schools; every other kind follows alphabetically. Only the read order
+    // changes: the stored list and the console's editing are untouched.
+    const preferredTypeOrder = ['tutorial centre', 'a-level centre', 'school'];
+    const typeRank = (n: any) => {
+      const i = preferredTypeOrder.indexOf(String(n || '').toLowerCase().trim());
+      return i === -1 ? preferredTypeOrder.length : i;
+    };
     return snap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+      .sort((a, b) => typeRank(a.name) - typeRank(b.name) || String(a.name || '').localeCompare(String(b.name || '')));
   };
 
   // Exams arrive as an array or a comma-separated string; they are stored

@@ -69,6 +69,13 @@
               // follows the door in the URL alone, so the landing always loads
               // as Tutorial OS no matter what a facility app saved here.
               var appLike = !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || !!(window.navigator && window.navigator.standalone === true);
+              // Batch 71: a facility's own website is a facility door too. It
+              // opens on the facility's splash, never the Tutorial OS wordmark.
+              // The brand is unknown until the page looks the facility up, so
+              // the boot splash stays neutral here; the page itself paints the
+              // facility's splash the moment it knows who it is.
+              var seg = (window.location.pathname || '/').match(/^\/([A-Za-z0-9][A-Za-z0-9_-]{2,159})\/?$/);
+              var pFacility = /^\/c\/[A-Za-z0-9_-]{3,160}\/?$/.test(window.location.pathname || '/') || (!!seg && ['app', 'start', 'api', 'tos', 'login', 'admin', 'support', 'preview', 'terms', 'privacy'].indexOf(String(seg[1]).toLowerCase()) === -1);
               var hint = null;
               try { hint = localStorage.getItem('tos:last-surface'); } catch (e2) { hint = null; }
               var b = null;
@@ -78,11 +85,11 @@
               // device that has never been classified: facility portals open on
               // the facility's brand, the TOS console and the landing on TOS's
               // own white style.
-              var wantFacility = facilityRoute || (!tosRoute && appLike && (hint === 'facility' || (hint === null && brandOk)));
+              var wantFacility = facilityRoute || pFacility || (!tosRoute && appLike && (hint === 'facility' || (hint === null && brandOk)));
               var el = document.getElementById('boot-splash');
               var nm = document.getElementById('boot-name');
               var img = document.getElementById('boot-logo');
-              var hex = wantFacility && brandOk ? String(b.accent) : '';
+              var hex = wantFacility && brandOk && !pFacility ? String(b.accent) : '';
               if (hex) {
                 var n = parseInt(hex.slice(1), 16);
                 var lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;

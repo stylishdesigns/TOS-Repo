@@ -26,6 +26,7 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
   const [credentials, setCredentials] = useState<any | null>(null);
   const [ownerNote, setOwnerNote] = useState('');
   const [confirmCode, setConfirmCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteName, setDeleteName] = useState('');
   const [deleteReason, setDeleteReason] = useState('');
@@ -124,12 +125,18 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
                 <Globe className="w-3.5 h-3.5" /> Landing page
               </a>
               <button
-                onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/c/${centreId}`).catch(() => {})}
-                className="text-slate-400 hover:text-orange-300"
+                onClick={() => {
+                  navigator.clipboard?.writeText(`${window.location.origin}/c/${centreId}`).then(() => {
+                    setCopiedLink(true);
+                    window.setTimeout(() => setCopiedLink(false), 2000);
+                  }).catch(() => {});
+                }}
+                className="text-slate-400 hover:text-orange-300 inline-flex items-center gap-1.5"
                 title="Copy landing page link"
                 aria-label="Copy landing page link"
               >
                 <Copy className="w-3.5 h-3.5" />
+                {copiedLink && <span className="text-[11px] text-orange-300 font-semibold">Copied!</span>}
               </button>
             </div>
           </div>

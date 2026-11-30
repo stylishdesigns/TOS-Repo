@@ -29,8 +29,8 @@ check('no facility stays locked on the public lookup path',
 check('the app binding lookup sends no app flag',
   app.includes('centre-by-slug?centre=${encodeURIComponent(slug)}`') && !app.includes('&app=1'));
 check('the facility app waits on an unbranded loader',
-  app.includes('<LaunchSplash plain />') && splash.includes('if (plain && !branding.accent)'));
-const plainStart = splash.indexOf('if (plain && !branding.accent)');
+  app.includes('<LaunchSplash plain />') && splash.includes('neutral || (plain && !branding.accent)'));
+const plainStart = splash.indexOf('neutral || (plain && !branding.accent)');
 const tosStart = splash.indexOf('// TOS mode:');
 const plainBlock = splash.slice(plainStart, tosStart > plainStart ? tosStart : undefined);
 check('the unbranded loader carries no Tutorial OS wordmark',

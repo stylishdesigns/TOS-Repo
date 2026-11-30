@@ -42,7 +42,7 @@ function readableOn(hex: string): boolean {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
 }
 
-export function LaunchSplash({ tos, plain, facility }: { tos?: boolean; plain?: boolean; facility?: { centreName?: string; accent?: string; logoUrl?: string } | null } = {}) {
+export function LaunchSplash({ tos, plain, neutral, persistOff, facility }: { tos?: boolean; plain?: boolean; neutral?: boolean; persistOff?: boolean; facility?: { centreName?: string; accent?: string; logoUrl?: string } | null } = {}) {
   const { centreName, activeCentre, brandAccent } = useApp() as any;
 
   const branding = React.useMemo<LaunchBranding>(() => {
@@ -80,7 +80,7 @@ export function LaunchSplash({ tos, plain, facility }: { tos?: boolean; plain?: 
   }, [centreName, activeCentre, brandAccent, facility]);
 
   React.useEffect(() => {
-    if (tos) return;
+    if (tos || persistOff) return;
     // Persist only a real facility colour: the TOS orange must never be
     // remembered as a facility brand on this device.
     if ((branding.name || branding.logo) && /^#[0-9a-fA-F]{6}$/.test(branding.accent) && !/^#ea580c$/i.test(branding.accent)) persist(branding);
@@ -92,7 +92,7 @@ export function LaunchSplash({ tos, plain, facility }: { tos?: boolean; plain?: 
   // has not met this facility yet nothing is remembered, and the loader
   // that shows while the lookup runs must carry no branding at all. A
   // facility app never loads on the Tutorial OS wordmark.
-  if (plain && !branding.accent) {
+  if (neutral || (plain && !branding.accent)) {
     return (
       <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-white" role="status" aria-label="Loading">
         <div className="flex items-center gap-2">

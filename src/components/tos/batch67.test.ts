@@ -42,7 +42,7 @@ check('the facility branding wins over device memory',
 check('the splash keeps the facility logo, name and dots layout',
   splash.includes('backgroundColor: branding.accent') && splash.includes('tosLaunchDot'));
 check('the plain fallback stays unbranded',
-  splash.includes('if (plain && !branding.accent)') && !splash.slice(splash.indexOf('if (plain && !branding.accent)'), splash.indexOf('// TOS mode:')).includes('Tutorial'));
+  splash.includes('neutral || (plain && !branding.accent)') && !splash.slice(splash.indexOf('neutral || (plain && !branding.accent)'), splash.indexOf('// TOS mode:')).includes('Tutorial'));
 check('the launch-brand persistence is shared',
   splash.includes('export function persist(b: LaunchBranding)'));
 
