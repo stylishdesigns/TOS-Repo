@@ -99,6 +99,20 @@ test('batch 82: invite a fresh test tutor and capture the temporary password', a
   await signInAsFacilityAdmin(page);
   await page.getByRole('button', { name: 'Staff & Roles' }).first().click();
   await page.getByText('Designated Role').first().waitFor({ timeout: 30000 }).catch(() => {});
+  // A leftover from a previous run makes the invite 409 and this test fail,
+  // which also skips the cleanup test, so the leftover never goes away.
+  // Remove it first, then invite fresh.
+  const leftover = page.locator('tr', { hasText: TUTOR_EMAIL }).first();
+  if ((await leftover.count()) > 0) {
+    console.log('INVITE_PRECLEAN removing leftover', TUTOR_EMAIL);
+    await leftover.locator('td').first().click();
+    const delBtn = page.getByRole('button', { name: 'Delete', exact: true }).first();
+    await delBtn.waitFor({ timeout: 30000 });
+    await delBtn.click();
+    await page.getByRole('button', { name: 'Remove Permanently' }).click();
+    await page.waitForTimeout(3000);
+    console.log('INVITE_PRECLEAN removed', TUTOR_EMAIL);
+  }
   await page.getByRole('button', { name: 'Add Staff Member' }).first().click();
   await page.locator('input[placeholder="e.g. Dr. Babatunde Lawal"]').waitFor({ timeout: 30000 });
   const respPromise = page.waitForResponse(
@@ -115,6 +129,9 @@ test('batch 82: invite a fresh test tutor and capture the temporary password', a
     const already = JSON.stringify(data).includes('already on this facility');
     console.log('INVITE_SKIPPED_ALREADY_ON_STAFF', already);
     if (!already) throw new Error('invite failed: ' + JSON.stringify(data).slice(0, 300));
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /Close|OK|Got it|Cancel|Dismiss/i }).first().click({ timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(500);
   }
   // The temporary password arrives in the welcome email, read from the
   // invite mailbox outside this spec (the temp-mail site is unreachable
