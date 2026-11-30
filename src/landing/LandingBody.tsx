@@ -72,19 +72,11 @@ const LandingInstallPill: React.FC<{
     // reloads into a clean page so the pop-up can come back.
     if (note === 'cancelled') { reloadForFreshInstallPrompt(); return 'dismissed'; }
     if (!installPromptEvent) {
-      // The browser has not offered the pop-up yet: give it a moment rather
-      // than sending anyone to the browser menu.
-      installPromptEvent = await new Promise((resolve) => {
-        let done = false;
-        const timer = window.setTimeout(() => { if (!done) resolve(null); }, 4000);
-        window.addEventListener('beforeinstallprompt', (e: Event) => {
-          if (done) return;
-          done = true;
-          window.clearTimeout(timer);
-          e.preventDefault();
-          resolve(e);
-        }, { once: true });
-      }) as any;
+      // Batch 80: no waiting. If the browser has not offered its install
+      // pop-up by tap time, the how-to guide opens straight away instead of
+      // holding the button for seconds hoping the pop-up shows up.
+      setNote('noprompt');
+      return 'none';
     }
     if (installPromptEvent) {
       let dismissed = false;
@@ -220,13 +212,16 @@ export const LandingBody: React.FC<{
   installUrl?: string;
   /** Public page only: a discreet staff sign-in link in the footer. */
   staffSigninHref?: string;
+  /** The facility's logo image; shown in the header instead of the initial
+   *  tile when the facility has uploaded one. */
+  logoUrl?: string;
   formApi: LandingFormApi;
   /** Shows the floating WhatsApp button when set; pass the wa.me link. */
   waFab?: string;
   /** 'fixed' floats over the whole page (public page); 'sticky' floats
    *  inside the scrolling preview frame. */
   fabMode?: 'fixed' | 'sticky';
-}> = ({ content: c, centreName, waHrefFor, formApi, waFab, fabMode = 'fixed', installCentre, installUrl, staffSigninHref }) => {
+}> = ({ content: c, centreName, waHrefFor, formApi, waFab, fabMode = 'fixed', installCentre, installUrl, staffSigninHref, logoUrl }) => {
   const tpl = normalizeTemplateId(c.templateId);
   const preset = templatePreset(tpl);
   const accent = /^#[0-9a-fA-F]{6}$/.test(c.accent) ? c.accent : preset.accent;
@@ -471,7 +466,11 @@ export const LandingBody: React.FC<{
       {/* Header */}
       <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '18px 28px', borderBottom: isObsidian ? `1px solid color-mix(in srgb, ${accent} 30%, transparent)` : `1px solid color-mix(in srgb, ${ink} 12%, transparent)` }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <span style={{ flexShrink: 0, width: 38, height: 38, borderRadius: isObsidian ? 0 : smallRad, background: accent, color: on, display: 'grid', placeItems: 'center', fontWeight: 700, fontFamily: preset.headingFont }}>{initial}</span>
+          {logoUrl ? (
+            <img src={logoUrl} alt={`${name} logo`} style={{ flexShrink: 0, width: 38, height: 38, borderRadius: isObsidian ? 0 : smallRad, objectFit: 'contain', background: '#FFFFFF', padding: 2 }} />
+          ) : (
+            <span style={{ flexShrink: 0, width: 38, height: 38, borderRadius: isObsidian ? 0 : smallRad, background: accent, color: on, display: 'grid', placeItems: 'center', fontWeight: 700, fontFamily: preset.headingFont }}>{initial}</span>
+          )}
           <span className="lpb-brand" style={{ fontFamily: preset.headingFont, fontWeight: 700, fontSize: 18, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
         </div>
         <nav className="lpb-navl" style={{ display: 'flex', gap: 22, fontSize: 14, fontWeight: 600, color: mut }}>
@@ -482,9 +481,6 @@ export const LandingBody: React.FC<{
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           {installCentre ? (
             <LandingInstallPill centreName={name} accent={accent} on={on} radius={isObsidian ? 0 : smallRad} installUrl={installUrl} />
-          ) : null}
-          {c.hero.buttons[0]?.label ? (
-            <a className="lpb-navcta" {...btnProps(c.hero.buttons[0], true)}>{c.hero.buttons[0].label}</a>
           ) : null}
         </div>
       </header>

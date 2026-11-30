@@ -25,6 +25,7 @@ type ApiResult = {
   whatsapp?: string;
   appSlug?: string;
   appIcon?: string;
+  logoUrl?: string;
 };
 
 function hrefFor(href: string): string {
@@ -195,6 +196,7 @@ export const PublicLandingPage: React.FC<{ centreId: string }> = ({ centreId }) 
     <LandingBody installCentre={data.appSlug || centreId} installUrl={data.appSlug ? `tutorialos.com/${data.appSlug}` : undefined}
       content={c}
       centreName={data.centreName}
+      logoUrl={data.logoUrl}
       waHrefFor={waHrefFor}
       formApi={formApi}
       waFab={wa || undefined}

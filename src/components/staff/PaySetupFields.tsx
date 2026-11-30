@@ -24,7 +24,7 @@ const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', '
 
 const WEEKDAY_OPTIONS = WEEKDAY_NAMES.map((label, i) => ({ value: String(i), label }));
 
-const MONTH_DAY_OPTIONS = Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
+const MONTH_DAY_OPTIONS = Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
 
 const ordinal = (n: number) => {
   const s = ['th', 'st', 'nd', 'rd'];
@@ -40,7 +40,7 @@ export const formatPayInfo = (doc: any, isTutor: boolean): string => {
   const dayNum = Number(doc?.payDay);
   let cycle = 'Daily';
   if (freq === 'weekly') cycle = `Weekly, every ${WEEKDAY_NAMES[dayNum] || 'day'}`;
-  if (freq === 'monthly') cycle = `Monthly, on the ${dayNum >= 1 && dayNum <= 28 ? ordinal(dayNum) : 'same date'}`;
+  if (freq === 'monthly') cycle = `Monthly, on the ${dayNum >= 1 && dayNum <= 31 ? ordinal(dayNum) : 'same date'}`;
   const naira = (n: number) => `₦${Number(n).toLocaleString('en-NG')}`;
   if (isTutor) {
     const r = Number(doc?.ratePerPeriod);

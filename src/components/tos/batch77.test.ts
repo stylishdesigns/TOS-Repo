@@ -21,7 +21,7 @@ const check = (name: string, cond: unknown) => {
 const editor = read('src/components/landing/LandingEditor.tsx');
 check('the Template card is gone from the design editor', !editor.includes('Card title="Template"'));
 check('no template preset picker remains in the editor', !editor.includes('TEMPLATE_PRESETS'));
-check('the editor still edits the page sections', editor.includes('Card title="Top of page"') && editor.includes('Card title="Testimonials"'));
+check('the editor still edits the page sections', editor.includes('CardBox title="Top of page"') && editor.includes('CardBox title="Testimonials"'));
 
 const tabs = read('src/components/dashboard/WebsiteLanding.tsx');
 check('the design tab still hosts the editor', tabs.includes("id: 'design'"));

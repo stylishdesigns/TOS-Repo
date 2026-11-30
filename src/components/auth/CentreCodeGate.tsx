@@ -26,7 +26,7 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
   const [centre, setCentre] = useState<{ centreId?: string; centreName: string; suspended?: boolean; accentColor?: string; welcomeImageUrl?: string } | null>(null);
   const [pendingCode, setPendingCode] = useState('');
   const [continuing, setContinuing] = useState(false);
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const codeRef = useRef<HTMLInputElement | null>(null);
 
   // The app-only check runs HERE, after the centre is confirmed and before the
   // login page: in a browser that cannot open the portals (phones, tablets and
@@ -67,47 +67,18 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
   };
 
   useEffect(() => {
-    inputRefs.current[0]?.focus();
+    codeRef.current?.focus();
   }, []);
 
-  const handleDigitChange = (index: number, value: string) => {
-    const cleanVal = value.replace(/\D/g, '');
-    if (!cleanVal) {
-      const newDigits = [...digits];
-      newDigits[index] = '';
-      setDigits(newDigits);
-      return;
-    }
-    if (cleanVal.length > 1) {
-      const pasted = cleanVal.slice(0, 6).split('');
-      const newDigits = [...digits];
-      pasted.forEach((char, idx) => {
-        if (index + idx < 6) newDigits[index + idx] = char;
-      });
-      setDigits(newDigits);
-      inputRefs.current[Math.min(index + pasted.length, 5)]?.focus();
-      return;
-    }
-    const newDigits = [...digits];
-    newDigits[index] = cleanVal;
-    setDigits(newDigits);
-    if (index < 5) inputRefs.current[index + 1]?.focus();
+  const handleCodeChange = (value: string) => {
+    const clean = value.replace(/\D/g, '').slice(0, 6);
+    setDigits(clean.padEnd(6, '').split(''));
+    // Batch 80: typing always clears the error and never shakes the page.
+    setError(null);
   };
 
-  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace' && !digits[index] && index > 0) {
-      inputRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-    if (!pasted) return;
-    setDigits(pasted.split('').concat(['', '', '', '', '', '']).slice(0, 6));
-    inputRefs.current[Math.min(pasted.length, 5)]?.focus();
-  };
-
+  // Batch 80: with one input there is no per-digit focus dance, so paste,
+  // backspace and fast typing all behave like an ordinary text box.
   const code = digits.join('');
   const isComplete = code.length === 6;
 
@@ -142,7 +113,7 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
     setPendingCode('');
     setDigits(['', '', '', '', '', '']);
     setError(null);
-    setTimeout(() => inputRefs.current[0]?.focus(), 0);
+    setTimeout(() => codeRef.current?.focus(), 0);
   };
 
   return (
@@ -191,28 +162,38 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
 
         {!centre ? (
           <form onSubmit={handleLookup} className="space-y-6">
-            <div className="flex justify-between items-center gap-2 sm:gap-3 py-2">
-              {digits.map((digit, idx) => (
-                <input
-                  key={idx}
-                  ref={(el) => { inputRefs.current[idx] = el; }}
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  maxLength={1}
-                  value={digit}
-                  onChange={(e) => handleDigitChange(idx, e.target.value)}
-                  onKeyDown={(e) => handleKeyDown(idx, e)}
-                  onPaste={handlePaste}
-                  autoComplete="one-time-code"
-                  className={`w-12 h-14 sm:w-13 sm:h-16 text-center text-2xl font-black rounded-2xl border transition-all duration-200 outline-none
-                    ${
-                      digit
-                        ? 'border-orange-500 bg-orange-500/10 text-white shadow-lg shadow-orange-500/10'
-                        : 'border-slate-700 bg-slate-800/50 text-slate-300 focus:border-orange-500/80 focus:bg-slate-800'
-                    }`}
-                />
-              ))}
+            <div className="relative">
+              {/* Batch 80: the boxes are display only; one invisible input
+                  sits over them and takes every keystroke in order, so fast
+                  typing, backspace and paste all land and the page never
+                  jumps or shakes. */}
+              <div className="flex justify-between items-center gap-2 sm:gap-3 py-2 pointer-events-none" aria-hidden="true">
+                {digits.map((digit, idx) => (
+                  <div
+                    key={idx}
+                    className={`w-12 h-14 sm:w-13 sm:h-16 text-center text-2xl font-black rounded-2xl border grid place-items-center
+                      ${
+                        digit
+                          ? 'border-orange-500 bg-orange-500/10 text-white shadow-lg shadow-orange-500/10'
+                          : 'border-slate-700 bg-slate-800/50 text-slate-300'
+                      }`}
+                  >
+                    {digit}
+                  </div>
+                ))}
+              </div>
+              <input
+                ref={codeRef}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={6}
+                value={digits.join('')}
+                onChange={(e) => handleCodeChange(e.target.value)}
+                autoComplete="one-time-code"
+                aria-label="Facility access code"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-text outline-none"
+              />
             </div>
 
             <button

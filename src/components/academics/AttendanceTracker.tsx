@@ -34,6 +34,44 @@ interface AttendanceRecord {
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const shortDays = (days?: string[]) => (days && days.length ? days : ALL_DAYS).map((d) => d.slice(0, 3)).join(', ');
 
+// Batch 80: the attendance timing settings use the app's own branded AM/PM
+// pickers instead of the browser's time field, which forced the browser's
+// clock face and its 24-hour wheel on everyone. Facility admins set a
+// 12-hour time exactly as it shows on the app.
+const TIME_HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
+const TIME_MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+const parseTime12 = (value: string): { h: string; m: string; ap: string } => {
+  const s = String(value || '08:00 AM');
+  const [hm = '08:00', apRaw = 'AM'] = s.split(' ');
+  const [hRaw = '08', mRaw = '00'] = hm.split(':');
+  const h = String(parseInt(hRaw, 10) || 12).padStart(2, '0');
+  return { h, m: mRaw.padStart(2, '0'), ap: (apRaw || 'AM').toUpperCase().includes('P') ? 'PM' : 'AM' };
+};
+
+const BrandedTimeField: React.FC<{ label: string; hint: string; value: string; onChange: (v: string) => void }> = ({ label, hint, value, onChange }) => {
+  const t = parseTime12(value);
+  const selectCls = 'bg-slate-50 border border-slate-200 rounded-xl px-2 py-2.5 text-slate-900 font-semibold focus:bg-white focus:border-orange-500 outline-none text-xs';
+  return (
+    <div>
+      <label className="block font-bold text-slate-700 mb-1">{label} *</label>
+      <div className="flex items-center gap-1">
+        <select aria-label={`${label} hour`} value={t.h} onChange={(e) => onChange(`${e.target.value}:${t.m} ${t.ap}`)} className={`${selectCls} w-[4.2rem]`}>
+          {TIME_HOURS.map((h) => <option key={h} value={h}>{h}</option>)}
+        </select>
+        <span className="font-black text-slate-400">:</span>
+        <select aria-label={`${label} minute`} value={t.m} onChange={(e) => onChange(`${t.h}:${e.target.value} ${t.ap}`)} className={`${selectCls} w-[4.2rem]`}>
+          {TIME_MINUTES.map((m) => <option key={m} value={m}>{m}</option>)}
+        </select>
+        <select aria-label={`${label} am or pm`} value={t.ap} onChange={(e) => onChange(`${t.h}:${t.m} ${e.target.value}`)} className={`${selectCls} flex-1`}>
+          <option value="AM">AM</option>
+          <option value="PM">PM</option>
+        </select>
+      </div>
+      <span className="text-[10px] text-slate-400 font-medium">{hint}</span>
+    </div>
+  );
+};
+
 export const AttendanceTracker: React.FC = () => {
   const { students, programmes, settings, attendanceSettings, updateAttendanceSettings, attendanceLogs, addToast, centreName } =
     useApp();
@@ -457,32 +495,24 @@ export const AttendanceTracker: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">
                     Resumption Time *
                   </label>
-                  <input
-                    type="time"
-                    required
-                    value={to24h(timingForm.resumptionTime)}
-                    onChange={(e) =>
-                      setTimingForm({ ...timingForm, resumptionTime: to12h(e.target.value) })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-900 font-semibold focus:bg-white focus:border-orange-500 outline-none"
+                  <BrandedTimeField
+                    label="Resumption Time"
+                    hint="Official opening gates"
+                    value={timingForm.resumptionTime}
+                    onChange={(v) => setTimingForm({ ...timingForm, resumptionTime: v })}
                   />
-                  <span className="text-[10px] text-slate-400 font-medium">Official opening gates</span>
                 </div>
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
                     Late Arrival Time *
                   </label>
-                  <input
-                    type="time"
-                    required
-                    value={to24h(timingForm.lateArrivalTime)}
-                    onChange={(e) =>
-                      setTimingForm({ ...timingForm, lateArrivalTime: to12h(e.target.value) })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-amber-700 font-semibold focus:bg-white focus:border-orange-500 outline-none"
+                  <BrandedTimeField
+                    label="Late Arrival Time"
+                    hint="Flagged as late arrival"
+                    value={timingForm.lateArrivalTime}
+                    onChange={(v) => setTimingForm({ ...timingForm, lateArrivalTime: v })}
                   />
-                  <span className="text-[10px] text-slate-400 font-medium">Flagged as late arrival</span>
                 </div>
               </div>
 
@@ -491,16 +521,12 @@ export const AttendanceTracker: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">
                     Closing Time *
                   </label>
-                  <input
-                    type="time"
-                    required
-                    value={to24h(timingForm.closingTime)}
-                    onChange={(e) =>
-                      setTimingForm({ ...timingForm, closingTime: to12h(e.target.value) })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-900 font-semibold focus:bg-white focus:border-orange-500 outline-none"
+                  <BrandedTimeField
+                    label="Closing Time"
+                    hint="End of regular classes"
+                    value={timingForm.closingTime}
+                    onChange={(v) => setTimingForm({ ...timingForm, closingTime: v })}
                   />
-                  <span className="text-[10px] text-slate-400 font-medium">End of regular classes</span>
                 </div>
               </div>
 
