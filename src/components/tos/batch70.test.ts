@@ -20,7 +20,8 @@ const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 check('the boot splash knows the installed-app window',
   boot.includes("(display-mode: standalone)") && boot.includes('navigator.standalone'));
 check('the boot splash paints facility memory only inside the installed app',
-  boot.includes("var wantFacility = facilityRoute || pFacility || (!tosRoute && appLike && (hint === 'facility' || (hint === null && brandOk)));"));
+  boot.includes("var wantFacility = facilityRoute || pFacility || qFacility || (!tosRoute && appLike && (hint === 'facility' || (hint === null && brandOk)));") &&
+  boot.includes('!pFacility && !qFacility ? String(b.accent)'));
 check('a facility door still paints its facility in any browser',
   boot.includes('var wantFacility = facilityRoute ||'));
 check('the React splash refuses app memory in a browser tab',
