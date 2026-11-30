@@ -131,7 +131,9 @@ export function AppInstallPage() {
     media.addEventListener?.('change', onMode);
     window.addEventListener('appinstalled', onAppInstalled);
     if (!media.matches) {
-      detectInstalledApp().then((yes) => { if (yes) setInstalled(true); });
+      // Batch 85: only THIS facility's app counts as installed, never another
+      // facility's app on the same phone.
+      detectInstalledApp(manifestCentre ? `/pwa/${manifestCentre}` : undefined).then((yes) => { if (yes) setInstalled(true); });
     }
     return () => {
       document.body.style.background = prevBg;
