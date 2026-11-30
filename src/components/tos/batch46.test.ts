@@ -23,6 +23,7 @@ const check = (name: string, cond: unknown) => {
 
 const app = read('src/App.tsx');
 const install = read('src/components/public/AppInstallPage.tsx');
+const landing = read('src/components/landing/PublicLandingPage.tsx');
 const css = read('src/index.css');
 
 // 1. The app-context gate (lockedCentre) navigates to the facility's own
@@ -51,6 +52,12 @@ check('bound-facility belt still holds the loading screen', app.includes('isAppC
 // gate now does - the facility's own landing page when the page is in
 // facility context, /#landing only as the plain fallback.
 check('install page back targets the facility landing in facility context', install.includes("showCentre ? `/${showCentre.slug}` : '/#landing'"));
+// Batch 78: the browser tab carries the facility's name on facility
+// surfaces, never the Tutorial OS wordmark.
+check('facility surfaces set the browser tab title to the facility name',
+  app.includes('document.title = appFacility.centreName') &&
+  install.includes('document.title = showCentre.name') &&
+  landing.includes('document.title = data.centreName'));
 check('gate back control marked data-gate-back', read('src/components/auth/CentreCodeGate.tsx').includes('data-gate-back'));
 check('standalone CSS hides the gate back control', css.includes('@media (display-mode: standalone){ [data-gate-back]{display:none!important} }'));
 

@@ -205,6 +205,12 @@ export function AppInstallPage() {
   const showCentre = centre || urlCentre;
   const centreHint = !showCentre && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('centre');
 
+  // Batch 78: the browser tab carries the facility's name on its install
+  // guide, never the Tutorial OS wordmark.
+  useEffect(() => {
+    if (showCentre) document.title = showCentre.name || 'Tutorial OS';
+  }, [showCentre]);
+
   const loginCard = (
     <div style={{ ...card, background: 'rgba(22,163,74,0.14)', borderColor: 'rgba(34,197,94,0.35)' }}>
       <h2 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 6px', color: '#DCFCE7' }}>

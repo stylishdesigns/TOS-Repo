@@ -70,6 +70,13 @@ export const PublicLandingPage: React.FC<{ centreId: string }> = ({ centreId }) 
     };
   }, [centreId]);
 
+  // Batch 78: the browser tab carries the facility's name on its own site,
+  // never the Tutorial OS wordmark.
+  useEffect(() => {
+    if (data && data.ok && data.centreName) document.title = data.centreName;
+    return () => { document.title = 'Tutorial OS'; };
+  }, [data]);
+
   // The facility's own splash (Nov 30): the facility's website opens on the
   // facility's brand, never the Tutorial OS wordmark. The splash holds
   // briefly once the lookup lands, then hands to the page. It writes nothing

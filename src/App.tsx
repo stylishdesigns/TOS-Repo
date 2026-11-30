@@ -215,6 +215,12 @@ const MainLayout: React.FC = () => {
     return () => clearTimeout(holdTimer);
   }, [appFacility]);
 
+  // Batch 78: the browser tab carries the facility's name in facility
+  // context, never the Tutorial OS wordmark.
+  useEffect(() => {
+    if (appFacility) document.title = appFacility.centreName || 'Tutorial OS';
+  }, [appFacility]);
+
   // Email verification gate: a student account created with email + password
   // holds emailVerified=false until the emailed code is confirmed. The
   // account is signed back out at creation, and even when a session exists
