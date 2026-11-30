@@ -213,14 +213,11 @@ export function buildVerificationEmail(params: { to: string; fullName: string; b
   const body = `
   <p style="margin:0 0 16px;">Hi ${escapeHtml(params.fullName)},</p>
   <p style="margin:0 0 16px;">Confirm this email address to finish setting up <strong>${escapeHtml(params.businessName)}</strong> on Tutorial OS. Your login details and access code arrive right after.</p>
-  <p style="margin:24px 0;">
-    <a href="${params.verifyUrl}" style="background:#ea580c;color:#ffffff;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:10px;display:inline-block;">Confirm my email</a>
-  </p>
-  <p style="font-size:13px;color:#475569;margin:0;">If the button does not work, paste this link into your browser:<br>${params.verifyUrl}</p>`;
+  <p style="font-size:13px;color:#475569;margin:0;">To confirm this address, paste this link into your browser:<br>${params.verifyUrl}</p>`;
   return {
     to: params.to,
     subject: 'Confirm your email to set up your Tutorial OS facility',
-    html: WRAP('One click to finish', body),
+    html: WRAP('Confirm your email', body),
     text: `Hi ${params.fullName},\n\nConfirm this email address to finish setting up ${params.businessName} on Tutorial OS:\n${params.verifyUrl}\n\nYour login details and access code arrive right after.`,
   };
 }
@@ -251,9 +248,6 @@ export function buildWelcomeEmail(params: {
   <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;">
     ${steps}
   </ol>
-  <p style="margin:24px 0;">
-    <a href="${params.appUrl}/" style="background:#ea580c;color:#ffffff;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:10px;display:inline-block;">Open Tutorial OS</a>
-  </p>
   ${params.tempPassword ? `<p style="font-size:12px;color:#64748b;margin:0;">This temporary password expires in 7 days and is never stored anywhere. If it expires, contact us and we will send fresh details.</p>` : ''}`;
   return {
     to: params.to,
@@ -265,7 +259,6 @@ export function buildWelcomeEmail(params: {
       `Hi ${params.fullName || 'there'},\n\n${params.resend ? 'Fresh login details for' : 'Welcome to'} ${params.centreName} on Tutorial OS.\n` +
       (params.tempPassword ? `✓ Login email: ${params.loginEmail}\n✓ Temporary password: ${params.tempPassword}\n` : `Sign in with your existing password for ${params.loginEmail}.\n`) +
       (params.accessCode ? `✓ Access code: ${params.accessCode}\n` : '') +
-      `\nSign in at ${params.appUrl}/\n` +
       (params.tempPassword ? '\nThe temporary password expires in 7 days and is never stored anywhere.\n' : ''),
   };
 }
@@ -290,9 +283,6 @@ export function buildStaffInviteEmail(params: {
   <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;">
     <li style="margin:0 0 8px;">Sign in and set your own password. The temporary password only works for 7 days.</li>
   </ol>
-  <p style="margin:24px 0;">
-    <a href="${params.appUrl}/app" style="background:#ea580c;color:#ffffff;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:10px;display:inline-block;">Sign in to your portal</a>
-  </p>
   <p style="font-size:12px;color:#64748b;margin:0;">This temporary password expires in 7 days and is never stored anywhere. If it expires, ask your facility admin to send fresh details.</p>`;
   return {
     to: params.to,
@@ -302,22 +292,19 @@ export function buildStaffInviteEmail(params: {
       `Hi ${params.fullName || 'there'},\n\nYou have been added as ${params.role} at ${params.centreName} on Tutorial OS.\n` +
       `✓ Login email: ${params.loginEmail}\n✓ Temporary password: ${params.tempPassword}\n` +
       (params.accessCode ? `✓ Facility access code: ${params.accessCode}\n` : '') +
-      `\nSign in at ${params.appUrl}/app and set your own password. The temporary password works for 7 days.\n`,
+      `\nSet your own password on your first sign-in. The temporary password works for 7 days.\n`,
   };
 }
 
 export function buildAccessCodeChangedEmail(params: { to: string; centreName: string; accessCode: string; appUrl: string }): OutgoingEmail {
   const body = `
   <p style="margin:0 0 16px;">The access code for <strong>${escapeHtml(params.centreName)}</strong> was changed. The old code stopped working immediately; existing members are unaffected.</p>
-  ${CHECK('New access code', escapeHtml(params.accessCode))}
-  <p style="margin:24px 0;">
-    <a href="${params.appUrl}/" style="background:#ea580c;color:#ffffff;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:10px;display:inline-block;">Open Tutorial OS</a>
-  </p>`;
+  ${CHECK('New access code', escapeHtml(params.accessCode))}`;
   return {
     to: params.to,
     subject: `Your new access code for ${params.centreName}`,
     html: WRAP('Access code changed', body),
-    text: `The access code for ${params.centreName} was changed. The old code stopped working immediately; existing members are unaffected.\n\n✓ New access code: ${params.accessCode}\n\nOpen Tutorial OS: ${params.appUrl}/`,
+    text: `The access code for ${params.centreName} was changed. The old code stopped working immediately; existing members are unaffected.\n\n✓ New access code: ${params.accessCode}`,
   };
 }
 
@@ -341,15 +328,12 @@ export function buildRoleWelcomeEmail(params: {
     : '';
   const body = `<p style="margin:0 0 16px;">${name}, welcome to <strong>${centre}</strong> on Tutorial OS.</p>
 ${programmeLine}
-<p style="margin:0 0 16px;">${escapeHtml(roleLine(params.role, centre))}</p>
-<p style="margin:24px 0;">
-  <a href="${params.appUrl}/" style="background:#ea580c;color:#ffffff;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:10px;display:inline-block;">Open Tutorial OS</a>
-</p>`;
+<p style="margin:0 0 16px;">${escapeHtml(roleLine(params.role, centre))}</p>`;
   return {
     to: params.to,
     subject: `Welcome to ${params.centreName} on Tutorial OS`,
     html: WRAP('Welcome', body),
-    text: `${first}, welcome to ${params.centreName} on Tutorial OS.\n\n${roleLine(params.role, params.centreName)}\n\nOpen Tutorial OS: ${params.appUrl}/`,
+    text: `${first}, welcome to ${params.centreName} on Tutorial OS.\n\n${roleLine(params.role, params.centreName)}`,
   };
 }
 

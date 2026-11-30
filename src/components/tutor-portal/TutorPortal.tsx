@@ -175,19 +175,24 @@ export const TutorPortal: React.FC = () => {
 
       {/* 1. Top Desktop Control Bar */}
       <header className="bg-slate-950 text-white px-4 py-3 z-40 sticky top-0 overflow-hidden shadow-md border-b border-slate-800">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 relative">
-          {/* Facility name, dead centre of the header menu, always shown in full */}
-          <div className="flex-1 min-w-0 text-center">
-            <span className="block w-full break-words leading-tight font-black text-sm uppercase tracking-[0.2em] pointer-events-none">
-              {centreName}
-            </span>
+        <div className="max-w-7xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 relative">
+          {/* Left side: the retry/refresh button, first thing in the header */}
+          <div className="flex items-center justify-start gap-2 min-w-0">
+            <RetryButton dark />
           </div>
 
-          {/* Right side: notifications + install */}
-          <div className="flex items-center gap-2">
-            <NotificationsBell feed="tutor" onOpenChange={setBellOpen} />
+          {/* Facility name, dead centre of the header menu, always shown in full.
+              The 1fr side columns are equal, so the middle column — the name —
+              sits on the true centre of the header whatever the buttons weigh.
+              A very long name wraps into balanced centred lines (one part up,
+              the rest down) instead of stretching toward the buttons. */}
+          <span className="block text-center break-words text-balance leading-tight font-black text-sm uppercase tracking-[0.2em] pointer-events-none min-w-0 max-w-[24rem]">
+            {centreName}
+          </span>
 
-            <RetryButton dark />
+          {/* Right side: notifications + install */}
+          <div className="flex items-center justify-end gap-2 min-w-0">
+            <NotificationsBell feed="tutor" onOpenChange={setBellOpen} />
 
             <PWAInstallButton
               variant="icon"

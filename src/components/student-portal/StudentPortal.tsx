@@ -607,16 +607,20 @@ export const StudentPortal: React.FC = () => {
         <div className="max-w-7xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 relative">
           {/* Facility name, dead centre of the header menu, always shown in full.
               The 1fr side columns are equal, so the middle column — the name —
-              sits on the true centre of the header whatever the buttons weigh. */}
-          <div className="min-w-0" />
-          <span className="block text-center break-words leading-tight font-black text-sm uppercase tracking-[0.2em] pointer-events-none min-w-0 max-w-full">
+              sits on the true centre of the header whatever the buttons weigh.
+              Batch 94: the retry/refresh button moved to the left column, and a
+              very long name wraps into balanced centred lines (one part up, the
+              rest down) instead of stretching toward the right-side buttons. */}
+          <div className="flex items-center justify-start gap-2 min-w-0">
+            <RetryButton dark />
+          </div>
+          <span className="block text-center break-words text-balance leading-tight font-black text-sm uppercase tracking-[0.2em] pointer-events-none min-w-0 max-w-[24rem]">
             {centreName}
           </span>
 
           {/* Right side: notifications (work continues) + install */}
           <div className="flex items-center justify-end gap-2 min-w-0">
             <NotificationsBell onOpenChange={setBellOpen} />
-            <RetryButton dark />
             <PWAInstallButton
               variant="icon"
               className="!bg-white/10 !border-white/10 hover:!bg-white/20"
