@@ -12,7 +12,14 @@ import { readFileSync, writeFileSync } from 'fs';
 const ADMIN_EMAIL = process.env.TOS_CHECK_ADMIN_EMAIL || '';
 const ADMIN_PASSWORD = process.env.TOS_CHECK_ADMIN_PASSWORD || '';
 const GATE_CODE = process.env.TOS_CHECK_GATE_CODE || '973796';
-const TUTOR_EMAIL = process.env.TOS_CHECK_TUTOR_EMAIL || 'batch82tutor@mailto.plus';
+// A leftover staff ROW makes the invite 409 with "already on this facility"
+// (skip-ok), but deleting the row does not delete the TOS ACCOUNT behind it:
+// an email that once had an account keeps failing the invite with "already
+// has a Tutorial OS account". When the email is not pinned by env, every run
+// invites a fresh address, so the invite reply always carries a temporary
+// password and the first-login test can always run.
+const TUTOR_EMAIL = process.env.TOS_CHECK_TUTOR_EMAIL
+  || `batch82tutor-${Date.now().toString(36)}@mailto.plus`;
 const CLEANUP_EMAILS = (process.env.TOS_CHECK_CLEANUP_EMAILS || TUTOR_EMAIL).split(',');
 const TUTOR_PASSWORD = 'Batch82#Tutor1';
 const STATE_FILE = '/tmp/batch82-temptutor.json';
