@@ -52,12 +52,12 @@ export async function qaPortalSignin(page: Page, email: string, password: string
   await page.goto(`/${QA_FACILITY_NAME.toLowerCase().replace(/[^a-z0-9]+/g, '')}`);
   await page.getByRole('link', { name: 'Staff sign-in' }).click();
 
-  const codeBoxes = page.locator('form').getByRole('textbox');
-  await expect(codeBoxes).toHaveCount(6, { timeout: 30_000 });
-  const digits = QA_ACCESS_CODE.split('');
-  for (let i = 0; i < digits.length; i += 1) {
-    await codeBoxes.nth(i).fill(digits[i]);
-  }
+  // Batch 80 rebuilt the gate on ONE real input behind the six display
+  // boxes, so the helper types the whole code into that single field, the
+  // way a fast typist does.
+  const codeInput = page.locator('form input');
+  await expect(codeInput).toHaveCount(1, { timeout: 30_000 });
+  await codeInput.fill(QA_ACCESS_CODE);
   await page.getByRole('button', { name: 'Find my facility' }).click();
 
   // The gate binds the code to the facility before it opens the sign-in form.
