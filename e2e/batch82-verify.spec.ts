@@ -105,12 +105,16 @@ test('batch 82: invite a fresh test tutor and capture the temporary password', a
   const leftover = page.locator('tr', { hasText: TUTOR_EMAIL }).first();
   if ((await leftover.count()) > 0) {
     console.log('INVITE_PRECLEAN removing leftover', TUTOR_EMAIL);
-    await leftover.locator('td').first().click();
+    // Batch 90: the row's cells are not clickable; the Details button is the
+    // one control that opens the staff drawer with the Delete action.
+    await leftover.getByRole('button', { name: 'Details' }).first().click();
     const delBtn = page.getByRole('button', { name: 'Delete', exact: true }).first();
     await delBtn.waitFor({ timeout: 30000 });
     await delBtn.click();
     await page.getByRole('button', { name: 'Remove Permanently' }).click();
-    await page.waitForTimeout(3000);
+    // The removal is real only when the row itself is gone.
+    await leftover.waitFor({ state: 'detached', timeout: 30000 });
+    await page.waitForTimeout(500);
     console.log('INVITE_PRECLEAN removed', TUTOR_EMAIL);
   }
   await page.getByRole('button', { name: 'Add Staff Member' }).first().click();

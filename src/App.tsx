@@ -327,9 +327,12 @@ const MainLayout: React.FC = () => {
       let savedTenant = '';
       try { savedTenant = localStorage.getItem(`tos_tenant:${appFacility.centreId}`) || ''; } catch { savedTenant = ''; }
       if (savedTenant === appFacility.centreId) {
+        // Batch 90: a stalled resume cannot hold the app forever either; the
+        // retry bump hands over to normal entry, which has its own timeout.
+        const resumeTimer = setTimeout(() => setCentreEntryRetry((n) => n + 1), 20000);
         resumeCentreSession(appFacility.centreId)
           .catch(() => { /* the saved tenant is stale: normal entry takes over below */ })
-          .finally(() => setCentreEntryRetry((n) => n + 1));
+          .finally(() => { clearTimeout(resumeTimer); setCentreEntryRetry((n) => n + 1); });
         return;
       }
     }
@@ -345,6 +348,19 @@ const MainLayout: React.FC = () => {
       : pendingCentre
         ? enterCentreByCode(pendingCentre.code, pendingCentre.centreId)
         : enterSoleCentre();
+    // Batch 90: the entry call is bounded. A stalled network used to hold the
+    // login spinner forever with no way out; now after 30 seconds the screen
+    // says what happened and offers Try again instead of spinning on.
+    const entryTimer = setTimeout(() => {
+      setCentreEntryBusy(false);
+      setCentreEntryError('This is taking longer than usual. Check your connection, then try again.');
+      setCentreEntryFailed(true);
+      addToast({
+        type: 'error',
+        title: 'Facility entry failed',
+        description: 'This is taking longer than usual. Check your connection, then try again.',
+      });
+    }, 30000);
     work
       .then((r: any) => {
         const ok = !!(r && (r.success || r.entered));
@@ -400,7 +416,7 @@ const MainLayout: React.FC = () => {
           description: err?.message || 'Your facility could not be opened automatically.',
         });
       })
-      .finally(() => setCentreEntryBusy(false));
+      .finally(() => { clearTimeout(entryTimer); setCentreEntryBusy(false); });
   }, [currentUser, hasCheckedActiveCentre, activeCentreId, pendingCentre, centreEntryRetry, appWelcomeCentre, appWelcomeMode, appFacility, verifyPending, passwordChangePending, staffFirstLoginPending, enterCentreByCode, enterSoleCentre, resumeCentreSession, hasTosClaim]);
 
   // The centre code gate appears only after a login button on the landing
@@ -629,8 +645,20 @@ const MainLayout: React.FC = () => {
         try { return localStorage.getItem('tos:last-surface') === 'tos'; } catch { return false; }
       } catch { return false; }
     })();
+    // Batch 90: inside a bound facility app this splash is the FACILITY's own
+    // brand, never the Tutorial OS wordmark or its graduation-cap icon, even
+    // when the device has not stored the brand yet (fresh install, or the
+    // facility still on the default colour). The app already knows the
+    // facility it belongs to, so the splash takes it directly.
+    const splashFacility = isAppContext
+      ? (appFacility
+        ? { centreName: appFacility.centreName, accent: appFacility.accent, logoUrl: appFacility.logoUrl }
+        : (appWelcomeCentre
+          ? { centreName: appWelcomeCentre.centreName, accent: appWelcomeCentre.accent, logoUrl: appWelcomeCentre.logoUrl }
+          : undefined))
+      : undefined;
     return (
-      <LaunchSplash tos={splashTos} />
+      <LaunchSplash tos={splashTos} facility={splashFacility} />
     );
   }
 
@@ -946,8 +974,10 @@ const MainLayout: React.FC = () => {
   // The whitelabel loading screen: the centre's own name on the orange spin.
   // Shown after belonging is confirmed (centreSplash) and while an automatic
   // centre entry runs for a restored session.
+  // Batch 90: even the fallback spinner carries the facility's brand when one
+  // is known, so a facility user never meets the Tutorial OS graduation cap.
   const centreSpinnerScreen = (
-    <LaunchSplash />
+    <LaunchSplash facility={authCentre || undefined} />
   );
 
   // Admin Password Change Guard

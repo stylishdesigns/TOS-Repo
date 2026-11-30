@@ -363,6 +363,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
       // Refined error handling for login details
       const errorMessage = err.code === 'auth/invalid-credential' || err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password'
         ? 'The email or password you entered is incorrect. Please try again.'
+        : err.code === 'auth/too-many-requests'
+        ? 'Too many attempts. Please wait a minute and try again.'
+        : err.code === 'auth/network-request-failed'
+        ? 'You seem to be offline. Check your connection and try again.'
         : (err.message || 'Login failed. Please check your credentials.');
       
       setLoginHandoffPending(false);
