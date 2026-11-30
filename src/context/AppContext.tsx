@@ -1145,6 +1145,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Auth State Listener & Admin Verification
   useEffect(() => {
+    // Batch 94: every identity read below is bounded, so a slow or stalled
+    // connection can never hold the login loading screen forever. A timed-out
+    // read falls into the same offline path the listener already handles.
+    const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+      Promise.race([
+        p,
+        new Promise<T>((_, reject) => setTimeout(() => reject(new Error('auth-read-timeout')), ms)),
+      ]);
+
     const unsub = onAuthStateChanged(firebaseAuth, async (u) => {
       setUser(u);
       // Prompt PF2: the last-good copies live on this device per person.
@@ -1160,14 +1169,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // Centre-admin access comes from the admins/{uid} document only
           // (Prompt D): the old hard-coded platform-email shortcut is gone.
           // Platform (TOS) access is the server-stamped `tos` claim instead.
-          const adminDoc = await getDoc(doc(db, 'admins', u.uid));
+          const adminDoc = await withTimeout(getDoc(doc(db, 'admins', u.uid)), 12000);
           let isAdminUser = adminDoc.exists();
           
           let adminData = adminDoc.exists() ? adminDoc.data() : null;
 
           if (!isAdminUser && u.email) {
             const qAdmin = query(collection(db, 'admins'), where('email', '==', u.email));
-            const adminSnap = await getDocs(qAdmin);
+            const adminSnap = await withTimeout(getDocs(qAdmin), 12000);
             if (!adminSnap.empty) {
               isAdminUser = true;
               adminData = adminSnap.docs[0].data();
@@ -1198,9 +1207,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setAdminAllowedSections(allowedSectionsFor(adminProfile.role));
             try {
               const idToken = await u.getIdToken();
-              const res = await fetch('/api/admin/permissions', {
+              const res = await withTimeout(fetch('/api/admin/permissions', {
                 headers: { Authorization: `Bearer ${idToken}` },
-              });
+              }), 8000);
               if (res.ok) {
                 const perms = await res.json();
                 if (Array.isArray(perms.allowedSections) && perms.allowedSections.length > 0) {
@@ -1216,12 +1225,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             
             // Check if they are a tutor
             const qTutor = query(collection(db, 'tutors'), where('email', '==', u.email));
-            const tutorSnap = await getDocs(qTutor);
+            const tutorSnap = await withTimeout(getDocs(qTutor), 12000);
             let foundTutor = null;
             if (!tutorSnap.empty) {
               foundTutor = { ...tutorSnap.docs[0].data(), id: tutorSnap.docs[0].id } as Tutor;
             } else {
-              const tutorDoc = await getDoc(doc(db, 'tutors', u.uid));
+              const tutorDoc = await withTimeout(getDoc(doc(db, 'tutors', u.uid)), 12000);
               if (tutorDoc.exists()) {
                 foundTutor = { ...tutorDoc.data(), id: tutorDoc.id } as Tutor;
               }
@@ -1281,7 +1290,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } else {
             // Not an admin, check tutor or student
             const qTutor = query(collection(db, 'tutors'), where('email', '==', u.email));
-            const tutorSnap = await getDocs(qTutor);
+            const tutorSnap = await withTimeout(getDocs(qTutor), 12000);
             let foundTutor = null;
             if (!tutorSnap.empty) {
               foundTutor = { ...tutorSnap.docs[0].data(), id: tutorSnap.docs[0].id } as Tutor;
@@ -2496,9 +2505,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!activeCentreId) throw new Error('Select your facility first.');
       const cId = activeCentreId;
 
-      // SERVER SEAT ENFORCEMENT: Verify cap in transaction and activate membership
-      await activateStudentMembership(id);
-
+      // Batch 94: the record saves FIRST. A manually enrolled student has no
+      // seat membership yet (no login exists to hold one), and the old
+      // pre-activation call failed for exactly that reason, so the record was
+      // silently never written while the screen said success. Seat access is
+      // assigned in the seats panel, the way the seat design already works.
       const newStudent = {
         ...studentData,
         id,

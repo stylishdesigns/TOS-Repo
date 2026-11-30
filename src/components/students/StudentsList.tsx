@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { resolveStudentFee } from '../../lib/fees';
 import { Student } from '../../types';
 import { ModernSelect } from '../ui/ModernSelect';
+import { BrandDatePicker } from '../ui/BrandDatePicker';
 import { COURSES, NIGERIAN_STATES, UNIVERSITIES } from '../../data/academicLists';
 import {
   Users,
@@ -26,7 +27,10 @@ import { SeatsManagementPanel } from './SeatsManagementPanel';
 import { SeatPaymentsHistoryPanel } from './SeatPaymentsHistoryPanel';
 
 export const StudentsList: React.FC = () => {
-  const { students, programmes, branches, subjects, addStudent, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast, activeUser } = useApp();
+  const { students, programmes, branches, subjects, addStudent, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast, activeUser, brandAccent } = useApp();
+  // Batch 94: the enrolment form matches the sign-up flow's branded controls,
+  // so the admin picks the date of birth on the same calendar they see at the door.
+  const todayIso = new Date().toISOString().slice(0, 10);
   // Batch 83: the seat control room is the owner's area. Any other role sees
   // a blank space here, and the server refuses them anyway.
   const seatAreaAllowed = activeUser?.role === 'Super Admin';
@@ -136,7 +140,7 @@ export const StudentsList: React.FC = () => {
     return accessData ? accessData.status === 'active' : st.status !== 'Suspended';
   };
 
-  const handleAddStudentSubmit = (e: React.FormEvent) => {
+  const handleAddStudentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const fail = (description: string) => addToast({ type: 'error', title: 'Missing details', description });
     if (!formData.firstName.trim() || !formData.lastName.trim()) { fail("Enter the student's first and last name."); return; }
@@ -156,7 +160,8 @@ export const StudentsList: React.FC = () => {
 
     // Same field names the sign-up flow's saveRecord writes, so the two
     // enrollment paths produce identical records in the students collection.
-    addStudent({
+    try {
+      await addStudent({
       ...formData,
       name: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim(),
       firstName: formData.firstName.trim(),
@@ -178,7 +183,12 @@ export const StudentsList: React.FC = () => {
       outstandingBalance: prog?.fee || 50000,
       paymentStatus: 'Pending',
       status: 'Active',
-    });
+      });
+    } catch {
+      // The server's real reason was already shown as a toast. Keep the form
+      // open so everything the admin typed is still there to correct.
+      return;
+    }
 
     setShowAddModal(false);
     setFormData({
@@ -648,41 +658,38 @@ export const StudentsList: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Date of Birth *</label>
-                  <input
-                    type="date"
-                    required
+                  <BrandDatePicker
                     value={formData.dob}
-                    onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
+                    onChange={(v: string) => setFormData({ ...formData, dob: v })}
+                    accent={brandAccent || '#ea580c'}
+                    maxDate={todayIso}
+                    placeholder="Pick date of birth"
+                    ariaLabel="Date of birth"
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Gender *</label>
-                  <select
-                    required
+                  <ModernSelect
                     value={formData.gender}
-                    onChange={(e) => setFormData({ ...formData, gender: e.target.value as 'Male' | 'Female' })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
-                  >
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                  </select>
+                    onChange={(val) => setFormData({ ...formData, gender: val as 'Male' | 'Female' })}
+                    options={[
+                      { value: 'Male', label: 'Male' },
+                      { value: 'Female', label: 'Female' },
+                    ]}
+                  />
                 </div>
               </div>
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">State *</label>
-                <select
-                  required
+                <ModernSelect
                   value={formData.state}
-                  onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
-                >
-                  <option value="">Select state</option>
-                  {NIGERIAN_STATES.map((st) => (
-                    <option key={st} value={st}>{st}</option>
-                  ))}
-                </select>
+                  onChange={(val) => setFormData({ ...formData, state: val })}
+                  options={[
+                    { value: '', label: 'Select state' },
+                    ...NIGERIAN_STATES.map((st) => ({ value: st, label: st })),
+                  ]}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">

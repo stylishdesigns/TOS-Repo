@@ -19,7 +19,7 @@ import { AppWelcomePage } from './components/auth/AppWelcomePage';
 import { StudentSignupFlow } from './components/auth/StudentSignupFlow';
 import { EmailVerificationGate } from './components/auth/EmailVerificationGate';
 import { brandVars, setThemeColor } from './lib/brand';
-import { applyAccentToRoot, doorSlug, rememberAccent } from './lib/brandCache';
+import { applyAccentToRoot, cachedAccentFor, doorSlug, rememberAccent } from './lib/brandCache';
 import { JoinCentreScreen } from './components/auth/JoinCentreScreen';
 
 import { PasswordChangeOverlay } from './components/auth/PasswordChangeOverlay';
@@ -636,6 +636,11 @@ const MainLayout: React.FC = () => {
         if (/^#tos(-admin)?$/.test(h) || h === '#landing') return true;
         if (/^#(student|tutor|install|access|centre|admin)/.test(h)) return false;
         if (isAppContext) return false;
+        // Batch 94: a browser tab on a facility door (?centre= or the facility
+        // path) loads on that door's own colour, never the Tutorial OS
+        // wordmark. The door in the URL decides this, never another facility
+        // this device visited on a different door.
+        if (doorSlug()) return false;
         // Batch 70: a browser tab never boots from what the installed app
         // remembered on this device; only the app's own standalone window
         // resumes its last surface. The landing always loads as Tutorial OS.
@@ -656,7 +661,17 @@ const MainLayout: React.FC = () => {
         : (appWelcomeCentre
           ? { centreName: appWelcomeCentre.centreName, accent: appWelcomeCentre.accent, logoUrl: appWelcomeCentre.logoUrl }
           : undefined))
-      : undefined;
+      : (() => {
+          // Batch 94: in a browser tab the door is in the URL, so the splash
+          // carries that door's remembered colour; with none remembered yet
+          // the splash stays on the Tutorial OS wordmark until the lookup lands.
+          const slug = doorSlug();
+          if (!slug) return undefined;
+          const accent = cachedAccentFor(slug);
+          return accent && /^#[0-9a-fA-F]{6}$/.test(accent) && !/^#ea580c$/i.test(accent)
+            ? { centreName: '', accent, logoUrl: '' }
+            : undefined;
+        })();
     return (
       <LaunchSplash tos={splashTos} facility={splashFacility} />
     );
