@@ -15,16 +15,16 @@ const check = (name: string, ok: boolean) => { if (!ok) { failures++; console.er
 check('super admin sees everything', JSON.stringify(ROLE_SECTIONS['Super Admin']) === JSON.stringify([
   'dashboard', 'overview', 'students', 'subjects', 'admissions', 'tutors', 'programmes', 'timetable',
   'attendance', 'results', 'cbt', 'resources', 'payments', 'announcements', 'chat', 'website',
-  'cms-editor', 'branches', 'settings', 'account', 'staff-roles', 'staff-pay', 'parent-portal',
+  'cms-editor', 'branches', 'settings', 'account', 'profile', 'staff-roles', 'staff-pay', 'parent-portal',
   'student-portal', 'tutor-portal']));
 check('facility admin list', JSON.stringify(ROLE_SECTIONS['Facility Admin']) === JSON.stringify([
-  'dashboard', 'overview', 'account', 'students', 'tutors', 'subjects', 'programmes', 'timetable',
+  'dashboard', 'overview', 'account', 'profile', 'students', 'tutors', 'subjects', 'programmes', 'timetable',
   'attendance', 'results', 'cbt', 'resources', 'announcements', 'chat', 'website', 'cms-editor', 'admissions']));
 check('secretary list', JSON.stringify(ROLE_SECTIONS['Admin Secretary']) === JSON.stringify([
-  'dashboard', 'overview', 'account', 'students', 'timetable', 'attendance', 'payments', 'chat', 'admissions']));
+  'dashboard', 'overview', 'account', 'profile', 'students', 'timetable', 'attendance', 'payments', 'chat', 'admissions']));
 check('finance list', JSON.stringify(ROLE_SECTIONS['Finance Admin']) === JSON.stringify([
-  'dashboard', 'overview', 'account', 'students', 'payments', 'staff-pay']));
-check('tutor list', JSON.stringify(ROLE_SECTIONS['Tutor']) === JSON.stringify(['dashboard', 'overview', 'account']));
+  'dashboard', 'overview', 'account', 'profile', 'students', 'payments', 'staff-pay']));
+check('tutor list', JSON.stringify(ROLE_SECTIONS['Tutor']) === JSON.stringify(['dashboard', 'overview', 'account', 'profile']));
 
 // Legacy spellings normalize the same way everywhere.
 check('legacy super admin', normalizeAdminRole('Super Administrator') === 'Super Admin');

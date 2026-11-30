@@ -35,7 +35,7 @@ const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 const shortDays = (days?: string[]) => (days && days.length ? days : ALL_DAYS).map((d) => d.slice(0, 3)).join(', ');
 
 export const AttendanceTracker: React.FC = () => {
-  const { students, programmes, settings, attendanceSettings, updateAttendanceSettings, attendanceLogs, addToast, centreName } =
+  const { students, programmes, settings, attendanceSettings, updateAttendanceSettings, attendanceLogs, addToast, centreName, planCaps } =
     useApp();
 
   const [selectedDate, setSelectedDate] = useState<string>(
@@ -123,11 +123,23 @@ export const AttendanceTracker: React.FC = () => {
     });
   };
 
+  // Batch 85: parent absent alerts are a Premium feature. Every plan sees the
+  // button, but Free and Standard get the upgrade notice (same pattern as the
+  // Announcements "Push to Parents" gate): parents receive the alert on
+  // WhatsApp only on Premium.
   const handleSendAbsentAlert = (record: AttendanceRecord) => {
+    if (!planCaps?.whatsappNotifications) {
+      addToast({
+        type: 'info',
+        title: 'Premium Feature',
+        description: 'Parent absent alerts are a Premium feature. Upgrade to Premium and the parent gets the absence notice straight on WhatsApp.',
+      });
+      return;
+    }
     addToast({
       type: 'success',
       title: 'Parent Alert Dispatched!',
-      description: `SMS notification sent to ${record.parentPhone}: "${record.studentName} was marked absent today at ${centreName}."`,
+      description: `WhatsApp notification sent to ${record.parentPhone}: "${record.studentName} was marked absent today at ${centreName}."`,
     });
   };
 

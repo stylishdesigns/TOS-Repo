@@ -13,7 +13,7 @@ export const ALL_ADMIN_SECTIONS = [
   'dashboard', 'overview', 'students', 'subjects', 'admissions', 'tutors',
   'programmes', 'timetable', 'attendance', 'results', 'cbt', 'resources',
   'payments', 'announcements', 'chat', 'website', 'cms-editor', 'branches',
-  'settings', 'account', 'staff-roles', 'staff-pay', 'parent-portal',
+  'settings', 'account', 'profile', 'staff-roles', 'staff-pay', 'parent-portal',
   'student-portal', 'tutor-portal',
 ];
 
@@ -32,7 +32,9 @@ export function normalizeAdminRole(raw?: string | null): string {
   return ROLE_LEGEND[value] || value || 'Facility Admin';
 }
 
-const BASE_SECTIONS = ['dashboard', 'overview', 'account'];
+// Batch 85: 'profile' joins the base set so every admin role can open their
+// own profile (TopNav sets adminSection 'profile'); nothing else changes.
+const BASE_SECTIONS = ['dashboard', 'overview', 'account', 'profile'];
 
 /** The approved section lists per role. */
 export const ROLE_SECTIONS: Record<string, string[]> = {
