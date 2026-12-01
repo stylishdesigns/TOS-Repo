@@ -28,9 +28,9 @@ check('video player: no allowFullScreen left', !video.includes('allowFullScreen'
 check('video player: fullscreen swap-guard present', video.includes('wrapRef.current.contains(fsEl)'));
 
 const student = read('src/components/student-portal/StudentPortal.tsx');
-check('student portal: header hidden while the AI screen is open', student.includes("{!titoOpen && (") && student.indexOf('{!titoOpen && (') < student.indexOf('<header className="bg-slate-950'));
+check('student portal: header hidden while the AI screen is open (batch 104 widened this to the whole chat tab)', student.includes("{(!titoOpen && activeTab !== 'chat') && (") && student.indexOf("{(!titoOpen && activeTab !== 'chat') && (") < student.indexOf('<header className="bg-slate-950'));
 const tutor = read('src/components/tutor-portal/TutorPortal.tsx');
-check('tutor portal: header hidden while the AI screen is open', tutor.includes("{chatMode !== 'tito' && (") && tutor.indexOf("{chatMode !== 'tito' && (") < tutor.indexOf('<header className="bg-slate-950'));
+check('tutor portal: header hidden while the AI screen is open (batch 104 widened this to the whole chat tab)', tutor.includes("{activeTab !== 'chat' && (") && tutor.indexOf("{activeTab !== 'chat' && (") < tutor.indexOf('<header className="bg-slate-950'));
 
 const aiRoutes = read('src/server/tutorAiRoutes.ts');
 check('tutor AI: serving helper exists', aiRoutes.includes('const titoMsgsForClient'));
