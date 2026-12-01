@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../tos/tosShared';
+import { ModernSelect } from '../ui/ModernSelect';
 import { Student, SeatSummary } from '../../types';
 
 // Batch 44: the plan cards in the payment flow show what each plan actually
@@ -676,21 +677,15 @@ export const SeatsManagementPanel: React.FC<SeatsManagementPanelProps> = ({ stud
                 );
               }
               return (
-                <select
+                <ModernSelect
                   value={assignPick}
-                  onChange={(e) => setAssignPick(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-900 dark:text-white outline-none focus:border-[var(--brand,#0F172A)]"
-                >
-                  <option value="">Select a student...</option>
-                  {unseated.map((s) => {
-                    const uid = s.uid || s.id;
-                    return (
-                      <option key={uid} value={uid}>
-                        {s.name}
-                      </option>
-                    );
-                  })}
-                </select>
+                  onChange={(v) => setAssignPick(String(v))}
+                  options={[
+                    { value: '', label: 'Select a student...' },
+                    ...unseated.map((s) => ({ value: s.uid || s.id, label: s.name })),
+                  ]}
+                  placeholder="Select a student..."
+                />
               );
             })()}
 
@@ -1007,13 +1002,7 @@ export const SeatsManagementPanel: React.FC<SeatsManagementPanelProps> = ({ stud
                   ? 'Locked, a payment reopens it'
                   : 'Paused in the pool, not counting'}
               </p>
-              {detailSeat.status !== 'locked' && (
-                <p>
-                  <span className="text-slate-400">Days: </span>
-                  Day {detailSeat.daysUsed} of {detailSeat.daysTotal} ·{' '}
-                  <span className="font-bold">{detailSeat.remaining} left</span>
-                </p>
-              )}
+              {/* Batch 99: no days left in the details at all; a free seat used to read 9999 there. */}
               {detailSeat.status === 'active' && detailSeat.startedAt && (
                 <p>
                   <span className="text-slate-400">Switched on: </span>

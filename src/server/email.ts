@@ -16,11 +16,14 @@ export interface OutgoingEmail {
   subject: string;
   html: string;
   text: string;
-  /** Kept for the OTP template route only; ordinary mail always sends the
-   *  internal template's own HTML and text. */
+  /** Kept for the fee-reminder template route; ordinary mail always sends
+   *  the internal template's own HTML and text. */
   mergeFields?: Record<string, string>;
-  /** The OTP template key, set only by sendOtpEmail. */
+  /** The fee-reminder template key, set only by the fee reminder. */
   templateKey?: string;
+  /** The From display name: the facility's own name for facility mail
+   *  (batch 99). A send without one keeps the bare sender address. */
+  fromName?: string;
 }
 
 export interface SendEmailResult {
@@ -68,11 +71,11 @@ async function sendViaZepto(email: OutgoingEmail): Promise<SendEmailResult> {
   const bounce =
     (process.env.ZEPTOMAIL_BOUNCE || '').trim() ||
     (host.includes('@') ? host : '');
-  // Batch 57: the registered ZeptoMail templates are retired. Every mail goes
-  // out as a raw message carrying Tutorial OS's own template (email.ts
+  // Batch 57: the registered templates are retired. Every mail goes out as
+  // a raw message carrying the internal builders' own template (email.ts
   // builders and welcomeTemplate.ts), so what owners receive always matches
-  // what the code renders. Only the OTP template key may still route through
-  // a registered template, and only when set on the send itself.
+  // what the code renders. Batch 99: only the fee reminder still routes
+  // through a registered template, and only when its key is set on the send.
   const templateKey = (email.templateKey || '').trim();
   if (templateKey && email.mergeFields) {
     try {
@@ -86,7 +89,7 @@ async function sendViaZepto(email: OutgoingEmail): Promise<SendEmailResult> {
         body: JSON.stringify({
           ...(bounce ? { bounce_address: bounce } : {}),
           template_key: templateKey,
-          from: { address: from, name: 'Tutorial OS' },
+          from: { address: from, ...(email.fromName ? { name: email.fromName } : {}) },
           to: [{ email_address: { address: email.to } }],
           merge_info: email.mergeFields,
         }),
@@ -112,7 +115,7 @@ async function sendViaZepto(email: OutgoingEmail): Promise<SendEmailResult> {
       },
       body: JSON.stringify({
         ...(bounce ? { bounce_address: bounce } : {}),
-        from: { address: from, name: 'Tutorial OS' },
+        from: { address: from, ...(email.fromName ? { name: email.fromName } : {}) },
         to: [{ email_address: { address: email.to } }],
         subject: email.subject,
         htmlbody: email.html,
@@ -138,7 +141,7 @@ async function sendViaZepto(email: OutgoingEmail): Promise<SendEmailResult> {
 export async function sendEmail(email: OutgoingEmail): Promise<SendEmailResult> {
   if (process.env.ZEPTOMAIL_API) return sendViaZepto(email);
   const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM || 'Tutorial OS <onboarding@resend.dev>';
+  const raw = process.env.EMAIL_FROM || 'onboarding@resend.dev';
 
   if (!apiKey) {
     console.log(
@@ -156,7 +159,9 @@ export async function sendEmail(email: OutgoingEmail): Promise<SendEmailResult> 
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from,
+        from: email.fromName
+          ? `${email.fromName} <${(raw.match(/<([^>]+)>/)?.[1] || raw).trim()}>`
+          : raw,
         to: [email.to],
         subject: email.subject,
         html: email.html,
@@ -179,12 +184,13 @@ export async function sendEmail(email: OutgoingEmail): Promise<SendEmailResult> 
 // TEMPLATES. Plain, warm, and specific: what the person must do next.
 // ============================================================================
 
-// Batch 97: facility-branded emails. The uppercase eyebrow at the top is
-// the platform's only mention; everything below the header speaks for the
-// facility itself, and the footer names the facility, not the platform.
-const WRAP = (title: string, body: string, facility?: string) => `
+// Batch 97: facility-branded emails. Batch 99 tightens the rule: the
+// platform is named nowhere in a mail, not in the header and not in the
+// From display name. The header line is the facility's own name; subject,
+// body and footer speak for the facility in question.
+export const WRAP = (title: string, body: string, facility?: string) => `
 <div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0f172a;">
-  <p style="font-size:11px;font-weight:800;letter-spacing:.3em;color:#c2410c;margin:0 0 8px;">TUTORIAL OS</p>
+  ${facility ? `<p style="font-size:11px;font-weight:800;letter-spacing:.3em;color:#c2410c;margin:0 0 8px;">${escapeHtml(facility).toUpperCase()}</p>` : ''}
   <h1 style="font-size:22px;margin:0 0 16px;">${title}</h1>
   ${body}
   <p style="font-size:11px;color:#64748b;margin-top:32px;">This message is from ${facility ? escapeHtml(facility) : 'your facility'}.</p>
@@ -220,6 +226,7 @@ export function buildVerificationEmail(params: { to: string; fullName: string; b
   return {
     to: params.to,
     subject: `Confirm your email to set up ${params.businessName}`,
+    fromName: params.businessName,
     html: WRAP('Confirm your email', body, params.businessName),
     text: `Hi ${params.fullName},\n\nConfirm this email address to finish setting up ${params.businessName}:\n${params.verifyUrl}\n\nYour login details and access code arrive right after.`,
   };
@@ -257,6 +264,7 @@ export function buildWelcomeEmail(params: {
     subject: params.resend
       ? `Your new login details for ${params.centreName}`
       : `Your login details for ${params.centreName}`,
+    fromName: params.centreName,
     html: WRAP(params.resend ? 'Fresh login details' : `Welcome to ${escapeHtml(params.centreName)}`, body, params.centreName),
     text:
       `Hi ${params.fullName || 'there'},\n\n${params.resend ? 'Fresh login details for' : 'Welcome to'} ${params.centreName}.\n` +
@@ -290,6 +298,7 @@ export function buildStaffInviteEmail(params: {
   return {
     to: params.to,
     subject: `You have been added to ${params.centreName}`,
+    fromName: params.centreName,
     html: WRAP('Welcome to the team', body, params.centreName),
     text:
       `Hi ${params.fullName || 'there'},\n\nYou have been added as ${params.role} at ${params.centreName}.\n` +
@@ -325,6 +334,7 @@ export function buildStudentInviteEmail(params: {
   return {
     to: params.to,
     subject: `You have been enrolled at ${params.centreName}`,
+    fromName: params.centreName,
     html: WRAP(`Welcome to ${escapeHtml(params.centreName)}`, body, params.centreName),
     text:
       `Hi ${params.fullName || 'there'},\n\nYou have been enrolled as a student at ${params.centreName}.\n` +
@@ -343,6 +353,7 @@ export function buildAccessCodeChangedEmail(params: { to: string; centreName: st
   return {
     to: params.to,
     subject: `Your new access code for ${params.centreName}`,
+    fromName: params.centreName,
     html: WRAP('Access code changed', body, params.centreName),
     text: `The access code for ${params.centreName} was changed. The old code stopped working immediately; existing members are unaffected.\n\n✓ New access code: ${params.accessCode}`,
   };
@@ -372,6 +383,7 @@ ${programmeLine}
   return {
     to: params.to,
     subject: `Welcome to ${params.centreName}`,
+    fromName: params.centreName,
     html: WRAP('Welcome', body, params.centreName),
     text: `${first}, welcome to ${params.centreName}.\n\n${roleLine(params.role, params.centreName)}`,
   };
@@ -404,38 +416,28 @@ export interface OtpEmailRequest {
 }
 
 /**
- * The student registration OTP. When ZEPTOMAIL_OTP_TEMPLATE_KEY is configured
- * (the OTP template registered in ZeptoMail), the mail goes out through that
- * template; otherwise a plain inline card carries the code, so registration
- * never blocks on template registration.
+ * The student registration OTP. Batch 99: it goes out through the same
+ * internal facility-branded mail as every other send. No ZeptoMail
+ * template, no platform mention: the facility's name leads the header,
+ * the body and the From display name.
  */
 export async function sendOtpEmail(req: OtpEmailRequest): Promise<SendEmailResult> {
-  const otpKey = (process.env.ZEPTOMAIL_OTP_TEMPLATE_KEY || '').trim();
-  if (otpKey) {
-    return sendEmail({
-      to: req.to,
-      subject: `Your verification code`,
-      html: '',
-      text: '',
-      mergeFields: {
-        otp_code: req.code,
-        centre_name: req.centreName,
-        expiry_minutes: String(req.expiryMinutes),
-      },
-      templateKey: otpKey,
-    });
-  }
-  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;">
-<div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:16px;padding:32px;text-align:center;">
-<h1 style="font-size:20px;color:#0f172a;margin:0 0 8px;">Your verification code</h1>
-<p style="font-size:14px;color:#475569;margin:0 0 24px;">Use this code to finish registering with ${req.centreName}.</p>
-<div style="font-size:36px;letter-spacing:10px;font-weight:bold;color:#0f172a;padding:16px;background:#f8fafc;border-radius:12px;">${req.code}</div>
-<p style="font-size:12px;color:#94a3b8;margin:24px 0 0;">This code expires in ${req.expiryMinutes} minutes. If you did not request it, you can ignore this email.</p>
-</div></body></html>`;
+  const facility = escapeHtml(req.centreName);
+  const html = WRAP(
+    'Your verification code',
+    `<p style="margin:0 0 20px;">Use this code to finish registering with <strong>${facility}</strong>.</p>
+  <p style="font-size:32px;font-weight:800;letter-spacing:.35em;margin:0 0 12px;">${escapeHtml(req.code)}</p>
+  <p style="font-size:12px;color:#64748b;margin:0;">This code expires in ${req.expiryMinutes} minutes. If you did not request it, you can ignore this email.</p>`,
+    req.centreName,
+  );
+  const text =
+    `Your verification code for ${req.centreName}: ${req.code}\n\n` +
+    `This code expires in ${req.expiryMinutes} minutes. If you did not request it, you can ignore this email.`;
   return sendEmail({
     to: req.to,
-    subject: `Your verification code`,
+    subject: `Your ${req.centreName} verification code`,
     html,
-    text: `Your verification code is ${req.code}. It expires in ${req.expiryMinutes} minutes. If you did not request it, ignore this email.`,
+    text,
+    fromName: req.centreName,
   });
 }

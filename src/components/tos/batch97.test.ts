@@ -8,10 +8,9 @@
  *      access code are private to the student and arrive in their email.
  *      The admin sees the name and a line saying the details were emailed,
  *      the same way a staff invite works.
- *   3. Every facility email template is facility-branded: Tutorial OS appears
- *      once in the header (the TUTORIAL OS eyebrow above the title; the From
- *      header is the platform's too). Subject, body and footer speak for the
- *      facility in question.
+ *   3. Every facility email template is facility-branded. Superseded by
+ *      batch 99: the platform is named nowhere in a mail, not even once in
+ *      the header; the facility's own name leads it instead.
  */
 import { readFileSync } from 'fs';
 import path from 'path';
@@ -41,20 +40,19 @@ ok('StudentsList: still explains the seat gate', list.includes('asking {`their f
 
 // 3. facility-branded email templates
 ok('email: WRAP takes a facility name', email.includes('const WRAP = (title: string, body: string, facility?: string)'));
-ok('email: the TUTORIAL OS eyebrow stays as the header mention',
-  (email.match(/TUTORIAL OS/g) || []).length === 1);
+ok('email: the platform eyebrow is gone (batch 99)', !email.includes('TUTORIAL OS'));
 ok('email: footer names the facility, not the platform',
   email.includes('This message is from '));
 ok('email: no on-Tutorial-OS phrase left in any template', !email.includes('on Tutorial OS'));
-ok('email: no Your-Tutorial-OS subject left', !email.includes('Your Tutorial OS'));
-ok('email: no Tutorial-OS-verification subject left', !email.includes('Tutorial OS verification'));
+ok('email: no platform-name subject left', !email.includes('Tutorial OS'));
+ok('email: no platform-verification subject left', !email.includes('Tutorial OS verification'));
 ok('email: staff invite subject is facility-led', email.includes('You have been added to ${params.centreName}`'));
 ok('email: student invite subject is facility-led', email.includes('You have been enrolled at ${params.centreName}`'));
 ok('email: welcome subject is facility-led', email.includes('Your login details for ${params.centreName}`'));
 ok('email: role welcome subject is facility-led', email.includes('Welcome to ${params.centreName}`'));
 ok('email: owner verification subject is facility-led', email.includes('Confirm your email to set up ${params.businessName}`'));
-ok('email: From header still carries the platform name (the one header mention)',
-  email.includes("name: 'Tutorial OS'"));
+ok('email: the From display name follows the facility (batch 99)',
+  (email.match(/email\.fromName/g) || []).length >= 2);
 ok('email: student invite still information-only (no buttons or links)', !/buildStudentInviteEmail[\s\S]*?<a /m.test(email));
 ok('email: the check-row order is untouched', email.indexOf('Login email') < email.indexOf('Temporary password'));
 ok('email: WRAP is called with a facility on the main templates',
