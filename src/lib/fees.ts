@@ -40,18 +40,25 @@ export const isFeeCleared = (
   return fee > 0 && balance <= 0;
 };
 
-// Batch 99: a facility's expected fee income counts only the students
-// actually occupying a seat (access ON in the live seat pool). A student
-// sitting seatless owes nothing until the facility seats them, so the
-// balance sums over seat-holders only. Without a loaded seat pool the
-// caller should show nothing rather than a wrong total (NaN signals that).
+// Batch 99/101: a facility's expected fee income counts only the students
+// actually holding a RUNNING seat. Membership flags drift (a student can
+// read active in memberships while sitting on no seat), so the live seat
+// docs are the truth: a seat counts only when it is running AND carries a
+// student. A student sitting seatless owes nothing until the facility seats
+// them. Without a loaded seat pool the caller shows nothing rather than a
+// wrong total (NaN signals that).
 export const seatFeeBalance = (
   students: Partial<Student>[] | undefined | null,
   programmes: Programme[],
-  studentAccess: Record<string, { status?: string }> | null | undefined
+  seats: Array<{ status?: string; studentUid?: string | null }> | null | undefined
 ): number => {
-  if (!studentAccess) return NaN;
+  if (!seats) return NaN;
+  const holders = new Set(
+    (seats || [])
+      .filter((s) => s.status === 'active' && s.studentUid)
+      .map((s) => String(s.studentUid))
+  );
   return (students || [])
-    .filter((s) => studentAccess[s.uid || s.id || '']?.status === 'active')
+    .filter((s) => holders.has(String(s.uid || s.id || '')))
     .reduce((sum, s) => sum + resolveStudentBalance(s, programmes).balance, 0);
 };

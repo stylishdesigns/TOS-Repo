@@ -25,6 +25,7 @@ import { formatDateLong } from '../../lib/paymentDates';
 import { computeNextPayDate, payDueStatus, overdueDays } from '../../lib/staffPay';
 import { CalendarView } from '../common/CalendarView';
 import { slotsToActivities } from '../../lib/planner';
+import { seatFeeBalance } from '../../lib/fees';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -69,7 +70,10 @@ export const DashboardOverview: React.FC = () => {
   const totalRevenue = payments
     .filter((p) => p.status === 'Paid' || p.status === 'Partial')
     .reduce((sum, p) => sum + p.amountPaid, 0);
-  const totalOutstanding = students.reduce((sum, s) => sum + s.outstandingBalance, 0);
+  // Batch 101: outstanding fees count only students holding a running seat;
+  // while the seat pool is still loading, show a dash rather than a total
+  // that would wrongly count seatless students as owing.
+  const totalOutstanding = seatFeeBalance(students, programmes as any, seatsSummary?.seats);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -388,7 +392,7 @@ export const DashboardOverview: React.FC = () => {
             <span className="text-sm font-bold text-amber-700">Outstanding Fees</span>
           </div>
           <div className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mt-3">
-            {money(totalOutstanding)}
+            {Number.isNaN(totalOutstanding) ? '—' : money(totalOutstanding)}
           </div>
         </div>
       </div>
@@ -428,12 +432,11 @@ export const DashboardOverview: React.FC = () => {
           <div>
             <p className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
               <span>Student Seats</span>
-              {seatsSummary?.tier === 'lead' && (
-                <span className="text-[10px] text-amber-600 font-semibold px-1.5 py-0.2 bg-amber-50 rounded">Lead</span>
-              )}
             </p>
             <p className="text-lg font-extrabold text-slate-900 mt-0.5">
-              {seatsSummary ? `${seatsSummary.used} / ${seatsSummary.cap}` : students.length}
+              {seatsSummary
+                ? `${(seatsSummary.seats || []).filter((s) => s.status === 'active' && s.studentUid).length} / ${seatsSummary.cap}`
+                : students.length}
             </p>
           </div>
           <Users className="w-5 h-5 text-orange-500" />

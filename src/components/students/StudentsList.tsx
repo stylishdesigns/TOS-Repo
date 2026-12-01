@@ -120,7 +120,7 @@ export const StudentsList: React.FC = () => {
   // seat; while the seat pool is still loading, show a dash, not a total
   // that would wrongly count seatless students as owing.
   const feeBalanceValue = seatsSummary
-    ? seatFeeBalance(students, programmes as any, seatsSummary.studentAccess)
+    ? seatFeeBalance(students, programmes as any, seatsSummary.seats)
     : NaN;
   const avgAttendance = (students || []).length
     ? Math.round((students || []).reduce((sum, s) => sum + (s.attendancePercent || 0), 0) / (students || []).length)

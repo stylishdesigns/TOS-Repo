@@ -2693,6 +2693,19 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         } catch (authErr: any) {
           console.error('[student delete] auth deletion failed:', authErr?.message || authErr);
         }
+        // Batch 101: the record itself goes too, so the directory stops
+        // listing the student the moment the delete lands. A student still
+        // held by another facility keeps their record for that facility.
+        try {
+          await adminDb.collection('students').doc(studentUid).delete();
+        } catch (docErr: any) {
+          console.error('[student delete] student record deletion failed:', docErr?.message || docErr);
+        }
+        try {
+          await adminDb.collection('pushTokens').doc(studentUid).delete();
+        } catch (ptErr: any) {
+          console.error('[student delete] push token deletion failed:', ptErr?.message || ptErr);
+        }
       }
 
       try {
