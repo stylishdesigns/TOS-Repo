@@ -266,6 +266,27 @@ async function memberRoleFor(centreId: string, caller: Caller): Promise<'student
   return 'staff';
 }
 
+// Shared seat-credit math for the read path and both spend transactions.
+// Seats seeded before batch 102 carry the old freshness token but never
+// aiCreditsSeedAllowance; Number(undefined) is NaN, which poisoned the
+// balance and made the charge write reject the whole transaction - the
+// "could not be reached" error students saw. A missing or unreadable
+// value falls back to the plan allowance and the seat's stored balance,
+// so a legacy seat keeps its real remaining credits and nothing refills.
+function seatCreditNumbers(
+  seat: any,
+  allowance: number
+): { seedAllowance: number; left: number; remaining: number } {
+  const fresh = !seat || !String(seat.aiCreditsSeedToken || '');
+  const rawSeed = Number(seat?.aiCreditsSeedAllowance);
+  const rawLeft = Number(seat?.aiCreditsLeft);
+  const seedAllowance = fresh ? allowance : Number.isFinite(rawSeed) && rawSeed >= 1 ? rawSeed : allowance;
+  const left = fresh ? allowance : Number.isFinite(rawLeft) ? Math.max(0, rawLeft) : allowance;
+  const used = Math.max(0, seedAllowance - left);
+  const remaining = Math.max(0, Math.min(allowance - used, allowance));
+  return { seedAllowance, left, remaining };
+}
+
 interface CreditState {
   kind: 'seat' | 'monthly';
   allowance: number;
@@ -293,15 +314,13 @@ async function creditBalance(centreId: string, caller: Caller): Promise<CreditSt
         // Batch 102: fresh only when the seat has never carried AI credits
         // (or a seat reopening cleared the marker). A fresh sign-in, a
         // re-stamped startedAt or field churn can never refill the pool.
-        const fresh = !seat || !String(seat?.aiCreditsSeedToken || '');
-        const seedAllowance = fresh ? allowance : Math.max(1, Number(seat.aiCreditsSeedAllowance));
-        const left = fresh ? allowance : Math.max(0, Number(seat.aiCreditsLeft || 0));
-        const used = Math.max(0, seedAllowance - left);
+        // Batch 110: the math is NaN-safe (see seatCreditNumbers).
+        const m = seatCreditNumbers(seat, allowance);
         return {
           kind: 'seat',
           allowance,
           lowAt,
-          remaining: Math.max(0, Math.min(allowance - used, allowance)),
+          remaining: m.remaining,
           seatRef: q.docs[0].ref,
         };
       }
@@ -1061,15 +1080,11 @@ export function registerTutorAiRoutes(app: express.Express) {
           // transaction so two open tabs cannot both spend the same credit.
           const seatSnap = await tx.get(seatRef);
           const seat = (seatSnap.exists ? seatSnap.data() : null) as any;
-          const fresh = !seat || !String(seat.aiCreditsSeedToken || '');
-          const seedAllowance = fresh ? allowance : Math.max(1, Number(seat.aiCreditsSeedAllowance));
-          const left = fresh ? allowance : Math.max(0, Number(seat.aiCreditsLeft || 0));
-          const used = Math.max(0, seedAllowance - left);
-          const preRemaining = Math.max(0, Math.min(allowance - used, allowance));
-          if (preRemaining < cost) {
+          const m = seatCreditNumbers(seat, allowance);
+          if (m.remaining < cost) {
             throw httpError(429, 'Your AI credits are used up for this period. They come back fresh when your seat renews.');
           }
-          remaining = preRemaining - cost;
+          remaining = m.remaining - cost;
         } else {
           const monthCount = u && u.monthKey === monthKey ? (u.monthCount || 0) + cost : cost;
           if (monthCount > allowance) {
@@ -1148,14 +1163,10 @@ export function registerTutorAiRoutes(app: express.Express) {
         if (creditsKind === 'seat' && seatRef) {
           const seatSnap = await tx.get(seatRef);
           const seat = (seatSnap.exists ? seatSnap.data() : null) as any;
-          const fresh = !seat || !String(seat.aiCreditsSeedToken || '');
-          const seedAllowance = fresh ? allowance : Math.max(1, Number(seat.aiCreditsSeedAllowance));
-          const left = fresh ? allowance : Math.max(0, Number(seat.aiCreditsLeft || 0));
-          const used = Math.max(0, seedAllowance - left);
-          const afterCost = Math.max(0, Math.min(allowance - used, allowance)) - cost;
+          const m = seatCreditNumbers(seat, allowance);
           tx.set(seatRef, {
-            aiCreditsLeft: Math.max(0, afterCost),
-            aiCreditsSeedAllowance: seedAllowance,
+            aiCreditsLeft: Math.max(0, m.remaining - cost),
+            aiCreditsSeedAllowance: m.seedAllowance,
             aiCreditsSeedToken: AI_CREDITS_SEED_TOKEN,
             aiCreditsUpdatedAt: Date.now(),
           }, { merge: true });

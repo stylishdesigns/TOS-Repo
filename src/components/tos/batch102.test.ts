@@ -28,7 +28,7 @@ check('ai header: reads Tutor AI with a constant subtitle', chat.includes('>Tuto
 
 // 2. Credits survive sign-in
 check('credits: freshness no longer derives from seat field churn', !ai.includes('seatCreditToken'));
-check('credits: fresh only when the seat was never seeded', ai.includes("!String(seat?.aiCreditsSeedToken || '')"));
+check('credits: fresh only when the seat was never seeded', ai.includes("!seat || !String(seat.aiCreditsSeedToken || '')"));
 check('credits: every response carries the threshold', ai.includes('lowAt: credits.lowAt') && ai.split('lowAt: credits.lowAt').length >= 3);
 check('credits: reopen clears the seed marker (seatDays)', seatDays.split("aiCreditsSeedToken: ''").length >= 3);
 check('credits: reopen clears the seed marker (tenantService)', tenant.split("aiCreditsSeedToken: ''").length >= 4);
