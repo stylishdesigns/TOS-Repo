@@ -579,7 +579,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!saved) return [];
       const parsed: StudyMaterial[] = JSON.parse(saved);
       // Drop the old demo placeholder materials (mat-1..mat-6) cached from earlier builds.
-      return parsed.filter((m) => !/^mat-\d{1,6}$/.test(m.id));
+      // Batch 105 (facility isolation): a cached list may only hold the ACTIVE
+      // facility's own documents. Anything stamped for a different centre (or
+      // never stamped) must never render, so a sign-in switch in the same tab
+      // or a suffix that has not settled yet cannot surface another facility's
+      // materials while the real snapshot is on its way.
+      const centre = (() => { try { return sessionStorage.getItem('tos_activeCentreId') || ''; } catch { return ''; } })();
+      if (!centre) return [];
+      return parsed.filter((m) => !/^mat-\d{1,6}$/.test(m.id) && (m as any).centreId === centre);
     } catch {
       return [];
     }
@@ -2201,9 +2208,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSettingsState(INITIAL_SETTINGS);
       setAttendanceSettings(INITIAL_ATTENDANCE_SETTINGS);
       setCmsState(INITIAL_CMS);
+      setStudyMaterials([]);
       setTestimonials(INITIAL_CMS.testimonials);
       try {
-        ['settings', 'cms', 'testimonials', 'attendanceSettings'].forEach((name) => {
+        ['settings', 'cms', 'testimonials', 'attendanceSettings', 'studyMaterials'].forEach((name) => {
           localStorage.removeItem(`${STORAGE_KEY}_${name}`);
           const suffix = centreScopeSuffix();
           if (suffix !== 'none') localStorage.removeItem(`${STORAGE_KEY}_${suffix}_${name}`);
@@ -2226,6 +2234,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activeCentreId
         ? query(collection(db, coll), where('centreId', '==', activeCentreId))
         : query(collection(db, coll));
+
+    // Batch 105 (facility isolation): the moment this effect re-runs for a new
+    // active centre, the previous centre's materials must not linger — drop
+    // every document not stamped for the active centre. Locally-added uploads
+    // carry the centre stamp they were written with, so the active centre's
+    // own offline uploads survive while another centre's never do.
+    setStudyMaterials((prev) => prev.filter((m: any) => (m as any).centreId === activeCentreId));
 
     // Students listener
     let qStudents = query(collection(db, 'students'));
@@ -2452,7 +2467,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // with the copy hydrated from localStorage. Merge the server view with
     // locally-added entries (mat- ids) until the server stream carries them;
     // once rules allow the write, the doc arrives in the stream and dedupes.
-    const unsubStudyMaterials = onSnapshot(centreQuery('studyMaterials'), (snapshot) => {
+    const unsubStudyMaterials = !activeCentreId ? null : onSnapshot(centreQuery('studyMaterials'), (snapshot) => {
       const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudyMaterial)));
       setStudyMaterials((prev) => {
         const serverIds = new Set(data.map(d => d.id));
@@ -2474,7 +2489,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
             return d;
           });
-        const localOnly = prev.filter(m => !serverIds.has(m.id) && typeof m.id === 'string' && m.id.startsWith('mat-'));
+        const localOnly = prev.filter(m => !serverIds.has(m.id) && typeof m.id === 'string' && m.id.startsWith('mat-') && (m as any).centreId === activeCentreId);
         return [...localOnly, ...guarded];
       });
     }, (error) => console.warn('studyMaterials snapshot error:', error));
@@ -2500,7 +2515,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubCBTExams();
       unsubActivities();
       unsubClassRatings();
-      unsubStudyMaterials();
+      unsubStudyMaterials?.();
     };
   }, [user, isAdmin, activeTutor, activeCentreId]); // Re-subscribes per active centre so reads stay scoped to it
 

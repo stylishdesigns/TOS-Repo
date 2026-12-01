@@ -18,6 +18,7 @@ import { formatDateLong } from '../../../lib/paymentDates';
 import { computeNextPayDate, payDueStatus, overdueDays } from '../../../lib/staffPay';
 import { CalendarView } from '../../common/CalendarView';
 import { TutorHistoryView } from './TutorHistoryView';
+import { NextPayDetails } from './NextPayDetails';
 import { slotsToActivities } from '../../../lib/planner';
 import { useScrollLock } from '../../../hooks/useScrollLock';
 
@@ -37,6 +38,8 @@ const QUICK_ACCESS = [
 export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
   const { timetable, settings, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder } = useApp();
   const [showSchedule, setShowSchedule] = useState(false);
+  // Next-pay details popup (batch 105)
+  const [nextPayOpen, setNextPayOpen] = useState(false);
   const [showRatings, setShowRatings] = useState(false);
   const [showGreeting, setShowGreeting] = useState(false);
   useScrollLock(showSchedule);
@@ -99,8 +102,32 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
 
   const timeOfDay = now.getHours() < 12 ? 'morning' : now.getHours() < 17 ? 'afternoon' : 'evening';
 
-  // Classes still awaiting the tutor's consent
-  const pendingCount = myClasses.filter(c => c.status === 'pending_tutor_consent').length;
+  // Classes still awaiting the tutor's consent. A slot whose period has
+  // already passed without consent is no longer pending (batch 105): it reads
+  // as not consented, the same rule the Classes tab applies.
+  function consentExpired(c: any): boolean {
+    if (!c || c.status !== 'pending_tutor_consent' || !c.date || !c.time) return false;
+    try {
+      const parts = String(c.time).split(' - ');
+      if (!parts[1]) return false;
+      const cleaned = String(parts[1]).trim().toUpperCase();
+      let end24 = cleaned;
+      if (cleaned.includes('AM') || cleaned.includes('PM')) {
+        const [time, modifier] = cleaned.split(' ');
+        const [hours, minutes] = time.split(':').map(Number);
+        let h = hours;
+        if (modifier === 'PM' && h < 12) h += 12;
+        if (modifier === 'AM' && h === 12) h = 0;
+        end24 = `${String(h).padStart(2, '0')}:${String(minutes || 0).padStart(2, '0')}`;
+      }
+      const [y, mo, d] = String(c.date).split('-').map(Number);
+      const [eh, em] = end24.split(':').map(Number);
+      return new Date().getTime() > new Date(y, (mo || 1) - 1, d || 1, eh || 0, em || 0).getTime();
+    } catch {
+      return false;
+    }
+  }
+  const pendingCount = myClasses.filter(c => c.status === 'pending_tutor_consent' && !consentExpired(c)).length;
 
   const formatTimeAMPM = (time: string) => {
     if (!time) return '';
@@ -172,12 +199,14 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
         const status = payDueStatus(nextPay);
         const daysLate = status === 'overdue' ? overdueDays(nextPay) : 0;
         return (
-          <div
+          <button
+            type="button"
+            onClick={() => setNextPayOpen(true)}
             className={`w-full rounded-2xl p-3.5 flex items-center justify-between text-left border ${
               status === 'overdue'
                 ? 'bg-rose-500 border-rose-400 text-white'
                 : 'bg-[var(--brand,#EA580C)] border-black/10 text-white'
-            }`}
+            } cursor-pointer active:scale-[0.99] transition-transform`}
           >
             <div className="flex items-center space-x-2.5 min-w-0">
               <Wallet className="w-4 h-4 shrink-0" />
@@ -194,9 +223,11 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
                 </p>
               </div>
             </div>
-          </div>
+          </button>
         );
       })()}
+
+      <NextPayDetails open={nextPayOpen} onClose={() => setNextPayOpen(false)} tutor={tutor as any} />
 
       {/* 2. Quick Stats: real numbers only, no student totals */}
       <div className="grid grid-cols-2 gap-3">

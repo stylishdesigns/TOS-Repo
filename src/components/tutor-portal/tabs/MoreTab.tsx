@@ -21,6 +21,7 @@ import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/au
 import { formatPayInfo } from '../../staff/PaySetupFields';
 import { formatDateLong } from '../../../lib/paymentDates';
 import { computeNextPayDate } from '../../../lib/staffPay';
+import { NextPayDetails } from './NextPayDetails';
 
 interface MoreTabProps {
   tutor: Tutor;
@@ -30,6 +31,8 @@ interface MoreTabProps {
 export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
   const { addToast, activeCentreId, centreName, bgTheme, setBgTheme, updateTutor } = useApp();
   const [editOpen, setEditOpen] = useState(false);
+  // Next-pay details popup (batch 105)
+  const [nextPayOpen, setNextPayOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
   const [draftName, setDraftName] = useState(tutor.name);
   const [draftPhone, setDraftPhone] = useState(tutor.phone || '');
@@ -289,6 +292,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
       </div>
 
       {/* My Pay sheet */}
+  <NextPayDetails open={nextPayOpen} onClose={() => setNextPayOpen(false)} tutor={tutor as any} />
       {payOpen && (
         <div className="fixed inset-0 z-[80] bg-slate-950/50 flex flex-col justify-end" onClick={() => setPayOpen(false)}>
           <div className="bg-white rounded-t-3xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
@@ -306,10 +310,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                   const nextPay = computeNextPayDate((tutor as any).payFrequency, (tutor as any).payDay, (tutor as any).lastPaidAt);
                   if (!nextPay) return null;
                   return (
-                    <p className="text-[11px] font-bold text-emerald-700 mt-1.5 flex items-center gap-1.5">
+                    <button type="button" onClick={() => setNextPayOpen(true)} className="text-[11px] font-bold text-emerald-700 mt-1.5 flex items-center gap-1.5 cursor-pointer text-left">
                       <Clock className="w-3.5 h-3.5" />
-                      Next pay: {formatDateLong(nextPay)}
-                    </p>
+                      Next pay: {formatDateLong(nextPay)} · Tap for details
+                    </button>
                   );
                 })()}
               </div>

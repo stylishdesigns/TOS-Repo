@@ -108,10 +108,41 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
   });
 
   // Apply Status & Day Filters
-  if (selectedStatus !== 'All') myClasses = myClasses.filter(s => s.status === selectedStatus || (!s.status && selectedStatus === 'active'));
+  // Batch 105: a pending-consent slot whose period has already passed is no
+  // longer awaiting anything. It leaves the Pending bucket and shows a
+  // distinct "Not consented to" state instead. Display-only: the stored
+  // status is untouched, so history stays honest.
+  function consentExpired(c: any): boolean {
+    if (!c || c.status !== 'pending_tutor_consent' || !c.date || !c.time) return false;
+    try {
+      const parts = String(c.time).split(' - ');
+      if (!parts[1]) return false;
+      const cleaned = String(parts[1]).trim().toUpperCase();
+      let end24 = cleaned;
+      if (cleaned.includes('AM') || cleaned.includes('PM')) {
+        const [time, modifier] = cleaned.split(' ');
+        const [hours, minutes] = time.split(':').map(Number);
+        let h = hours;
+        if (modifier === 'PM' && h < 12) h += 12;
+        if (modifier === 'AM' && h === 12) h = 0;
+        end24 = `${String(h).padStart(2, '0')}:${String(minutes || 0).padStart(2, '0')}`;
+      }
+      const [y, mo, d] = String(c.date).split('-').map(Number);
+      const [eh, em] = end24.split(':').map(Number);
+      return new Date().getTime() > new Date(y, (mo || 1) - 1, d || 1, eh || 0, em || 0).getTime();
+    } catch {
+      return false;
+    }
+  }
+  if (selectedStatus === 'expired_consent') {
+    myClasses = myClasses.filter((s: any) => consentExpired(s));
+  } else if (selectedStatus !== 'All') {
+    myClasses = myClasses.filter(s => (s.status === selectedStatus || (!s.status && selectedStatus === 'active')) && !(s.status === 'pending_tutor_consent' && consentExpired(s)));
+  }
   if (selectedDay !== 'All') myClasses = myClasses.filter(s => s.date ? dayNameFromDate(s.date) === selectedDay : s.day === selectedDay);
 
-  const pendingClasses = myClasses.filter(c => c.status === 'pending_tutor_consent');
+  const pendingClasses = myClasses.filter(c => c.status === 'pending_tutor_consent' && !consentExpired(c));
+  const notConsentedClasses = myClasses.filter((c: any) => consentExpired(c));
   const activeClasses = myClasses.filter(c => c.status === 'active' || !c.status || c.status === 'postponed');
 
   const daysList = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -256,7 +287,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
       {/* Status Filter Pills (All Exam filter removed per user instructions) */}
       <div className="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between overflow-hidden">
         <div className="flex flex-nowrap overflow-x-auto gap-1 scrollbar-none w-full">
-          {[{ id: 'All', label: 'All Classes' }, { id: 'active', label: 'Approved' }, { id: 'pending_tutor_consent', label: 'Pending' }, { id: 'postponed', label: 'Postponed' }].map((status) => (
+          {[{ id: 'All', label: 'All Classes' }, { id: 'active', label: 'Approved' }, { id: 'pending_tutor_consent', label: 'Pending' }, { id: 'postponed', label: 'Postponed' }, { id: 'expired_consent', label: 'Not Consented' }].map((status) => (
             <button
               key={status.id}
               onClick={() => setSelectedStatus(status.id)}
@@ -467,6 +498,9 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
                           <div>
                             <div className="flex items-center space-x-2 mb-1.5 px-0.5">
                               <span className={`text-[10px] font-black uppercase ${finished ? 'text-slate-400' : 'text-orange-600'}`}>{new Date(cls.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                              {consentExpired(cls) && (
+                                <span className="text-[9px] font-black text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-lg uppercase tracking-widest whitespace-nowrap">Not consented to</span>
+                              )}
                             </div>
                             <h4 className={`text-lg font-black tracking-tight leading-tight ${finished ? 'text-slate-400' : 'text-slate-900'}`}>{cls.subject}</h4>
                             <div className="flex flex-wrap items-center gap-4 mt-3">
@@ -481,7 +515,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
                             </div>
                           </div>
                           <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-2">
-                            {cls.status === 'pending_tutor_consent' && (
+                            {cls.status === 'pending_tutor_consent' && !consentExpired(cls) && (
                               <button
                                 onClick={(e) => { e.stopPropagation(); setViewingSession(cls); setTutorTopic(cls.topic || ''); setActionType('none'); setHasConsented(false); }}
                                 className="px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-xl text-[10px] font-black uppercase tracking-widest hover:border-slate-300 transition-colors"
@@ -535,7 +569,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
                         <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Subject</span>
                         <p className="text-sm font-black text-slate-900">{viewingSession.subject}</p>
                      </div>
-                     {viewingSession.status === 'pending_tutor_consent' && !viewingSession.topic ? (
+                     {viewingSession.status === 'pending_tutor_consent' && !viewingSession.topic && !consentExpired(viewingSession) ? (
                         <div>
                            <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Lesson Topic <span className="text-rose-500 font-black">* MANDATORY</span></label>
                            <input type="text" value={tutorTopic} onChange={(e) => setTutorTopic(e.target.value)} placeholder="What will you be teaching?" className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-bold focus:outline-none focus:border-orange-500" />
@@ -562,7 +596,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
                      <div className="pt-4 border-t border-slate-100">
                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Schedule Status</span>
                          <div className={`inline-flex w-fit items-center gap-2 px-3.5 py-2 rounded-full border-2 shadow-sm ${
-                            inSession ? 'bg-emerald-600 border-emerald-500 text-white' : 
+                            inSession ? 'bg-emerald-600 border-emerald-500 text-white' : consentExpired(viewingSession) ? 'bg-slate-500 border-slate-400 text-white' : 
                             finished ? 'bg-slate-400 border-slate-300 text-white' : 
                             isNextUp(viewingSession.time, viewingSession.date) ? 'bg-blue-600 border-blue-500 text-white' : 
                             viewingSession.status === 'pending_tutor_consent' ? 'bg-amber-500 border-amber-400 text-white' : 
@@ -570,10 +604,10 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
                          }`}>
                             <div className="flex items-center space-x-2">
                                <div className={`w-2.5 h-2.5 rounded-full bg-white shadow-xs ${
-                                  (inSession || viewingSession.status === 'pending_tutor_consent') ? 'animate-pulse' : ''
+                                  (inSession || (viewingSession.status === 'pending_tutor_consent' && !consentExpired(viewingSession))) ? 'animate-pulse' : ''
                                }`} />
                                <span className="text-[11px] font-black uppercase">
-                                 {inSession ? 'In-Session' : 
+                                 {inSession ? 'In-Session' : consentExpired(viewingSession) ? 'Not consented to' : 
                                   finished ? 'Completed' : 
                                   isNextUp(viewingSession.time, viewingSession.date) ? 'Next Up' : 
                                   viewingSession.status === 'pending_tutor_consent' ? 'Pending Consent' : 
@@ -633,6 +667,11 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
                         )}
                      </div>
 
+                     {consentExpired(viewingSession) && actionType === 'none' && (
+                        <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
+                           <p className="text-[11px] font-bold text-slate-500">This period has already passed without consent. It stays on record as not consented to.</p>
+                        </div>
+                     )}
                      {!isFinished(viewingSession.time, viewingSession.date) && actionType === 'none' && (
                         <div className="space-y-4">
                            {viewingSession.status === 'pending_tutor_consent' && (
