@@ -50,14 +50,17 @@ check('chat reads the register by uid', chat.includes(".where('uid', '==', uid).
 check('chat falls back to the student record username', chat.includes("collection('students').where('uid', '==', uid)"));
 
 // ---- 4. Read-only personal + academic details with Edit/Save -------------
+// Batch 109 updated five expectations below: Edit is never gated on a dirty
+// flag, the contact trio sits behind Edit with read-only fallbacks, and the
+// email address, sex and date of birth are locked read-only everywhere.
 check('personal details start read-only', more.includes('const [personalEditing, setPersonalEditing] = useState(false);'));
-check('the button reads Edit when idle', more.includes("{personalEditing || personalTrioDirty ? 'Save Changes' : 'Edit Details'}"));
-check('idle Edit click enters edit mode instead of submitting', more.includes('if (!personalEditing && !personalTrioDirty) { e.preventDefault(); setPersonalEditing(true); }'));
-check('contact trio stays editable with its own hint', more.includes('You can update your contact details at any time.'));
+check('the button reads Edit when idle', more.includes("{personalEditing ? 'Save Changes' : 'Edit Details'}"));
+check('idle Edit click enters edit mode instead of submitting', more.includes('if (!personalEditing) { e.preventDefault(); setPersonalEditing(true); }'));
+check('the contact trio sits behind Edit with read-only fallbacks', more.includes('<ReadOnlyRow label="Residential Address"') && more.includes('<ReadOnlyRow label="Parent / Guardian Name"') && more.includes('<ReadOnlyRow label="Parent / Guardian WhatsApp Number"'));
 check('read-only rows render the saved values', more.includes('<ReadOnlyRow label="First Name" value={firstName} />'));
 check('username shows claimed or Not set yet when read-only', more.includes("value={usernameInfo?.username || 'Not set yet'}"));
-check('email is editable in edit mode again', !more.includes('Your email cannot be changed') && more.includes('The email you sign in with stays the one on your account.'));
-check('date of birth uses the branded picker in edit mode', more.includes('import { BrandDatePicker }') && more.includes('<BrandDatePicker'));
+check('the email address stays a read-only row (batch 109)', !more.includes('type="email"') && more.includes('<ReadOnlyRow label="Email Address"'));
+check('the branded date picker is out of the personal modal (batch 109)', !more.includes('BrandDatePicker'));
 check('saving exits edit mode', more.includes('setPersonalEditing(false);'));
 check('academic details start read-only', more.includes('const [acadEditing, setAcadEditing] = useState(false);'));
 check('academic button reads Edit when idle', more.includes("{savingAcad ? 'Saving…' : acadEditing ? 'Save Changes' : 'Edit Details'}"));
