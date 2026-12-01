@@ -38,7 +38,8 @@ expect(!ctx.includes('await activateStudentMembership(id);'), 'AppContext: addSt
 expect(ctx.includes('const newStudent = {') && ctx.includes("await setDoc(doc(db, 'students', id), tenantWrite(newStudent));"), 'AppContext: the student record itself is still written');
 expect(ctx.includes("title: 'Enrollment Blocked'") && ctx.includes('description: e.message'), 'AppContext: a failed save surfaces the real server reason');
 expect(list.includes('const handleAddStudentSubmit = async'), 'StudentsList: the enrolment submit awaits the save');
-expect(list.includes('await addStudent({'), 'StudentsList: the save is genuinely awaited, not fired');
+// Batch 96 moved the enrolment through the server invite (login minted like a staff invite); still awaited.
+expect(list.includes('await inviteStudent('), 'StudentsList: the save is genuinely awaited, not fired');
 expect(list.includes('The server\'s real reason was already shown as a toast'), 'StudentsList: a failed save keeps the form open instead of saying success');
 
 console.log('Batch 95: the login loading can no longer hang or flash the Tutorial OS wordmark');

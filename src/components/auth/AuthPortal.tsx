@@ -409,6 +409,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
           outstandingBalance: 0,
           attendance: 100,
           dateJoined: new Date().toISOString().split('T')[0],
+          createdAt: new Date().toISOString(),
           programmeName: 'General Student',
           courses: []
         };
@@ -503,6 +504,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
           outstandingBalance: 0,
           attendance: 100,
           dateJoined: new Date().toISOString().split('T')[0],
+          createdAt: new Date().toISOString(),
           programmeName: 'General Student',
           courses: []
         };

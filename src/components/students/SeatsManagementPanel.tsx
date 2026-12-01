@@ -3,7 +3,6 @@ import {
   Users,
   Sparkles,
   AlertCircle,
-  RefreshCw,
   History,
   UserPlus,
   X,
@@ -357,13 +356,6 @@ export const SeatsManagementPanel: React.FC<SeatsManagementPanelProps> = ({ stud
             <UserPlus className="w-4 h-4" />
             Add seat
           </button>
-          <button
-            onClick={() => refreshSeatsSummary()}
-            className="p-2 text-slate-400 hover:text-[var(--brand,#0F172A)] rounded-xl hover:bg-slate-50 dark:hover:brightness-110 transition-colors"
-            title="Refresh seats"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
         </div>
       </div>
 
@@ -391,7 +383,7 @@ export const SeatsManagementPanel: React.FC<SeatsManagementPanelProps> = ({ stud
             {pool.available}
           </span>
         </div>
-        <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60 rounded-2xl p-3.5 col-span-2 sm:col-span-1">
+        <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60 rounded-2xl p-3.5">
           <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 block">
             Students without a seat
           </span>

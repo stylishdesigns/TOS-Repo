@@ -27,3 +27,15 @@ export const resolveStudentBalance = (
   const paid = Number(student?.paidAmount || 0);
   return { fee, paid, balance: Math.max(0, fee - paid) };
 };
+
+// "Cleared" only means something when a fee exists: a fee of zero is 'no fee
+// set', never 'paid in full'. Batch 96: the read is the live programme fee
+// minus what was actually paid, never a stored balance, so a self-signup
+// student (stored balance 0) can never display as Paid Full.
+export const isFeeCleared = (
+  student: Partial<Student> | undefined | null,
+  programmes: Programme[] = []
+): boolean => {
+  const { fee, balance } = resolveStudentBalance(student, programmes);
+  return fee > 0 && balance <= 0;
+};

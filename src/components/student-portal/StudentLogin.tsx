@@ -7,7 +7,8 @@ import {
   GoogleAuthProvider 
 } from 'firebase/auth';
 import { auth } from '../../firebase';
-import { Mail, Lock, LogIn, UserPlus, Globe, Eye, EyeOff, ShieldAlert } from 'lucide-react';
+import { Mail, Lock, LogIn, UserPlus, Globe, Eye, EyeOff, ShieldAlert, Armchair } from 'lucide-react';
+import { evaluateAccessGate } from '../../lib/access';
 
 interface StudentLoginProps {
   onSuccess: () => void;
@@ -21,9 +22,14 @@ export const StudentLogin: React.FC<StudentLoginProps> = ({ onSuccess }) => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [accessNotice, setAccessNotice] = useState('');
+  // Batch 96: a student whose sign-in is correct but who holds no seat yet
+  // sees this instead of the dashboard.
+  const [seatNotice, setSeatNotice] = useState('');
 
   // Server-side gate: every student endpoint already refuses a switched-off
   // membership; this check turns that state into a clear banner at the door.
+  // Batch 96: the same read now also holds a student without a seat on the
+  // ask-your-facility screen, new or existing, instead of the dashboard.
   const checkAccessGate = async () => {
     try {
       const token = await auth.currentUser?.getIdToken();
@@ -33,12 +39,15 @@ export const StudentLogin: React.FC<StudentLoginProps> = ({ onSuccess }) => {
       });
       if (!res.ok) return true;
       const data = await res.json();
-      const memberships: Array<{ centreId: string; status: string; centreName: string }> =
-        data.memberships || [];
-      if (memberships.length > 0 && !memberships.some((m) => m.status === 'active')) {
-        const withName = memberships.find((m) => m.centreName);
+      const verdict = evaluateAccessGate(data.memberships || []);
+      if (verdict.blocked === 'off') {
         await signOut(auth);
-        setAccessNotice(withName?.centreName || 'your facility');
+        setAccessNotice(verdict.centreName || 'your facility');
+        return false;
+      }
+      if (verdict.blocked === 'no-seat') {
+        await signOut(auth);
+        setSeatNotice(verdict.centreName || 'your facility');
         return false;
       }
       return true;
@@ -144,6 +153,19 @@ export const StudentLogin: React.FC<StudentLoginProps> = ({ onSuccess }) => {
             </div>
           )}
 
+          {seatNotice && (
+            <div className="bg-slate-50 border-l-4 p-4 rounded-r-xl" style={{ borderLeftColor: 'var(--brand,#0F172A)' }}>
+              <p className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                <Armchair className="w-4 h-4 shrink-0" style={{ color: 'var(--brand,#0F172A)' }} />
+                Your sign-in worked — now you need a seat
+              </p>
+              <p className="text-[11px] font-medium text-slate-600 mt-1 leading-relaxed">
+                {seatNotice} hasn't added you to a seat yet, and a seat is what opens your dashboard. Please ask
+                your facility admin to grant you a seat from their Seats panel. Once they add you, sign in again
+                and you'll go straight in.
+              </p>
+            </div>
+          )}
           {accessNotice && (
             <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl">
               <p className="text-xs font-black flex items-center gap-1.5">

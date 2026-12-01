@@ -20,11 +20,13 @@ import {
 } from './tenantService';
 import {
   buildStaffInviteEmail,
+  buildStudentInviteEmail,
   buildVerificationEmail,
   emailProviderConfigured,
   sendEmail,
   sendOtpEmail,
 } from './email';
+import { validateStudentInvite } from './studentInvite';
 import {
   beginStaffFirstLogin,
   completeFirstLogin,
@@ -2527,6 +2529,133 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       }
       console.error('[staff invite] failed:', error?.message || error);
       res.status(500).json({ error: 'Could not send the invitation.' });
+    }
+  });
+
+  // Batch 96: the admin enrolment form mints a student login the way staff
+  // invites do: a temporary password, the facility access code, and a welcome
+  // email. The record saves with an active student membership but no seat, so
+  // the student signs in and lands on the ask-your-facility-for-a-seat screen
+  // until the seats panel assigns one.
+  app.post('/api/centre/students/invite', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '');
+      if (!centreId) return res.status(400).json({ error: 'centreId is required.' });
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+
+      const parsed = validateStudentInvite(req.body || {});
+      if (parsed.error || !parsed.value) {
+        return res.status(400).json({ error: parsed.error || 'The enrolment details are incomplete.' });
+      }
+      const v = parsed.value;
+
+      const cDoc = await adminDb.collection('centres').doc(centreId).get();
+      if (!cDoc.exists) return res.status(404).json({ error: 'Facility not found.' });
+      const centreName = String((cDoc.data() as any)?.name || 'your facility');
+      const accessCode = String((cDoc.data() as any)?.accessCode || '');
+
+      const dupEmail = await adminDb.collection('students')
+        .where('centreId', '==', centreId)
+        .where('email', '==', v.email)
+        .limit(1)
+        .get();
+      if (!dupEmail.empty) return res.status(409).json({ error: `${v.email} is already enrolled at this facility.` });
+      const dupUsername = await adminDb.collection('students')
+        .where('centreId', '==', centreId)
+        .where('username', '==', v.username)
+        .limit(1)
+        .get();
+      if (!dupUsername.empty) return res.status(409).json({ error: `The username ${v.username} is already taken at this facility.` });
+      try {
+        await adminAuth.getUserByEmail(v.email);
+        return res.status(409).json({ error: `The email ${v.email} already has a Tutorial OS account.` });
+      } catch {
+        // No account with that email yet: good, carry on.
+      }
+
+      const tempPassword = crypto.randomBytes(12).toString('base64url');
+      const authUser = await adminAuth.createUser({ email: v.email, password: tempPassword, displayName: v.name });
+
+      const nameParts = v.name.split(/\s+/);
+      const studentDoc: Record<string, any> = {
+        id: authUser.uid,
+        uid: authUser.uid,
+        name: v.name,
+        firstName: nameParts[0] || v.name,
+        lastName: nameParts.slice(1).join(' '),
+        username: v.username,
+        email: v.email,
+        parentEmail: v.email,
+        dob: v.dob,
+        gender: v.gender,
+        state: v.state,
+        phone: v.phone,
+        address: v.address,
+        parentName: v.parentName,
+        parentWhatsApp: v.parentWhatsApp,
+        programmeId: v.programmeId,
+        programmeName: v.programmeName,
+        examToRegister: v.programmeName,
+        branchName: v.branchName,
+        department: v.department,
+        subjects: v.subjects,
+        courseOfStudy: v.courseOfStudy,
+        universityChoice: v.universityChoice,
+        studentId: `STU-${Math.floor(1000 + Math.random() * 9000)}`,
+        status: 'Active',
+        emailVerified: false,
+        skeleton: false,
+        registrationDate: new Date().toISOString(),
+        avatar: '',
+        attendancePercent: 0,
+        // Batch 96 fee rule: a new student is registered as NOT paid. The
+        // balance starts at the full programme fee; they pay it from their
+        // profile or the admin records the payment.
+        totalFee: v.totalFee,
+        paidAmount: 0,
+        outstandingBalance: v.totalFee,
+        paymentStatus: 'Pending',
+        centreId,
+        createdAt: new Date().toISOString(),
+      };
+
+      const emailRes = await sendEmail(buildStudentInviteEmail({
+        to: v.email,
+        fullName: v.name,
+        centreName,
+        loginEmail: v.email,
+        username: v.username,
+        tempPassword,
+        accessCode: accessCode || undefined,
+      }));
+      if (!emailRes.delivered) {
+        // Without the email there is no way in, so undo the account entirely
+        // rather than leave anyone stranded without a password.
+        await adminAuth.deleteUser(authUser.uid).catch(() => undefined);
+        return res.status(502).json({ error: 'The welcome email could not be sent, so nobody was enrolled. Please try again.' });
+      }
+      await adminDb.collection('students').doc(authUser.uid).set(studentDoc);
+      const nowIso = new Date().toISOString();
+      await adminDb.collection('memberships').doc(`${authUser.uid}__${centreId}`).set({
+        uid: authUser.uid,
+        centreId,
+        role: 'student',
+        status: 'active',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }, { merge: true });
+
+      await audit({ actorUid: caller.uid, centreId, action: 'STUDENT_INVITED', after: { email: v.email, username: v.username } });
+      res.json({ success: true, tempPassword, accessCode });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      const code = String(error?.code || error?.errorInfo?.code || '');
+      if (code.includes('email-already-exists') || code.includes('email-already-in-use')) {
+        return res.status(409).json({ error: 'That email already has a Tutorial OS account.' });
+      }
+      console.error('[student invite] failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not enrol the student.' });
     }
   });
 

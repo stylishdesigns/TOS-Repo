@@ -31,6 +31,22 @@ function cleanStr(v: unknown, max: number): string {
   return String(v ?? '').trim().slice(0, max);
 }
 
+// Member record timestamps reach here in several shapes: a plain ms number,
+// an ISO string (provisioning writes), or a Firestore Timestamp. Turn any of
+// them into milliseconds so the join-time comparisons are uniform.
+function toMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const t = Date.parse(value);
+    return Number.isFinite(t) ? t : 0;
+  }
+  const v = value as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v.seconds === 'number') return v.seconds * 1000 + Math.floor((v.nanoseconds || 0) / 1e6);
+  return 0;
+}
+
 function errStatus(e: unknown): number {
   const anyE = e as { status?: number; code?: number };
   return Number(anyE?.status || anyE?.code) || 500;
@@ -114,6 +130,11 @@ export function registerNotificationRoutes(app: express.Express): void {
       if (!centreId) return res.status(403).json({ error: 'No facility is linked to this account.' });
       await requireMembership(caller, centreId);
 
+      // A member starts from fresh notifications: anything published before
+      // their own record exists never shows to them (batch 96). A record
+      // saved without a timestamp predates this system and keeps its history.
+      const joinedAt = toMs(student.createdAt);
+
       const [snap, readSnap] = await Promise.all([
         adminDb.collection('notifications').where('centreId', '==', centreId).orderBy('createdAt', 'desc').limit(60).get(),
         adminDb.collection('notificationReads').doc(`${centreId}__${caller.uid}`).get(),
@@ -135,6 +156,7 @@ export function registerNotificationRoutes(app: express.Express): void {
         if (Array.isArray(v.programmes) && v.programmes.length > 0
           && !v.programmes.map((x: unknown) => String(x)).includes(String(student.programmeName || ''))) continue;
         const at = Number(v.createdAt) || 0;
+        if (joinedAt && at < joinedAt) continue;
         if (at > lastReadAt) unread += 1;
         items.push({
           id: d.id,
@@ -162,7 +184,7 @@ export function registerNotificationRoutes(app: express.Express): void {
   const endpointHash = (endpoint: string): string =>
     createHash('sha256').update(endpoint).digest('hex').slice(0, 32);
 
-  async function resolveMemberCentre(uid: string): Promise<{ centreId: string; role: string }> {
+  async function resolveMemberCentre(uid: string): Promise<{ centreId: string; role: string; joinedAt: number }> {
     const [stu, tut, adm] = await Promise.all([
       adminDb.collection('students').where('uid', '==', uid).limit(1).get(),
       adminDb.collection('tutors').where('uid', '==', uid).limit(1).get(),
@@ -170,17 +192,17 @@ export function registerNotificationRoutes(app: express.Express): void {
     ]);
     if (!stu.empty) {
       const v = stu.docs[0].data() as any;
-      return { centreId: cleanStr(v.centreId, 120), role: 'student' };
+      return { centreId: cleanStr(v.centreId, 120), role: 'student', joinedAt: toMs(v.createdAt) };
     }
     if (!tut.empty) {
       const v = tut.docs[0].data() as any;
-      return { centreId: cleanStr(v.centreId, 120), role: 'tutor' };
+      return { centreId: cleanStr(v.centreId, 120), role: 'tutor', joinedAt: toMs(v.createdAt) };
     }
     if (adm.exists) {
       const v = adm.data() as any;
-      return { centreId: cleanStr(v.centreId, 120), role: cleanStr(v.role, 20) || 'admin' };
+      return { centreId: cleanStr(v.centreId, 120), role: cleanStr(v.role, 20) || 'admin', joinedAt: toMs(v.createdAt) };
     }
-    return { centreId: '', role: '' };
+    return { centreId: '', role: '', joinedAt: 0 };
   }
 
   app.post('/api/push/subscribe', async (req, res) => {
@@ -285,6 +307,11 @@ export function registerNotificationRoutes(app: express.Express): void {
       const resolved = await resolveMemberCentre(caller.uid);
       if (!resolved?.centreId) return res.status(403).json({ error: 'No facility is linked to this account.' });
       await requireMembership(caller, resolved.centreId);
+
+      // Same fresh-start rule for tutors and admins (batch 96): the feed
+      // begins at the moment their own record was created, never before.
+      const joinedAt = toMs(resolved.joinedAt);
+
       const [snap, readSnap] = await Promise.all([
         adminDb.collection('notifications').where('centreId', '==', resolved.centreId).orderBy('createdAt', 'desc').limit(60).get(),
         adminDb.collection('notificationReads').doc(`${resolved.centreId}__${caller.uid}`).get(),
@@ -296,6 +323,7 @@ export function registerNotificationRoutes(app: express.Express): void {
         const v = d.data() as any;
         if (v.audienceUid && v.audienceUid !== caller.uid) continue;
         const at = Number(v.createdAt) || 0;
+        if (joinedAt && at < joinedAt) continue;
         if (at > lastReadAt) unread += 1;
         items.push({
           id: d.id,

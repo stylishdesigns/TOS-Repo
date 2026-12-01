@@ -606,7 +606,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // Tuition Payment state
   // Keep the raw text so the field clears fully; the number is read on submit.
   const [payAmount, setPayAmount] = useState<string>(
-    student.outstandingBalance > 0 ? String(student.outstandingBalance) : ''
+    liveBalance > 0 ? String(liveBalance) : ''
   );
   const payNum = Number(payAmount) || 0;
   const [paymentMode, setPaymentMode] = useState<'Bank Transfer' | 'Cash'>('Bank Transfer');
@@ -1005,12 +1005,12 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             <div className="flex items-center space-x-2">
               <span
                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                  student.outstandingBalance > 0
+                  liveBalance > 0
                     ? 'bg-amber-100 text-amber-800 border border-amber-200'
                     : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                 }`}
               >
-                {student.outstandingBalance > 0
+                {liveBalance > 0
                   ? `${settings.currencySymbol}${liveBalance.toLocaleString()}`
                   : 'Cleared'}
               </span>
@@ -1744,10 +1744,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         <label className="font-bold text-slate-700">
                           Amount to Pay ({settings.currencySymbol}) *
                         </label>
-                        {student.outstandingBalance > 0 && (
+                        {liveBalance > 0 && (
                           <button
                             type="button"
-                            onClick={() => setPayAmount(String(student.outstandingBalance))}
+                            onClick={() => setPayAmount(String(liveBalance))}
                             className="text-[10px] font-bold text-orange-600 hover:underline"
                           >
                             Pay Full Balance ({settings.currencySymbol}{liveBalance.toLocaleString()})
@@ -1998,7 +1998,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 {activePaymentSubView === 'statement' && (
                   <div className="space-y-3 pt-1">
                     {/* Outstanding alert banner */}
-                    {student.outstandingBalance > 0 && (
+                    {liveBalance > 0 && (
                       <div className="p-3 bg-orange-50/80 border border-orange-200 rounded-xl flex items-center justify-between gap-2">
                         <div>
                           <p className="text-xs font-bold text-orange-950">Tuition Balance Outstanding</p>
@@ -2009,7 +2009,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         <button
                           type="button"
                           onClick={() => {
-                            setPayAmount(String(student.outstandingBalance));
+                            setPayAmount(String(liveBalance));
                             setActivePaymentSubView('make_payment');
                           }}
                           className="px-3 py-1.5 text-xs font-bold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-2xs transition-all shrink-0 cursor-pointer"

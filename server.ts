@@ -731,7 +731,7 @@ async function startServer() {
         .where("uid", "==", caller.uid)
         .where("role", "==", "student")
         .get();
-      const memberships: Array<{ centreId: string; status: string; centreName: string }> = [];
+      const memberships: Array<{ centreId: string; status: string; centreName: string; hasSeat?: boolean }> = [];
       const centreIds = new Set<string>();
       mSnap.forEach((d) => {
         const v = d.data() as any;
@@ -752,6 +752,22 @@ async function startServer() {
           }
         })
       );
+      // Batch 96: which of these centres hold a running seat for the caller.
+      // The login screen and the portal use this to hold a student without a
+      // seat on the ask-your-facility screen instead of the dashboard.
+      let seatCentreIds = new Set<string>();
+      try {
+        const seatSnap = await adminDb.collection("centreSeats").where("studentUid", "==", caller.uid).get();
+        seatSnap.forEach((d) => {
+          const v = d.data() as any;
+          if (String(v.status || "") === "active" && v.centreId) seatCentreIds.add(String(v.centreId));
+        });
+      } catch {
+        /* an unreadable seat pool falls back to seat-less only when memberships exist */
+      }
+      memberships.forEach((m) => {
+        m.hasSeat = seatCentreIds.has(m.centreId);
+      });
       res.json({ memberships });
     } catch (error: any) {
       console.warn("my-access error:", error.message || error);

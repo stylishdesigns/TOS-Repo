@@ -2,6 +2,7 @@ import React from 'react';
 import { initialsAvatar } from '../../../lib/avatar';
 import { useApp } from '../../../context/AppContext';
 import { Student } from '../../../types';
+import { resolveStudentFee } from '../../../lib/fees';
 import { PWAInstallButton } from '../../pwa/PWAInstallButton';
 import studentHeroAvatar from '../../../assets/images/regenerated_image_1789369642757.jpg';
 import {
@@ -34,9 +35,14 @@ interface HomeTabProps {
 
 export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   // Attendance & Clock logic
-  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName } = useApp();
+  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName, programmes } = useApp();
   const [showAttendanceInfo, setShowAttendanceInfo] = React.useState(false);
   const [showCalendar, setShowCalendar] = React.useState(false);
+
+  // Fee read live from the student's programme (same rule as Profile and
+  // More), so a brand-new signup never reads as paid from a stale zero.
+  const liveFee = resolveStudentFee(student, programmes || []);
+  const liveBalance = Math.max(0, liveFee - Number(student.paidAmount || 0));
 
   const [currentTime, setCurrentTime] = React.useState(new Date());
 
@@ -477,19 +483,19 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
             </div>
             <span
               className={`text-[10px] font-black px-2 py-0.5 rounded-lg ${
-                student.outstandingBalance > 0
+                liveBalance > 0
                   ? 'bg-amber-100 text-amber-800'
                   : 'bg-emerald-100 text-emerald-800'
               }`}
             >
-              {student.outstandingBalance > 0 ? 'Balance' : 'Cleared'}
+              {liveBalance > 0 ? 'Balance' : 'Cleared'}
             </span>
           </div>
           <div>
             <div className="text-lg font-black text-slate-900 truncate leading-snug">
-              {student.outstandingBalance > 0
-                ? `${settings.currencySymbol}${(student.outstandingBalance || 0).toLocaleString()}`
-                : '₦0 (Paid)'}
+              {liveBalance > 0
+                ? `${settings.currencySymbol}${liveBalance.toLocaleString()}`
+                : `${settings.currencySymbol}0 (Paid)`}
             </div>
             <div className="text-xs font-semibold text-slate-500 mt-0.5">Tuition Account</div>
           </div>

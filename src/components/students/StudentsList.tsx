@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { resolveStudentFee } from '../../lib/fees';
+import { resolveStudentFee, resolveStudentBalance, isFeeCleared } from '../../lib/fees';
 import { Student } from '../../types';
 import { ModernSelect } from '../ui/ModernSelect';
 import { BrandDatePicker } from '../ui/BrandDatePicker';
@@ -27,7 +27,7 @@ import { SeatsManagementPanel } from './SeatsManagementPanel';
 import { SeatPaymentsHistoryPanel } from './SeatPaymentsHistoryPanel';
 
 export const StudentsList: React.FC = () => {
-  const { students, programmes, branches, subjects, addStudent, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast, activeUser, brandAccent } = useApp();
+  const { students, programmes, branches, subjects, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast, activeUser, brandAccent, inviteStudent } = useApp();
   // Batch 94: the enrolment form matches the sign-up flow's branded controls,
   // so the admin picks the date of birth on the same calendar they see at the door.
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -48,6 +48,13 @@ export const StudentsList: React.FC = () => {
   // Form states for new student. The fields mirror the facility's public
   // sign-up form one for one, so an admin-enrolled record carries exactly
   // what a self-enrolled record carries (same field names, same rules).
+  // Batch 96: after a successful enrolment the modal shows the minted login
+  // (temporary password + access code) once, like the staff invite flow.
+  const [minted, setMinted] = useState<{ name: string; email: string; tempPassword: string; accessCode?: string } | null>(null);
+  const closeMintedPanel = () => {
+    setMinted(null);
+    setShowAddModal(false);
+  };
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -146,6 +153,7 @@ export const StudentsList: React.FC = () => {
     if (!formData.firstName.trim() || !formData.lastName.trim()) { fail("Enter the student's first and last name."); return; }
     if (usernameStatus === 'taken') { fail('That username is already taken. Choose another one.'); return; }
     if (usernameStatus === 'checking') { fail('Still checking that username. Try again in a second.'); return; }
+    if (!formData.email.trim() || !formData.email.includes('@')) { fail('Enter a valid email address. The student signs in with it.'); return; }
     if (!formData.dob) { fail("Enter the student's date of birth."); return; }
     if (!formData.state) { fail("Choose the student's state."); return; }
     if (formData.phone.replace(/\D/g, '').length !== 11) { fail('The phone number must be exactly 11 digits.'); return; }
@@ -161,28 +169,38 @@ export const StudentsList: React.FC = () => {
     // Same field names the sign-up flow's saveRecord writes, so the two
     // enrollment paths produce identical records in the students collection.
     try {
-      await addStudent({
-      ...formData,
-      name: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim(),
-      firstName: formData.firstName.trim(),
-      lastName: formData.lastName.trim(),
-      username: formData.username.trim().toLowerCase(),
-      dob: formData.dob,
-      state: formData.state,
-      email: formData.email.trim(),
-      parentEmail: formData.email.trim(),
-      programmeName: prog?.name || 'JAMB Intensive',
-      examToRegister: prog?.name || '',
-      branchName: branch?.name || 'Main Campus',
-      studentId: `STU-${Math.floor(1000 + Math.random() * 9000)}`,
-      emailVerified: false,
-      avatar: '',
-      attendancePercent: 0,
-      totalFee: prog?.fee || 50000,
-      amountPaid: 0,
-      outstandingBalance: prog?.fee || 50000,
-      paymentStatus: 'Pending',
-      status: 'Active',
+      // Batch 96: enrolling mints the student's login the way staff invites
+      // do. The server creates the account with a temporary password, emails
+      // the credentials, and leaves the student seat-less until the seats
+      // panel assigns one.
+      const mint = await inviteStudent(activeCentreId, {
+        ...formData,
+        name: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim(),
+        firstName: formData.firstName.trim(),
+        lastName: formData.lastName.trim(),
+        username: formData.username.trim().toLowerCase(),
+        dob: formData.dob,
+        state: formData.state,
+        email: formData.email.trim(),
+        parentEmail: formData.email.trim(),
+        programmeId: formData.programmeId,
+        programmeName: prog?.name || 'JAMB Intensive',
+        examToRegister: prog?.name || '',
+        branchName: branch?.name || 'Main Campus',
+        emailVerified: false,
+        avatar: '',
+        attendancePercent: 0,
+        totalFee: prog?.fee || 50000,
+        paidAmount: 0,
+        outstandingBalance: prog?.fee || 50000,
+        paymentStatus: 'Pending',
+        status: 'Active',
+      });
+      setMinted({
+        name: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim(),
+        email: formData.email.trim(),
+        tempPassword: mint.tempPassword,
+        accessCode: mint.accessCode,
       });
     } catch {
       // The server's real reason was already shown as a toast. Keep the form
@@ -190,7 +208,8 @@ export const StudentsList: React.FC = () => {
       return;
     }
 
-    setShowAddModal(false);
+    // Reset the form behind the credentials panel so the next enrolment
+    // starts clean; the modal stays open showing the minted login.
     setFormData({
       firstName: '',
       lastName: '',
@@ -212,12 +231,6 @@ export const StudentsList: React.FC = () => {
     });
     setUsernameTouched(false);
     setUsernameStatus('idle');
-
-    addToast({
-      type: 'success',
-      title: 'Student Enrolled',
-      description: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim() + ' successfully registered.',
-    });
   };
 
   return (
@@ -270,7 +283,7 @@ export const StudentsList: React.FC = () => {
             <span className="text-[11px] sm:text-xs font-semibold text-emerald-600">Fees Cleared</span>
           </div>
           <p className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1 sm:mt-2">
-            {(students || []).filter((s) => s.outstandingBalance === 0).length}
+            {(students || []).filter((s) => isFeeCleared(s, programmes)).length}
           </p>
         </div>
 
@@ -280,7 +293,7 @@ export const StudentsList: React.FC = () => {
             <span className="text-[11px] sm:text-xs font-semibold text-amber-600">Fee Balance</span>
           </div>
           <p className="text-base sm:text-2xl font-extrabold text-slate-900 tracking-tight mt-1 sm:mt-2 truncate">
-            ₦{(students || []).reduce((sum, s) => sum + (s.outstandingBalance || 0), 0).toLocaleString()}
+            ₦{(students || []).reduce((sum, s) => sum + resolveStudentBalance(s, programmes).balance, 0).toLocaleString()}
           </p>
         </div>
       </div>
@@ -469,9 +482,7 @@ export const StudentsList: React.FC = () => {
                     {/* Fee Status */}
                     <td className="py-3.5 px-5">
                       {(() => {
-                        const fee = resolveStudentFee(st, programmes);
-                        const paid = st.paidAmount || 0;
-                        const bal = st.outstandingBalance || 0;
+                        const { fee, paid, balance } = resolveStudentBalance(st, programmes);
                         if (fee <= 0) {
                           return (
                             <span className="inline-flex items-center space-x-1 text-slate-600 font-semibold bg-slate-100 px-2 py-0.5 rounded-full text-[11px]">
@@ -479,7 +490,7 @@ export const StudentsList: React.FC = () => {
                             </span>
                           );
                         }
-                        if (bal === 0) {
+                        if (balance === 0) {
                           return (
                             <span className="inline-flex items-center space-x-1 text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full text-[11px]">
                               <span>Paid Full</span>
@@ -489,7 +500,7 @@ export const StudentsList: React.FC = () => {
                         return (
                           <div>
                             <span className="text-amber-700 font-bold">
-                              ₦{bal.toLocaleString()}
+                              ₦{balance.toLocaleString()}
                             </span>
                             <span className="text-slate-400 text-[10px] block">
                               {paid > 0
@@ -612,6 +623,46 @@ export const StudentsList: React.FC = () => {
               </button>
             </div>
 
+            {minted && (
+              <div className="mt-4 space-y-3 text-xs">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                  <p className="font-black text-emerald-800">{minted.name} is enrolled, with a sign-in</p>
+                  <p className="text-emerald-700 mt-1">
+                    The login was created and emailed to {minted.email}, the same way a staff invite works. If the email
+                    does not arrive, hand these details over:
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Sign-in email</p>
+                    <p className="font-mono font-bold text-slate-900 break-all">{minted.email}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Temporary password (works for 7 days)</p>
+                    <p className="font-mono font-bold text-slate-900 break-all">{minted.tempPassword}</p>
+                  </div>
+                  {minted.accessCode && (
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Facility access code</p>
+                      <p className="font-mono font-bold text-slate-900">{minted.accessCode}</p>
+                    </div>
+                  )}
+                </div>
+                <p className="text-slate-500 leading-relaxed">
+                  The student signs in, sets their own password, and sees a screen asking {`their facility`} for a seat until
+                  you add them to one in the Seats panel.
+                </p>
+                <div className="flex justify-end pt-1">
+                  <button
+                    onClick={closeMintedPanel}
+                    className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
+            {!minted && (
             <form onSubmit={handleAddStudentSubmit} className="mt-4 space-y-3.5 text-xs">
               {/* Field-for-field match of the facility sign-up form, so the two
                   enrollment paths collect and save exactly the same details. */}
@@ -835,6 +886,7 @@ export const StudentsList: React.FC = () => {
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}

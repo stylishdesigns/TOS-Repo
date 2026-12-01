@@ -101,6 +101,8 @@ export interface Student {
   id: string;
   centreId?: string;
   uid?: string;
+  /** Batch 96: the exact enrolment moment (ISO); anchors their notification feed. */
+  createdAt?: string;
   name: string;
   avatar: string;
   phone: string;
@@ -188,6 +190,8 @@ export interface Tutor {
   hasChangedPassword?: boolean;
   photoUrl?: string;
   sessionExpiryDays?: number;
+  /** Batch 96: when this tutor joined (ISO); anchors their notification feed. */
+  createdAt?: string;
 }
 
 export interface Classroom {

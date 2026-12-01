@@ -5,7 +5,7 @@ import { LaunchSplash } from './LaunchSplash';
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useFirebase } from '../../context/FirebaseContext';
-import { db } from '../../firebase';
+import { db, auth } from '../../firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { StudentLogin } from './StudentLogin';
 import { StudentOnboarding } from './StudentOnboarding';
@@ -37,7 +37,9 @@ import {
   MessageCircle,
   X,
   ShieldAlert,
+  Armchair,
 } from 'lucide-react';
+import { evaluateAccessGate } from '../../lib/access';
 
 import { orbBadgeLabel, totalUnread } from './tabs/chatNav';
 
@@ -81,6 +83,9 @@ export const StudentPortal: React.FC = () => {
   const [profileLoading, setProfileLoading] = useState(true);
   const [hasProfile, setHasProfile] = useState(false);
   const [accessOff, setAccessOff] = useState(false);
+  // Batch 96: a student without a seat (new or existing) sees the
+  // ask-your-facility screen instead of the dashboard.
+  const [needSeat, setNeedSeat] = useState(false);
   const [, setOnboardingComplete] = useState(false);
   const [portalMode, setPortalMode] = useState<'student' | 'parent'>('student');
   const [desktopViewMode] = useState<'mobile_frame' | 'expanded'>('mobile_frame');
@@ -95,6 +100,25 @@ export const StudentPortal: React.FC = () => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // Seat gate, checked when the profile lands and re-checked only when the
+  // student taps Check again (no auto-refresh, batch 96).
+  const checkSeatGate = React.useCallback(async () => {
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) return;
+      const res = await fetch('/api/centre/my-access', { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      const data = await res.json();
+      const verdict = evaluateAccessGate(data.memberships || []);
+      setNeedSeat(verdict.blocked === 'no-seat');
+    } catch {
+      /* keep the current state; the screen has a manual Check again */
+    }
+  }, []);
+  React.useEffect(() => {
+    if (user && hasProfile && !isAdmin) checkSeatGate();
+  }, [user?.uid, hasProfile, isAdmin, checkSeatGate]);
 
   useEffect(() => {
     let unsubscribe: () => void;
@@ -588,6 +612,28 @@ export const StudentPortal: React.FC = () => {
     <div className={`h-[100dvh] overflow-hidden ${bgTheme === 'dark' ? 'tos-canvas-dark bg-[#0B1220]' : 'bg-slate-50'} flex flex-col justify-between selection:bg-orange-500 selection:text-white sm:h-auto sm:min-h-screen sm:overflow-visible`}>
       {/* Access gate: server-stamped live banner replaces the app while the
           facility admin has this student switched off */}
+      {/* Seat gate: sign-in works but no seat has been granted yet (batch 96) */}
+      {!isAdmin && needSeat && (
+        <div className="fixed inset-0 z-[100] bg-slate-950 flex items-center justify-center p-6">
+          <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center shadow-2xl">
+            <div className="w-14 h-14 rounded-2xl bg-amber-500/10 flex items-center justify-center mx-auto mb-4">
+              <Armchair className="w-7 h-7 text-amber-400" />
+            </div>
+            <h2 className="text-xl font-black text-white">You need a seat</h2>
+            <p className="text-sm text-slate-400 mt-2 leading-relaxed">
+              Your sign-in details are correct, but {centreName || 'your facility'} hasn't added you to a seat yet.
+              Seats are what open the student dashboard. Please ask your facility admin to grant you a seat.
+            </p>
+            <button
+              onClick={() => checkSeatGate()}
+              className="mt-5 px-4 py-2 text-xs font-bold text-white rounded-xl transition-all"
+              style={{ background: 'var(--brand,#0F172A)' }}
+            >
+              Check again
+            </button>
+          </div>
+        </div>
+      )}
       {!isAdmin && accessOff && (
         <div className="fixed inset-0 z-[100] bg-slate-950 flex items-center justify-center p-6">
           <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center shadow-2xl">
@@ -603,7 +649,7 @@ export const StudentPortal: React.FC = () => {
         </div>
       )}
       {/* 1. Top Desktop Control Bar */}
-      <header className="bg-slate-950 text-white px-4 py-3 z-40 sticky top-0 overflow-hidden shadow-md border-b border-slate-800">
+      <header className="bg-slate-950 text-white px-4 py-3 z-[55] sticky top-0 overflow-hidden shadow-md border-b border-slate-800">
         <div className="max-w-7xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 relative">
           {/* Facility name, dead centre of the header menu, always shown in full.
               The 1fr side columns are equal, so the middle column — the name —

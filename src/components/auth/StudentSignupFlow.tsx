@@ -275,7 +275,9 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
       attendancePercent: 0,
       totalFee: 0,
       paidAmount: 0,
-      outstandingBalance: 0,
+      // Batch 96: a new student is registered as NOT paid. No stored balance
+      // is written; every display computes it live from their programme fee,
+      // so a fresh signup never reads as Paid Full.
       skeleton: false,
       ...(centreId ? { centreId } : {}),
     };

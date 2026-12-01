@@ -296,6 +296,43 @@ export function buildStaffInviteEmail(params: {
   };
 }
 
+export function buildStudentInviteEmail(params: {
+  to: string;
+  fullName: string;
+  centreName: string;
+  loginEmail: string;
+  username?: string;
+  tempPassword: string;
+  accessCode?: string;
+}): OutgoingEmail {
+  // Batch 94 rule: TOS emails to students carry information only, never
+  // buttons or links to the app.
+  const body = `
+  <p style="margin:0 0 16px;">Hi ${escapeHtml(params.fullName || 'there')},</p>
+  <p style="margin:0 0 16px;">You have been enrolled as a student at <strong>${escapeHtml(params.centreName)}</strong> on Tutorial OS. Here is everything you need to sign in:</p>
+  ${CHECK('Sign-in email', escapeHtml(params.loginEmail))}
+  ${params.username ? CHECK('Username', escapeHtml(params.username)) : ''}
+  ${CHECK('Temporary password', escapeHtml(params.tempPassword))}
+  ${params.accessCode ? CHECK('Facility access code', escapeHtml(params.accessCode)) : ''}
+  <p style="font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#64748b;margin:18px 0 8px;">What happens next</p>
+  <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;">
+    <li style="margin:0 0 8px;">Sign in at your facility's address with the details above and set your own password. The temporary password only works for 7 days.</li>
+  </ol>
+  <p style="font-size:12px;color:#64748b;margin:0;">Your facility will add you to a seat to open your dashboard. This temporary password expires in 7 days and is never stored anywhere. If it expires, ask your facility admin to send fresh details.</p>`;
+  return {
+    to: params.to,
+    subject: `You have been enrolled at ${params.centreName} on Tutorial OS`,
+    html: WRAP('Welcome to your facility', body),
+    text:
+      `Hi ${params.fullName || 'there'},\n\nYou have been enrolled as a student at ${params.centreName} on Tutorial OS.\n` +
+      `✓ Sign-in email: ${params.loginEmail}\n` +
+      (params.username ? `✓ Username: ${params.username}\n` : '') +
+      `✓ Temporary password: ${params.tempPassword}\n` +
+      (params.accessCode ? `✓ Facility access code: ${params.accessCode}\n` : '') +
+      `\nSet your own password on your first sign-in. The temporary password works for 7 days.\nYour facility will add you to a seat to open your dashboard.\n`,
+  };
+}
+
 export function buildAccessCodeChangedEmail(params: { to: string; centreName: string; accessCode: string; appUrl: string }): OutgoingEmail {
   const body = `
   <p style="margin:0 0 16px;">The access code for <strong>${escapeHtml(params.centreName)}</strong> was changed. The old code stopped working immediately; existing members are unaffected.</p>

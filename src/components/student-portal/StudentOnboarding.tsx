@@ -71,7 +71,6 @@ export const StudentOnboarding: React.FC<StudentOnboardingProps> = ({ onComplete
         attendancePercent: 0,
         totalFee: 0,
         paidAmount: 0,
-        outstandingBalance: 0,
       };
 
       await setDoc(doc(db, 'students', user.uid), { ...studentData, ...(activeCentreId ? { centreId: activeCentreId } : {}) }, { merge: true });

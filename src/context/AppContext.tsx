@@ -190,6 +190,7 @@ interface AppContextType {
 
   students: Student[];
   addStudent: (student: Omit<Student, 'id' | 'registrationDate'>) => void;
+  inviteStudent: (centreId: string, payload: Record<string, unknown>) => Promise<{ tempPassword: string; accessCode?: string }>;
   updateStudent: (id: string, student: Partial<Student>) => void;
   deleteStudent: (id: string) => void;
   toggleStudentSuspend: (id: string) => void;
@@ -2515,6 +2516,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id,
         centreId: cId,
         registrationDate: new Date().toISOString().split('T')[0],
+        // Batch 96: the exact enrolment moment, so the notification feed can
+        // start this member from fresh notifications only.
+        createdAt: new Date().toISOString(),
       };
       await setDoc(doc(db, 'students', id), tenantWrite(newStudent));
       
@@ -2537,8 +2541,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         title: 'Enrollment Blocked', 
         description: e.message || 'Seat limit reached or server rejected request.' 
       });
-      throw e;
-    }
+      throw e;    }
+  };
+
+  // Batch 96: the admin enrolment form mints a student login like a staff
+  // invite (temporary password + access code, emailed to the student).
+  // Throws on failure so the form stays open; resolves with the credentials
+  // the admin sees once.
+  const inviteStudent = async (centreId: string, payload: Record<string, unknown>): Promise<{ tempPassword: string; accessCode?: string }> => {
+    const idToken = await firebaseAuth.currentUser?.getIdToken();
+    if (!idToken) throw new Error('Sign in again to enrol the student.');
+    const res = await fetch('/api/centre/students/invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ centreId, ...payload }),
+    });
+    const data = await res.json().catch(() => ({}) as any);
+    if (!res.ok) throw new Error(data.error || 'Could not enrol the student.');
+    refreshSeatsSummary(centreId);
+    logActivity({
+      title: `Student Enrolled: ${(payload as any).name || 'New student'}`,
+      subtitle: `${(payload as any).programmeName || 'Programme'} • Registered by ${activeUser?.name || 'Admin'} • Login created`,
+      category: 'Students',
+      type: 'success',
+    });
+    return { tempPassword: String(data.tempPassword || ''), accessCode: data.accessCode ? String(data.accessCode) : undefined };
   };
 
   const updateStudent = async (id: string, studentData: Partial<Student>, opts?: { silent?: boolean }) => {
@@ -2682,6 +2709,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         subjects: app.subjects.length > 0 ? app.subjects : (prog?.subjects || []),
         notes: app.notes,
         registrationDate: new Date().toISOString().split('T')[0],
+        createdAt: new Date().toISOString(),
         status: 'Active',
         attendancePercent: 100,
         totalFee: prog.fee,
@@ -2743,6 +2771,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const newTutor: Tutor = {
         ...tutorData,
         id: authUid,
+        // Batch 96: the tutor's join moment anchors their notification feed.
+        createdAt: new Date().toISOString(),
       };
 
       await setDoc(doc(db, 'tutors', authUid), tenantWrite(newTutor));
@@ -3731,6 +3761,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateCMS,
         students,
         addStudent,
+        inviteStudent,
         updateStudent,
         deleteStudent,
         toggleStudentSuspend,
