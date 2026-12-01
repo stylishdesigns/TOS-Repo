@@ -445,8 +445,9 @@ export async function completeFirstLogin(uid: string): Promise<{ ok: true; chang
   }
   // Batch 81: staff (tutors and centre admins) finish on the same screen as
   // the owner, so their document flags clear here too. Batch 97: manually
-  // enrolled students take the same screen, so their flag clears here too
-  // (their status is already Active, so the Invited flip never applies).
+  // enrolled students take the same screen, so their flag clears here too.
+  // Batch 99: they mint as Invited, so this same loop is what makes them
+  // Active once their first sign-in completes.
   // Idempotent: an already-activated record is left exactly as it is.
   try {
     for (const coll of ['tutors', 'admins', 'students']) {

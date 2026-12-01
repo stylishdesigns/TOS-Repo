@@ -40,7 +40,8 @@ const doc = buildStudentInviteDoc(invite, 'uid-1', 'centre-1', 'STU-1234');
 ok('doc keeps the identity fields', doc.name === 'Ada Obi' && doc.username === 'adaobi' && doc.email === 'ada@example.com');
 ok('doc is scoped to the facility', doc.centreId === 'centre-1' && doc.id === 'uid-1' && doc.uid === 'uid-1');
 ok('doc carries the student id', doc.studentId === 'STU-1234');
-ok('doc stays active and unskeleton', doc.status === 'Active' && doc.skeleton === false);
+// Batch 100: students mint as Invited until their first sign-in completes.
+ok('doc mints invited and unskeleton', doc.status === 'Invited' && doc.skeleton === false);
 // The email-code gate must never grab an invited student.
 ok('doc is minted email-verified', doc.emailVerified === true);
 // First sign-in must land on the permanent-password page.

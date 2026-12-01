@@ -113,7 +113,10 @@ export function buildStudentInviteDoc(
     courseOfStudy: v.courseOfStudy,
     universityChoice: v.universityChoice,
     studentId,
-    status: 'Active',
+    // Batch 99: a manually enrolled student is Invited until their first
+    // sign-in completes (the temporary password becomes permanent and they
+    // reach their dashboard), then completeFirstLogin flips them Active.
+    status: 'Invited',
     // The email-code gate must never grab an invited student.
     emailVerified: true,
     skeleton: false,

@@ -356,6 +356,7 @@ interface AppContextType {
   switchCentre: (centreId: string) => Promise<void>;
   refreshSeatsSummary: () => Promise<void>;
   toggleStudentAccess: (studentUid: string, active: boolean) => Promise<void>;
+  deleteStudentPermanently: (studentUid: string) => Promise<{ success: boolean; seatsReleased: number; accountDeleted: boolean }>;
   setSeatSwitch: (seatId: string, active: boolean) => Promise<void>;
   assignStudentToSeat: (seatId: string, studentUid: string) => Promise<void>;
   activateStudentMembership: (studentUid: string) => Promise<{ success: boolean; used: number; cap: number }>;
@@ -1722,6 +1723,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {
       console.warn('Failed to refresh seats summary:', e);
     }
+  };
+
+  // Batch 99: permanent student removal. The server deletes the student's
+  // facility records, releases their seat(s) banked, removes the membership,
+  // and deletes the login account when this facility holds their last one.
+  const deleteStudentPermanently = async (studentUid: string) => {
+    if (!user) throw new Error('You must be signed in.');
+    if (!activeCentreId) throw new Error('Select your facility first.');
+    const token = await user.getIdToken();
+    const res = await fetch('/api/centre/students/delete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ studentUid, centreId: activeCentreId }),
+    });
+    const data = await res.json().catch(() => ({}) as any);
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not delete the student.');
+    refreshSeatsSummary(activeCentreId);
+    return data as { success: boolean; seatsReleased: number; accountDeleted: boolean };
   };
 
   const toggleStudentAccess = async (studentUid: string, active: boolean) => {
@@ -3886,6 +3908,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         switchCentre,
         refreshSeatsSummary,
         toggleStudentAccess,
+        deleteStudentPermanently,
         setSeatSwitch,
         assignStudentToSeat,
         activateStudentMembership

@@ -158,6 +158,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   // Facility logins are dark with the facility colour kept for the buttons and
   // accents (Nov 20); the plain console login keeps its own dark slate.
   const pageBackground = isStudent || accent ? 'bg-slate-950' : 'bg-slate-900';
+  // Batch 99: the facility dark skin remaps slate text classes to light
+  // colours, so any banner that paints its own light background ends up
+  // light-on-light (the wrong-credentials error was unreadable there).
+  // darkSkin is exactly when tos-student-dark applies.
+  const darkSkin = isStudent || accent;
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -551,18 +556,25 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
               <div
                 className="mb-6 p-4 rounded-xl flex items-start space-x-3 animate-in slide-in-from-top-2"
                 style={{
-                  background: 'color-mix(in srgb, var(--brand, #EA580C) 10%, #ffffff)',
-                  border: '1px solid color-mix(in srgb, var(--brand, #EA580C) 45%, #ffffff)'
+                  background: darkSkin
+                    ? 'color-mix(in srgb, var(--brand, #EA580C) 22%, #101a2c)'
+                    : 'color-mix(in srgb, var(--brand, #EA580C) 10%, #ffffff)',
+                  border: darkSkin
+                    ? '1px solid color-mix(in srgb, var(--brand, #EA580C) 45%, #22304a)'
+                    : '1px solid color-mix(in srgb, var(--brand, #EA580C) 45%, #ffffff)'
                 }}
               >
                 <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--brand, #EA580C)' }} />
-                <p className="text-sm font-bold text-slate-800">{error}</p>
+                <p className="text-sm font-bold" style={{ color: darkSkin ? '#f8fafc' : '#1e293b' }}>{error}</p>
               </div>
           )}
 
           {notice && !noticeModal && (
-              <div className="mb-6 p-4 bg-orange-50 border border-orange-200 rounded-xl text-orange-700">
-                <p className="text-sm font-bold">{notice}</p>
+              <div
+                className="mb-6 p-4 bg-orange-50 border border-orange-200 rounded-xl text-orange-700"
+                style={darkSkin ? { background: 'color-mix(in srgb, var(--brand, #EA580C) 14%, #101a2c)', borderColor: 'color-mix(in srgb, var(--brand, #EA580C) 40%, #22304a)' } : undefined}
+              >
+                <p className="text-sm font-bold" style={darkSkin ? { color: '#fcd34d' } : undefined}>{notice}</p>
                 {onNoticeSignUp && (
                   <button
                     onClick={onNoticeSignUp}

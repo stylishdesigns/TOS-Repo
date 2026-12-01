@@ -17,6 +17,7 @@ import {
   httpError,
   requireMembership,
   seatCapFor,
+  setSeatSwitchService,
 } from './tenantService';
 import {
   buildStaffInviteEmail,
@@ -2624,6 +2625,92 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       }
       console.error('[student invite] failed:', error?.message || error);
       res.status(500).json({ error: 'Could not enrol the student.' });
+    }
+  });
+
+  // Batch 99: permanent student removal (facility owner/admin only). The
+  // student's facility records go, any seat they hold is released back to
+  // the pool banked with its remaining days, their membership goes, and the
+  // login account itself is deleted only when this facility holds their
+  // last membership. Kept: past payment records (real income) and the chat
+  // history the other side of a conversation still sees.
+  app.post('/api/centre/students/delete', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '');
+      const studentUid = String(req.body?.studentUid || '');
+      if (!centreId || !studentUid) return res.status(400).json({ error: 'centreId and studentUid are required.' });
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+
+      const sDoc = await adminDb.collection('students').doc(studentUid).get();
+      if (!sDoc.exists) return res.status(404).json({ error: 'Student not found.' });
+      const sData = (sDoc.data() || {}) as any;
+      if (String(sData.centreId || '') !== centreId) {
+        return res.status(403).json({ error: 'That student does not belong to this facility.' });
+      }
+      const studentName = String(sData.name || 'the student');
+      const studentEmail = String(sData.email || '');
+
+      // Release the student's seats the way the access switch-off does: the
+      // seat banks with its remaining days, it is never destroyed.
+      let seatsReleased = 0;
+      const seatsSnap = await adminDb.collection('centreSeats')
+        .where('centreId', '==', centreId)
+        .where('studentUid', '==', studentUid)
+        .get();
+      for (const seatDoc of seatsSnap.docs) {
+        try {
+          await setSeatSwitchService({
+            actorUid: caller.uid,
+            actorEmail: String(caller.email || ''),
+            centreId,
+            seatId: seatDoc.id,
+            active: false,
+          });
+          seatsReleased++;
+        } catch (seatErr: any) {
+          console.error('[student delete] seat release failed:', seatDoc.id, seatErr?.message || seatErr);
+        }
+      }
+
+      // Remove every membership record for this facility, then delete the
+      // login account only when no other facility still holds them.
+      const memSnap = await adminDb.collection('memberships').where('uid', '==', studentUid).get();
+      let otherMemberships = 0;
+      for (const memDoc of memSnap.docs) {
+        const memData = (memDoc.data() || {}) as any;
+        if (String(memData.centreId || '') === centreId || memDoc.id === `${studentUid}__${centreId}`) {
+          await memDoc.ref.delete();
+        } else {
+          otherMemberships++;
+        }
+      }
+      let accountDeleted = false;
+      if (otherMemberships === 0) {
+        try {
+          await adminAuth.deleteUser(studentUid);
+          accountDeleted = true;
+        } catch (authErr: any) {
+          console.error('[student delete] auth deletion failed:', authErr?.message || authErr);
+        }
+      }
+
+      try {
+        await audit({
+          actorUid: caller.uid,
+          centreId,
+          action: 'STUDENT_DELETED',
+          after: { name: studentName, email: studentEmail, seatsReleased, accountDeleted },
+        });
+      } catch (auditErr: any) {
+        console.error('[student delete] audit failed:', auditErr?.message || auditErr);
+      }
+
+      res.json({ success: true, seatsReleased, accountDeleted });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[student delete] failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not delete the student.' });
     }
   });
 

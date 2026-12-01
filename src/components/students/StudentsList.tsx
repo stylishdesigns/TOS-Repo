@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { resolveStudentFee, resolveStudentBalance, isFeeCleared } from '../../lib/fees';
+import {  resolveStudentFee, resolveStudentBalance, isFeeCleared, seatFeeBalance } from '../../lib/fees';
 import { Student } from '../../types';
 import { ModernSelect } from '../ui/ModernSelect';
 import { BrandDatePicker } from '../ui/BrandDatePicker';
@@ -43,6 +43,9 @@ export const StudentsList: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(7);
   const [showAddModal, setShowAddModal] = useState(false);
+  // Batch 99: the Enroll Student button shows a busy state so the admin
+  // sees the enrolment working instead of a dead click.
+  const [enrolling, setEnrolling] = useState(false);
 
 
   // Form states for new student. The fields mirror the facility's public
@@ -113,6 +116,12 @@ export const StudentsList: React.FC = () => {
     return matchesProgramme && matchesStatus && matchesSearch;
   });
 
+  // Batch 99: the facility's fee balance counts only students holding a
+  // seat; while the seat pool is still loading, show a dash, not a total
+  // that would wrongly count seatless students as owing.
+  const feeBalanceValue = seatsSummary
+    ? seatFeeBalance(students, programmes as any, seatsSummary.studentAccess)
+    : NaN;
   const avgAttendance = (students || []).length
     ? Math.round((students || []).reduce((sum, s) => sum + (s.attendancePercent || 0), 0) / (students || []).length)
     : 0;
@@ -163,6 +172,8 @@ export const StudentsList: React.FC = () => {
     if (!formData.programmeId) { fail('Choose the exam programme.'); return; }
     if (formData.subjects.length === 0) { fail('Pick at least one subject to register.'); return; }
     if (!formData.courseOfStudy) { fail('Choose the intended course.'); return; }
+    if (enrolling) return;
+    setEnrolling(true);
 
     const prog = programmes.find((p) => p.id === formData.programmeId) || programmes[0];
     const branch = branches.find((b) => b.id === formData.branchId) || branches[0];
@@ -195,7 +206,7 @@ export const StudentsList: React.FC = () => {
         paidAmount: 0,
         outstandingBalance: prog?.fee || 50000,
         paymentStatus: 'Pending',
-        status: 'Active',
+        status: 'Invited',
       });
       setMinted({
         name: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim(),
@@ -203,6 +214,7 @@ export const StudentsList: React.FC = () => {
     } catch {
       // The server's real reason was already shown as a toast. Keep the form
       // open so everything the admin typed is still there to correct.
+      setEnrolling(false);
       return;
     }
 
@@ -229,6 +241,7 @@ export const StudentsList: React.FC = () => {
     });
     setUsernameTouched(false);
     setUsernameStatus('idle');
+    setEnrolling(false);
   };
 
   return (
@@ -291,7 +304,7 @@ export const StudentsList: React.FC = () => {
             <span className="text-[11px] sm:text-xs font-semibold text-amber-600">Fee Balance</span>
           </div>
           <p className="text-base sm:text-2xl font-extrabold text-slate-900 tracking-tight mt-1 sm:mt-2 truncate">
-            ₦{(students || []).reduce((sum, s) => sum + resolveStudentBalance(s, programmes).balance, 0).toLocaleString()}
+            {Number.isNaN(feeBalanceValue) ? '—' : `₦${feeBalanceValue.toLocaleString()}`}
           </p>
         </div>
       </div>
@@ -341,6 +354,7 @@ export const StudentsList: React.FC = () => {
             options={[
               { value: 'All Status', label: 'All Status' },
               { value: 'Active', label: 'Active' },
+              { value: 'Invited', label: 'Invited' },
               { value: 'Suspended', label: 'Inactive' },
               { value: 'Idle', label: 'Idle' },
               { value: 'Graduated', label: 'Graduated' }
@@ -683,7 +697,7 @@ export const StudentsList: React.FC = () => {
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
                 />
                 {usernameStatus === 'checking' && <p className="text-[10px] text-slate-400 mt-1">Checking that username.</p>}
-                {usernameStatus === 'ok' && <p className="text-[10px] text-emerald-600 font-semibold mt-1">That username is free.</p>}
+                {usernameStatus === 'ok' && <p className="text-[10px] text-emerald-600 font-semibold mt-1">That username is available.</p>}
                 {usernameStatus === 'taken' && <p className="text-[10px] text-rose-600 font-semibold mt-1">That username is taken. Choose another.</p>}
               </div>
 
@@ -852,9 +866,17 @@ export const StudentsList: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm"
+                  disabled={enrolling}
+                  className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm inline-flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  Enroll Student
+                  {enrolling ? (
+                    <>
+                      <span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                      <span>Enrolling...</span>
+                    </>
+                  ) : (
+                    'Enroll Student'
+                  )}
                 </button>
               </div>
             </form>

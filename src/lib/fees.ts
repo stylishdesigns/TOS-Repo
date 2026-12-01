@@ -39,3 +39,19 @@ export const isFeeCleared = (
   const { fee, balance } = resolveStudentBalance(student, programmes);
   return fee > 0 && balance <= 0;
 };
+
+// Batch 99: a facility's expected fee income counts only the students
+// actually occupying a seat (access ON in the live seat pool). A student
+// sitting seatless owes nothing until the facility seats them, so the
+// balance sums over seat-holders only. Without a loaded seat pool the
+// caller should show nothing rather than a wrong total (NaN signals that).
+export const seatFeeBalance = (
+  students: Partial<Student>[] | undefined | null,
+  programmes: Programme[],
+  studentAccess: Record<string, { status?: string }> | null | undefined
+): number => {
+  if (!studentAccess) return NaN;
+  return (students || [])
+    .filter((s) => studentAccess[s.uid || s.id || '']?.status === 'active')
+    .reduce((sum, s) => sum + resolveStudentBalance(s, programmes).balance, 0);
+};
