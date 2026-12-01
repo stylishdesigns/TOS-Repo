@@ -7,7 +7,6 @@ import {
   Edit2,
   Trash2,
   X,
-  CheckCircle2,
   Filter,
 } from 'lucide-react';
 import { ModernSelect } from '../ui/ModernSelect';
@@ -244,17 +243,15 @@ export const SubjectsManager: React.FC = () => {
             <p className="text-2xl font-black text-slate-900">{subjects.length}</p>
           </div>
         </div>
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex items-center space-x-4">
-          <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Most Registered</p>
-            <p className="text-2xl font-black text-slate-900 truncate max-w-[120px] sm:max-w-[180px]">
-              {mostRegistered.name}
-            </p>
-            <p className="text-[10px] text-slate-400 font-medium">By {mostRegistered.count} Candidates</p>
-          </div>
+        {/* No icon beside the name: the check mark used to crowd the subject
+            name out on phones, so the name now gets the whole card width and
+            wraps instead of truncating. */}
+        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Most Registered</p>
+          <p className="text-xl font-black text-slate-900 leading-tight break-words mt-1">
+            {mostRegistered.name}
+          </p>
+          <p className="text-[10px] text-slate-400 font-medium mt-1">By {mostRegistered.count} Candidates</p>
         </div>
       </div>
 

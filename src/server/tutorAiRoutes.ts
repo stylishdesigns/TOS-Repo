@@ -121,12 +121,33 @@ async function resolveCentreId(caller: Caller, centreId: string): Promise<string
     return centreId;
   }
   const memberships = await listActiveMembershipsForUser(caller.uid);
-  if (!memberships.length) throw httpError(403, 'You do not have access to this feature.');
-  const first = memberships[0] as any;
-  const cid = first.centreId || '';
-  if (!cid) throw httpError(403, 'You do not have access to this feature.');
-  await requireMembership(caller, cid);
-  return cid;
+  if (memberships.length) {
+    const first = memberships[0] as any;
+    const cid = first.centreId || '';
+    if (cid) {
+      await requireMembership(caller, cid);
+      return cid;
+    }
+  }
+  // Students activated through the seats panel carry doc-id-keyed membership
+  // rows with no uid field, which the query above cannot see (chat routes hit
+  // the same rows fine because they read the document directly). Their own
+  // students record names the centre, so read it before giving up, then let
+  // requireMembership validate it through that direct document read.
+  try {
+    const stu = await adminDb.collection('students').doc(caller.uid).get();
+    if (stu.exists) {
+      const cid = String((stu.data() as any)?.centreId || '').trim();
+      if (cid) {
+        await requireMembership(caller, cid);
+        return cid;
+      }
+    }
+  } catch (err: any) {
+    if (err?.status) throw err;
+    /* fall through to the access error below */
+  }
+  throw httpError(403, 'You do not have access to this feature.');
 }
 
 // A conversation id only counts when it belongs to this caller in this centre,
