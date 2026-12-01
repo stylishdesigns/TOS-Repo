@@ -8,7 +8,6 @@ import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/au
 import { api, Json } from '../../tos/tosShared';
 import { Student } from '../../../types';
 import { ModernSelect } from '../../ui/ModernSelect';
-import { BrandDatePicker } from '../../ui/BrandDatePicker';
 import { brandVars } from '../../../lib/brand';
 import {
   User,
@@ -114,8 +113,31 @@ function buildCardSvg(opts: {
   const { centreName, name, programme, department, session, subjects, avatarDataUrl, initials, status } = opts;
   const GOLD = '#EAB308';
   const GOLD_SOFT = '#FDE68A';
-  const centreShort = centreName.toUpperCase();
-  const centreSize = centreShort.length > 30 ? 11 : centreShort.length > 22 ? 13 : 15;
+  // Batch 108: the facility name wraps into two balanced centred lines when
+  // it is long (the same rule the rest of the app uses), so it reads big and
+  // white instead of shrinking into a thin, washed-out line.
+  const centreUpper = centreName.toUpperCase();
+  const centreLines: string[] = [];
+  if (centreUpper.length > 22) {
+    const words = centreUpper.split(/\s+/).filter(Boolean);
+    if (words.length > 1) {
+      let best = 1;
+      let bestDiff = Infinity;
+      for (let i = 1; i < words.length; i++) {
+        const a = words.slice(0, i).join(' ');
+        const b = words.slice(i).join(' ');
+        if (Math.abs(a.length - b.length) < bestDiff) { bestDiff = Math.abs(a.length - b.length); best = i; }
+      }
+      centreLines.push(words.slice(0, best).join(' '), words.slice(best).join(' '));
+    } else {
+      centreLines.push(centreUpper);
+    }
+  } else {
+    centreLines.push(centreUpper);
+  }
+  const centreLineLen = Math.max(...centreLines.map((l) => l.length), 1);
+  const centreSize = centreLines.length > 1 ? (centreLineLen > 18 ? 13 : 15) : 15;
+  const centreSubtitleY = centreLines.length > 1 ? 96 : 84;
   const nameSize = name.length > 22 ? 15 : name.length > 16 ? 18 : 21;
   const statusWord = `${String(status).toUpperCase()}${session ? ` \u00b7 ${session}` : ''}`;
   const photo = avatarDataUrl
@@ -157,8 +179,10 @@ function buildCardSvg(opts: {
   <g clip-path="url(#round)">
     <rect x="0" y="0" width="440" height="700" fill="url(#bg)"/>
     <rect x="0" y="0" width="440" height="700" fill="url(#glow)"/>
-    <text x="220" y="62" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="bold" fill="#FFFFFF" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreShort)}</text>
-    <text x="220" y="84" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD_SOFT}" letter-spacing="3" text-anchor="middle">STUDENT IDENTITY CARD</text>
+    ${centreLines.length > 1
+      ? `<text x="220" y="52" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="bold" fill="#FFFFFF" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text><text x="220" y="74" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="bold" fill="#FFFFFF" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[1])}</text>`
+      : `<text x="220" y="62" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="bold" fill="#FFFFFF" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text>`}
+    <text x="220" y="${centreSubtitleY}" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD_SOFT}" letter-spacing="3" text-anchor="middle">STUDENT IDENTITY CARD</text>
     ${photo}
     <circle cx="220" cy="210" r="88" fill="none" stroke="${GOLD}" stroke-width="3.5"/>
     <text x="220" y="338" font-family="Arial, sans-serif" font-size="${nameSize}" font-weight="bold" fill="#FFFFFF" text-anchor="middle">${cardEsc(name)}</text>
@@ -173,7 +197,7 @@ function buildCardSvg(opts: {
     <text x="40" y="600" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">REGISTERED SUBJECTS</text>
     ${subjects.length === 0 ? `<text x="40" y="628" font-family="Arial, sans-serif" font-size="11" fill="#94A3B8">None registered yet</text>` : chips.join('')}
     <rect x="40" y="662" width="360" height="1" fill="#FFFFFF" fill-opacity="0.08"/>
-    <text x="220" y="684" font-family="Arial, sans-serif" font-size="9.5" fill="#64748B" text-anchor="middle">Issued by the facility \u00b7 Verify with the facility office</text>
+    <text x="220" y="684" font-family="Arial, sans-serif" font-size="9.5" fill="#64748B" text-anchor="middle">Issued by the facility</text>
   </g>
   <rect x="8" y="8" width="424" height="684" rx="28" fill="none" stroke="${GOLD}" stroke-opacity="0.55" stroke-width="2"/>
 </svg>`;
@@ -569,23 +593,21 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const [firstName, setFirstName] = useState(student.name.split(' ')[0] || 'John');
   const [lastName, setLastName] = useState(student.name.split(' ').slice(1).join(' ') || 'Ade');
   const [phone, setPhone] = useState(student.phone || '+234 812 345 6789');
-  const [email, setEmail] = useState(student.email || '');
-  const [gender, setGender] = useState(student.gender || 'Male');
-  const [dob, setDob] = useState(student.dob || '2008-04-12');
+  // Batch 109: email, sex and date of birth are read-only everywhere, so
+  // they no longer carry change handlers.
+  const [email] = useState(student.email || '');
+  const [gender] = useState(student.gender || 'Male');
+  const [dob] = useState(student.dob || '2008-04-12');
   const [address, setAddress] = useState(student.address || '12 Admiralty Way, Lekki Phase 1, Lagos');
   // Guardian details live under personal details, not academic details.
   const [parentName, setParentName] = useState(student.parentName || '');
   const [parentWhatsapp, setParentWhatsapp] = useState(student.parentWhatsApp || '');
 
-  // Batch 107: personal details are read-only until Edit. The three contact
-  // fields (address, parent name, guardian WhatsApp) stay editable at all
-  // times, so the button reads Edit until one of them changes, then Save.
+  // Batch 108: personal details are read-only until Edit, and Edit never
+  // unlocks the email address, sex or date of birth. The email is the sign-in
+  // itself, so nobody changes it here; sex and date of birth belong to the
+  // record the facility enrols with.
   const [personalEditing, setPersonalEditing] = useState(false);
-  const personalTrioDirty =
-    (address || '') !== (student.address || '') ||
-    (parentName || '') !== (student.parentName || '') ||
-    (parentWhatsapp || '') !== (student.parentWhatsApp || '');
-
 
   // Password fields state
   const [savingPw, setSavingPw] = useState(false);
@@ -734,9 +756,6 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       {
         name: updatedFullName,
         phone,
-        email,
-        gender,
-        dob,
         address,
         parentName,
         parentWhatsApp: parentWhatsapp,
@@ -745,9 +764,6 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     );
     student.name = updatedFullName;
     student.phone = phone;
-    student.email = email;
-    student.gender = gender;
-    student.dob = dob;
     student.address = address;
     student.parentName = parentName;
     student.parentWhatsApp = parentWhatsapp;
@@ -1278,25 +1294,9 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                     </div>
                   )}
 
-                  {personalEditing ? (
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1">
-                        Email Address
-                      </label>
-                      <input
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        required
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
-                      />
-                      <p className="text-[11px] text-slate-400 font-medium mt-1">
-                        Updates your record. The email you sign in with stays the one on your account.
-                      </p>
-                    </div>
-                  ) : (
-                    <ReadOnlyRow label="Email Address" value={email} />
-                  )}
+                  {/* Batch 108: the email address never changes, edit mode
+                      included. It is the sign-in itself. */}
+                  <ReadOnlyRow label="Email Address" value={email} />
 
                   {personalEditing ? (
                     <div>
@@ -1316,91 +1316,76 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   )}
 
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      {personalEditing ? (
-                        <ModernSelect
-                          label="Sex"
-                          value={gender}
-                          onChange={(val) => setGender(val)}
-                          options={[
-                            { value: 'Male', label: 'Male' },
-                            { value: 'Female', label: 'Female' }
-                          ]}
-                        />
-                      ) : (
-                        <ReadOnlyRow label="Sex" value={gender} />
-                      )}
-                    </div>
-
-                    <div>
-                      {personalEditing ? (
-                        <div>
-                          <label className="text-xs font-bold text-slate-700 block mb-1">
-                            Date of Birth
-                          </label>
-                          <BrandDatePicker
-                            value={dob}
-                            onChange={setDob}
-                            ariaLabel="Date of birth"
-                          />
-                        </div>
-                      ) : (
-                        <ReadOnlyRow label="Date of Birth" value={fmtDob(dob)} />
-                      )}
-                    </div>
+                    {/* Batch 108: sex and date of birth stay read-only, edit
+                        mode included. */}
+                    <ReadOnlyRow label="Sex" value={gender} />
+                    <ReadOnlyRow label="Date of Birth" value={fmtDob(dob)} />
                   </div>
 
                   <p className="text-[10px] text-slate-400 font-medium">
-                    You can update your contact details at any time.
+                    Edit unlocks everything except your email address, sex and date of birth.
                   </p>
 
-                  <div>
-                    <label className="text-xs font-bold text-slate-700 block mb-1">
-                      Residential Address
-                    </label>
-                    <input
-                      type="text"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {personalEditing ? (
                     <div>
                       <label className="text-xs font-bold text-slate-700 block mb-1">
-                        Parent / Guardian Name
+                        Residential Address
                       </label>
                       <input
                         type="text"
-                        value={parentName}
-                        onChange={(e) => setParentName(e.target.value)}
-                        placeholder="Mrs Ngozi Okafor"
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
                         className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
                       />
                     </div>
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1">
-                        Guardian WhatsApp Number
-                      </label>
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        value={parentWhatsapp}
-                        onChange={(e) => setParentWhatsapp(e.target.value.replace(/\D/g, '').slice(0, 11))}
-                        placeholder="08012345678"
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
-                      />
-                    </div>
+                  ) : (
+                    <ReadOnlyRow label="Residential Address" value={address} />
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {personalEditing ? (
+                      <>
+                        <div>
+                          <label className="text-xs font-bold text-slate-700 block mb-1">
+                            Parent / Guardian Name
+                          </label>
+                          <input
+                            type="text"
+                            value={parentName}
+                            onChange={(e) => setParentName(e.target.value)}
+                            placeholder="Mrs Ngozi Okafor"
+                            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-slate-700 block mb-1">
+                            Parent / Guardian WhatsApp Number
+                          </label>
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            value={parentWhatsapp}
+                            onChange={(e) => setParentWhatsapp(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                            placeholder="08012345678"
+                            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <ReadOnlyRow label="Parent / Guardian Name" value={parentName} />
+                        <ReadOnlyRow label="Parent / Guardian WhatsApp Number" value={parentWhatsapp} />
+                      </>
+                    )}
                   </div>
 
                   <div className="pt-3">
                     <button
                       type="submit"
-                      onClick={(e) => { if (!personalEditing && !personalTrioDirty) { e.preventDefault(); setPersonalEditing(true); } }}
+                      onClick={(e) => { if (!personalEditing) { e.preventDefault(); setPersonalEditing(true); } }}
                       className="w-full py-3.5 px-4 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-sm shadow-md active:scale-98 transition-all"
                     >
-                      {personalEditing || personalTrioDirty ? 'Save Changes' : 'Edit Details'}
+                      {personalEditing ? 'Save Changes' : 'Edit Details'}
                     </button>
                   </div>
                 </form>
@@ -1644,7 +1629,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         )}
 
                         <div className="mt-4 pt-3 border-t border-white/10">
-                          <p className="text-[10px] text-slate-500">Issued by the facility · Verify with the facility office</p>
+                          <p className="text-[10px] text-slate-500">Issued by the facility</p>
                         </div>
                       </div>
                     </div>
@@ -1659,9 +1644,6 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 >
                   {cardBusy ? 'Preparing the picture…' : 'Download ID Card'}
                 </button>
-                <p className="text-center text-[11px] text-slate-400 font-medium -mt-2">
-                  Saved as a picture in your downloads, your own photo included.
-                </p>
               </div>
             )}
 

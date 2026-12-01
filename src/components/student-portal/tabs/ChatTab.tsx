@@ -727,7 +727,13 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   const mergeMessages = useCallback((page: ChatMessage[]) => {
     setMessages((prev) => {
       if (page.length === 0) return prev;
-      const byId = new Map<string, ChatMessage>(prev.map((m): [string, ChatMessage] => [m.id, m]));
+      // Batch 109: an optimistic copy whose real message never confirmed is
+      // swept after two minutes, so a lost response can never leave a message
+      // shown twice.
+      const now = Date.now();
+      const byId = new Map<string, ChatMessage>(
+        prev.filter((m) => !m.pending || now - (m.at || 0) < 120000).map((m): [string, ChatMessage] => [m.id, m])
+      );
       page.forEach((m) => byId.set(m.id, m));
       const merged = Array.from(byId.values()).sort((a, b) => a.at - b.at);
       roomCache.set(groupId, merged.slice(-200));
@@ -945,6 +951,10 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
         });
         scrollToBottom();
       } else {
+        // Batch 109: the write landed but the saved copy did not ride back,
+        // so drop the optimistic one before the reload. Re-merging with the
+        // copy still in the list is what made sent messages look duplicated.
+        setMessages((prev) => prev.filter((x) => x.id !== penId));
         await loadLatest();
         scrollToBottom();
       }

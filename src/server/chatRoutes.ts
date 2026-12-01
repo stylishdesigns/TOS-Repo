@@ -1896,9 +1896,31 @@ export function registerChatRoutes(app: express.Express): void {
       const replyTo = await buildReplyTo(ctx.group.id, body.replyTo);
       const extras = replyTo ? { replyTo } : undefined;
       const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
-      await writeMessage(ctx.group, { uid: caller.uid, username, role: 'student' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(extras || {}), ...fileExtras });
+      const saved = await writeMessage(ctx.group, { uid: caller.uid, username, role: 'student' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(extras || {}), ...fileExtras });
       const meta = await readMeta(ctx.group.id);
-      res.json({ ok: true, meta });
+      // Batch 109: the saved message rides back with the response, so the
+      // composer swaps its optimistic copy for the real one instead of
+      // re-merging the page with the optimistic copy still in the list
+      // (that re-merge is what made sent messages read as duplicated).
+      res.json({
+        ok: true,
+        meta,
+        message: {
+          id: saved.id,
+          uid: caller.uid,
+          username,
+          role: 'student',
+          text: text.slice(0, tosChat.messageMaxChars),
+          photoUrl: photoUrl || null,
+          fileUrl: fileUrl || null,
+          fileName: fileName || null,
+          fileKind: fileKind || null,
+          fileSize: fileSize || null,
+          at: saved.at,
+          removed: false,
+          mine: true,
+        },
+      });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] post failed');
     }
@@ -2192,6 +2214,9 @@ function emailPrefixOf(email: unknown): string {
 async function statusNamesFor(uids: string[]): Promise<Map<string, { name: string; username: string; emailPrefix: string; avatar?: string; role?: string }>> {
   const out = new Map<string, { name: string; username: string; emailPrefix: string; avatar?: string; role?: string }>();
   const unresolved = new Set<string>(uids.map((u) => cleanStr(u, 64)).filter(Boolean));
+  // Batch 109: the students record's own username is the last fallback when
+  // the username register has no doc for an account.
+  const stuUsername = new Map<string, string>();
   const chunks: string[][] = [];
   const all = [...unresolved];
   for (let i = 0; i < all.length; i += 10) chunks.push(all.slice(i, i + 10));
@@ -2200,7 +2225,21 @@ async function statusNamesFor(uids: string[]): Promise<Map<string, { name: strin
     stuList.forEach((d) => {
       const v = d.data() as any;
       const uid = cleanStr(v.uid, 64);
-      if (uid) { out.set(uid, { name: cleanStr(v.name, MAX_NAME_CHARS), username: '', emailPrefix: '', avatar: cleanStr(v.avatar, 400), role: 'student' }); unresolved.delete(uid); }
+      if (uid) {
+        out.set(uid, { name: cleanStr(v.name, MAX_NAME_CHARS), username: '', emailPrefix: '', avatar: cleanStr(v.avatar, 400), role: 'student' });
+        unresolved.delete(uid);
+        const su = cleanStr(v.username, 16);
+        if (su) stuUsername.set(uid, su);
+      }
+    });
+    // Batch 109: the register is read by the account's uid too, the field
+    // every writer sets; the studentId field only exists on some register docs.
+    const byUid = await adminDb.collection('usernames').where('uid', 'in', part).get();
+    byUid.forEach((d) => {
+      const v = d.data() as any;
+      const ru = cleanStr(v.uid, 64);
+      const cur = out.get(ru);
+      if (cur && !cur.username) cur.username = cleanStr(v.username, 16);
     });
     const userList = await adminDb.collection('usernames').where('studentId', 'in', part).get();
     userList.forEach((d) => {
@@ -2210,6 +2249,8 @@ async function statusNamesFor(uids: string[]): Promise<Map<string, { name: strin
       if (cur && !cur.username) cur.username = cleanStr(v.username, 16);
     });
   }
+  // Batch 109: a register miss falls back to the students record's username.
+  out.forEach((v, uid) => { if (!v.username) v.username = stuUsername.get(uid) || ''; });
   const staffChunks: string[][] = [];
   const rest = [...unresolved];
   for (let i = 0; i < rest.length; i += 10) staffChunks.push(rest.slice(i, i + 10));
@@ -2283,7 +2324,9 @@ async function chatDirectoryFor(centreId: string, excludeUid: string): Promise<R
   });
   const studentMap = await statusNamesFor(uids);
   const students = uids
-    .filter((u) => u !== excludeUid && (studentMap.get(u)?.username || '') !== '')
+    // Batch 109: every student of the facility shows in the new-chat picker,
+    // username or not; the name comes from the students record either way.
+    .filter((u) => u !== excludeUid)
     .map((u) => {
       const info = studentMap.get(u) as { name: string; username: string; avatar?: string };
       const real = cleanStr(info.name, MAX_NAME_CHARS);
@@ -2311,6 +2354,16 @@ async function chatDirectoryFor(centreId: string, excludeUid: string): Promise<R
     if (u && u !== excludeUid && !staffUids.includes(u)) {
       staffUids.push(u);
       staffRoles.set(u, 'tutor');
+    }
+  });
+  // Batch 109: admins also live in the admins collection; union it in so
+  // every admin of this centre is reachable even without a membership doc.
+  const admSnap = await adminDb.collection('admins').where('centreId', '==', centreId).limit(200).get();
+  admSnap.forEach((d) => {
+    const u = cleanStr((d.data() as any)?.uid, 64);
+    if (u && u !== excludeUid && !staffUids.includes(u)) {
+      staffUids.push(u);
+      staffRoles.set(u, 'admin');
     }
   });
   const staffMap = await statusNamesFor(staffUids);
