@@ -633,9 +633,17 @@ async function mutedUntil(uid: string, centreId: string): Promise<number | null>
 }
 
 async function usernameFor(uid: string): Promise<string> {
-  const snap = await adminDb.collection('usernames').where('studentId', '==', uid).limit(1).get();
-  if (snap.empty) return '';
-  return cleanStr(snap.docs[0].data().username, 16);
+  // Batch 107: the register is read by the account's uid, the one field every
+  // writer sets (self-signup reservations, profile claims, enrolment claims).
+  // The old studentId-only query missed self-signup reservations, which carry
+  // no studentId field, and manually enrolled students had no register doc at
+  // all. The student record is the last fallback: every enrolment path saves
+  // the chosen username on it.
+  const reg = await adminDb.collection('usernames').where('uid', '==', uid).limit(1).get();
+  if (!reg.empty) return cleanStr(reg.docs[0].data().username, 16);
+  const stu = await adminDb.collection('students').where('uid', '==', uid).limit(1).get().catch(() => null);
+  if (stu && !stu.empty) return cleanStr((stu.docs[0].data() as any).username, 16);
+  return '';
 }
 
 async function consumePostRateLimit(uid: string, maxPerDay: number): Promise<void> {

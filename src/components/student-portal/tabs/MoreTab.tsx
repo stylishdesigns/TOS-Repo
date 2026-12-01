@@ -8,6 +8,7 @@ import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/au
 import { api, Json } from '../../tos/tosShared';
 import { Student } from '../../../types';
 import { ModernSelect } from '../../ui/ModernSelect';
+import { BrandDatePicker } from '../../ui/BrandDatePicker';
 import { brandVars } from '../../../lib/brand';
 import {
   User,
@@ -87,29 +88,6 @@ async function shrinkImage(file: File, maxEdge: number): Promise<string> {
   });
 }
 
-/** Small deterministic hash of a string, for the card's barcode and logo
- *  mark: the same student always renders the same card. */
-function cardSeed(seed: string): () => number {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
-  return () => {
-    h = (h * 1103515245 + 12345) | 0;
-    return ((h >>> 16) & 0x7fff) / 0x7fff;
-  };
-}
-
-function cardBars(seed: string): { x: number; w: number }[] {
-  const rand = cardSeed(seed);
-  const bars: { x: number; w: number }[] = [];
-  let x = 0;
-  while (x < 150) {
-    const w = 2 + Math.floor(rand() * 4);
-    bars.push({ x, w });
-    x += w + 2 + Math.floor(rand() * 2);
-  }
-  return bars;
-}
-
 function cardEsc(value: string): string {
   return String(value || '')
     .replace(/&/g, '&amp;')
@@ -117,104 +95,105 @@ function cardEsc(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-/** The ID card, drawn as an SVG. The same design is shown in the popup and
- *  downloaded as a picture, so the saved copy always matches what the
- *  student sees. Every word comes from the student's own record. */
+/** The ID card, drawn as an SVG: a simple portrait card, the photo centred at
+ *  the top and every word in white and gold on the deep navy, with no student
+ *  number and no barcode. The same design is shown in the popup and downloaded
+ *  as a picture, so the saved copy always matches what the student sees. Every
+ *  word comes from the student's own record. */
 function buildCardSvg(opts: {
   centreName: string;
   name: string;
   programme: string;
   department: string;
   session: string;
-  studentId: string;
   subjects: string[];
   avatarDataUrl: string | null;
   initials: string;
   status: string;
 }): string {
-  const { centreName, name, programme, department, session, studentId, subjects, avatarDataUrl, initials, status } = opts;
-  const markWords = centreName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'TC';
+  const { centreName, name, programme, department, session, subjects, avatarDataUrl, initials, status } = opts;
+  const GOLD = '#EAB308';
+  const GOLD_SOFT = '#FDE68A';
   const centreShort = centreName.toUpperCase();
-  const centreSize = centreShort.length > 26 ? 12 : 15;
-  const nameSize = name.length > 16 ? 17 : name.length > 12 ? 20 : 24;
-  const active = String(status).toLowerCase() === 'active';
-  const chipWord = `${String(status).toUpperCase()}${session ? ` \u00b7 ${session}` : ''}`;
-  const chipW = Math.max(150, chipWord.length * 7 + 44);
-  const rand = cardSeed(studentId);
-  const bars: string[] = [];
-  let bx = 0;
-  while (bx < 150) {
-    const w = 2 + Math.floor(rand() * 4);
-    bars.push(`<rect x="${(390 + bx).toFixed(1)}" y="356" width="${w}" height="34" rx="1" fill="#E2E8F0"/>`);
-    bx += w + 2 + Math.floor(rand() * 2);
-  }
-  const dots: string[] = [];
-  for (let cx = 30; cx < 690; cx += 44) {
-    for (let cy = 30; cy < 430; cy += 44) {
-      dots.push(`<circle cx="${cx}" cy="${cy}" r="1.3" fill="#FFFFFF" opacity="0.045"/>`);
-    }
-  }
+  const centreSize = centreShort.length > 30 ? 11 : centreShort.length > 22 ? 13 : 15;
+  const nameSize = name.length > 22 ? 15 : name.length > 16 ? 18 : 21;
+  const statusWord = `${String(status).toUpperCase()}${session ? ` \u00b7 ${session}` : ''}`;
   const photo = avatarDataUrl
-    ? `<image x="34" y="112" width="132" height="164" preserveAspectRatio="xMidYMid slice" clip-path="url(#photoRound)" href="${avatarDataUrl}"/>`
-    : `<circle cx="100" cy="172" r="34" fill="#334155"/><circle cx="100" cy="164" r="20" fill="#94A3B8"/><path d="M 62 240 Q 100 196 138 240 L 138 250 Q 100 262 62 250 Z" fill="#94A3B8"/>`;
+    ? `<image x="132" y="122" width="176" height="176" preserveAspectRatio="xMidYMid slice" clip-path="url(#photoRound)" href="${avatarDataUrl}"/>`
+    : `<circle cx="220" cy="210" r="88" fill="#263449"/><text x="220" y="222" font-family="Arial, sans-serif" font-size="34" font-weight="bold" fill="#CBD5E1" text-anchor="middle">${cardEsc(initials)}</text>`;
+  // Subject chips, centred as one row: three or four shown, then a "+n more"
+  // chip. Long names trim so the row always fits the card.
+  const GAP = 8;
+  const availW = 392;
+  const raw = subjects.slice(0, subjects.length > 4 ? 3 : 4).map((t) => ({ text: t }));
+  if (subjects.length > 4) raw.push({ text: `+${subjects.length - 4} more` });
+  const per = raw.length > 0 ? (availW - (raw.length - 1) * GAP) / raw.length : 0;
+  const fitted = raw.map((it) => {
+    const natural = Math.min(150, it.text.length * 6.2 + 26);
+    const w = Math.max(30, Math.min(natural, per));
+    const maxChars = Math.floor((w - 26) / 6.2);
+    const text = it.text.length > maxChars ? `${it.text.slice(0, Math.max(1, maxChars - 1))}\u2026` : it.text;
+    return { w, text };
+  });
+  const totalW = fitted.reduce((a, f) => a + f.w, 0) + Math.max(0, fitted.length - 1) * GAP;
+  let chipX = (440 - totalW) / 2;
   const chips: string[] = [];
-  let chipX = 196;
-  const shown = subjects.slice(0, 4);
-  for (const sub of shown) {
-    const w = Math.min(150, sub.length * 6.4 + 26);
-    chips.push(`<rect x="${chipX}" y="318" width="${w.toFixed(0)}" height="22" rx="11" fill="#FFFFFF" fill-opacity="0.08"/>`);
-    chips.push(`<text x="${(chipX + w / 2).toFixed(0)}" y="333" font-family="Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#E2E8F0" text-anchor="middle">${cardEsc(sub)}</text>`);
-    chipX += w + 8;
-  }
-  if (subjects.length > 4) {
-    chips.push(`<text x="${chipX + 2}" y="333" font-family="Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#94A3B8">+${subjects.length - 4} more</text>`);
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="700" height="440" viewBox="0 0 700 440">
+  fitted.forEach((f) => {
+    chips.push(`<rect x="${chipX.toFixed(1)}" y="612" width="${f.w.toFixed(0)}" height="24" rx="12" fill="${GOLD}" fill-opacity="0.13"/>`);
+    chips.push(`<text x="${(chipX + f.w / 2).toFixed(0)}" y="628" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="${GOLD_SOFT}" text-anchor="middle">${cardEsc(f.text)}</text>`);
+    chipX += f.w + GAP;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="440" height="700" viewBox="0 0 440 700">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0A1020"/><stop offset="0.55" stop-color="#111C33"/><stop offset="1" stop-color="#1B2540"/>
     </linearGradient>
-    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#F97316"/><stop offset="1" stop-color="#EA580C"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.85" cy="0.05" r="0.9">
-      <stop offset="0" stop-color="#EA580C" stop-opacity="0.28"/><stop offset="0.55" stop-color="#EA580C" stop-opacity="0.06"/><stop offset="1" stop-color="#EA580C" stop-opacity="0"/>
+    <radialGradient id="glow" cx="0.5" cy="0" r="0.8">
+      <stop offset="0" stop-color="${GOLD}" stop-opacity="0.18"/><stop offset="0.55" stop-color="${GOLD}" stop-opacity="0.05"/><stop offset="1" stop-color="${GOLD}" stop-opacity="0"/>
     </radialGradient>
-    <clipPath id="round"><rect x="10" y="10" width="680" height="420" rx="30"/></clipPath>
-    <clipPath id="photoRound"><rect x="34" y="112" width="132" height="164" rx="16"/></clipPath>
+    <clipPath id="round"><rect x="8" y="8" width="424" height="684" rx="28"/></clipPath>
+    <clipPath id="photoRound"><circle cx="220" cy="210" r="86"/></clipPath>
   </defs>
   <g clip-path="url(#round)">
-    <rect x="0" y="0" width="700" height="440" fill="url(#bg)"/>
-    <rect x="0" y="0" width="700" height="440" fill="url(#glow)"/>
-    ${dots.join('')}
-    <rect x="34" y="34" width="46" height="46" rx="13" fill="url(#mark)"/>
-    <text x="57" y="64" font-family="Arial, sans-serif" font-size="19" font-weight="bold" fill="#FFFFFF" text-anchor="middle">${cardEsc(markWords)}</text>
-    <text x="94" y="53" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="bold" fill="#F8FAFC" letter-spacing="1.2">${cardEsc(centreShort)}</text>
-    <text x="94" y="71" font-family="Arial, sans-serif" font-size="10.5" fill="#94A3B8" letter-spacing="2.5">STUDENT IDENTITY CARD</text>
-    <rect x="${(666 - chipW).toFixed(0)}" y="42" width="${chipW.toFixed(0)}" height="30" rx="15" fill="none" stroke="#EA580C" stroke-opacity="0.55" stroke-width="1.4"/>
-    <circle cx="${(666 - chipW + 20).toFixed(0)}" cy="57" r="4.5" fill="${active ? '#22C55E' : '#F59E0B'}"/>
-    <text x="${(666 - chipW + 32).toFixed(0)}" y="61" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="#FDBA74" letter-spacing="1">${cardEsc(chipWord)}</text>
-    <rect x="34" y="112" width="132" height="164" rx="16" fill="#1B2540"/>
+    <rect x="0" y="0" width="440" height="700" fill="url(#bg)"/>
+    <rect x="0" y="0" width="440" height="700" fill="url(#glow)"/>
+    <text x="220" y="62" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="bold" fill="#FFFFFF" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreShort)}</text>
+    <text x="220" y="84" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD_SOFT}" letter-spacing="3" text-anchor="middle">STUDENT IDENTITY CARD</text>
     ${photo}
-    <rect x="34" y="112" width="132" height="164" rx="16" fill="none" stroke="#EA580C" stroke-opacity="0.7" stroke-width="2"/>
-    <text x="196" y="152" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">CANDIDATE NAME</text>
-    <text x="196" y="176" font-family="Arial, sans-serif" font-size="${nameSize}" font-weight="bold" fill="#F8FAFC">${cardEsc(name)}</text>
-    <text x="196" y="206" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">PROGRAMME</text>
-    <text x="196" y="226" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#E2E8F0">${cardEsc(programme || '\u2014')}</text>
-    <text x="196" y="254" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">DEPARTMENT</text>
-    <text x="196" y="274" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#E2E8F0">${cardEsc(department || '\u2014')}</text>
-    <text x="470" y="152" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">SESSION</text>
-    <text x="470" y="176" font-family="Arial, sans-serif" font-size="17" font-weight="bold" fill="#E2E8F0">${cardEsc(session || '\u2014')}</text>
-    <text x="470" y="206" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">STUDENT ID</text>
-    <text x="470" y="230" font-family="Courier New, monospace" font-size="${studentId.length > 14 ? 12 : 16}" font-weight="bold" fill="#FDBA74">${cardEsc(studentId)}</text>
-    <text x="196" y="308" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">REGISTERED SUBJECTS</text>
-    ${subjects.length === 0 ? '<text x="196" y="333" font-family="Arial, sans-serif" font-size="11" fill="#94A3B8">None registered yet</text>' : chips.join('')}
-    <rect x="34" y="368" width="632" height="1" fill="#FFFFFF" fill-opacity="0.08"/>
-    ${bars.join('')}
-    <text x="390" y="408" font-family="Courier New, monospace" font-size="10" fill="#94A3B8" letter-spacing="3">${cardEsc(studentId)}</text>
-    <text x="34" y="404" font-family="Arial, sans-serif" font-size="10" fill="#64748B">Issued by the facility · Verify with the facility office</text>
+    <circle cx="220" cy="210" r="88" fill="none" stroke="${GOLD}" stroke-width="3.5"/>
+    <text x="220" y="338" font-family="Arial, sans-serif" font-size="${nameSize}" font-weight="bold" fill="#FFFFFF" text-anchor="middle">${cardEsc(name)}</text>
+    <text x="220" y="364" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="${GOLD_SOFT}" letter-spacing="1.5" text-anchor="middle">${cardEsc(statusWord)}</text>
+    <rect x="40" y="390" width="360" height="1" fill="${GOLD}" fill-opacity="0.35"/>
+    <text x="40" y="422" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">PROGRAMME</text>
+    <text x="40" y="444" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF">${cardEsc(programme || '\u2014')}</text>
+    <text x="40" y="480" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">DEPARTMENT</text>
+    <text x="40" y="502" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF">${cardEsc(department || '\u2014')}</text>
+    <text x="40" y="538" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">SESSION</text>
+    <text x="40" y="560" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF">${cardEsc(session || '\u2014')}</text>
+    <text x="40" y="600" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">REGISTERED SUBJECTS</text>
+    ${subjects.length === 0 ? `<text x="40" y="628" font-family="Arial, sans-serif" font-size="11" fill="#94A3B8">None registered yet</text>` : chips.join('')}
+    <rect x="40" y="662" width="360" height="1" fill="#FFFFFF" fill-opacity="0.08"/>
+    <text x="220" y="684" font-family="Arial, sans-serif" font-size="9.5" fill="#64748B" text-anchor="middle">Issued by the facility \u00b7 Verify with the facility office</text>
   </g>
+  <rect x="8" y="8" width="424" height="684" rx="28" fill="none" stroke="${GOLD}" stroke-opacity="0.55" stroke-width="2"/>
 </svg>`;
+}
+
+/** A read-only details row: the label and the saved value, nothing to edit. */
+function ReadOnlyRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
+      <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">{label}</span>
+      <span className="font-bold text-slate-900 block leading-tight break-words">{value || '\u2014'}</span>
+    </div>
+  );
+}
+
+/** Dates saved as YYYY-MM-DD, shown the way people read them. */
+function fmtDob(v: string): string {
+  if (!v) return '';
+  const d = new Date(`${v}T00:00:00`);
+  return isNaN(d.getTime()) ? v : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 interface MoreTabProps {
@@ -485,6 +464,9 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const [acadDeptDraft, setAcadDeptDraft] = useState<string>(student.department || '');
   const [acadTrackDraft, setAcadTrackDraft] = useState<string>(programmeTrackLabel || '');
   const [savingAcad, setSavingAcad] = useState(false);
+  // Batch 107: academic details are read-only until Edit, the same pattern as
+  // personal details.
+  const [acadEditing, setAcadEditing] = useState(false);
   useEffect(() => {
     setAcadDeptDraft(student.department || '');
     setAcadTrackDraft(programmeTrackLabel || '');
@@ -595,6 +577,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const [parentName, setParentName] = useState(student.parentName || '');
   const [parentWhatsapp, setParentWhatsapp] = useState(student.parentWhatsApp || '');
 
+  // Batch 107: personal details are read-only until Edit. The three contact
+  // fields (address, parent name, guardian WhatsApp) stay editable at all
+  // times, so the button reads Edit until one of them changes, then Save.
+  const [personalEditing, setPersonalEditing] = useState(false);
+  const personalTrioDirty =
+    (address || '') !== (student.address || '') ||
+    (parentName || '') !== (student.parentName || '') ||
+    (parentWhatsapp || '') !== (student.parentWhatsApp || '');
+
 
   // Password fields state
   const [savingPw, setSavingPw] = useState(false);
@@ -689,7 +680,6 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         programme: student.programmeName || '',
         department: student.department || '',
         session: settings.academicSession || '',
-        studentId: student.id.toUpperCase(),
         subjects: student.subjects || [],
         avatarDataUrl: photo,
         initials,
@@ -704,11 +694,11 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         img.src = url;
       });
       const canvas = document.createElement('canvas');
-      canvas.width = 1400;
-      canvas.height = 880;
+      canvas.width = 880;
+      canvas.height = 1400;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Your browser could not render the card. Try again.');
-      ctx.drawImage(img, 0, 0, 1400, 880);
+      ctx.drawImage(img, 0, 0, 880, 1400);
       URL.revokeObjectURL(url);
       const a = document.createElement('a');
       a.href = canvas.toDataURL('image/png');
@@ -767,6 +757,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       title: 'Profile Updated',
       description: 'Candidate personal details have been updated successfully.',
     });
+    setPersonalEditing(false);
     setActiveModal(null);
   };
 

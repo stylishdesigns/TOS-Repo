@@ -180,7 +180,42 @@ type UsernameCtx = { caller: { uid: string }; centreId: string; studentId: strin
 /** The caller's own claim, for the Profile screen (CH1 Step 1). Returns the
  * current username, when it may change again, and whose record it is. */
 async function usernameStatusFor(ctx: UsernameCtx) {
-  const doc = await findUsernameByUid(ctx.caller.uid);
+  let doc = await findUsernameByUid(ctx.caller.uid);
+  // Batch 107 self-heal: students enrolled from the admin dashboard before
+  // enrolment started claiming the register carry their username only on the
+  // student record. When Profile opens, claim that same name if it is still
+  // free, so the record and the register agree without anyone doing anything.
+  if (!doc) {
+    const stuSnap = await adminDb.collection('students').doc(ctx.studentId).get().catch(() => null);
+    const saved = String((stuSnap && stuSnap.exists ? (stuSnap.data() as any)?.username : '') || '').trim();
+    if (saved && /^[a-z0-9_]{3,40}$/.test(saved) && !USERNAME_BLOCKED.some((w) => saved.includes(w))) {
+      const lower = saved.toLowerCase();
+      try {
+        await adminDb.runTransaction(async (tx) => {
+          const target = await tx.get(adminDb.collection(USERNAMES).doc(lower));
+          if (!target.exists || String((target.data() as any)?.studentId || '') === ctx.studentId) {
+            const nowIso = new Date().toISOString();
+            tx.set(adminDb.collection(USERNAMES).doc(lower), {
+              username: saved,
+              usernameLower: lower,
+              studentId: ctx.studentId,
+              uid: ctx.caller.uid,
+              studentName: '',
+              centreId: ctx.centreId,
+              setBy: ctx.caller.uid,
+              setByStudent: false,
+              lastChangedAt: nowIso,
+              updatedAt: nowIso,
+            });
+          }
+        });
+        doc = await findUsernameByUid(ctx.caller.uid);
+      } catch {
+        // Taken by someone else or a transient failure: Profile keeps
+        // offering the normal claim flow, nothing is broken.
+      }
+    }
+  }
   const username = doc ? String((doc.data() as any).username || '') : '';
   const lastChangedAt = doc ? String((doc.data() as any).lastChangedAt || (doc.data() as any).updatedAt || '') : '';
   // Usernames are changeable at any time: no cooldown, nothing to wait for.

@@ -2568,6 +2568,12 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         .limit(1)
         .get();
       if (!dupUsername.empty) return res.status(409).json({ error: `The username ${v.username} is already taken at this facility.` });
+      // Batch 107: the register is the global gate. Check it before anything
+      // is created so a taken username costs nothing.
+      const preReg = await adminDb.collection('usernames').doc(v.username).get().catch(() => null);
+      if (preReg && preReg.exists) {
+        return res.status(409).json({ error: `The username ${v.username} is already taken. Choose another one.` });
+      }
       try {
         await adminAuth.getUserByEmail(v.email);
         return res.status(409).json({ error: `The email ${v.email} already has a Tutorial OS account.` });
@@ -2581,6 +2587,35 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // password page (the same screen staff invites use), never the email-
       // code page. The claim drives that screen; the doc flag records it.
       await adminAuth.setCustomUserClaims(authUser.uid, studentInviteFirstLoginClaims(Date.now()));
+      // Batch 107: the chosen username is claimed in the username register at
+      // enrolment, the same register self-signup reserves from. Profile and
+      // chat read this register, so a manually enrolled student arrives with
+      // their username already set instead of being asked to choose one.
+      try {
+        await adminDb.runTransaction(async (tx) => {
+          const ref = adminDb.collection('usernames').doc(v.username);
+          const snap = await tx.get(ref);
+          if (snap.exists && String((snap.data() as any)?.uid || '') !== authUser.uid) {
+            throw new Error('taken');
+          }
+          const nowIso = new Date().toISOString();
+          tx.set(ref, {
+            username: v.username,
+            usernameLower: v.username,
+            studentId: authUser.uid,
+            uid: authUser.uid,
+            studentName: '',
+            centreId,
+            setBy: caller.uid,
+            setByStudent: false,
+            lastChangedAt: nowIso,
+            updatedAt: nowIso,
+          });
+        });
+      } catch {
+        await adminAuth.deleteUser(authUser.uid).catch(() => undefined);
+        return res.status(409).json({ error: `The username ${v.username} is already taken. Choose another one.` });
+      }
 
       const studentDoc = buildStudentInviteDoc(
         v,
@@ -2602,6 +2637,8 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         // Without the email there is no way in, so undo the account entirely
         // rather than leave anyone stranded without a password.
         await adminAuth.deleteUser(authUser.uid).catch(() => undefined);
+        // The username claim belongs to this student alone; release it too.
+        await adminDb.collection('usernames').doc(v.username).delete().catch(() => undefined);
         return res.status(502).json({ error: 'The welcome email could not be sent, so nobody was enrolled. Please try again.' });
       }
       await adminDb.collection('students').doc(authUser.uid).set(studentDoc);

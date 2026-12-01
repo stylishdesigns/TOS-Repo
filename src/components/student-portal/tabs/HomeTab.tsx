@@ -221,9 +221,16 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   // Check-in is locked until the facility's sign-in (resumption) time arrives:
   // the button reads closed, not open, before that moment.
   const beforeResumption = !clockedInAt && currentMinutes < resumptionMinutes;
-  // The chip on the line shows hour and minutes only; once the student has
-  // checked out it freezes at that moment instead of ticking on.
-  const chipTime = (clockedOutAt || currentTime).toLocaleTimeString('en-GB', { hour12: false, hour: '2-digit', minute: '2-digit' });
+  // The chip on the line shows hour and minutes only, and never runs past the
+  // facility's closing time: once the student has checked out it freezes at
+  // that moment, and a student who never checks out sees it stop at closing
+  // time instead of ticking on with the clock.
+  const chipSource = clockedOutAt
+    ? clockedOutAt
+    : clockedInAt && isClosingTime
+    ? closingToday
+    : currentTime;
+  const chipTime = chipSource.toLocaleTimeString('en-GB', { hour12: false, hour: '2-digit', minute: '2-digit' });
   const isLate = clockedInAt && (clockedInAt.getHours() * 60 + clockedInAt.getMinutes()) > lateMinutesThreshold;
   // The student has not checked in and the late gate has passed: nudge them
   // from inside the Attendance Check card (the old red header pill is gone).
@@ -301,7 +308,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
 
         {showAttendanceInfo && (
           <div className="mb-4 p-3 rounded-xl bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-left">
-            <p className="font-black uppercase tracking-widest text-orange-400 mb-1.5 text-[10px]">Facility Hours</p>
+            <p className="font-light uppercase tracking-widest text-white mb-1.5 text-[10px]">Facility Hours</p>
             <ul className="space-y-1.5 opacity-90 font-medium text-[10px]">
               <li>• Resumption: {attendanceSettings.resumptionTime}</li>
               <li>• Late Gate: {attendanceSettings.lateArrivalTime}</li>
@@ -403,8 +410,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
             : clockedOutAt
             ? `Checked in ${clockInLabel} • Checked out ${clockOutLabel}`
             : isClosingTime
-            ? 'Time complete — you can check out now'
-            : `On-going • Check out opens at ${attendanceSettings.closingTime}`}
+            ? `Checked in ${clockInLabel} • Time complete — you can check out now`
+            : `Checked in ${clockInLabel} • Check out opens at ${attendanceSettings.closingTime}`}
         </p>
           </>
         ) : (
