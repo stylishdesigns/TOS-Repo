@@ -250,6 +250,7 @@ async function applySeatFloor(centreId: string, ctx: SeedContext): Promise<void>
         studentName,
         assignedAt: nowIso,
         startedAt: nowIso,
+        aiCreditsSeedToken: '',
         history,
       },
       { merge: true }
@@ -336,6 +337,7 @@ export async function reconcileSeatOrder(centreId: string): Promise<{ moved: num
       studentName: String(s.studentName || ''),
       assignedAt: nowIso,
       startedAt: nowIso,
+      aiCreditsSeedToken: '',
       daysUsedBase: 0,
       runMs: 0,
     });

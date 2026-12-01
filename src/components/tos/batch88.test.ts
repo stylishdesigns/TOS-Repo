@@ -38,7 +38,7 @@ check('a plain message costs 1 credit, a photo message costs 5', ai.includes('co
 check('the pool size falls back to 50 / 200 / 500 by plan', ai.includes('centre_free: 50') && ai.includes('standard: 200') && ai.includes('premium: 500'));
 check('the real pool size comes from the facility plan', ai.includes('aiCreditsPerSeat'));
 check('a student spends from their seat, staff from their monthly pool', ai.includes("kind: 'seat'") && ai.includes("kind: 'monthly'") && ai.includes("collection('centreSeats')"));
-check('the seat pool rides the seat: fresh on reopen, gone when expired', ai.includes('seatCreditToken') && ai.includes('daysTotal') && ai.includes('startedAt'));
+check('the seat pool rides the seat: fresh only when never seeded, survives sign-in', ai.includes('AI_CREDITS_SEED_TOKEN') && ai.includes("!String(seat?.aiCreditsSeedToken || '')"));
 check('an exhausted seat pool names the renewal, an exhausted staff pool names the month', ai.includes('They come back fresh when your seat renews.') && ai.includes('They refresh at the start of next month.'));
 check('the pool is enforced inside the transaction', ai.includes('tx.get(seatRef)'));
 check('a failed question never eats a credit', ai.indexOf("storeReply'") > ai.indexOf('aiCreditsLeft'));

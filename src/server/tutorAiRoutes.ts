@@ -56,6 +56,18 @@ const MAX_TEXT_CHARS = 4000;
 const MAX_IMAGE_BASE64_CHARS = 4_600_000; // ~3.4 MB binary
 const MAX_THUMB_BASE64_CHARS = 260_000; // ~190 KB binary
 const ID_RE = /^[a-zA-Z0-9_\-]+$/;
+// Batch 102: the full-size copy of a photo sent in chat lives in its own
+// documents (tutorAiImages), chunked when large; the message keeps the small
+// thumbnail plus an imgId reference so the photo can be opened full view.
+const AI_IMAGE_PART_MAX_CHARS = 700_000;
+// Batch 102: a student's AI credit balance survives sign-out and sign-in.
+// The pool is seeded once per seat opening and reset ONLY by the seat
+// reopening flows themselves (switch-on, re-assignment, renewal), never by
+// seat field churn or a fresh sign-in.
+const AI_CREDITS_SEED_TOKEN = 'seeded';
+// Batch 102: how low the balance may get before the chat shows the
+// running-low banner. The TOS console can override (tutorAiLowCreditsThreshold).
+const DEFAULT_LOW_CREDITS_AT = 10;
 // Photos sent to the AI are stored as small thumbnails inside the
 // conversation document (the full upload is never stored). Any thumbnail
 // older than this is dropped the next time the conversation is written, so
@@ -135,8 +147,62 @@ function validateConversationId(raw: string, centreId: string, uid: string): str
 // monthly pool. The pool size is the facility plan's aiCreditsPerSeat.
 // ---------------------------------------------------------------------------
 
-const seatCreditToken = (seat: any): string =>
-  `${Number(seat?.daysTotal || 0)}|${String(seat?.startedAt || '')}`;
+async function lowCreditsAt(): Promise<number> {
+  try {
+    const config = await getPlatformConfig();
+    const n = Number((config as any)?.tutorAiLowCreditsThreshold);
+    if (Number.isFinite(n) && n > 0) return Math.floor(n);
+  } catch { /* the default covers a missing config */ }
+  return DEFAULT_LOW_CREDITS_AT;
+}
+
+// Batch 102: store the full-size photo the member sent, chunked across
+// documents when the base64 is too large for one document. Best effort: a
+// failed store keeps the thumbnail only, and the viewer falls back to it.
+async function storeTutorAiImage(
+  centreId: string,
+  uid: string,
+  conversationId: string,
+  at: number,
+  mimeType: string,
+  data: string
+): Promise<string | null> {
+  try {
+    const imgId = `${conversationId}__${at}`;
+    const parts = Math.max(1, Math.ceil(data.length / AI_IMAGE_PART_MAX_CHARS));
+    await adminDb.collection('tutorAiImages').doc(imgId).set(
+      { centreId, uid, conversationId, at, mimeType, parts, chars: data.length, createdAt: at },
+      { merge: false }
+    );
+    const writes: Promise<unknown>[] = [];
+    for (let i = 0; i < parts; i++) {
+      writes.push(
+        adminDb.collection('tutorAiImages').doc(`${imgId}__p${i}`).set(
+          { centreId, uid, imgId, idx: i, data: data.slice(i * AI_IMAGE_PART_MAX_CHARS, (i + 1) * AI_IMAGE_PART_MAX_CHARS) },
+          { merge: false }
+        )
+      );
+    }
+    await Promise.all(writes);
+    return imgId;
+  } catch (err: any) {
+    console.log(`[tutorAi] image store failed: ${err?.message || err}`);
+    return null;
+  }
+}
+
+// Batch 102: remove a photo's full-size copy (parent plus parts), best effort,
+// once its message has been pruned out of the conversation.
+async function deleteTutorAiImage(imgId: string): Promise<void> {
+  try {
+    const parent = await adminDb.collection('tutorAiImages').doc(imgId).get();
+    const parts = Math.max(1, Math.min(20, Number((parent.data() as any)?.parts || 1)));
+    const batch = adminDb.batch();
+    batch.delete(adminDb.collection('tutorAiImages').doc(imgId));
+    for (let i = 0; i < parts; i++) batch.delete(adminDb.collection('tutorAiImages').doc(`${imgId}__p${i}`));
+    await batch.commit();
+  } catch { /* best effort cleanup */ }
+}
 
 async function planAllowanceFor(centreId: string): Promise<number> {
   let planId = 'centre_free';
@@ -183,13 +249,14 @@ interface CreditState {
   kind: 'seat' | 'monthly';
   allowance: number;
   remaining: number;
+  lowAt: number;
   seatRef?: import('firebase-admin/firestore').DocumentReference;
-  seatToken?: string;
 }
 
 // The member's own pool, read-only: how many credits they have left right now.
 async function creditBalance(centreId: string, caller: Caller): Promise<CreditState> {
   const allowance = await planAllowanceFor(centreId);
+  const lowAt = await lowCreditsAt();
   const role = await memberRoleFor(centreId, caller);
   const monthKey = new Date().toISOString().slice(0, 7);
   if (role === 'student') {
@@ -202,17 +269,19 @@ async function creditBalance(centreId: string, caller: Caller): Promise<CreditSt
         .get();
       if (!q.empty) {
         const seat = q.docs[0].data() as any;
-        const token = seatCreditToken(seat);
-        const fresh = String(seat?.aiCreditsSeedToken || '') !== token;
+        // Batch 102: fresh only when the seat has never carried AI credits
+        // (or a seat reopening cleared the marker). A fresh sign-in, a
+        // re-stamped startedAt or field churn can never refill the pool.
+        const fresh = !seat || !String(seat?.aiCreditsSeedToken || '');
         const seedAllowance = fresh ? allowance : Math.max(1, Number(seat.aiCreditsSeedAllowance));
         const left = fresh ? allowance : Math.max(0, Number(seat.aiCreditsLeft || 0));
         const used = Math.max(0, seedAllowance - left);
         return {
           kind: 'seat',
           allowance,
+          lowAt,
           remaining: Math.max(0, Math.min(allowance - used, allowance)),
           seatRef: q.docs[0].ref,
-          seatToken: token,
         };
       }
     } catch { /* fall back to the monthly pool below */ }
@@ -221,7 +290,7 @@ async function creditBalance(centreId: string, caller: Caller): Promise<CreditSt
     const usage = await adminDb.collection('tutorAiUsage').doc(`${centreId}__${caller.uid}`).get();
     const u = (usage.exists ? usage.data() : null) as any;
     const used = u && u.monthKey === monthKey ? Number(u.monthCount || 0) : 0;
-    return { kind: 'monthly', allowance, remaining: Math.max(0, allowance - used) };
+    return { kind: 'monthly', allowance, lowAt, remaining: Math.max(0, allowance - used) };
   } catch (err) {
     return tutorAiFailure('creditBalance', err);
   }
@@ -940,6 +1009,11 @@ export function registerTutorAiRoutes(app: express.Express) {
       const conversationId = requestedId || `${centreId}__${caller.uid}__${now}`;
       const convRef = adminDb.collection('tutorAiConversations').doc(conversationId);
 
+      // Batch 102: keep the photo viewable full size. The full upload is
+      // stored in its own documents; the message carries the thumbnail and
+      // the imgId reference.
+      const imgId = thumb && image ? await storeTutorAiImage(centreId, caller.uid, conversationId, now, image.mimeType, image.data) : null;
+
       // One transaction: enforce the member's personal AI credit pool across
       // all conversations, create the conversation when it is new, and store
       // the user's message (thumbnail only, never the full upload). Firestore
@@ -947,6 +1021,7 @@ export function registerTutorAiRoutes(app: express.Express) {
       // the documents are read first and only then written.
       let history: Array<{ role: 'user' | 'ai'; text: string }> = [];
       let remaining = 0;
+      let expiredImgIds: string[] = [];
       let creditsKind: 'seat' | 'monthly' = 'monthly';
       let allowance = 0;
       let seatRef: import('firebase-admin/firestore').DocumentReference | null = null;
@@ -965,8 +1040,7 @@ export function registerTutorAiRoutes(app: express.Express) {
           // transaction so two open tabs cannot both spend the same credit.
           const seatSnap = await tx.get(seatRef);
           const seat = (seatSnap.exists ? seatSnap.data() : null) as any;
-          const token = seat ? seatCreditToken(seat) : credits.seatToken;
-          const fresh = !seat || String(seat.aiCreditsSeedToken || '') !== token;
+          const fresh = !seat || !String(seat.aiCreditsSeedToken || '');
           const seedAllowance = fresh ? allowance : Math.max(1, Number(seat.aiCreditsSeedAllowance));
           const left = fresh ? allowance : Math.max(0, Number(seat.aiCreditsLeft || 0));
           const used = Math.max(0, seedAllowance - left);
@@ -985,8 +1059,20 @@ export function registerTutorAiRoutes(app: express.Express) {
         const data = (convSnap.exists ? convSnap.data() : null) as any;
         const previous: any[] = Array.isArray(data?.messages) ? data.messages : [];
         history = previous.slice(-CONTEXT_MESSAGES).map((m: any) => ({ role: m.role === 'ai' ? 'ai' : 'user', text: String(m.text || '') }));
-        const userMsg = { role: 'user', text: rawText, img: thumb ? thumb.data : null, at: now };
+        const userMsg = { role: 'user', text: rawText, img: thumb ? thumb.data : null, imgId: imgId || null, at: now };
         const messages = pruneOldImages([...previous, userMsg].slice(-MESSAGES_KEPT), now);
+        // Batch 102: photos pruned out of the kept window (or past 30 days)
+        // lose their full-size copy too, best effort.
+        const keptImgIds = new Set<string>(
+          messages.filter((m: any) => m && m.img && m.imgId).map((m: any) => String(m.imgId))
+        );
+        expiredImgIds = Array.from(
+          new Set<string>(
+            [...previous, userMsg]
+              .map((m: any) => (m && m.imgId ? String(m.imgId) : ''))
+              .filter((v) => v && !keptImgIds.has(v))
+          )
+        );
         if (creditsKind !== 'seat') {
           tx.set(usageRef, { centreId, uid: caller.uid, monthKey, monthCount: u && u.monthKey === monthKey ? (u.monthCount || 0) + cost : cost, updatedAt: now }, { merge: false });
         }
@@ -1000,6 +1086,8 @@ export function registerTutorAiRoutes(app: express.Express) {
           messages,
         }, { merge: false });
       });
+
+      if (expiredImgIds.length) void Promise.allSettled(expiredImgIds.map((id) => deleteTutorAiImage(id)));
 
       // Ask the model. The image rides only on this request; history is text.
       const persona = await personaFor(centreId, caller);
@@ -1039,8 +1127,7 @@ export function registerTutorAiRoutes(app: express.Express) {
         if (creditsKind === 'seat' && seatRef) {
           const seatSnap = await tx.get(seatRef);
           const seat = (seatSnap.exists ? seatSnap.data() : null) as any;
-          const token = seat ? seatCreditToken(seat) : credits.seatToken;
-          const fresh = !seat || String(seat.aiCreditsSeedToken || '') !== token;
+          const fresh = !seat || !String(seat.aiCreditsSeedToken || '');
           const seedAllowance = fresh ? allowance : Math.max(1, Number(seat.aiCreditsSeedAllowance));
           const left = fresh ? allowance : Math.max(0, Number(seat.aiCreditsLeft || 0));
           const used = Math.max(0, seedAllowance - left);
@@ -1048,7 +1135,7 @@ export function registerTutorAiRoutes(app: express.Express) {
           tx.set(seatRef, {
             aiCreditsLeft: Math.max(0, afterCost),
             aiCreditsSeedAllowance: seedAllowance,
-            aiCreditsSeedToken: token,
+            aiCreditsSeedToken: AI_CREDITS_SEED_TOKEN,
             aiCreditsUpdatedAt: Date.now(),
           }, { merge: true });
         }
@@ -1063,10 +1150,40 @@ export function registerTutorAiRoutes(app: express.Express) {
         cap: allowance,
         allowance,
         kind: creditsKind,
+        lowAt: credits.lowAt,
         cost,
       });
     } catch (error: any) {
       res.status(error.status || 500).json({ error: error.message || 'Tutor AI could not answer just now. Please try again.' });
+    }
+  });
+
+  // Batch 102: the full-size copy of a photo sent in chat. Only the sender
+  // can read it back, and a photo whose message was pruned is gone with it.
+  app.get('/api/tutor-ai/image', async (req, res) => {
+    try {
+      const caller = getCallerOr401(req);
+      const id = String((req.query.id as string) || '').trim();
+      if (!ID_RE.test(id)) throw httpError(400, 'That photo link is not valid.');
+      const snap = await adminDb.collection('tutorAiImages').doc(id).get();
+      if (!snap.exists) throw httpError(404, 'That photo is no longer available.');
+      const doc = (snap.data() || {}) as any;
+      if (String(doc.uid || '') !== caller.uid) throw httpError(403, 'That photo is not yours to open.');
+      const parts = Math.max(1, Math.min(20, Number(doc.parts || 1)));
+      let data = '';
+      if (parts === 1) {
+        const single = await adminDb.collection('tutorAiImages').doc(`${id}__p0`).get();
+        data = String((single.data() as any)?.data || '') || String(doc.data || '');
+      } else {
+        const partSnaps = await Promise.all(
+          Array.from({ length: parts }, (_, i) => adminDb.collection('tutorAiImages').doc(`${id}__p${i}`).get())
+        );
+        data = partSnaps.map((s) => String((s.data() as any)?.data || '')).join('');
+      }
+      if (!data) throw httpError(404, 'That photo is no longer available.');
+      res.json({ mimeType: String(doc.mimeType || 'image/jpeg'), data });
+    } catch (error: any) {
+      res.status(error.status || 500).json({ error: error.message || 'That photo could not be opened.' });
     }
   });
 
@@ -1127,6 +1244,7 @@ export function registerTutorAiRoutes(app: express.Express) {
         cap: credits.allowance,
         allowance: credits.allowance,
         kind: credits.kind,
+        lowAt: credits.lowAt,
         messageCost: msgCost,
         imageCost: imgCost,
       });
