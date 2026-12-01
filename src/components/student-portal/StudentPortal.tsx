@@ -675,6 +675,10 @@ export const StudentPortal: React.FC = () => {
         </div>
       )}
       {/* 1. Top Desktop Control Bar */}
+      {/* Batch 101: while the AI screen is open the header steps aside completely,
+          so it can never cover the AI's own top bar (its name, the back button,
+          the sidebar toggle or the remaining-credits readout). */}
+      {!titoOpen && (
       <header className="bg-slate-950 text-white px-4 py-3 z-[55] sticky top-0 overflow-hidden shadow-md border-b border-slate-800">
         <div className="max-w-7xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 relative">
           {/* Facility name, dead centre of the header menu, always shown in full.
@@ -700,6 +704,7 @@ export const StudentPortal: React.FC = () => {
           </div>
         </div>
       </header>
+      )}
 
       <PushPrompt />
 

@@ -457,8 +457,29 @@ const MainLayout: React.FC = () => {
       setHasTosClaim(claims?.tos === true);
       setMustChangePassword(claims?.mustChangePassword === true);
       setTosClaimsSettled(true);
+      // Batch 101: a settled account with no special claims is remembered for
+      // this browser session (12 hours), so switching portals settles the next
+      // sign-in instantly instead of re-running the whole sync. Anything with
+      // a claim, and a failed check, is never cached.
+      try {
+        if (claims && claims.tos !== true && claims.mustChangePassword !== true) {
+          sessionStorage.setItem(`tos:claims:${u.uid}`, JSON.stringify({ tos: false, mustChangePassword: false, t: Date.now() }));
+        }
+      } catch { /* storage unavailable */ }
     };
     (async () => {
+      // Batch 101: a repeat sign-in in this browser session (portal switching)
+      // reuses the settled answer instead of repeating the forced token
+      // refreshes and the server round trip, which is what made the next
+      // portal load slowly. The first sign-in of a session always runs the
+      // full sync below, and the answer expires after 12 hours.
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(`tos:claims:${u.uid}`) || 'null');
+        if (cached && cached.tos === false && cached.mustChangePassword === false && Date.now() - Number(cached.t || 0) < 12 * 60 * 60 * 1000) {
+          settle(cached);
+          return;
+        }
+      } catch { /* cache unreadable: run the full sync */ }
       // On a weak connection this check can fail on its first tries (the
       // token refresh and the server round trip both need the network), which
       // used to drop a still-signed-in platform admin onto the public pages

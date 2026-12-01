@@ -15,7 +15,6 @@ import {
   ArrowRight,
   TrendingUp,
   MapPin,
-  Award,
   BookOpen,
   GraduationCap,
   Bell,
@@ -272,13 +271,6 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
             </div>
           </div>
 
-          <button
-            onClick={() => onNavigateTab('more')}
-            className="shrink-0 p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 transition-colors"
-            title="View Student Profile & More"
-          >
-            <Award className="w-5 h-5 text-orange-400" />
-          </button>
         </div>
 
         {/* Programme Banner Pill */}

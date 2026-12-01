@@ -174,6 +174,10 @@ export const TutorPortal: React.FC = () => {
       )}
 
       {/* 1. Top Desktop Control Bar */}
+      {/* Batch 101: while the Tutor AI screen is open the header steps aside, so
+          it can never cover the AI's own top bar (name, back button, sidebar
+          toggle, remaining credits). */}
+      {chatMode !== 'tito' && (
       <header className="bg-slate-950 text-white px-4 py-3 z-[55] sticky top-0 overflow-hidden shadow-md border-b border-slate-800">
         <div className="max-w-7xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 relative">
           {/* Left side: the retry/refresh button, first thing in the header */}
@@ -221,6 +225,7 @@ export const TutorPortal: React.FC = () => {
           </div>
         </div>
       </header>
+      )}
 
       {/* 2. Main Body: Shell Container */}
       <main className="flex-1 flex items-center justify-center p-0 sm:py-6 sm:px-4">

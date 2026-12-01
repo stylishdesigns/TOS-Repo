@@ -904,6 +904,18 @@ async function consumeBurstLimit(caller: Caller, config: any): Promise<void> {
 export function registerTutorAiRoutes(app: express.Express) {
   // Send a message (and optionally a photo) to the Tutor AI. The first message
   // of a new chat creates the conversation; later messages carry its id.
+  // Batch 101: the stored chat photo is the base64 body only (the mime prefix
+  // is stripped on the way in). Serving it raw broke the <img> in the chat, so
+  // every message that leaves the server carries a proper data URL again.
+  const titoImgSrc = (img: unknown): string | null => {
+    if (typeof img !== 'string' || !img) return null;
+    return img.startsWith('data:') ? img : `data:image/jpeg;base64,${img}`;
+  };
+  const titoMsgsForClient = (messages: unknown): any[] =>
+    Array.isArray(messages)
+      ? messages.map((m: any) => (m && m.img ? { ...m, img: titoImgSrc(m.img) } : m))
+      : [];
+
   app.post('/api/tutor-ai/chat', async (req, res) => {
     try {
       const caller = getCallerOr401(req);
@@ -1046,7 +1058,7 @@ export function registerTutorAiRoutes(app: express.Express) {
       res.json({
         reply,
         conversationId,
-        messages: (after.data() as any)?.messages || [],
+        messages: titoMsgsForClient((after.data() as any)?.messages),
         remaining,
         cap: allowance,
         allowance,
@@ -1101,7 +1113,7 @@ export function registerTutorAiRoutes(app: express.Express) {
           .catch((err: any) => tutorAiFailure('latestConversation', err));
         conversationId = latest.empty ? '' : latest.docs[0].id;
       }
-      let messages: any[] = [];
+      let messages: any[] = []; // served through titoMsgsForClient below
       if (conversationId) {
         const snap = await adminDb.collection('tutorAiConversations').doc(conversationId).get();
         const data = (snap.exists ? snap.data() : null) as any;
@@ -1110,7 +1122,7 @@ export function registerTutorAiRoutes(app: express.Express) {
       const credits = await creditBalance(centreId, caller);
       res.json({
         conversationId: conversationId || null,
-        messages,
+        messages: titoMsgsForClient(messages),
         remaining: credits.remaining,
         cap: credits.allowance,
         allowance: credits.allowance,
