@@ -6,6 +6,7 @@ import {
   MapPin, 
   Users,
   Search,
+  ChevronLeft,
   ChevronRight,
   ChevronDown,
   Info,
@@ -19,7 +20,7 @@ import { ModernSelect } from '../../ui/ModernSelect';
 import { TimetableSlot, Tutor } from '../../../types';
 import { useScrollLock } from '../../../hooks/useScrollLock';
 import { TutorMaterialsSection } from './TutorMaterialsSection';
-import { dayNameFromDate } from '../../../lib/planner';
+import { dayNameFromDate, weekRangeFromOffset } from '../../../lib/planner';
 
 interface ScheduleTabProps {
   tutor: Tutor;
@@ -67,21 +68,15 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
     await updateTimetableSlot(viewingSession.id, { materials: next });
   };
 
-  // Current week range (Monday to Sunday)
-  const currentWeekRange = React.useMemo(() => {
-    const now = new Date();
-    const currentDayOfWeek = now.getDay();
-    const mondayOffset = currentDayOfWeek === 0 ? -6 : 1 - currentDayOfWeek;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() + mondayOffset);
-    monday.setHours(0, 0, 0, 0);
-
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-    sunday.setHours(23, 59, 59, 999);
-
-    return { monday, sunday };
-  }, []);
+  // Week navigation: a schedule repeated for every <weekday> of the month
+  // writes each of those dates its own class, so the tutor flips weeks and
+  // every repeated day shows on the week that actually holds it, not just
+  // the current week.
+  const [weekOffset, setWeekOffset] = useState(0);
+  const weekRange = React.useMemo(
+    () => weekRangeFromOffset(new Date(), weekOffset),
+    [weekOffset]
+  );
 
   const getWeekDateForDay = (targetDay: string) => {
     const dayIndexMap: Record<string, number> = {
@@ -94,12 +89,12 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
       Sunday: 6,
     };
     const offset = dayIndexMap[targetDay] ?? 0;
-    const targetDate = new Date(currentWeekRange.monday);
-    targetDate.setDate(currentWeekRange.monday.getDate() + offset);
+    const targetDate = new Date(weekRange.monday);
+    targetDate.setDate(weekRange.monday.getDate() + offset);
     return targetDate.getDate();
   };
 
-  // Filter timetable for this tutor only and only for the CURRENT WEEK (sync with Admin)
+  // Filter timetable for this tutor and for the selected week (flip with the arrows)
   let myClasses = (timetable || []).filter(slot => {
     const isMySlot = slot.tutorId === tutor.id || 
       (slot.tutorName && slot.tutorName.toLowerCase() === tutor.name.toLowerCase());
@@ -107,7 +102,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
 
     if (slot.date) {
       const slotDate = new Date(slot.date + 'T00:00:00');
-      return slotDate >= currentWeekRange.monday && slotDate <= currentWeekRange.sunday;
+      return slotDate >= weekRange.monday && slotDate <= weekRange.sunday;
     }
     return true;
   });
@@ -279,6 +274,40 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
 
       {/* Week Selector Strip with Dates for the Tutor */}
       <div className="space-y-4">
+        <div className="flex items-center justify-between px-1">
+          <button
+            onClick={() => setWeekOffset((w: number) => w - 1)}
+            aria-label="Previous week"
+            className="w-9 h-9 rounded-xl border-2 border-slate-100 bg-white text-slate-500 hover:border-slate-200 flex items-center justify-center cursor-pointer transition-all"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <div className="text-center">
+            <p className="text-[11px] font-black text-slate-900 tracking-tight">
+              {weekRange.monday.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} - {weekRange.sunday.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+            </p>
+            <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+              {weekOffset === 0 ? 'This week' : `Week ${weekOffset > 0 ? '+' : ''}${weekOffset}`}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {weekOffset !== 0 && (
+              <button
+                onClick={() => setWeekOffset(0)}
+                className="px-2.5 h-9 rounded-xl border-2 border-orange-100 bg-orange-50 text-orange-600 text-[9px] font-black uppercase tracking-wider cursor-pointer hover:border-orange-200 transition-all"
+              >
+                This week
+              </button>
+            )}
+            <button
+              onClick={() => setWeekOffset((w: number) => w + 1)}
+              aria-label="Next week"
+              className="w-9 h-9 rounded-xl border-2 border-slate-100 bg-white text-slate-500 hover:border-slate-200 flex items-center justify-center cursor-pointer transition-all"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
         <div className="flex items-center space-x-1.5 overflow-x-auto pb-2 scrollbar-none">
           <button
             onClick={() => setSelectedDay('All')}

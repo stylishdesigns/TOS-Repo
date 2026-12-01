@@ -28,3 +28,25 @@ export const dayNameFromDate = (dateStr?: string): string => {
 // hand back yesterday's date in any timezone ahead of UTC (Lagos included).
 export const localDateKey = (d: Date = new Date()): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// Monday 00:00 local that starts the week containing d (a Sunday rolls back
+// six days, not into next week).
+export const mondayOf = (d: Date): Date => {
+  const monday = new Date(d);
+  monday.setDate(d.getDate() + (d.getDay() === 0 ? -6 : 1 - d.getDay()));
+  monday.setHours(0, 0, 0, 0);
+  return monday;
+};
+
+// Week window for a schedule view: the Monday containing d shifted by
+// weekOffset weeks, through that Sunday 23:59. A class repeated for every
+// <weekday> of the month exists on each of those dates, so the week a tutor
+// opens must carry exactly the classes dated inside it.
+export const weekRangeFromOffset = (d: Date, weekOffset: number) => {
+  const monday = mondayOf(d);
+  monday.setDate(monday.getDate() + weekOffset * 7);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  sunday.setHours(23, 59, 59, 999);
+  return { monday, sunday };
+};
