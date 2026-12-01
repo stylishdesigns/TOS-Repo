@@ -71,7 +71,7 @@ interface ChatGroupSummary {
 interface ChatOverview {
   ok?: boolean;
   username: string;
-  photosAllowed: boolean;
+  videosAllowed: boolean;
   paused: boolean;
   messageMaxChars: number;
   myPercent: number;
@@ -332,6 +332,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
       <GroupRoom
         groupId={activeGroupId}
         group={activeGroup}
+        videosAllowed={overview?.videosAllowed ?? false}
         onBack={() => {
           setActiveGroupId(null);
           refreshOverview();
@@ -637,13 +638,14 @@ const initialsOf = (name: string): string => {
 interface GroupRoomProps {
   groupId: string;
   group: ChatGroupSummary | null;
+  videosAllowed: boolean;
   onBack: () => void;
   onGoToPractice?: () => void;
   onHideBottomNav?: (hide: boolean) => void;
   postableGroups: { id: string; name: string }[];
 }
 
-const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPractice, onHideBottomNav, postableGroups }) => {
+const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, onBack, onGoToPractice, onHideBottomNav, postableGroups }) => {
   const [resp, setResp] = useState<MessagesResp | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(() => roomCacheGet(groupId));
   const [loading, setLoading] = useState(() => !roomCacheHas(groupId));
@@ -1583,10 +1585,12 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
               <span className="w-9 h-9 rounded-xl bg-orange-50 flex items-center justify-center text-orange-700"><ImageIcon className="w-4 h-4" /></span>
               <span className="text-sm font-bold text-slate-800">Photo</span>
             </button>
+            {videosAllowed && (
             <button onClick={() => videoRef.current?.click()} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
               <span className="w-9 h-9 rounded-xl bg-orange-50 flex items-center justify-center text-orange-700"><Play className="w-4 h-4" /></span>
               <span className="text-sm font-bold text-slate-800">Video</span>
             </button>
+            )}
             <button onClick={() => docRef.current?.click()} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
               <span className="w-9 h-9 rounded-xl bg-orange-50 flex items-center justify-center text-orange-700"><Plus className="w-4 h-4" /></span>
               <span className="text-sm font-bold text-slate-800">Document</span>

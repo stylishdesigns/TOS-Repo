@@ -1,6 +1,6 @@
 import express from 'express';
 import { ServerValue } from 'firebase-admin/database';
-import { DocumentData, QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { DocumentData, FieldValue, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { adminDb, adminRtdb } from './firebaseAdmin';
 import {
   Caller,
@@ -67,8 +67,8 @@ const START_TOS_CHAT: TosChatSettings = {
 const START_CENTRE_CHAT: CentreChatSettings = {
   defaultThresholdPercent: 0,
   minAnswers: 10,
-  autoSubjectGroups: false,
-  photosAllowed: false,
+  autoSubjectGroups: true,
+  videosAllowed: false,
   tutorsCanRemove: true,
   paused: false,
   muteDayOptions: [1, 3, 7],
@@ -185,7 +185,8 @@ function mergeCentreChat(raw: any): CentreChatSettings {
   s.defaultThresholdPercent = clampInt(raw.defaultThresholdPercent, 0, 100, s.defaultThresholdPercent);
   s.minAnswers = clampInt(raw.minAnswers, 1, 1000, s.minAnswers);
   s.autoSubjectGroups = raw.autoSubjectGroups === true;
-  s.photosAllowed = raw.photosAllowed === true;
+  s.videosAllowed = raw.videosAllowed === true;
+  if (typeof raw.subjectGroupsSeededAt === 'string') s.subjectGroupsSeededAt = raw.subjectGroupsSeededAt;
   s.tutorsCanRemove = raw.tutorsCanRemove !== false;
   s.paused = raw.paused === true;
   s.filesMaxMb = clampInt(raw.filesMaxMb, 1, 200, s.filesMaxMb);
@@ -211,7 +212,22 @@ export async function getTosChat(): Promise<TosChatSettings> {
 async function getCentreChat(centreId: string): Promise<CentreChatSettings> {
   try {
     const doc = await adminDb.collection('centres').doc(centreId).get();
-    return mergeCentreChat(doc.exists ? (doc.data() as any)?.chat : null);
+    const raw = doc.exists ? (doc.data() as any)?.chat : null;
+    // One-time migration (Dec 2026): photos stopped being a setting (every
+    // facility can share photos now), the stored slot became the video toggle
+    // (off by default), and subject groups turned on for every facility. A
+    // stored photosAllowed field marks a pre-migration document; the first
+    // read migrates it, so no facility is left behind.
+    if (raw && typeof raw === 'object' && 'photosAllowed' in raw) {
+      await adminDb.collection('centres').doc(centreId).set(
+        { chat: { autoSubjectGroups: true, videosAllowed: false, photosAllowed: FieldValue.delete() } },
+        { merge: true },
+      );
+      raw.autoSubjectGroups = true;
+      raw.videosAllowed = false;
+      delete raw.photosAllowed;
+    }
+    return mergeCentreChat(raw);
   } catch (err: any) {
     if (err?.status) throw err;
     console.error('[chat] facility settings read failed:', err?.message || err);
@@ -1020,7 +1036,7 @@ export function registerChatRoutes(app: express.Express): void {
       res.json({
         ok: true,
         username,
-        photosAllowed: centreChat.photosAllowed,
+        videosAllowed: centreChat.videosAllowed,
         paused: centreChat.paused,
         messageMaxChars: tosChat.messageMaxChars,
         myPercent: stats.percent,
@@ -1805,7 +1821,7 @@ export function registerChatRoutes(app: express.Express): void {
         groupName: ctx.group.name,
         kind: ctx.group.kind,
         canPost: ctx.group.kind !== 'announcements' && ctx.group.kind !== 'tos_channel',
-        photosAllowed: ctx.isTosChannel ? false : ctx.centreChat.photosAllowed,
+        videosAllowed: ctx.isTosChannel ? false : ctx.centreChat.videosAllowed,
         photoMaxKb: tosChat.photoMaxKb,
         filesMaxMb: ctx.isTosChannel ? 0 : ctx.centreChat.filesMaxMb,
         commentsEnabled: ctx.isTosChannel ? (ctx.group as any).commentsEnabled === true : false,
@@ -1842,7 +1858,7 @@ export function registerChatRoutes(app: express.Express): void {
       const tosChat = await getTosChat();
       const body = req.body || {};
       const text = String(body.text ?? '').replace(/\s+$/g, '');
-      const photoUrl = ctx.centreChat.photosAllowed && typeof body.photoUrl === 'string' && body.photoUrl.trim()
+      const photoUrl = typeof body.photoUrl === 'string' && body.photoUrl.trim()
         ? body.photoUrl.trim().slice(0, MAX_PHOTO_URL_CHARS)
         : null;
       // A generic attachment (video, PDF, anything a photo is not). It is
@@ -1861,6 +1877,10 @@ export function registerChatRoutes(app: express.Express): void {
         fileName = cleanStr(String(body.fileName ?? ''), 120) || 'File';
         fileKind = cleanStr(String(body.fileKind ?? ''), 20) || 'file';
         fileSize = Math.max(0, Math.round(Number(body.fileSize) || 0)) || null;
+      }
+      // Video is the one media a facility gates: off until they turn it on.
+      if (fileUrl && (fileKind === 'video' || VIDEO_URL_RE.test(fileUrl)) && !ctx.centreChat.videosAllowed) {
+        throw httpError(403, 'Your facility has turned video sharing off.');
       }
       if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
@@ -2007,7 +2027,7 @@ export function registerChatRoutes(app: express.Express): void {
       const tosChat = await getTosChat();
       await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       const text = String(v.text ?? '').slice(0, tosChat.messageMaxChars);
-      const photoUrl = toCtx.centreChat.photosAllowed && typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null;
+      const photoUrl = typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null;
       if (!text && !photoUrl) throw httpError(400, 'Nothing to forward.');
       await writeMessage(toCtx.group, { uid: caller.uid, username, role: 'student' }, text, photoUrl, {
         forwardedFrom: cleanStr(fromCtx.group.name, 80),
@@ -2981,7 +3001,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         kind: ctx.group.kind,
         role: ctx.membership.role,
         canPost: !isChannel,
-        photosAllowed: isChannel ? false : ctx.centreChat.photosAllowed,
+        videosAllowed: isChannel ? false : ctx.centreChat.videosAllowed,
         photoMaxKb: tosChat.photoMaxKb,
         filesMaxMb: isChannel ? 0 : ctx.centreChat.filesMaxMb,
         messageMaxChars: tosChat.messageMaxChars,
@@ -3009,7 +3029,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const tosChat = await getTosChat();
       const body = req.body || {};
       const text = String(body.text ?? '').replace(/\s+$/g, '');
-      const photoUrl = ctx.centreChat.photosAllowed && typeof body.photoUrl === 'string' && body.photoUrl.trim()
+      const photoUrl = typeof body.photoUrl === 'string' && body.photoUrl.trim()
         ? body.photoUrl.trim().slice(0, MAX_PHOTO_URL_CHARS)
         : null;
       // A generic attachment (video, document, anything a photo is not), the
@@ -3027,6 +3047,10 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         fileName = cleanStr(String(body.fileName ?? ''), 120) || 'File';
         fileKind = cleanStr(String(body.fileKind ?? ''), 20) || 'file';
         fileSize = Math.max(0, Math.round(Number(body.fileSize) || 0)) || null;
+      }
+      // Video is the one media a facility gates: off until they turn it on.
+      if (fileUrl && (fileKind === 'video' || VIDEO_URL_RE.test(fileUrl)) && !ctx.centreChat.videosAllowed) {
+        throw httpError(403, 'Your facility has turned video sharing off.');
       }
       if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
@@ -3107,7 +3131,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const tosChat = await getTosChat();
       await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       const text = String(v.text ?? '').slice(0, tosChat.messageMaxChars);
-      const photoUrl = toCtx.centreChat.photosAllowed && typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null;
+      const photoUrl = typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null;
       if (!text && !photoUrl) throw httpError(400, 'Nothing to forward.');
       const username = (await staffDisplayName(caller)).slice(0, 16);
       const role = toCtx.membership.role === 'tutor' ? 'tutor' : 'admin';
@@ -3219,7 +3243,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (entitlements.chat !== true) throw httpError(403, 'Chat is not part of your facility\u2019s plan yet.');
       const centreChat = await getCentreChat(centreId);
       if (centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
-      if (!centreChat.photosAllowed) throw httpError(403, 'Your facility has turned photo sharing off.');
       const url = await uploadChatPhoto(String(req.body?.dataUrl || ''), (await getTosChat()).photoMaxKb);
       res.json({ ok: true, url });
     } catch (error: any) {
@@ -3236,7 +3259,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (entitlements.chat !== true) throw httpError(403, 'Chat is not part of your facility\u2019s plan yet.');
       const centreChat = await getCentreChat(centreId);
       if (centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
-      if (!centreChat.photosAllowed) throw httpError(403, 'Your facility has turned photo sharing off.');
       const url = await uploadChatPhoto(String(req.body?.dataUrl || ''), (await getTosChat()).photoMaxKb);
       res.json({ ok: true, url });
     } catch (error: any) {
@@ -3251,6 +3273,16 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (!centreId) throw httpError(400, 'centreId is required.');
       const membership = await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
       const centreChat = await getCentreChat(centreId);
+      // Seed subject groups once per facility: subjects that already existed
+      // when the auto-group switch turned on get their group here, so the
+      // every-subject-has-its-group behaviour covers the backlog too.
+      if (centreChat.autoSubjectGroups && !centreChat.subjectGroupsSeededAt) {
+        try {
+          const subs = await adminDb.collection('subjects').where('centreId', '==', centreId).limit(200).get();
+          await ensureSubjectGroups(centreId, subs.docs.map((d) => String((d.data() as any).name || '')));
+          await adminDb.collection('centres').doc(centreId).set({ chat: { subjectGroupsSeededAt: new Date().toISOString() } }, { merge: true });
+        } catch { /* best effort: the next bootstrap retries */ }
+      }
       const tosChat = await getTosChat();
       const groupsSnap = await adminDb.collection('chatGroups').where('centreId', '==', centreId).limit(100).get();
       const groups = groupsSnap.docs
@@ -3341,6 +3373,36 @@ async function staffStatusContext(caller: Caller, centreId: string) {
     }
   });
 
+  // When the facility creates a group per subject automatically, every
+  // subject gets its own chat group here, matched by name so a repeat call
+  // never duplicates one.
+  async function ensureSubjectGroups(centreId: string, names: string[]): Promise<number> {
+    const wanted = Array.from(new Set(names.map((n) => cleanStr(n, MAX_NAME_CHARS)).filter(Boolean)));
+    if (wanted.length === 0) return 0;
+    const snap = await adminDb.collection('chatGroups').where('centreId', '==', centreId).limit(200).get();
+    const existing = new Set(snap.docs.map((d) => String((d.data() as any).subject || (d.data() as any).name || '').toUpperCase()));
+    const now = new Date().toISOString();
+    let created = 0;
+    for (const name of wanted) {
+      if (existing.has(name.toUpperCase())) continue;
+      await adminDb.collection('chatGroups').add({
+        centreId,
+        name,
+        kind: 'subject',
+        subject: name,
+        access: { mode: 'centre_default' },
+        createdBy: 'system',
+        createdByRole: 'system',
+        createdAt: now,
+        updatedAt: now,
+        active: true,
+      });
+      existing.add(name.toUpperCase());
+      created++;
+    }
+    return created;
+  }
+
   app.post('/api/centre/chat/groups', async (req, res) => {
     try {
       const caller = getCaller(req);
@@ -3370,6 +3432,25 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       res.json({ ok: true, groupId: ref.id });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] group create failed');
+    }
+  });
+
+  // The subject screen pings this right after it saves a subject, so the
+  // subject's group exists the moment the subject does (when the facility
+  // keeps the auto-group switch on). Safe to call more than once.
+  app.post('/api/centre/chat/subject-group', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const body = req.body || {};
+      const centreId = cleanStr(body.centreId, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const centreChat = await getCentreChat(centreId);
+      if (!centreChat.autoSubjectGroups) { res.json({ ok: true, created: 0, off: true }); return; }
+      const created = await ensureSubjectGroups(centreId, [String(body.subject || '')]);
+      res.json({ ok: true, created });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] subject group sync failed');
     }
   });
 

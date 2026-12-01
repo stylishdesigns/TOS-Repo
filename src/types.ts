@@ -701,7 +701,10 @@ export interface CentreChatSettings {
   /** Minimum answers in the 7-day window before the score counts at all. */
   minAnswers: number;
   autoSubjectGroups: boolean;
-  photosAllowed: boolean;
+  /** Photos are always shareable now; videos stay off until the facility turns them on. */
+  videosAllowed: boolean;
+  /** Set once the facility's existing subjects have been given their auto groups. */
+  subjectGroupsSeededAt?: string | null;
   tutorsCanRemove: boolean;
   paused: boolean;
   muteDayOptions: number[];
