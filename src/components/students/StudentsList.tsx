@@ -48,9 +48,10 @@ export const StudentsList: React.FC = () => {
   // Form states for new student. The fields mirror the facility's public
   // sign-up form one for one, so an admin-enrolled record carries exactly
   // what a self-enrolled record carries (same field names, same rules).
-  // Batch 96: after a successful enrolment the modal shows the minted login
-  // (temporary password + access code) once, like the staff invite flow.
-  const [minted, setMinted] = useState<{ name: string; email: string; tempPassword: string; accessCode?: string } | null>(null);
+  // Batch 97: after a successful enrolment the modal confirms the enrolment
+  // by name only. The login details are private to the student and arrive in
+  // their email, so the admin never sees the email, password or access code.
+  const [minted, setMinted] = useState<{ name: string } | null>(null);
   const closeMintedPanel = () => {
     setMinted(null);
     setShowAddModal(false);
@@ -173,7 +174,7 @@ export const StudentsList: React.FC = () => {
       // do. The server creates the account with a temporary password, emails
       // the credentials, and leaves the student seat-less until the seats
       // panel assigns one.
-      const mint = await inviteStudent(activeCentreId, {
+      await inviteStudent(activeCentreId, {
         ...formData,
         name: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim(),
         firstName: formData.firstName.trim(),
@@ -198,9 +199,6 @@ export const StudentsList: React.FC = () => {
       });
       setMinted({
         name: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim(),
-        email: formData.email.trim(),
-        tempPassword: mint.tempPassword,
-        accessCode: mint.accessCode,
       });
     } catch {
       // The server's real reason was already shown as a toast. Keep the form
@@ -208,8 +206,8 @@ export const StudentsList: React.FC = () => {
       return;
     }
 
-    // Reset the form behind the credentials panel so the next enrolment
-    // starts clean; the modal stays open showing the minted login.
+    // Reset the form behind the confirmation panel so the next enrolment
+    // starts clean; the modal stays open showing the confirmation.
     setFormData({
       firstName: '',
       lastName: '',
@@ -626,27 +624,10 @@ export const StudentsList: React.FC = () => {
             {minted && (
               <div className="mt-4 space-y-3 text-xs">
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-                  <p className="font-black text-emerald-800">{minted.name} is enrolled, with a sign-in</p>
+                  <p className="font-black text-emerald-800">{minted.name} is enrolled</p>
                   <p className="text-emerald-700 mt-1">
-                    The login was created and emailed to {minted.email}, the same way a staff invite works. If the email
-                    does not arrive, hand these details over:
+                    Their sign-in details go to their email, the same way a staff invite works.
                   </p>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
-                  <div>
-                    <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Sign-in email</p>
-                    <p className="font-mono font-bold text-slate-900 break-all">{minted.email}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Temporary password (works for 7 days)</p>
-                    <p className="font-mono font-bold text-slate-900 break-all">{minted.tempPassword}</p>
-                  </div>
-                  {minted.accessCode && (
-                    <div>
-                      <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Facility access code</p>
-                      <p className="font-mono font-bold text-slate-900">{minted.accessCode}</p>
-                    </div>
-                  )}
                 </div>
                 <p className="text-slate-500 leading-relaxed">
                   The student signs in, sets their own password, and sees a screen asking {`their facility`} for a seat until
@@ -860,15 +841,6 @@ export const StudentsList: React.FC = () => {
                 />
               </div>
 
-              <ModernSelect
-                label="Preferred Campus / Branch *"
-                value={formData.branchId}
-                onChange={(val) => setFormData((f) => ({ ...f, branchId: val }))}
-                options={branches.map(b => ({
-                  value: b.id,
-                  label: `${b.name} (${b.city})`
-                }))}
-              />
 
               <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
                 <button

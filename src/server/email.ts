@@ -179,12 +179,15 @@ export async function sendEmail(email: OutgoingEmail): Promise<SendEmailResult> 
 // TEMPLATES. Plain, warm, and specific: what the person must do next.
 // ============================================================================
 
-const WRAP = (title: string, body: string) => `
+// Batch 97: facility-branded emails. The uppercase eyebrow at the top is
+// the platform's only mention; everything below the header speaks for the
+// facility itself, and the footer names the facility, not the platform.
+const WRAP = (title: string, body: string, facility?: string) => `
 <div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0f172a;">
   <p style="font-size:11px;font-weight:800;letter-spacing:.3em;color:#c2410c;margin:0 0 8px;">TUTORIAL OS</p>
   <h1 style="font-size:22px;margin:0 0 16px;">${title}</h1>
   ${body}
-  <p style="font-size:11px;color:#64748b;margin-top:32px;">Tutorial OS &mdash; the school operating system for education facilities.</p>
+  <p style="font-size:11px;color:#64748b;margin-top:32px;">This message is from ${facility ? escapeHtml(facility) : 'your facility'}.</p>
 </div>`;
 
 const BOX = (label: string, value: string) => `
@@ -212,13 +215,13 @@ const CHECK = (label: string, value: string) => `
 export function buildVerificationEmail(params: { to: string; fullName: string; businessName: string; verifyUrl: string }): OutgoingEmail {
   const body = `
   <p style="margin:0 0 16px;">Hi ${escapeHtml(params.fullName)},</p>
-  <p style="margin:0 0 16px;">Confirm this email address to finish setting up <strong>${escapeHtml(params.businessName)}</strong> on Tutorial OS. Your login details and access code arrive right after.</p>
+  <p style="margin:0 0 16px;">Confirm this email address to finish setting up <strong>${escapeHtml(params.businessName)}</strong>. Your login details and access code arrive right after.</p>
   <p style="font-size:13px;color:#475569;margin:0;">To confirm this address, paste this link into your browser:<br>${params.verifyUrl}</p>`;
   return {
     to: params.to,
-    subject: 'Confirm your email to set up your Tutorial OS facility',
-    html: WRAP('Confirm your email', body),
-    text: `Hi ${params.fullName},\n\nConfirm this email address to finish setting up ${params.businessName} on Tutorial OS:\n${params.verifyUrl}\n\nYour login details and access code arrive right after.`,
+    subject: `Confirm your email to set up ${params.businessName}`,
+    html: WRAP('Confirm your email', body, params.businessName),
+    text: `Hi ${params.fullName},\n\nConfirm this email address to finish setting up ${params.businessName}:\n${params.verifyUrl}\n\nYour login details and access code arrive right after.`,
   };
 }
 
@@ -241,7 +244,7 @@ export function buildWelcomeEmail(params: {
     : `<li style="margin:0 0 8px;">Share your access code with your staff and students so they can join.</li>`;
   const body = `
   <p style="margin:0 0 16px;">Hi ${escapeHtml(params.fullName || 'there')},</p>
-  <p style="margin:0 0 16px;">${params.resend ? 'Here are fresh login details for' : 'Welcome to'} <strong>${escapeHtml(params.centreName)}</strong> on Tutorial OS.</p>
+  <p style="margin:0 0 16px;">${params.resend ? 'Here are fresh login details for' : 'Welcome to'} <strong>${escapeHtml(params.centreName)}</strong>.</p>
   ${credentials}
   ${params.accessCode ? CHECK('Access code', escapeHtml(params.accessCode)) : ''}
   <p style="font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#64748b;margin:18px 0 8px;">What happens next</p>
@@ -252,11 +255,11 @@ export function buildWelcomeEmail(params: {
   return {
     to: params.to,
     subject: params.resend
-      ? `Your new Tutorial OS login details for ${params.centreName}`
-      : `Your Tutorial OS login details for ${params.centreName}`,
-    html: WRAP(params.resend ? 'Fresh login details' : 'Welcome to Tutorial OS', body),
+      ? `Your new login details for ${params.centreName}`
+      : `Your login details for ${params.centreName}`,
+    html: WRAP(params.resend ? 'Fresh login details' : `Welcome to ${escapeHtml(params.centreName)}`, body, params.centreName),
     text:
-      `Hi ${params.fullName || 'there'},\n\n${params.resend ? 'Fresh login details for' : 'Welcome to'} ${params.centreName} on Tutorial OS.\n` +
+      `Hi ${params.fullName || 'there'},\n\n${params.resend ? 'Fresh login details for' : 'Welcome to'} ${params.centreName}.\n` +
       (params.tempPassword ? `✓ Login email: ${params.loginEmail}\n✓ Temporary password: ${params.tempPassword}\n` : `Sign in with your existing password for ${params.loginEmail}.\n`) +
       (params.accessCode ? `✓ Access code: ${params.accessCode}\n` : '') +
       (params.tempPassword ? '\nThe temporary password expires in 7 days and is never stored anywhere.\n' : ''),
@@ -275,7 +278,7 @@ export function buildStaffInviteEmail(params: {
 }): OutgoingEmail {
   const body = `
   <p style="margin:0 0 16px;">Hi ${escapeHtml(params.fullName || 'there')},</p>
-  <p style="margin:0 0 16px;">You have been added as <strong>${escapeHtml(params.role)}</strong> at <strong>${escapeHtml(params.centreName)}</strong> on Tutorial OS. Here is everything you need to sign in:</p>
+  <p style="margin:0 0 16px;">You have been added as <strong>${escapeHtml(params.role)}</strong> at <strong>${escapeHtml(params.centreName)}</strong>. Here is everything you need to sign in:</p>
   ${CHECK('Login email', escapeHtml(params.loginEmail))}
   ${CHECK('Temporary password', escapeHtml(params.tempPassword))}
   ${params.accessCode ? CHECK('Facility access code', escapeHtml(params.accessCode)) : ''}
@@ -286,10 +289,10 @@ export function buildStaffInviteEmail(params: {
   <p style="font-size:12px;color:#64748b;margin:0;">This temporary password expires in 7 days and is never stored anywhere. If it expires, ask your facility admin to send fresh details.</p>`;
   return {
     to: params.to,
-    subject: `You have been added to ${params.centreName} on Tutorial OS`,
-    html: WRAP('Welcome to the team', body),
+    subject: `You have been added to ${params.centreName}`,
+    html: WRAP('Welcome to the team', body, params.centreName),
     text:
-      `Hi ${params.fullName || 'there'},\n\nYou have been added as ${params.role} at ${params.centreName} on Tutorial OS.\n` +
+      `Hi ${params.fullName || 'there'},\n\nYou have been added as ${params.role} at ${params.centreName}.\n` +
       `✓ Login email: ${params.loginEmail}\n✓ Temporary password: ${params.tempPassword}\n` +
       (params.accessCode ? `✓ Facility access code: ${params.accessCode}\n` : '') +
       `\nSet your own password on your first sign-in. The temporary password works for 7 days.\n`,
@@ -309,7 +312,7 @@ export function buildStudentInviteEmail(params: {
   // buttons or links to the app.
   const body = `
   <p style="margin:0 0 16px;">Hi ${escapeHtml(params.fullName || 'there')},</p>
-  <p style="margin:0 0 16px;">You have been enrolled as a student at <strong>${escapeHtml(params.centreName)}</strong> on Tutorial OS. Here is everything you need to sign in:</p>
+  <p style="margin:0 0 16px;">You have been enrolled as a student at <strong>${escapeHtml(params.centreName)}</strong>. Here is everything you need to sign in:</p>
   ${CHECK('Sign-in email', escapeHtml(params.loginEmail))}
   ${params.username ? CHECK('Username', escapeHtml(params.username)) : ''}
   ${CHECK('Temporary password', escapeHtml(params.tempPassword))}
@@ -321,10 +324,10 @@ export function buildStudentInviteEmail(params: {
   <p style="font-size:12px;color:#64748b;margin:0;">Your facility will add you to a seat to open your dashboard. This temporary password expires in 7 days and is never stored anywhere. If it expires, ask your facility admin to send fresh details.</p>`;
   return {
     to: params.to,
-    subject: `You have been enrolled at ${params.centreName} on Tutorial OS`,
-    html: WRAP('Welcome to your facility', body),
+    subject: `You have been enrolled at ${params.centreName}`,
+    html: WRAP(`Welcome to ${escapeHtml(params.centreName)}`, body, params.centreName),
     text:
-      `Hi ${params.fullName || 'there'},\n\nYou have been enrolled as a student at ${params.centreName} on Tutorial OS.\n` +
+      `Hi ${params.fullName || 'there'},\n\nYou have been enrolled as a student at ${params.centreName}.\n` +
       `✓ Sign-in email: ${params.loginEmail}\n` +
       (params.username ? `✓ Username: ${params.username}\n` : '') +
       `✓ Temporary password: ${params.tempPassword}\n` +
@@ -340,7 +343,7 @@ export function buildAccessCodeChangedEmail(params: { to: string; centreName: st
   return {
     to: params.to,
     subject: `Your new access code for ${params.centreName}`,
-    html: WRAP('Access code changed', body),
+    html: WRAP('Access code changed', body, params.centreName),
     text: `The access code for ${params.centreName} was changed. The old code stopped working immediately; existing members are unaffected.\n\n✓ New access code: ${params.accessCode}`,
   };
 }
@@ -363,14 +366,14 @@ export function buildRoleWelcomeEmail(params: {
   const programmeLine = params.programmes
     ? `<p style="margin:0 0 16px;">Your programmes: <strong>${escapeHtml(params.programmes)}</strong>.</p>`
     : '';
-  const body = `<p style="margin:0 0 16px;">${name}, welcome to <strong>${centre}</strong> on Tutorial OS.</p>
+  const body = `<p style="margin:0 0 16px;">${name}, welcome to <strong>${centre}</strong>.</p>
 ${programmeLine}
 <p style="margin:0 0 16px;">${escapeHtml(roleLine(params.role, centre))}</p>`;
   return {
     to: params.to,
-    subject: `Welcome to ${params.centreName} on Tutorial OS`,
-    html: WRAP('Welcome', body),
-    text: `${first}, welcome to ${params.centreName} on Tutorial OS.\n\n${roleLine(params.role, params.centreName)}`,
+    subject: `Welcome to ${params.centreName}`,
+    html: WRAP('Welcome', body, params.centreName),
+    text: `${first}, welcome to ${params.centreName}.\n\n${roleLine(params.role, params.centreName)}`,
   };
 }
 
@@ -411,7 +414,7 @@ export async function sendOtpEmail(req: OtpEmailRequest): Promise<SendEmailResul
   if (otpKey) {
     return sendEmail({
       to: req.to,
-      subject: 'Your Tutorial OS verification code',
+      subject: `Your verification code`,
       html: '',
       text: '',
       mergeFields: {
@@ -425,14 +428,14 @@ export async function sendOtpEmail(req: OtpEmailRequest): Promise<SendEmailResul
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;">
 <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:16px;padding:32px;text-align:center;">
 <h1 style="font-size:20px;color:#0f172a;margin:0 0 8px;">Your verification code</h1>
-<p style="font-size:14px;color:#475569;margin:0 0 24px;">Use this code to finish registering with ${req.centreName} on Tutorial OS.</p>
+<p style="font-size:14px;color:#475569;margin:0 0 24px;">Use this code to finish registering with ${req.centreName}.</p>
 <div style="font-size:36px;letter-spacing:10px;font-weight:bold;color:#0f172a;padding:16px;background:#f8fafc;border-radius:12px;">${req.code}</div>
 <p style="font-size:12px;color:#94a3b8;margin:24px 0 0;">This code expires in ${req.expiryMinutes} minutes. If you did not request it, you can ignore this email.</p>
 </div></body></html>`;
   return sendEmail({
     to: req.to,
-    subject: 'Your Tutorial OS verification code',
+    subject: `Your verification code`,
     html,
-    text: `Your Tutorial OS verification code is ${req.code}. It expires in ${req.expiryMinutes} minutes. If you did not request it, ignore this email.`,
+    text: `Your verification code is ${req.code}. It expires in ${req.expiryMinutes} minutes. If you did not request it, ignore this email.`,
   });
 }
