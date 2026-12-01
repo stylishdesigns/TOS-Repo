@@ -8,7 +8,7 @@ import {
 } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { Mail, Lock, LogIn, UserPlus, Globe, Eye, EyeOff, ShieldAlert, Armchair } from 'lucide-react';
-import { evaluateAccessGate } from '../../lib/access';
+import { evaluateAccessGate, firstLoginClaimsHold } from '../../lib/access';
 
 interface StudentLoginProps {
   onSuccess: () => void;
@@ -32,6 +32,14 @@ export const StudentLogin: React.FC<StudentLoginProps> = ({ onSuccess }) => {
   // ask-your-facility screen, new or existing, instead of the dashboard.
   const checkAccessGate = async () => {
     try {
+      // Batch 97: a student signing in for the first time with a minted
+      // temporary password carries the first-login claim. The permanent-
+      // password screen owns the flow then, so the seat/access gates below
+      // must not sign the account back out before the password is set.
+      try {
+        const tok = await auth.currentUser?.getIdTokenResult();
+        if (firstLoginClaimsHold(tok?.claims as any)) return true;
+      } catch { /* claims unreadable: fall through to the gate */ }
       const token = await auth.currentUser?.getIdToken();
       if (!token) return true;
       const res = await fetch('/api/centre/my-access', {

@@ -25,3 +25,11 @@ export function evaluateAccessGate(
   }
   return { blocked: null, centreName: named };
 }
+
+/** Batch 97: a student signing in for the first time with a minted temporary
+ * password carries the mustChangePassword claim. The permanent-password screen
+ * owns the flow then, so the seat/access gates at the door must not sign the
+ * account back out before the password is set. */
+export function firstLoginClaimsHold(claims: Record<string, any> | null | undefined): boolean {
+  return claims?.mustChangePassword === true;
+}

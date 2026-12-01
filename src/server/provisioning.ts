@@ -444,10 +444,12 @@ export async function completeFirstLogin(uid: string): Promise<{ ok: true; chang
     console.error('[first-login] onboarding flag failed:', err?.message || err);
   }
   // Batch 81: staff (tutors and centre admins) finish on the same screen as
-  // the owner, so their document flags clear here too. Idempotent: an
-  // already-activated record is left exactly as it is.
+  // the owner, so their document flags clear here too. Batch 97: manually
+  // enrolled students take the same screen, so their flag clears here too
+  // (their status is already Active, so the Invited flip never applies).
+  // Idempotent: an already-activated record is left exactly as it is.
   try {
-    for (const coll of ['tutors', 'admins']) {
+    for (const coll of ['tutors', 'admins', 'students']) {
       const staffDoc = await adminDb.collection(coll).doc(uid).get();
       // Batch 86: a staff whose password was already settled but whose record
       // still reads Invited (older records) gets the status flipped here too.

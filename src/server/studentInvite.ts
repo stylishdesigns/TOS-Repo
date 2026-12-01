@@ -58,3 +58,78 @@ export function validateStudentInvite(body: any): { error?: string; value?: Norm
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Batch 97: the invited student's first sign-in must land on the permanent-
+// password page (the same screen staff invites use), never the email-code
+// page. The admin entered the email and the student proves control of the
+// account by signing in with the temporary password the admin issued, so the
+// account is minted already verified and carrying the first-login claim that
+// drives the app's password screen.
+// ---------------------------------------------------------------------------
+
+/** The temporary password stops working as a first-login route after a week,
+ * the same window staff invites use. */
+export const INVITE_TEMP_PASSWORD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Claims stamped on the freshly minted auth account at enrolment time. */
+export function studentInviteFirstLoginClaims(nowMs: number): Record<string, string | boolean> {
+  return {
+    mustChangePassword: true,
+    tempPasswordExpiresAt: new Date(nowMs + INVITE_TEMP_PASSWORD_TTL_MS).toISOString(),
+  };
+}
+
+/** The students document written for a manually enrolled student. */
+export function buildStudentInviteDoc(
+  v: NormalizedStudentInvite,
+  uid: string,
+  centreId: string,
+  studentId: string,
+): Record<string, any> {
+  const nameParts = v.name.split(/\s+/);
+  return {
+    id: uid,
+    uid,
+    name: v.name,
+    firstName: nameParts[0] || v.name,
+    lastName: nameParts.slice(1).join(' '),
+    username: v.username,
+    email: v.email,
+    parentEmail: v.email,
+    dob: v.dob,
+    gender: v.gender,
+    state: v.state,
+    phone: v.phone,
+    address: v.address,
+    parentName: v.parentName,
+    parentWhatsApp: v.parentWhatsApp,
+    programmeId: v.programmeId,
+    programmeName: v.programmeName,
+    examToRegister: v.programmeName,
+    branchName: v.branchName,
+    department: v.department,
+    subjects: v.subjects,
+    courseOfStudy: v.courseOfStudy,
+    universityChoice: v.universityChoice,
+    studentId,
+    status: 'Active',
+    // The email-code gate must never grab an invited student.
+    emailVerified: true,
+    skeleton: false,
+    registrationDate: new Date().toISOString(),
+    avatar: '',
+    attendancePercent: 0,
+    // Batch 96 fee rule: a new student is registered as NOT paid. The
+    // balance starts at the full programme fee; they pay it from their
+    // profile or the admin records the payment.
+    totalFee: v.totalFee,
+    paidAmount: 0,
+    outstandingBalance: v.totalFee,
+    paymentStatus: 'Pending',
+    centreId,
+    createdAt: new Date().toISOString(),
+    // First sign-in holds on the permanent-password page until it is changed.
+    hasChangedPassword: false,
+  };
+}

@@ -7,6 +7,7 @@ import { useApp } from '../../context/AppContext';
 import { useFirebase } from '../../context/FirebaseContext';
 import { db, auth } from '../../firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
+import { signOut } from 'firebase/auth';
 import { StudentLogin } from './StudentLogin';
 import { StudentOnboarding } from './StudentOnboarding';
 import { HomeTab } from './tabs/HomeTab';
@@ -102,8 +103,11 @@ export const StudentPortal: React.FC = () => {
   }, []);
 
   // Seat gate, checked when the profile lands and re-checked only when the
-  // student taps Check again (no auto-refresh, batch 96).
+  // student taps Check again (no auto-refresh, batch 96). Batch 97: the tap
+  // shows a checking state while it runs, so the button visibly responds.
+  const [seatChecking, setSeatChecking] = useState(false);
   const checkSeatGate = React.useCallback(async () => {
+    setSeatChecking(true);
     try {
       const token = await auth.currentUser?.getIdToken();
       if (!token) return;
@@ -114,6 +118,8 @@ export const StudentPortal: React.FC = () => {
       setNeedSeat(verdict.blocked === 'no-seat');
     } catch {
       /* keep the current state; the screen has a manual Check again */
+    } finally {
+      setSeatChecking(false);
     }
   }, []);
   React.useEffect(() => {
@@ -624,13 +630,27 @@ export const StudentPortal: React.FC = () => {
               Your sign-in details are correct, but {centreName || 'your facility'} hasn't added you to a seat yet.
               Seats are what open the student dashboard. Please ask your facility admin to grant you a seat.
             </p>
-            <button
-              onClick={() => checkSeatGate()}
-              className="mt-5 px-4 py-2 text-xs font-bold text-white rounded-xl transition-all"
-              style={{ background: 'var(--brand,#0F172A)' }}
-            >
-              Check again
-            </button>
+            <div className="mt-5 flex flex-col items-center gap-2">
+              <button
+                onClick={() => checkSeatGate()}
+                disabled={seatChecking}
+                className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all disabled:opacity-60"
+                style={{ background: 'var(--brand,#0F172A)' }}
+              >
+                {seatChecking ? (
+                  <span className="flex items-center justify-center gap-2">
+                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    Checking...
+                  </span>
+                ) : 'Check again'}
+              </button>
+              <button
+                onClick={async () => { await signOut(auth).catch(() => undefined); }}
+                className="px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
+              >
+                Back to login
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -645,6 +665,12 @@ export const StudentPortal: React.FC = () => {
               Your access to {centreName || 'your facility'} is currently switched off. Please
               contact your facility admin to restore it.
             </p>
+            <button
+              onClick={async () => { await signOut(auth).catch(() => undefined); }}
+              className="mt-5 px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
+            >
+              Back to login
+            </button>
           </div>
         </div>
       )}

@@ -26,7 +26,7 @@ import {
   sendEmail,
   sendOtpEmail,
 } from './email';
-import { validateStudentInvite } from './studentInvite';
+import { validateStudentInvite, buildStudentInviteDoc, studentInviteFirstLoginClaims } from './studentInvite';
 import {
   beginStaffFirstLogin,
   completeFirstLogin,
@@ -2576,49 +2576,17 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
 
       const tempPassword = crypto.randomBytes(12).toString('base64url');
       const authUser = await adminAuth.createUser({ email: v.email, password: tempPassword, displayName: v.name });
+      // Batch 97: the invited student's first sign-in lands on the permanent-
+      // password page (the same screen staff invites use), never the email-
+      // code page. The claim drives that screen; the doc flag records it.
+      await adminAuth.setCustomUserClaims(authUser.uid, studentInviteFirstLoginClaims(Date.now()));
 
-      const nameParts = v.name.split(/\s+/);
-      const studentDoc: Record<string, any> = {
-        id: authUser.uid,
-        uid: authUser.uid,
-        name: v.name,
-        firstName: nameParts[0] || v.name,
-        lastName: nameParts.slice(1).join(' '),
-        username: v.username,
-        email: v.email,
-        parentEmail: v.email,
-        dob: v.dob,
-        gender: v.gender,
-        state: v.state,
-        phone: v.phone,
-        address: v.address,
-        parentName: v.parentName,
-        parentWhatsApp: v.parentWhatsApp,
-        programmeId: v.programmeId,
-        programmeName: v.programmeName,
-        examToRegister: v.programmeName,
-        branchName: v.branchName,
-        department: v.department,
-        subjects: v.subjects,
-        courseOfStudy: v.courseOfStudy,
-        universityChoice: v.universityChoice,
-        studentId: `STU-${Math.floor(1000 + Math.random() * 9000)}`,
-        status: 'Active',
-        emailVerified: false,
-        skeleton: false,
-        registrationDate: new Date().toISOString(),
-        avatar: '',
-        attendancePercent: 0,
-        // Batch 96 fee rule: a new student is registered as NOT paid. The
-        // balance starts at the full programme fee; they pay it from their
-        // profile or the admin records the payment.
-        totalFee: v.totalFee,
-        paidAmount: 0,
-        outstandingBalance: v.totalFee,
-        paymentStatus: 'Pending',
+      const studentDoc = buildStudentInviteDoc(
+        v,
+        authUser.uid,
         centreId,
-        createdAt: new Date().toISOString(),
-      };
+        `STU-${Math.floor(1000 + Math.random() * 9000)}`,
+      );
 
       const emailRes = await sendEmail(buildStudentInviteEmail({
         to: v.email,
