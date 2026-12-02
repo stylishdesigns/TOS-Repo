@@ -23,7 +23,7 @@ const ok = (name: string, cond: boolean) => {
 // Student portal: the header renders only when the AI screen is closed AND the
 // active tab is not the chat area.
 ok('student header steps aside for the whole chat tab and the AI screen',
-  studentPortal.includes("{(!titoOpen && activeTab !== 'chat') && ("));
+  studentPortal.includes("{(!titoOpen && !statusScreenOpen && activeTab !== 'chat') && ("));
 ok('student AI screen still renders as its own layer when titoOpen',
   studentPortal.includes('{titoOpen && ('));
 

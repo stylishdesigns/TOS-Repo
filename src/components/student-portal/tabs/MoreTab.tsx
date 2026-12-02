@@ -113,7 +113,7 @@ function buildCardSvg(opts: {
   const { centreName, name, programme, department, session, subjects, avatarDataUrl, initials, status } = opts;
   const GOLD = '#EAB308';
   const GOLD_SOFT = '#FDE68A';
-  // Batch 108: the facility name wraps into two balanced centred lines when
+  // Batch 108 (thickened batch 113): the facility name wraps into two balanced centred lines when
   // it is long (the same rule the rest of the app uses), so it reads big and
   // white instead of shrinking into a thin, washed-out line.
   const centreUpper = centreName.toUpperCase();
@@ -136,7 +136,7 @@ function buildCardSvg(opts: {
     centreLines.push(centreUpper);
   }
   const centreLineLen = Math.max(...centreLines.map((l) => l.length), 1);
-  const centreSize = centreLines.length > 1 ? (centreLineLen > 18 ? 13 : 15) : 15;
+  const centreSize = centreLines.length > 1 ? (centreLineLen > 18 ? 14 : 16) : 17;
   const centreSubtitleY = centreLines.length > 1 ? 96 : 84;
   const nameSize = name.length > 22 ? 15 : name.length > 16 ? 18 : 21;
   const statusWord = `${String(status).toUpperCase()}${session ? ` \u00b7 ${session}` : ''}`;
@@ -180,8 +180,8 @@ function buildCardSvg(opts: {
     <rect x="0" y="0" width="440" height="700" fill="url(#bg)"/>
     <rect x="0" y="0" width="440" height="700" fill="url(#glow)"/>
     ${centreLines.length > 1
-      ? `<text x="220" y="52" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="bold" fill="#FFFFFF" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text><text x="220" y="74" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="bold" fill="#FFFFFF" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[1])}</text>`
-      : `<text x="220" y="62" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="bold" fill="#FFFFFF" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text>`}
+      ? `<text x="220" y="52" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="800" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text><text x="220" y="74" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="800" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[1])}</text>`
+      : `<text x="220" y="62" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="800" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text>`}
     <text x="220" y="${centreSubtitleY}" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD_SOFT}" letter-spacing="3" text-anchor="middle">STUDENT IDENTITY CARD</text>
     ${photo}
     <circle cx="220" cy="210" r="88" fill="none" stroke="${GOLD}" stroke-width="3.5"/>
@@ -197,7 +197,7 @@ function buildCardSvg(opts: {
     <text x="40" y="600" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">REGISTERED SUBJECTS</text>
     ${subjects.length === 0 ? `<text x="40" y="628" font-family="Arial, sans-serif" font-size="11" fill="#94A3B8">None registered yet</text>` : chips.join('')}
     <rect x="40" y="662" width="360" height="1" fill="#FFFFFF" fill-opacity="0.08"/>
-    <text x="220" y="684" font-family="Arial, sans-serif" font-size="9.5" fill="#64748B" text-anchor="middle">Issued by the facility</text>
+    <text x="220" y="684" font-family="Arial, sans-serif" font-size="10" font-weight="bold" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.5" paint-order="stroke" text-anchor="middle">Issued by the facility</text>
   </g>
   <rect x="8" y="8" width="424" height="684" rx="28" fill="none" stroke="${GOLD}" stroke-opacity="0.55" stroke-width="2"/>
 </svg>`;

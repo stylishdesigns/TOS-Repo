@@ -243,6 +243,26 @@ export function registerNotificationRoutes(app: express.Express): void {
         },
         { merge: true }
       );
+      // Batch 113: one browser subscription belongs to one account at a time.
+      // The same endpoint saved under an earlier account (the user switching
+      // facilities on one device) kept that account's planner reminders
+      // arriving here after they had moved on. When an account claims a
+      // device, the endpoint is pulled out of every other account's device
+      // list, so only the signed-in account's reminders can buzz it.
+      const sameDevice = await adminDb
+        .collection('pushTokens')
+        .where(`devices.${endpointHash(endpoint)}.endpoint`, '==', endpoint)
+        .get();
+      for (const other of sameDevice.docs) {
+        if (other.id === caller.uid) continue;
+        const od = (other.data() || {}) as Record<string, any>;
+        const omap: Record<string, any> = od.devices && typeof od.devices === 'object' ? { ...od.devices } : {};
+        for (const [k, v] of Object.entries(od)) {
+          if (k.startsWith('devices.') && v && typeof v === 'object') omap[k.slice(8)] = v;
+        }
+        delete omap[endpointHash(endpoint)];
+        await other.ref.set({ devices: omap, updatedAt: now }, { merge: true });
+      }
       return res.json({ ok: true });
     } catch (e) {
       return res.status(errStatus(e)).json({ error: (e as Error).message || 'Could not save this device for notifications.' });
@@ -390,6 +410,15 @@ export function registerNotificationRoutes(app: express.Express): void {
       if (!id || !title) return res.status(400).json({ error: 'A reminder id and title are required.' });
       const sendAt = sendAtMs(date, time);
       if (!sendAt) return res.status(400).json({ error: 'A valid reminder date is required.' });
+      // Batch 113: a reminder whose moment is already past never queues.
+      // Past is past: it must not buzz now and must not sit in the queue for
+      // a later sweep to trip over. Any stale job under the same id is
+      // removed so a re-saved reminder starts clean.
+      if (sendAt < Date.now() - 15 * 60 * 1000) {
+        await adminDb.collection('pushQueue').doc(`prq_${id}`).delete().catch(() => {});
+        await adminDb.collection('pushQueue').doc(`prq_${id}_pre`).delete().catch(() => {});
+        return res.json({ ok: true, note: 'reminder time already passed; not queued' });
+      }
       const resolved = await resolveMemberCentre(caller.uid);
       const queuedAt = Date.now();
       await adminDb.collection('pushQueue').doc(`prq_${id}`).set(

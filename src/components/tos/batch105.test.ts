@@ -59,9 +59,11 @@ ok('NextPayDetails: the popup reads the pay setup and shows next pay, cycle, pay
   nextPayDetails.includes('formatDateLong') &&
   nextPayDetails.includes("'Pay day'") &&
   nextPayDetails.includes("'Last paid'"));
-ok('HomeTab: the pay flash card is a real button that opens the popup',
-  homeTab.includes('onClick={() => setNextPayOpen(true)}') &&
-  homeTab.includes('<NextPayDetails open={nextPayOpen} onClose={() => setNextPayOpen(false)}'));
+ok('HomeTab: the next-pay card is a steady read-only strip (batch 112 removed the popup)',
+  homeTab.includes('>Next Pay</p>') &&
+  homeTab.includes("formatDateLong(nextPay)") &&
+  !homeTab.includes('NextPayDetails') &&
+  !homeTab.includes('nextPayOpen'));
 ok('MoreTab: the next-pay line opens the same popup',
   moreTab.includes('onClick={() => setNextPayOpen(true)}') &&
   moreTab.includes('<NextPayDetails open={nextPayOpen} onClose={() => setNextPayOpen(false)}'));

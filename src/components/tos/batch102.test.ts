@@ -48,5 +48,19 @@ check('photos: the bubble photo is a button', chat.includes('setViewer({ imgId: 
 check('photos: the viewer fetches the full copy', chat.includes("/api/tutor-ai/image?id="));
 check('photos: the viewer overlay is topmost', chat.includes('z-[70] bg-black/85'));
 
+// Batch 114 addition: the reply-store transaction must complete every read
+// before its first write. Firestore rejects a read that follows a write in the
+// same transaction, and the seat read used to sit after the conversation
+// write, so every seat-based student's reply store failed with
+// "Firestore transactions require all reads to be executed before all writes"
+// while tutors and admins (monthly pool) kept working.
+const replyTxStart = ai.indexOf("Store the assistant's reply");
+const replyTxEnd = ai.indexOf("tutorAiFailure('storeReply'");
+const replyTx = ai.slice(replyTxStart, replyTxEnd);
+check('reply store: the seat is read inside the reply transaction', replyTx.includes('await tx.get(seatRef)'));
+check('reply store: the seat read runs before the conversation write', replyTx.indexOf('await tx.get(seatRef)') < replyTx.indexOf('tx.set(convRef'));
+check('reply store: the seat charge still runs after the conversation write', replyTx.indexOf('tx.set(seatRef') > replyTx.indexOf('tx.set(convRef'));
+check('reply store: the transaction reads the conversation before writing either document', replyTx.indexOf('tx.get(convRef)') < replyTx.indexOf('tx.set(convRef'));
+
 if (fails) { console.log(`batch 102: ${fails} check(s) failed`); process.exit(1); }
 console.log('batch 102: all checks pass');

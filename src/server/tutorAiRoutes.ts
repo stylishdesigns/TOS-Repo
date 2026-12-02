@@ -1157,12 +1157,22 @@ export function registerTutorAiRoutes(app: express.Express) {
         const data = (snap.exists ? snap.data() : null) as any;
         const previous: any[] = Array.isArray(data?.messages) ? data.messages : [];
         const messages = pruneOldImages([...previous, { role: 'ai', text: reply, img: null, at: Date.now() }].slice(-MESSAGES_KEPT));
-        tx.set(convRef, { ...(data || { centreId, uid: caller.uid }), messages, updatedAt: Date.now() }, { merge: false });
         // Batch 88: a student's spend is recorded only once the model answered,
         // so a question that fails never eats a credit.
+        // Batch 113: Firestore requires every read inside a transaction to run
+        // before the first write. The seat read used to sit after the
+        // conversation write, so every seat-based student's reply store threw
+        // "Firestore transactions require all reads to be executed before all
+        // writes" and the student saw "could not be reached" while tutors and
+        // admins (monthly pool, no seat read) kept working. Read the seat
+        // first, then write both documents.
+        let seat: any = null;
         if (creditsKind === 'seat' && seatRef) {
           const seatSnap = await tx.get(seatRef);
-          const seat = (seatSnap.exists ? seatSnap.data() : null) as any;
+          seat = (seatSnap.exists ? seatSnap.data() : null) as any;
+        }
+        tx.set(convRef, { ...(data || { centreId, uid: caller.uid }), messages, updatedAt: Date.now() }, { merge: false });
+        if (creditsKind === 'seat' && seatRef) {
           const m = seatCreditNumbers(seat, allowance);
           tx.set(seatRef, {
             aiCreditsLeft: Math.max(0, m.remaining - cost),
