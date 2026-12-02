@@ -3,7 +3,8 @@
  * The amount field starts empty (the student types what they are paying,
  * part or full; the Pay Full Balance chip fills it on tap), the minimum is
  * enforced with an app toast instead of a native browser bubble, receipt
- * images up to 15MB are accepted and downscaled in the browser before they
+ * images of ANY size are accepted (batch 138 removed the 15MB ceiling) and
+ * downscaled in the browser before they
  * are submitted, both bank transfer and cash receipts preview as a thumbnail
  * the moment they are attached, and the Confirm & Submit Payment button
  * shows a loading spinner while the payment is going through.
@@ -41,10 +42,11 @@ ok(moreTab.includes("payNum > 0 ? ` (${settings.currencySymbol}${payNum.toLocale
   'the submit label shows the amount only when one is entered');
 
 // Evidence: 15MB accepted, downscaled in the browser.
-ok(moreTab.includes('file.size > 15 * 1024 * 1024'),
-  'evidence files up to 15MB are accepted');
-ok(moreTab.includes('Max 15MB') && !moreTab.includes('Max 5MB') && !moreTab.includes('under 5MB'),
-  'the uploader copy says 15MB, not 5MB');
+// BATCH 138 re-anchor: images of any size are accepted; only PDFs keep a cap.
+ok(moreTab.includes("if (!file.type.startsWith('image/') && file.size > 15 * 1024 * 1024"),
+  'images of any size are accepted; only non-images keep the 15MB cap');
+ok(moreTab.includes('(any image size)') && !moreTab.includes('Max 15MB'),
+  'the uploader copy says any image size, not a 15MB ceiling');
 ok(moreTab.includes('downscaleEvidenceImage') && moreTab.includes("canvas.toDataURL('image/jpeg', 0.85)"),
   'camera photos are downscaled in the browser before submission');
 

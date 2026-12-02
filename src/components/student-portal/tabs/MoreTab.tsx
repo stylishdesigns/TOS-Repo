@@ -1024,14 +1024,16 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Batch 126: receipts snapped on a phone camera arrive big. Accept images
-    // up to 15MB, then downscale in the browser so the evidence stays
-    // readable, previews instantly and submits without a heavy upload.
-    if (file.size > 15 * 1024 * 1024) {
+    // Batch 126: receipts snapped on a phone camera arrive big. Batch 138
+    // (the user's rule): images of ANY size are accepted, no restriction.
+    // The downscaler below shrinks every image in the browser before it is
+    // saved, so even a 30MB camera snap submits as a light data URL. PDFs
+    // are stored as-is, so only they keep a size cap.
+    if (!file.type.startsWith('image/') && file.size > 15 * 1024 * 1024) {
       addToast({
         type: 'error',
         title: 'File Too Large',
-        description: 'Please upload a receipt image up to 15MB.',
+        description: 'Please upload a PDF receipt up to 15MB.',
       });
       return;
     }
@@ -2251,7 +2253,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                             <label className="border-2 border-dashed border-slate-300 hover:border-orange-500 rounded-xl p-3.5 flex flex-col items-center justify-center text-center cursor-pointer bg-slate-50 hover:bg-orange-50/40 transition-colors">
                               <Upload className="w-5 h-5 text-slate-400 mb-1" />
                               <span className="text-xs font-bold text-slate-700">Click to upload payment receipt</span>
-                              <span className="text-[10px] text-slate-400 mt-0.5">JPG, PNG, WebP or PDF receipt screenshot (Max 15MB)</span>
+                              <span className="text-[10px] text-slate-400 mt-0.5">JPG, PNG, WebP or PDF receipt screenshot (any image size)</span>
                               <input
                                 type="file"
                                 accept="image/*"
