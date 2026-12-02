@@ -25,7 +25,7 @@ export const qaSkipReason = qaCredentialsConfigured
 // standalone display mode), so a plain browser meets the install call-to-action
 // instead of the portal. The sign-in suites test the portals, so they stand in
 // for the installed app here rather than flipping the platform's own setting.
-async function qaPoseAsInstalledApp(page: Page): Promise<void> {
+export async function qaPoseAsInstalledApp(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const original = window.matchMedia.bind(window);
     window.matchMedia = ((query: string) => {
