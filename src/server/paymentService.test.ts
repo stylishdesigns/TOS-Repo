@@ -23,6 +23,7 @@ class FakeQuery {
     return new FakeQuery(this.db, this.coll, [...this.filters, [field, value]], this.max);
   }
   limit(n: number) { return new FakeQuery(this.db, this.coll, this.filters, n); }
+  async get() { return this.__run(); }
   async __run() {
     const docs: FakeSnap[] = [];
     for (const [key, d] of this.db.store) {
@@ -84,6 +85,10 @@ const fresh = () => {
   db.seed('admins', 'u-adm1', { centreId: 'c1' });
   db.seed('admins', 'u-adm2', { centreId: 'c2' });
   db.seed('admins', 'u-admNoCentre', {});
+  // BATCH 137: the live programmes the fee resolution reads. JAMB sits at the
+  // same 100000 the fixtures' stored fees carry, so legacy expectations hold.
+  db.seed('programmes', 'prog-jamb-c1', { id: 'prog-jamb-c1', centreId: 'c1', name: 'JAMB', fee: 100000, status: 'Active' });
+  db.seed('programmes', 'prog-jamb-c2', { id: 'prog-jamb-c2', centreId: 'c2', name: 'JAMB', fee: 100000, status: 'Active' });
   return db;
 };
 const user = (uid: string, tos = false): PaymentCaller => ({ uid, email: `${uid}@test.com`, tos });

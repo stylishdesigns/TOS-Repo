@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { parseEssayBlock } from "./src/utils/essay";
 import { resolveLiveProgrammePicks } from "./src/lib/programmeGate";
+import { resolveStudentFee } from "./src/lib/fees";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminAuth, adminDb, adminCredentialSource, projectId, databaseId } from "./src/server/firebaseAdmin";
 import { requireAdminRole } from "./src/server/adminRoles";
@@ -1044,7 +1045,23 @@ async function startServer() {
         updates.programmes = [];
       }
 
-      const rawFee = primaryFee;
+      // BATCH 137: the stored fee now carries the fee resolved LIVE from the
+      // student's full pick set (the facility's package price for an exact
+      // match, else the sum of each programme's fee), never the first
+      // programme's fee alone, so the copy the payment path reads cannot go
+      // stale the moment a second programme is added.
+      let liveProgrammeFee = primaryFee;
+      if (resolvedProgrammes.length > 0) {
+        const pkgSnap = await adminDb.collection("programmePackages").where("centreId", "==", centreId).get();
+        const centrePackages = pkgSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
+        const liveFee = resolveStudentFee(
+          { programmes: resolvedProgrammes.map((pp) => ({ programmeId: pp.programmeId, programmeName: pp.programmeName })) } as any,
+          centreProgrammes as any,
+          centrePackages as any
+        );
+        if (liveFee > 0) liveProgrammeFee = liveFee;
+      }
+      const rawFee = liveProgrammeFee;
       const fee = Number.isFinite(rawFee) && rawFee > 0 ? Math.round(rawFee) : 0;
       let fees: ReturnType<typeof feeState> | null = null;
       if (fee > 0 && fee !== Number(s.totalFee || 0)) {

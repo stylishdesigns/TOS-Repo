@@ -36,7 +36,10 @@ function check(name: string, cond: boolean) {
   check('server: array picks resolve forgivingly (ghost picks drop)', server.includes('resolveLiveProgrammePicks(programmesInput'));
   check('server: caps read from the exam registry', server.includes('const examCaps = new Map<string, number>();'));
   check('server: subjects clamped to the exam cap', server.includes('entry.subjects.slice(0, cap)'));
-  check('server: first entry is primary and drives the fee', server.includes('const rawFee = primaryFee;'));
+  // BATCH 137: the stored fee now carries the fee resolved LIVE from the
+  // student's full pick set (package price or sum of fees), never the first
+  // programme's fee alone, so the copy the payment path reads cannot go stale.
+  check('server: the resolved live fee drives the stored fee (batch 137)', server.includes('const rawFee = liveProgrammeFee;'));
   check('server: route stores the programmes array', server.includes('updates.programmes = resolvedProgrammes;'));
   check('server: legacy fields kept in sync (exam + subject union)', server.includes('updates.examToRegister = canonicalName;') && server.includes('unionSubjects'));
   check('server: response echoes programmes', server.includes('programmes: updates.programmes !== undefined'));
