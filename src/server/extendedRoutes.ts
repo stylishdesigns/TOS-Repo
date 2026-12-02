@@ -43,7 +43,7 @@ import { registerQuestionBankRoutes } from './questionBankRoutes';
 import { registerProposalRoutes } from './proposalPage';
 import { registerProposalApiRoutes } from './proposalRoutes';
 import { adminRoleOf, requireAdminRole } from './adminRoles';
-import { resolveStudentFee, resolveStudentPaid } from '../lib/fees';
+import { resolveStudentFee, resolveStudentPaid, studentProgrammeSet } from '../lib/fees';
 
 /**
  * Prompt C routes: public lead capture and verification, the TOS platform
@@ -1490,7 +1490,14 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           !(!String(p?.programmeId || '') && String(p?.programmeName || '').trim().toLowerCase() === delNameKey)
         ) : null;
         const arrayPruned = !!picks && kept!.length !== picks.length;
-        const legacyHit = String(s.programmeId || '') === id;
+        // BATCH 121: students registered before the multi-programme flow
+        // carry only the programme's name (no id), so the id check alone
+        // skipped them and a deleted programme's name and stored fee stayed
+        // on their record. Name-only legacy records now leave with it too.
+        const legacyHit =
+          String(s.programmeId || '') === id ||
+          (!String(s.programmeId || '') &&
+            String(s.programmeName || '').trim().toLowerCase() === delNameKey);
         if (!arrayPruned && !legacyHit) continue;
         const data: Record<string, unknown> = { programmeId: '', programmeName: '' };
         if (arrayPruned) data.programmes = kept;
@@ -1536,8 +1543,14 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           if (stu.feeOverride) continue;
           const paySnap = await adminDb.collection('payments').where('studentId', '==', u.ref.id).get();
           const theirPayments = paySnap.docs.map((docSnap) => docSnap.data());
-          const newPaid = resolveStudentPaid(stu as any, theirPayments, remainingProgrammes);
-          const newFee = resolveStudentFee(stu as any, remainingProgrammes, remainingPackages);
+          // BATCH 121: when nothing of the student's registrations survives
+          // the delete (no remaining picks and the legacy pointer gone), the
+          // resolver's stored-fee fallback would hand the deleted
+          // programme's money straight back, so the fee and what they paid
+          // toward it both drop to zero and the record shows No fee set.
+          const nothingLeft = studentProgrammeSet(stu as any).length === 0;
+          const newPaid = nothingLeft ? 0 : resolveStudentPaid(stu as any, theirPayments, remainingProgrammes);
+          const newFee = nothingLeft ? 0 : resolveStudentFee(stu as any, remainingProgrammes, remainingPackages);
           const outstanding = Math.max(newFee - newPaid, 0);
           const paymentStatus = newFee <= 0 ? 'Pending' : outstanding <= 0 ? 'Paid' : newPaid > 0 ? 'Partial' : 'Pending';
           u.data.paidAmount = newPaid;

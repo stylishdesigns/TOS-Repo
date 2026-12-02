@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import {  resolveStudentFee, resolveStudentBalance, isFeeCleared, seatFeeBalance } from '../../lib/fees';
+import {  resolveStudentFee, resolveStudentBalance, isFeeCleared, seatFeeBalance, studentMatchesProgramme, resolveStudentProgrammeNames } from '../../lib/fees';
 import { useProgrammePackages } from '../../lib/programmePackages';
 import { Student } from '../../types';
 import { ModernSelect } from '../ui/ModernSelect';
@@ -155,7 +155,13 @@ export const StudentsList: React.FC = () => {
   }, [activeCentreId]);
 
   const filteredStudents = (students || []).filter((s) => {
-    const matchesProgramme = programmeFilter === 'All Programmes' || s.programmeName === programmeFilter;
+    // BATCH 121: the filter matches however the registration was recorded
+    // (multi-programme array picks included), and the row shows every
+    // programme the student belongs to that still exists, so a deleted
+    // programme's name never keeps showing in a student's row.
+    const matchesProgramme =
+      programmeFilter === 'All Programmes' ||
+      studentMatchesProgramme(s, programmes.find((p) => p.name === programmeFilter));
     const matchesStatus = statusFilter === 'All Status' || s.status === statusFilter;
     const matchesSearch =
       !search ||
@@ -520,7 +526,7 @@ export const StudentsList: React.FC = () => {
 
                     {/* Programme */}
                     <td className="py-3.5 px-5 font-medium text-slate-700">
-                      {st.programmeName}
+                      {resolveStudentProgrammeNames(st, programmes).join(' · ') || '—'}
                     </td>
 
                     {/* Department (replaces Attendance) */}

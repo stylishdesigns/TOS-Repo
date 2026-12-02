@@ -42,6 +42,51 @@ export const activeProgrammeOf = (
   return prog;
 };
 
+// BATCH 121: does this student belong to this exam programme, however the
+// registration was recorded? The admin's per-programme counts used to read
+// only the legacy single-programme fields, so students registered through
+// the multi-programme flow were invisible on the programme card and its
+// roster. Array picks match by id, or by case-insensitive name for the
+// older name-only picks; students registered before the multi-programme
+// flow keep matching their legacy single programme.
+export const studentMatchesProgramme = (
+  student: Partial<Student> | undefined | null,
+  prog: Pick<Programme, 'id' | 'name'> | undefined | null
+): boolean => {
+  if (!student || !prog) return false;
+  const pid = String(prog.id || '');
+  const pname = String(prog.name || '').trim().toLowerCase();
+  if (!pid && !pname) return false;
+  return studentProgrammeSet(student).some((p) => {
+    if (p.programmeId && pid) return p.programmeId === pid;
+    return !!pname && p.programmeName.trim().toLowerCase() === pname;
+  });
+};
+
+// BATCH 121: the names of the programmes a student belongs to that STILL
+// EXIST in the facility's list, resolved by id or case-insensitive name.
+// A deleted programme's name stops showing on admin surfaces the moment it
+// is gone, even if an old record still carries it, so no ghost programme
+// shows in a student's name.
+export const resolveStudentProgrammeNames = (
+  student: Partial<Student> | undefined | null,
+  programmes: Programme[] = []
+): string[] => {
+  const names: string[] = [];
+  for (const pick of studentProgrammeSet(student)) {
+    const pid = String(pick.programmeId || '');
+    const pname = String(pick.programmeName || '').trim().toLowerCase();
+    if (!pid && !pname) continue;
+    const prog =
+      (pid ? programmes.find((p) => p.id === pid) : undefined) ||
+      (!pid && pname ? programmes.find((p) => String(p.name || '').trim().toLowerCase() === pname) : undefined);
+    if (!prog) continue;
+    const label = String(prog.name || '').trim();
+    if (label && !names.includes(label)) names.push(label);
+  }
+  return names;
+};
+
 // Order-independent set key, so a package matches however the admin ticked.
 const programmeSetKey = (values: string[]): string =>
   values.map((v) => String(v || '').trim().toLowerCase()).filter(Boolean).sort().join('|');

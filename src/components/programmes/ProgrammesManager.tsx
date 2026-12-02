@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Programme, Student } from '../../types';
+import { studentMatchesProgramme } from '../../lib/fees';
 import {
   BookOpen,
   GraduationCap,
@@ -115,10 +116,11 @@ export const ProgrammesManager: React.FC = () => {
     const access = seatsSummary?.studentAccess?.[s.uid || s.id];
     return access ? access.status === 'active' : s.status !== 'Suspended';
   };
-  const matchesProgramme = (s: Student, prog: Programme) =>
-    s.programmeId
-      ? s.programmeId === prog.id
-      : String(s.programmeName || '').trim().toLowerCase() === String(prog.name || '').trim().toLowerCase();
+  // BATCH 121: match however the registration was recorded. The old check
+  // read only the legacy single-programme fields, so students registered
+  // through the multi-programme flow never appeared in a programme's count
+  // or roster.
+  const matchesProgramme = (s: Student, prog: Programme) => studentMatchesProgramme(s, prog);
   const enrolledOf = (prog: Programme) =>
     students.filter((s) => matchesProgramme(s, prog) && seatActiveOf(s)).length;
 

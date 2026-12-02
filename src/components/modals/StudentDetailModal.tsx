@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { resolveStudentFee, studentProgrammeCount } from '../../lib/fees';
+import { resolveStudentFee, studentProgrammeCount, resolveStudentProgrammeNames } from '../../lib/fees';
 import { useProgrammePackages } from '../../lib/programmePackages';
 import { todayISO } from '../../lib/paymentDates';
 import { ModernSelect } from '../ui/ModernSelect';
@@ -174,7 +174,8 @@ export const StudentDetailModal: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-mono mt-0.5">
-                {selectedStudent.programmeName} • {selectedStudent.branchName}
+                {/* BATCH 121: every programme the student belongs to that still exists, so a deleted programme never keeps showing in the student's name. */}
+                {resolveStudentProgrammeNames(selectedStudent, programmes).join(' · ') || '—'} • {selectedStudent.branchName}
               </p>
             </div>
           </div>
