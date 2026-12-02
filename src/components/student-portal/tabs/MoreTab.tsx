@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { initialsAvatar } from '../../../lib/avatar';
 import { nextPaymentDue, formatDateLong } from '../../../lib/paymentDates';
 import { useApp } from '../../../context/AppContext';
-import { resolveStudentFee } from '../../../lib/fees';
+import { resolveStudentFee, studentProgrammeCount } from '../../../lib/fees';
+import { useProgrammePackages } from '../../../lib/programmePackages';
 import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
 import { api, Json } from '../../tos/tosShared';
 import { Student } from '../../../types';
@@ -257,7 +258,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const dark = bgTheme === 'dark';
 
   // Fee read live from the student's programme, so an admin fee change lands here at once.
-  const liveFee = resolveStudentFee(student, programmes);
+  // BATCH 116: the facility's fee packages price a multi-programme student.
+  const packages = useProgrammePackages(student.centreId);
+  const programmeCount = studentProgrammeCount(student);
+  const liveFee = resolveStudentFee(student, programmes, packages);
   const liveBalance = Math.max(0, liveFee - Number(student.paidAmount || 0));
 
   // Active bottom splash-up modal
@@ -1780,7 +1784,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                       Fees and Payments
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      {student.registrationDate ? `Enrolled: ${new Date(student.registrationDate).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} • ` : ''}{student.programmeName}
+                      {student.registrationDate ? `Enrolled: ${new Date(student.registrationDate).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} • ` : ''}{student.programmeName}{programmeCount > 1 ? ` • ${programmeCount} exam programmes` : ''}
                     </p>
                   </div>
                   <button

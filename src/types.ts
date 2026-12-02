@@ -226,6 +226,21 @@ export interface Programme {
   category: 'JAMB' | 'WAEC' | 'NECO' | 'A-Levels' | 'SAT / International';
 }
 
+// BATCH 116: a fee package is a facility-set bundle price for students who
+// sit an exact set of two or more exam programmes together. The admin ticks
+// the programmes, sees their fee total, and sets the price those students
+// pay. Stored as data on the programmePackages collection, never hard-coded.
+export interface ProgrammePackage {
+  id: string;
+  centreId?: string;
+  programmeIds: string[];
+  programmeNames: string[];
+  totalFee: number;
+  packagePrice: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface TimetableSlot {
   id: string;
   centreId?: string;

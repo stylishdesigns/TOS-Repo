@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { resolveStudentFee, resolveStudentBalance } from '../../lib/fees';
+import { useProgrammePackages } from '../../lib/programmePackages';
 import { PaymentRecord, isConfirmedPayment, Student } from '../../types';
 import { DEFAULT_FEE_REMINDER_SETTINGS, FEE_REMINDER_DAY_OPTIONS, normalizeFeeReminderSettings, renderChatTemplate } from '../../lib/feeReminders';
 import { nextPaymentDue, formatDateLong, todayISO } from '../../lib/paymentDates';
@@ -139,8 +140,11 @@ export const FinanceManager: React.FC = () => {
       setReviewBusy(false);
     }
   };
-  const feeOf = (st: Student) => resolveStudentFee(st, programmes);
-  const balOf = (st: Student) => resolveStudentBalance(st, programmes).balance;
+  // BATCH 116: the facility's fee packages price a multi-programme student.
+  const { activeCentreId } = useApp();
+  const packages = useProgrammePackages(activeCentreId);
+  const feeOf = (st: Student) => resolveStudentFee(st, programmes, packages);
+  const balOf = (st: Student) => resolveStudentBalance(st, programmes, packages).balance;
 
   const totalBilled = students.reduce((sum, s) => sum + feeOf(s), 0);
   const totalOutstanding = students.reduce((sum, s) => sum + balOf(s), 0);

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {  resolveStudentFee, resolveStudentBalance, isFeeCleared, seatFeeBalance } from '../../lib/fees';
+import { useProgrammePackages } from '../../lib/programmePackages';
 import { Student } from '../../types';
 import { ModernSelect } from '../ui/ModernSelect';
 import { BrandDatePicker } from '../ui/BrandDatePicker';
@@ -28,6 +29,8 @@ import { SeatPaymentsHistoryPanel } from './SeatPaymentsHistoryPanel';
 
 export const StudentsList: React.FC = () => {
   const { students, programmes, branches, subjects, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast, activeUser, brandAccent, inviteStudent } = useApp();
+  // BATCH 116: the facility's fee packages price a multi-programme student.
+  const packages = useProgrammePackages(activeCentreId);
   // Batch 94: the enrolment form matches the sign-up flow's branded controls,
   // so the admin picks the date of birth on the same calendar they see at the door.
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -538,7 +541,7 @@ export const StudentsList: React.FC = () => {
                     {/* Fee Status */}
                     <td className="py-3.5 px-5">
                       {(() => {
-                        const { fee, paid, balance } = resolveStudentBalance(st, programmes);
+                        const { fee, paid, balance } = resolveStudentBalance(st, programmes, packages);
                         if (fee <= 0) {
                           return (
                             <span className="inline-flex items-center space-x-1 text-slate-600 font-semibold bg-slate-100 px-2 py-0.5 rounded-full text-[11px]">

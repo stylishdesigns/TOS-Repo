@@ -24,10 +24,12 @@ import {
   AlertCircle,
   Archive,
   ListTree,
+  Tag,
 } from 'lucide-react';
 import { ModernSelect } from '../ui/ModernSelect';
 import { ExamProgrammesFeesTab } from './ExamProgrammesFeesTab';
 import { ExamTypeTab } from './ExamTypeTab';
+import { FeePackagesModal } from './FeePackagesModal';
 import { ArchivedProgrammesTab } from './ArchivedProgrammesTab';
 
 type ProgrammeSubsection =
@@ -65,6 +67,8 @@ export const ProgrammesManager: React.FC = () => {
 
   // Modals state
   const [showAddModal, setShowAddModal] = useState(false);
+  // BATCH 116: the facility's fee packages for multi-programme students.
+  const [showPackagesModal, setShowPackagesModal] = useState(false);
   const [editingProg, setEditingProg] = useState<Programme | null>(null);
   const [inspectingProg, setInspectingProg] = useState<Programme | null>(null);
 
@@ -269,8 +273,24 @@ export const ProgrammesManager: React.FC = () => {
             <Plus className="w-3.5 h-3.5" />
             <span>Add Exam Programs</span>
           </button>
+          <button
+            onClick={() => setShowPackagesModal(true)}
+            className="px-4 py-2 text-xs font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-lg shadow-sm transition-all flex items-center space-x-1.5"
+          >
+            <Tag className="w-3.5 h-3.5" />
+            <span>Fee Packages</span>
+          </button>
         </div>
       </div>
+
+      {/* BATCH 116: fee packages for students on two or more programmes */}
+      <FeePackagesModal
+        open={showPackagesModal}
+        onClose={() => setShowPackagesModal(false)}
+        programmes={programmes}
+        centreId={activeCentreId}
+        onToast={addToast}
+      />
 
       {/* Subsections Navigation Tabs */}
       <div className="flex items-center space-x-2 bg-slate-100/80 p-1.5 rounded-xl border border-slate-200/80 w-fit max-w-full mx-auto overflow-x-auto scrollbar-none">

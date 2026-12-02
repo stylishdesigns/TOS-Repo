@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { initialsAvatar } from '../../../lib/avatar';
 import { useApp } from '../../../context/AppContext';
-import { resolveStudentFee } from '../../../lib/fees';
+import { resolveStudentFee, studentProgrammeCount } from '../../../lib/fees';
+import { useProgrammePackages } from '../../../lib/programmePackages';
 import { Student } from '../../../types';
 import studentHeroAvatar from '../../../assets/images/regenerated_image_1789369642757.jpg';
 import { ModernSelect } from '../../ui/ModernSelect';
@@ -28,7 +29,10 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({ student, onSelectStudent
   const { students, settings, payments, recordPayment, addToast, centreName, programmes } = useApp();
 
   // Fee read live from the student's programme, so an admin fee change lands here at once.
-  const liveFee = resolveStudentFee(student, programmes);
+  // BATCH 116: the facility's fee packages price a multi-programme student.
+  const packages = useProgrammePackages(student.centreId);
+  const programmeCount = studentProgrammeCount(student);
+  const liveFee = resolveStudentFee(student, programmes, packages);
   const liveBalance = Math.max(0, liveFee - Number(student.paidAmount || 0));
 
   const [showPayModal, setShowPayModal] = useState(false);
@@ -226,6 +230,12 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({ student, onSelectStudent
           </div>
         </div>
 
+        {programmeCount > 1 && (
+          <p className="text-center text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            Tuition covers {programmeCount} exam programmes
+          </p>
+        )}
+
         {/* Pay Button if balance exists */}
         {liveBalance > 0 ? (
           <button
@@ -347,6 +357,11 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({ student, onSelectStudent
             </div>
 
             <form onSubmit={handleCompletePayment} className="space-y-3">
+              {programmeCount > 1 && (
+                <p className="text-[11px] font-bold text-slate-600">
+                  Paying for {programmeCount} exam programmes
+                </p>
+              )}
               <div>
                 <label className="text-xs font-bold text-slate-700 block mb-1">
                   Tuition Fee Payment Amount ({settings.currencySymbol})

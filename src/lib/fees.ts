@@ -1,4 +1,59 @@
-import { Programme, Student } from '../types';
+import { Programme, ProgrammePackage, Student } from '../types';
+
+// BATCH 116: the student's exam-programme picks as (id, name) pairs.
+// Multi-programme students carry the programmes array (batch 115); everyone
+// else resolves to the single legacy programme so old records keep working.
+export const studentProgrammeSet = (
+  student: Partial<Student> | undefined | null
+): Array<{ programmeId: string; programmeName: string }> => {
+  if (!student) return [];
+  const picks = (student as { programmes?: Array<{ programmeId?: string; programmeName?: string }> }).programmes;
+  if (Array.isArray(picks) && picks.length) {
+    return picks
+      .map((p) => ({ programmeId: String(p?.programmeId || ''), programmeName: String(p?.programmeName || '') }))
+      .filter((p) => p.programmeId || p.programmeName);
+  }
+  const id = String((student as { programmeId?: string }).programmeId || '');
+  const name = String((student as { programmeName?: string }).programmeName || '');
+  return id || name ? [{ programmeId: id, programmeName: name }] : [];
+};
+
+// How many exam programmes the student sits, for the fee displays.
+export const studentProgrammeCount = (student: Partial<Student> | undefined | null): number =>
+  studentProgrammeSet(student).length;
+
+// Order-independent set key, so a package matches however the admin ticked.
+const programmeSetKey = (values: string[]): string =>
+  values.map((v) => String(v || '').trim().toLowerCase()).filter(Boolean).sort().join('|');
+
+// The facility package covering a student's EXACT set of programmes, if the
+// facility priced one. Two or more programmes only: a single programme is
+// never a package.
+export const matchProgrammePackage = (
+  set: Array<{ programmeId: string; programmeName: string }>,
+  packages: ProgrammePackage[] = []
+): ProgrammePackage | null => {
+  if (set.length < 2 || !packages.length) return null;
+  const idKey = programmeSetKey(set.map((s) => s.programmeId));
+  const nameKey = programmeSetKey(set.map((s) => s.programmeName));
+  for (const pkg of packages) {
+    if (idKey && programmeSetKey(Array.isArray(pkg.programmeIds) ? pkg.programmeIds : []) === idKey) return pkg;
+    if (nameKey && programmeSetKey(Array.isArray(pkg.programmeNames) ? pkg.programmeNames : []) === nameKey) return pkg;
+  }
+  return null;
+};
+
+// The sum of the live fees of every programme in the student's set.
+export const sumProgrammeFees = (
+  set: Array<{ programmeId: string; programmeName: string }>,
+  programmes: Programme[] = []
+): number =>
+  set.reduce((sum, s) => {
+    const prog =
+      programmes.find((p) => p.id === s.programmeId) ||
+      programmes.find((p) => !s.programmeId && p.name === s.programmeName);
+    return sum + (prog ? Number(prog.fee || 0) : 0);
+  }, 0);
 
 // Total tuition is read LIVE from the student's programme (the admin portal's
 // settings), never from the copy stored on the student at enrolment, so a fee
@@ -7,10 +62,24 @@ import { Programme, Student } from '../types';
 // the admin set for this one student (feeOverride) always wins.
 export const resolveStudentFee = (
   student: Partial<Student> | undefined | null,
-  programmes: Programme[] = []
+  programmes: Programme[] = [],
+  packages: ProgrammePackage[] = []
 ): number => {
   if (!student) return 0;
   if ((student as { feeOverride?: boolean }).feeOverride) return Number(student.totalFee || 0);
+  const set = studentProgrammeSet(student);
+  if (set.length > 1) {
+    // BATCH 116: a student on two or more programmes pays either the
+    // facility's package price for their exact set, or the sum of each
+    // programme's live fee. The live read keeps a package or fee edit
+    // reaching every portal at once, the same rule the single-programme
+    // path has always followed.
+    const matched = matchProgrammePackage(set, packages);
+    if (matched) return Number(matched.packagePrice || 0);
+    const sum = sumProgrammeFees(set, programmes);
+    if (sum > 0) return sum;
+    return Number(student.totalFee || 0);
+  }
   const prog =
     programmes.find((p) => p.id === student.programmeId) ||
     programmes.find((p) => !student.programmeId && p.name === student.programmeName);
@@ -21,9 +90,10 @@ export const resolveStudentFee = (
 // Balance due = the live fee minus what the student has actually paid.
 export const resolveStudentBalance = (
   student: Partial<Student> | undefined | null,
-  programmes: Programme[] = []
+  programmes: Programme[] = [],
+  packages: ProgrammePackage[] = []
 ): { fee: number; paid: number; balance: number } => {
-  const fee = resolveStudentFee(student, programmes);
+  const fee = resolveStudentFee(student, programmes, packages);
   const paid = Number(student?.paidAmount || 0);
   return { fee, paid, balance: Math.max(0, fee - paid) };
 };

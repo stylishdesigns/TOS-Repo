@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { resolveStudentFee } from '../../lib/fees';
+import { resolveStudentFee, studentProgrammeCount } from '../../lib/fees';
+import { useProgrammePackages } from '../../lib/programmePackages';
 import { todayISO } from '../../lib/paymentDates';
 import { ModernSelect } from '../ui/ModernSelect';
 import {
@@ -36,7 +37,10 @@ export const StudentDetailModal: React.FC = () => {
   } = useApp();
 
   // Fee read live from the student's programme, so an admin fee change lands here at once.
-  const liveFee = resolveStudentFee(selectedStudent, programmes);
+  // BATCH 116: the facility's fee packages price a multi-programme student.
+  const packages = useProgrammePackages(selectedStudent?.centreId);
+  const programmeCount = selectedStudent ? studentProgrammeCount(selectedStudent) : 0;
+  const liveFee = resolveStudentFee(selectedStudent, programmes, packages);
   const liveBalance = Math.max(0, liveFee - Number(selectedStudent?.paidAmount || 0));
 
   const [isEditing, setIsEditing] = useState(false);
@@ -206,6 +210,11 @@ export const StudentDetailModal: React.FC = () => {
               <span className="text-[10px] text-slate-500 font-medium">
                 Paid: {settings.currencySymbol}{(selectedStudent.paidAmount || 0).toLocaleString()}
               </span>
+              {programmeCount > 1 && (
+                <span className="text-[10px] text-orange-700 font-bold">
+                  {programmeCount} exam programmes priced together
+                </span>
+              )}
               <button
                 onClick={() => {
                   setShowFeeForm(true);

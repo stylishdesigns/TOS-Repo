@@ -3,6 +3,7 @@ import { initialsAvatar } from '../../../lib/avatar';
 import { useApp } from '../../../context/AppContext';
 import { Student } from '../../../types';
 import { resolveStudentFee } from '../../../lib/fees';
+import { useProgrammePackages } from '../../../lib/programmePackages';
 import { PWAInstallButton } from '../../pwa/PWAInstallButton';
 import studentHeroAvatar from '../../../assets/images/regenerated_image_1789369642757.jpg';
 import {
@@ -40,7 +41,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
 
   // Fee read live from the student's programme (same rule as Profile and
   // More), so a brand-new signup never reads as paid from a stale zero.
-  const liveFee = resolveStudentFee(student, programmes || []);
+  // BATCH 116: the facility's fee packages price a multi-programme student.
+  const packages = useProgrammePackages(student.centreId);
+  const liveFee = resolveStudentFee(student, programmes || [], packages);
   const liveBalance = Math.max(0, liveFee - Number(student.paidAmount || 0));
 
   const [currentTime, setCurrentTime] = React.useState(new Date());

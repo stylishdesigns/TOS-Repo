@@ -1328,6 +1328,128 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     return out;
   };
 
+  // ==========================================================================
+  // Fee packages (batch 116): a facility-set bundle price for students who
+  // sit an exact set of two or more exam programmes together. The admin
+  // ticks the active programmes, sees their fee total, and sets the price
+  // those students pay instead. Stored as data on the programmePackages
+  // collection; the live read in lib/fees.ts keeps an edit reaching every
+  // portal at once.
+  app.get('/api/centre/programme-packages', requireAdminRole(['Super Admin']), async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.query.centreId || '').trim().slice(0, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const snap = await adminDb.collection('programmePackages').where('centreId', '==', centreId).get();
+      const packages = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+        .sort((a: Record<string, any>, b: Record<string, any>) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      res.json({ ok: true, packages });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Loading the fee packages failed.' });
+    }
+  });
+
+  const validateProgrammePackageBody = async (centreId: string, rawIds: unknown, rawPrice: unknown, excludeId?: string) => {
+    const ids = Array.from(new Set((Array.isArray(rawIds) ? rawIds : []).map((x: any) => String(x || '').trim()).filter(Boolean)));
+    if (ids.length < 2) throw httpError(400, 'A package needs at least two exam programmes.');
+    if (ids.length > 8) throw httpError(400, 'A package can hold at most eight exam programmes.');
+    const price = Math.floor(Number(rawPrice));
+    if (!Number.isFinite(price) || price <= 0) throw httpError(400, 'Type the package price students will pay.');
+    const progSnap = await adminDb.collection('programmes').where('centreId', '==', centreId).get();
+    const picked: Array<{ id: string; name: string; fee: number }> = [];
+    for (const id of ids) {
+      const doc = progSnap.docs.find((d) => d.id === id);
+      const data = (doc?.data() || {}) as Record<string, any>;
+      if (!doc || String(data.status || '') !== 'Active') {
+        throw httpError(400, 'Every ticked programme must be an active exam programme of this facility.');
+      }
+      picked.push({ id, name: String(data.name || ''), fee: Number(data.fee || 0) });
+    }
+    const totalFee = picked.reduce((sum, p) => sum + (Number.isFinite(p.fee) ? p.fee : 0), 0);
+    if (totalFee <= 0) throw httpError(400, 'The ticked programmes have no fees set yet.');
+    if (price >= totalFee) throw httpError(400, 'The package price must be below the total fee of the ticked programmes.');
+    const setKey = (vals: unknown) => ((Array.isArray(vals) ? vals : []) as unknown[]).map((v) => String(v || '').trim().toLowerCase()).sort().join('|');
+    const wanted = setKey(ids);
+    const existing = await adminDb.collection('programmePackages').where('centreId', '==', centreId).get();
+    const dup = existing.docs.find((d) => d.id !== excludeId && setKey((d.data() as any)?.programmeIds) === wanted);
+    if (dup) throw httpError(409, 'A package for that exact set of programmes already exists.');
+    return { ids, picked, totalFee, price };
+  };
+
+  app.post('/api/centre/programme-packages', requireAdminRole(['Super Admin']), async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '').trim().slice(0, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const { ids, picked, totalFee, price } = await validateProgrammePackageBody(centreId, req.body?.programmeIds, req.body?.packagePrice);
+      const now = new Date().toISOString();
+      const payload = {
+        centreId,
+        programmeIds: ids,
+        programmeNames: picked.map((p) => p.name),
+        totalFee,
+        packagePrice: price,
+        createdAt: now,
+        updatedAt: now,
+        updatedBy: String(caller.email || caller.uid || ''),
+      };
+      const ref = await adminDb.collection('programmePackages').add(payload);
+      res.json({ ok: true, package: { id: ref.id, ...payload } });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Saving the fee package failed.' });
+    }
+  });
+
+  app.patch('/api/centre/programme-packages/:id', requireAdminRole(['Super Admin']), async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw httpError(400, 'A valid package id is required.');
+      const ref = adminDb.collection('programmePackages').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) throw httpError(404, 'That package no longer exists.');
+      const centreId = String((snap.data() as any)?.centreId || '').trim();
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const { ids, picked, totalFee, price } = await validateProgrammePackageBody(centreId, req.body?.programmeIds, req.body?.packagePrice, id);
+      const update = {
+        programmeIds: ids,
+        programmeNames: picked.map((p) => p.name),
+        totalFee,
+        packagePrice: price,
+        updatedAt: new Date().toISOString(),
+        updatedBy: String(caller.email || caller.uid || ''),
+      };
+      await ref.set(update, { merge: true });
+      res.json({ ok: true, package: { id, ...(snap.data() as Record<string, any>), ...update } });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Updating the fee package failed.' });
+    }
+  });
+
+  app.delete('/api/centre/programme-packages/:id', requireAdminRole(['Super Admin']), async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw httpError(400, 'A valid package id is required.');
+      const ref = adminDb.collection('programmePackages').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) throw httpError(404, 'That package no longer exists.');
+      const centreId = String((snap.data() as any)?.centreId || '').trim();
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      await ref.delete();
+      res.json({ ok: true });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Removing the fee package failed.' });
+    }
+  });
+
   // BATCH 114: the exam-programme allowlist. A facility builds its exam
   // programmes from the exams it picked at onboarding (centre doc
   // audienceTypes) plus the exams the TOS registry attaches to its facility
@@ -1989,6 +2111,32 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       res.json({ programmes });
     } catch {
       res.status(500).json({ error: 'Could not load the facility programmes.' });
+    }
+  });
+
+  // Fee packages (batch 116), read by every portal that shows a student's
+  // fee: the student dashboards, the payment views and the admin lists all
+  // price a multi-programme student from this list. Package prices are what
+  // the student already sees on their own dashboard, so the read stays
+  // centre-scoped and public like the programme list above.
+  app.get('/api/public/programme-packages', async (req, res) => {
+    const centreId = String(req.query.centreId || '').trim();
+    if (!centreId) return res.status(400).json({ error: 'centreId is required.' });
+    try {
+      let resolvedCentreId = centreId;
+      const centreDoc = await adminDb.collection('centres').doc(centreId).get().catch(() => null);
+      if (!centreDoc || !centreDoc.exists) {
+        const centresSnap = await adminDb.collection('centres').limit(200).get();
+        const doc = centresSnap.docs.find(
+          (d) => slugifyName(String((d.data() as any)?.name || '')) === slugifyName(centreId)
+        );
+        if (doc) resolvedCentreId = doc.id;
+      }
+      const snap = await adminDb.collection('programmePackages').where('centreId', '==', resolvedCentreId).get();
+      const packages = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>));
+      res.json({ ok: true, packages });
+    } catch {
+      res.status(500).json({ error: 'Could not load the fee packages.' });
     }
   });
 
