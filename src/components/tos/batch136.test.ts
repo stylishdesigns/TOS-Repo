@@ -36,7 +36,7 @@ check('defaults: every list fits the registry cap',
 
 // --- defaults: content sanity ---
 check('defaults: JAMB puts English first',
-  DEFAULT_SUBJECT_LISTS['exam-jamb'][0]?.name === 'ENGLISH LANGUAGE');
+  DEFAULT_SUBJECT_LISTS['exam-jamb'][0]?.name === 'USE OF ENGLISH');
 check('defaults: JAMB carries the four core sciences plus commercial trio',
   ['MATHEMATICS', 'PHYSICS', 'CHEMISTRY', 'BIOLOGY', 'ECONOMICS', 'COMMERCE', 'PRINCIPLES OF ACCOUNTS'].every(
     (n) => DEFAULT_SUBJECT_LISTS['exam-jamb'].some((s) => s.name === n)));

@@ -96,7 +96,7 @@ const WAEC_DEFAULTS: ExamSubject[] = [
 
 export const DEFAULT_SUBJECT_LISTS: Record<string, ExamSubject[]> = {
   'exam-jamb': [
-    s('ENGLISH LANGUAGE', 'General'), s('MATHEMATICS', 'Science'), s('PHYSICS', 'Science'),
+    s('USE OF ENGLISH', 'General'), s('MATHEMATICS', 'Science'), s('PHYSICS', 'Science'),
     s('CHEMISTRY', 'Science'), s('BIOLOGY', 'Science'), s('AGRICULTURAL SCIENCE', 'Science'),
     s('GEOGRAPHY', 'Science'), s('ECONOMICS', 'Commercial'), s('COMMERCE', 'Commercial'),
     s('PRINCIPLES OF ACCOUNTS', 'Commercial'), s('GOVERNMENT', 'Arts'), s('LITERATURE IN ENGLISH', 'Arts'),

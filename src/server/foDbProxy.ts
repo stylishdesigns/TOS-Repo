@@ -641,4 +641,53 @@ export function registerFoDbProxy(app: express.Express): void {
       reject(res, 500, "The restore failed on the server.");
     }
   });
+
+  // BATCH 143: narrow registry repair door. Renames one subject inside an
+  // exam's stored subject list (examTypes/{examId}.subjects), e.g. JAMB's
+  // English is "Use of English", a different subject from WAEC/NECO's
+  // "English Language". Dry run is the default: without
+  // confirm:"RENAME-SUBJECT" the op only reports what it found and would
+  // change. It matches case-insensitively, refuses a rename onto a name the
+  // list already carries, keeps the entry's position and department, stores
+  // the new name uppercase like the rest of the list, and touches nothing
+  // else in the document.
+  app.post("/api/internal/fs/exam-rename-subject", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const examId = typeof body.examId === "string" ? body.examId.trim() : "";
+    const from = typeof body.from === "string" ? body.from.trim() : "";
+    const to = typeof body.to === "string" ? body.to.trim().toUpperCase() : "";
+    const confirmed = body.confirm === "RENAME-SUBJECT";
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(examId)) return reject(res, 400, "A valid exam id is required.");
+    if (from.length < 1 || from.length > 120) return reject(res, 400, "The subject to rename is required.");
+    if (to.length < 1 || to.length > 120) return reject(res, 400, "The new subject name is required.");
+    try {
+      const snap = await adminDb.collection("examTypes").doc(examId).get();
+      if (!snap.exists) return reject(res, 404, "That exam is not registered.");
+      const raw = (snap.data() as Record<string, unknown> | undefined)?.subjects;
+      const subjects = (Array.isArray(raw) ? raw : []) as Array<Record<string, unknown>>;
+      const idx = subjects.findIndex((s) => String(s?.name || "").trim().toUpperCase() === from.toUpperCase());
+      if (idx < 0) return reject(res, 404, `"${from}" is not on the ${examId} subject list.`);
+      const dup = subjects.some((s, i) => i !== idx && String(s?.name || "").trim().toUpperCase() === to);
+      if (dup) return reject(res, 409, `"${to}" is already on the ${examId} subject list.`);
+      if (!confirmed) {
+        console.log(`[fo-db-proxy] exam-rename-subject preview: ${examId} "${from}" -> "${to}"`);
+        return res.json({
+          ok: true, dryRun: true, examId, from, to,
+          entry: subjects[idx], count: subjects.length,
+          note: 'Dry run: nothing written. Call again with confirm:"RENAME-SUBJECT" to apply the rename.',
+        });
+      }
+      const updated = subjects.slice();
+      updated[idx] = { ...updated[idx], name: to };
+      await adminDb.collection("examTypes").doc(examId).update({
+        subjects: updated,
+        updatedAt: new Date().toISOString(),
+      });
+      console.log(`[fo-db-proxy] exam-rename-subject: ${examId} "${from}" -> "${to}"`);
+      res.json({ ok: true, examId, from, to, count: updated.length, entry: updated[idx] });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] exam-rename-subject failed:", err?.message || err);
+      reject(res, 500, "The rename failed on the server.");
+    }
+  });
 }
