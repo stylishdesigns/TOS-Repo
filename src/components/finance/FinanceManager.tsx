@@ -809,7 +809,7 @@ export const FinanceManager: React.FC = () => {
                       {settings.academicSession}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-[13px] font-semibold text-slate-800">
                     Set up approved tuition fees, facility account details, and cash payment guidelines
                   </p>
                 </div>
@@ -834,7 +834,7 @@ export const FinanceManager: React.FC = () => {
                 className={`pb-2.5 text-xs font-bold transition-all border-b-2 cursor-pointer ${
                   tariffModalTab === 'fees'
                     ? 'border-orange-600 text-orange-600'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    : 'border-transparent text-slate-800 hover:text-slate-900'
                 }`}
               >
                 Approved Program Fees ({programmes.length})
@@ -845,7 +845,7 @@ export const FinanceManager: React.FC = () => {
                 className={`pb-2.5 text-xs font-bold transition-all border-b-2 cursor-pointer ${
                   tariffModalTab === 'channels'
                     ? 'border-orange-600 text-orange-600'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    : 'border-transparent text-slate-800 hover:text-slate-900'
                 }`}
               >
                 Facility Account & Cash Guide
@@ -856,7 +856,7 @@ export const FinanceManager: React.FC = () => {
                 className={`pb-2.5 text-xs font-bold transition-all border-b-2 cursor-pointer ${
                   tariffModalTab === 'reminders'
                     ? 'border-orange-600 text-orange-600'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    : 'border-transparent text-slate-800 hover:text-slate-900'
                 }`}
               >
                 Automatic Reminders
@@ -880,14 +880,14 @@ export const FinanceManager: React.FC = () => {
                             {p.category}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-500">Duration: {p.duration || 'Full Session'}</p>
+                        <p className="text-xs font-semibold text-slate-800">Duration: {p.duration || 'Full Session'}</p>
                       </div>
 
                       <div className="flex items-center gap-3">
                         {isEditing ? (
                           <div className="flex items-center gap-2">
                             <div className="relative">
-                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-600">
                                 {settings.currencySymbol}
                               </span>
                               <input
@@ -919,7 +919,7 @@ export const FinanceManager: React.FC = () => {
                         ) : (
                           <div className="flex items-center gap-3">
                             <div className="text-right">
-                              <span className="text-[10px] uppercase font-bold text-slate-400 block leading-tight">Approved Fee</span>
+                              <span className="text-[11px] uppercase font-black text-slate-700 block leading-tight">Approved Fee</span>
                               <span className="text-base font-black text-slate-900">
                                 {settings.currencySymbol}{(p.fee || 0).toLocaleString()}
                               </span>
@@ -944,7 +944,7 @@ export const FinanceManager: React.FC = () => {
               </div>
             ) : tariffModalTab === 'reminders' ? (
               <div className="py-4 space-y-5 overflow-y-auto flex-1 min-h-0 pr-1">
-                <p className="text-[12px] text-slate-500 leading-relaxed">
+                <p className="text-[13px] font-medium text-slate-800 leading-relaxed">
                   Students with an outstanding balance are reminded automatically. Nobody sends reminders by hand again.
                 </p>
 
@@ -965,10 +965,10 @@ export const FinanceManager: React.FC = () => {
 
                 {/* Schedule */}
                 <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Schedule</p>
+                  <p className="text-[11px] font-black text-slate-700 uppercase tracking-widest mb-2">Schedule</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Remind how early</label>
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">Remind how early</label>
                       <ModernSelect
                         value={String(remDays)}
                         onChange={(val) => setRemDays(Number(val))}
@@ -976,7 +976,7 @@ export const FinanceManager: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Extra sweep</label>
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">Extra sweep</label>
                       <label className={`flex items-center gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${remMonday ? 'border-orange-300 bg-orange-50/60' : 'border-slate-200 bg-white'}`}>
                         <input type="checkbox" checked={remMonday} onChange={(e) => setRemMonday(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
                         <span className="text-xs font-semibold text-slate-700">Also remind everyone owing every Monday</span>
@@ -987,13 +987,13 @@ export const FinanceManager: React.FC = () => {
 
                 {/* Channels */}
                 <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Channels</p>
+                  <p className="text-[11px] font-black text-slate-700 uppercase tracking-widest mb-2">Channels</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <label className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${remEmail ? 'border-orange-300 bg-orange-50/60' : 'border-slate-200 bg-white'}`}>
                       <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0"><Mail className="w-4 h-4 text-slate-500" /></span>
                       <span className="flex-1 min-w-0">
                         <span className="block text-xs font-bold text-slate-900">Email</span>
-                        <span className="block text-[10px] text-slate-500">To the student's email</span>
+                        <span className="block text-[11px] font-semibold text-slate-700">To the student's email</span>
                       </span>
                       <input type="checkbox" checked={remEmail} onChange={(e) => setRemEmail(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
                     </label>
@@ -1001,7 +1001,7 @@ export const FinanceManager: React.FC = () => {
                       <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0"><BellRing className="w-4 h-4 text-slate-500" /></span>
                       <span className="flex-1 min-w-0">
                         <span className="block text-xs font-bold text-slate-900">Push notification</span>
-                        <span className="block text-[10px] text-slate-500">On their device</span>
+                        <span className="block text-[11px] font-semibold text-slate-700">On their device</span>
                       </span>
                       <input type="checkbox" checked={remPush} onChange={(e) => setRemPush(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
                     </label>
@@ -1009,18 +1009,18 @@ export const FinanceManager: React.FC = () => {
                       <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0"><MessageSquare className="w-4 h-4 text-slate-500" /></span>
                       <span className="flex-1 min-w-0">
                         <span className="block text-xs font-bold text-slate-900">In-chat message</span>
-                        <span className="block text-[10px] text-slate-500">Sent as the facility</span>
+                        <span className="block text-[11px] font-semibold text-slate-700">Sent as the facility</span>
                       </span>
                       <input type="checkbox" checked={remChat} onChange={(e) => setRemChat(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
                     </label>
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-2">The in-chat message is posted into the student's chat in the facility's name, never as the admin.</p>
+                  <p className="text-[11px] font-medium text-slate-600 mt-2">The in-chat message is posted into the student's chat in the facility's name, never as the admin.</p>
                 </div>
 
                 {/* In-chat message */}
                 <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">In-chat message</p>
-                  <p className="text-[10px] text-slate-400 mt-1">Sample preview, filled in automatically:</p>
+                  <p className="text-[11px] font-black text-slate-700 uppercase tracking-widest mb-2">In-chat message</p>
+                  <p className="text-[11px] font-medium text-slate-600 mt-1">Sample preview, filled in automatically:</p>
                   <div className="mt-1.5 max-w-[88%] bg-slate-100 rounded-xl rounded-bl-sm px-3.5 py-2.5">
                     <p className="text-[10px] font-black text-slate-900 mb-1">{centreName || 'The facility'}</p>
                     <p className="text-[11.5px] text-slate-600 leading-relaxed">
@@ -1119,7 +1119,7 @@ export const FinanceManager: React.FC = () => {
               </div>
             ) : tariffModalTab === 'channels' ? (
               <div className="pt-4 border-t border-slate-100 flex items-center justify-between shrink-0">
-                <span className="text-xs text-slate-500">
+                <span className="text-xs font-semibold text-slate-700">
                   Session: <strong className="text-slate-800">{settings.academicSession}</strong>
                 </span>
                 <button
