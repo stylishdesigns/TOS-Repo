@@ -285,7 +285,7 @@ export const StudentDetailModal: React.FC = () => {
                     placeholder={`Max ${liveBalance}`}
                     value={paymentAmount}
                     onChange={(e) => setPaymentAmount(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-1.5 text-xs bg-white text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg"
                   />
                 </div>
 
@@ -375,7 +375,7 @@ export const StudentDetailModal: React.FC = () => {
                     placeholder="e.g. 50000"
                     value={feeAmount}
                     onChange={(e) => setFeeAmount(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-1.5 text-xs bg-white text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg"
                   />
                 </div>
                 <button

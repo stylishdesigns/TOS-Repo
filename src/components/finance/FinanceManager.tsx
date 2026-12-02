@@ -1254,7 +1254,7 @@ export const FinanceManager: React.FC = () => {
                   value={reviewReason}
                   onChange={(e) => setReviewReason(e.target.value)}
                   placeholder="e.g. Amount does not match the transfer record"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium bg-white focus:border-orange-500 outline-none"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium bg-white text-slate-900 placeholder:text-slate-400 focus:border-orange-500 outline-none"
                 />
               </div>
             </div>
