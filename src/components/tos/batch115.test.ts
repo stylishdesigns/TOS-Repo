@@ -29,7 +29,11 @@ function check(name: string, cond: boolean) {
 {
   const server = read('server.ts');
   check('server: route reads req.body.programmes', server.includes('Array.isArray(req.body?.programmes)'));
-  check('server: every name must be a facility programme', (server.match(/That programme is not one of your facility's programmes/g) || []).length >= 2);
+  // BATCH 123: the programmes-array path now resolves forgivingly - a pick
+  // left behind by a deleted programme drops out instead of failing the save -
+  // so only the legacy single-programme path still rejects unknown names.
+  check('server: the legacy single-programme path still rejects unknown names', (server.match(/That programme is not one of your facility's programmes/g) || []).length >= 1);
+  check('server: array picks resolve forgivingly (ghost picks drop)', server.includes('resolveLiveProgrammePicks(programmesInput'));
   check('server: caps read from the exam registry', server.includes('const examCaps = new Map<string, number>();'));
   check('server: subjects clamped to the exam cap', server.includes('entry.subjects.slice(0, cap)'));
   check('server: first entry is primary and drives the fee', server.includes('const rawFee = primaryFee;'));

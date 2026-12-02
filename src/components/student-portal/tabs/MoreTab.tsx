@@ -4,7 +4,7 @@ import { initialsAvatar } from '../../../lib/avatar';
 import { nextPaymentDue, formatDateLong } from '../../../lib/paymentDates';
 import { useApp } from '../../../context/AppContext';
 import { resolveStudentFee, studentProgrammeCount, studentProgrammeSet } from '../../../lib/fees';
-import { programmePicksOf } from '../../../lib/programmeGate';
+import { programmePicksOf, liveProgrammePicks } from '../../../lib/programmeGate';
 import { useProgrammePackages } from '../../../lib/programmePackages';
 import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
 import { api, Json } from '../../tos/tosShared';
@@ -524,7 +524,12 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const programmeTrackLabel = useMemo(() => {
     const wanted = (student.programmeName || '').trim().toLowerCase();
     if (!wanted) return '';
-    return centreProgrammeNames.find((n) => n.trim().toLowerCase() === wanted) || student.programmeName || '';
+    // BATCH 123: in a facility with exam programmes, a stored track name that
+    // no longer matches a live programme was deleted, so stop showing it.
+    if (centreProgrammeNames.length > 0) {
+      return centreProgrammeNames.find((n) => String(n || '').trim().toLowerCase() === wanted) || '';
+    }
+    return student.programmeName || '';
   }, [student.programmeName, centreProgrammeNames]);
   // Academic details holds a draft of the department and the programme track
   // until the student saves. Saving both together is what switches the fee:
@@ -583,8 +588,12 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
           }))
           .filter((p: any) => p.programmeName)
       : [];
-    const picks = multi.length > 0
-      ? multi
+    // BATCH 123: a programme deleted after the student registered leaves a
+    // ghost pick in the stored array; the editor seeds only picks that still
+    // match a live facility programme, so the deleted name never shows here.
+    const pruned = centreProgrammeNames.length > 0 ? liveProgrammePicks(multi, centreProgrammeNames) : multi;
+    const picks = pruned.length > 0
+      ? pruned
       : programmeTrackLabel
         ? [{ programmeId: '', programmeName: programmeTrackLabel, subjects: (student.subjects || []).map(String) }]
         : [];

@@ -2,6 +2,7 @@ import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { parseEssayBlock } from "./src/utils/essay";
+import { resolveLiveProgrammePicks } from "./src/lib/programmeGate";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminAuth, adminDb, adminCredentialSource, projectId, databaseId } from "./src/server/firebaseAdmin";
 import { requireAdminRole } from "./src/server/adminRoles";
@@ -945,6 +946,10 @@ async function startServer() {
       // clamped to the exam's registry cap (0 = no cap). A body without the
       // array keeps the old single-programme behaviour.
       const rawProgrammes = Array.isArray(req.body?.programmes) ? req.body.programmes : [];
+      // BATCH 123: the request carrying the array is the signal that the
+      // client is sending its full pick list, so a pick left behind by a
+      // deleted programme can be recognised and cleaned here.
+      const carriedProgrammes = Array.isArray(req.body?.programmes);
       const programmesInput = rawProgrammes
         .slice(0, 8)
         .map((p: any) => ({
@@ -962,7 +967,7 @@ async function startServer() {
       let primaryFee = 0;
       if (wantsProgramme) {
         const progSnap = await adminDb.collection("programmes").where("centreId", "==", centreId).get();
-        centreProgrammes = progSnap.docs.map((d) => d.data() as Record<string, any>);
+        centreProgrammes = progSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
         const examSnap = await adminDb.collection("examTypes").get();
         const examCaps = new Map<string, number>();
         for (const d of examSnap.docs) {
@@ -974,19 +979,22 @@ async function startServer() {
         const findProgramme = (name: string) =>
           centreProgrammes.find((p) => String(p.name || "").trim().toLowerCase() === name.toLowerCase()) || null;
         if (programmesInput.length > 0) {
-          for (const entry of programmesInput) {
-            const match = findProgramme(entry.programmeName);
-            if (!match) {
-              throw new PaymentError(400, "That programme is not one of your facility's programmes");
-            }
-            const canonical = String(match.name || "").trim();
-            const cap = examCaps.get(canonical.toUpperCase()) || 0;
+          // BATCH 123: forgiving resolution. A pick that no longer matches a
+          // live facility programme (by id or name) is a ghost left behind by
+          // a deleted programme; it drops out here instead of failing the
+          // whole save, so the student can still change their details.
+          const { resolved } = resolveLiveProgrammePicks(programmesInput, centreProgrammes as any);
+          for (const entry of resolved) {
+            const cap = examCaps.get(String(entry.programmeName).trim().toUpperCase()) || 0;
             resolvedProgrammes.push({
-              programmeId: entry.programmeId || String(match.id || ""),
-              programmeName: canonical,
+              programmeId: entry.programmeId,
+              programmeName: entry.programmeName,
               subjects: cap > 0 ? entry.subjects.slice(0, cap) : entry.subjects,
             });
-            if (resolvedProgrammes.length === 1) primaryFee = Number(match.fee);
+            if (resolvedProgrammes.length === 1) {
+              const match = findProgramme(entry.programmeName);
+              primaryFee = Number(match?.fee || 0);
+            }
           }
         } else {
           const match = findProgramme(programmeName);
@@ -1012,16 +1020,28 @@ async function startServer() {
       if (department && department !== String(s.department || "")) {
         updates.department = department;
       }
-      const canonicalName = programme ? programme.programmeName : programmeName;
-      if (canonicalName !== String(s.programmeName || "")) {
-        updates.programmeName = canonicalName;
-        updates.examToRegister = canonicalName;
-      }
+      // BATCH 123: only a save that actually resolved a programme may move
+      // the stored track; a department-only save used to blank programmeName
+      // here because the fallback was the empty body value.
       if (programme) {
+        const canonicalName = programme.programmeName;
+        if (canonicalName !== String(s.programmeName || "")) {
+          updates.programmeName = canonicalName;
+          updates.examToRegister = canonicalName;
+        }
         if (programme.programmeId) updates.programmeId = programme.programmeId;
         updates.programmes = resolvedProgrammes;
         const unionSubjects = Array.from(new Set(resolvedProgrammes.flatMap((p) => p.subjects || []))).slice(0, 40);
         if (unionSubjects.length > 0) updates.subjects = unionSubjects;
+      } else if (
+        carriedProgrammes &&
+        (programmesInput.length > 0 ||
+          (Array.isArray(s.programmes) && (s.programmes as any[]).length > 0))
+      ) {
+        // BATCH 123: every pick pointed at a programme that no longer exists.
+        // Clean the stored array so the ghost leaves the record; the stored
+        // fee and legacy track name stand until a live programme is picked.
+        updates.programmes = [];
       }
 
       const rawFee = primaryFee;

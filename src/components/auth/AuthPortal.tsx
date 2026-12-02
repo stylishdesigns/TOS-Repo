@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useFirebase } from '../../context/FirebaseContext';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../firebase';
-import { doc, getDoc, updateDoc, query, collection, where, getDocs, setDoc, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, updateDoc, query, collection, where, getDocs, setDoc, deleteDoc, limit } from 'firebase/firestore';
 import { 
   GraduationCap, 
   Mail, 
@@ -507,9 +507,30 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
       } else if (studentDoc.exists()) {
         displayRole = 'Student';
       } else if (portalType === 'student') {
+        // BATCH 123: a Google sign-in carries a different auth id from the
+        // account the admin minted for the same student, so the uid lookup
+        // alone can come up empty. Before creating a blank duplicate record,
+        // adopt the facility's existing record for the same email and point
+        // its uid at this sign-in so the portal resolves the real student.
+        let adopted = false;
+        const emailTries = Array.from(new Set([String(userEmail || '').trim(), String(userEmail || '').trim().toLowerCase()].filter(Boolean)));
+        for (const em of emailTries) {
+          const found = await getDocs(query(collection(db, 'students'), where('email', '==', em), limit(10)));
+          const hit = found.docs.find((d) => {
+            const c = String(d.data().centreId || '');
+            return !activeCentreId || !c || c === activeCentreId;
+          });
+          if (hit) {
+            if (!String(hit.data().uid || '')) await updateDoc(hit.ref, { uid });
+            adopted = true;
+            break;
+          }
+        }
+        if (!adopted) {
         // Create new student record if they don't exist and are in student portal
         const newStudent: any = {
           id: uid,
+          uid,
           name: user.displayName || userEmail?.split('@')[0] || 'Student',
           email: userEmail,
           studentId: `STU-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -524,6 +545,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
           courses: []
         };
         await setDoc(doc(db, 'students', uid), { ...newStudent, ...(activeCentreId ? { centreId: activeCentreId } : {}) });
+        }
         displayRole = 'Student';
       } else {
         // If in admin/tutor portal and user doesn't exist, this might be an error or they need to be invited
