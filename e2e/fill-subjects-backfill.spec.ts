@@ -4,6 +4,8 @@
  * through the same PATCH /api/tos/exam-types/:id route the console uses.
  * Runs only in CI with the TOS_CHECK_ADMIN_* secrets (the TOS console admin
  * sign-in); the password never leaves the runner. Remove once the registry is filled.
+ * RETIRED (batch 142, 2 Dec 2026): the registry was filled manually in the TOS UI
+ * and the admin-credential plan was dropped, so the test is skipped unconditionally.
  */
 import { test } from '@playwright/test';
 import { DEFAULT_SUBJECT_LISTS, mergeDefaultSubjects } from '../src/lib/examSubjects';
@@ -14,7 +16,7 @@ test('one-off: fill the registry subject lists from TOS defaults', async () => {
   const ADMIN_EMAIL = process.env.TOS_CHECK_ADMIN_EMAIL || process.env.E2E_TOS_ADMIN_EMAIL || '';
   const ADMIN_PASSWORD = process.env.TOS_CHECK_ADMIN_PASSWORD || process.env.E2E_TOS_ADMIN_PASSWORD || '';
   console.log(`backfill: admin credentials ${ADMIN_EMAIL ? 'configured' : 'MISSING'}`);
-  test.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, 'TOS admin credentials not configured');
+  test.skip(true, 'obsolete: the registry subject lists were filled manually in the TOS UI (Dec 2026) and the admin-credential plan was dropped, so this one-off spec no longer runs on CI');
   test.setTimeout(120_000);
 
   const page = await fetch(`${BASE}/`).then((r) => r.text());
