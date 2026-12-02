@@ -238,6 +238,29 @@ type ModalType =
   | 'logout'
   | null;
 
+// Batch 126: evidence photos come in big from phone cameras. Downscale in the
+// browser (long edge capped at 2000px, JPEG) so a 15MB camera snap still
+// previews crisply and submits as a light data URL. PDFs pass through raw.
+const downscaleEvidenceImage = (dataUrl: string): Promise<string> =>
+  new Promise((resolve) => {
+    if (!/^data:image\//.test(dataUrl)) { resolve(dataUrl); return; }
+    const img = new Image();
+    img.onload = () => {
+      const longEdge = Math.max(img.width || 1, img.height || 1);
+      if (dataUrl.length < 1_500_000 && longEdge <= 2000) { resolve(dataUrl); return; }
+      const scale = Math.min(1, 2000 / longEdge);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round((img.width || 1) * scale));
+      canvas.height = Math.max(1, Math.round((img.height || 1) * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) { resolve(dataUrl); return; }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+
 export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const {
     settings,
@@ -736,9 +759,9 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
 
   // Tuition Payment state
   // Keep the raw text so the field clears fully; the number is read on submit.
-  const [payAmount, setPayAmount] = useState<string>(
-    liveBalance > 0 ? String(liveBalance) : ''
-  );
+  // Batch 126: the amount starts empty; the student enters what they are
+  // paying, part or full. The Pay Full Balance chip fills it on tap.
+  const [payAmount, setPayAmount] = useState<string>('');
   const payNum = Number(payAmount) || 0;
   const [paymentMode, setPaymentMode] = useState<'Bank Transfer' | 'Cash'>('Bank Transfer');
   const [paymentNote, setPaymentNote] = useState('');
@@ -950,19 +973,23 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
+    // Batch 126: receipts snapped on a phone camera arrive big. Accept images
+    // up to 15MB, then downscale in the browser so the evidence stays
+    // readable, previews instantly and submits without a heavy upload.
+    if (file.size > 15 * 1024 * 1024) {
       addToast({
         type: 'error',
         title: 'File Too Large',
-        description: 'Please upload an image receipt under 5MB.',
+        description: 'Please upload a receipt image up to 15MB.',
       });
       return;
     }
 
     setEvidenceFileName(file.name);
     const reader = new FileReader();
-    reader.onload = (event) => {
-      setEvidenceDataUrl(event.target?.result as string);
+    reader.onload = async (event) => {
+      const raw = event.target?.result as string;
+      setEvidenceDataUrl(await downscaleEvidenceImage(raw));
     };
     reader.readAsDataURL(file);
   };
@@ -975,6 +1002,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         type: 'error',
         title: 'Invalid Amount',
         description: 'Please enter a valid tuition payment amount.',
+      });
+      return;
+    }
+
+    if (payNum < 1000) {
+      addToast({
+        type: 'error',
+        title: 'Amount Too Small',
+        description: `The smallest amount you can pay is ${settings.currencySymbol}1,000.`,
       });
       return;
     }
@@ -2041,10 +2077,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                       </div>
                       <input
                         type="number"
-                        required
-                        min="1000"
+                        inputMode="numeric"
                         value={payAmount}
                         onChange={(e) => setPayAmount(e.target.value)}
+                        placeholder="Enter the amount you are paying"
                         className="w-full p-2.5 rounded-xl border border-slate-300 font-bold text-sm bg-white outline-none focus:border-orange-500"
                       />
                     </div>
@@ -2163,7 +2199,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                             <label className="border-2 border-dashed border-slate-300 hover:border-orange-500 rounded-xl p-3.5 flex flex-col items-center justify-center text-center cursor-pointer bg-slate-50 hover:bg-orange-50/40 transition-colors">
                               <Upload className="w-5 h-5 text-slate-400 mb-1" />
                               <span className="text-xs font-bold text-slate-700">Click to upload payment receipt</span>
-                              <span className="text-[10px] text-slate-400 mt-0.5">JPG, PNG, WebP or PDF receipt screenshot (Max 5MB)</span>
+                              <span className="text-[10px] text-slate-400 mt-0.5">JPG, PNG, WebP or PDF receipt screenshot (Max 15MB)</span>
                               <input
                                 type="file"
                                 accept="image/*"
@@ -2229,15 +2265,27 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                             Attach Photo of Paper Cash Receipt (Optional)
                           </label>
                           {evidenceDataUrl ? (
-                            <div className="p-2 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between text-xs">
-                              <span className="truncate text-slate-700 font-medium">{evidenceFileName || 'Cash_Receipt.jpg'}</span>
+                            <div className="p-2.5 rounded-xl border border-emerald-300 bg-emerald-50/50 flex items-center justify-between">
+                              <div className="flex items-center gap-2 overflow-hidden">
+                                <img
+                                  src={evidenceDataUrl}
+                                  alt="Cash receipt thumbnail"
+                                  className="w-10 h-10 object-cover rounded-lg border border-emerald-200 shrink-0 bg-white"
+                                />
+                                <div className="truncate">
+                                  <p className="font-bold text-slate-900 text-xs truncate">{evidenceFileName || 'Cash_Receipt.jpg'}</p>
+                                  <span className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1">
+                                    <Check className="w-3 h-3" /> Ready to submit
+                                  </span>
+                                </div>
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => {
                                   setEvidenceDataUrl(null);
                                   setEvidenceFileName('');
                                 }}
-                                className="text-rose-600 font-bold text-[10px] hover:underline cursor-pointer"
+                                className="text-[10px] font-bold text-rose-600 hover:text-rose-700 px-2 py-1 bg-white rounded-lg border border-rose-200 shrink-0 cursor-pointer"
                               >
                                 Remove
                               </button>
@@ -2272,8 +2320,17 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         disabled={isSubmittingPayment}
                         className="flex-2 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
-                        <Check className="w-4 h-4" />
-                        <span>Confirm & Submit Payment ({settings.currencySymbol}{(payAmount || 0).toLocaleString()})</span>
+                        {isSubmittingPayment ? (
+                          <>
+                            <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin inline-block" />
+                            <span>Submitting your payment...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-4 h-4" />
+                            <span>Confirm & Submit Payment{payNum > 0 ? ` (${settings.currencySymbol}${payNum.toLocaleString()})` : ''}</span>
+                          </>
+                        )}
                       </button>
                     </div>
                   </form>
