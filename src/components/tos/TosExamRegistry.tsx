@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  GraduationCap, Plus, Trash2, X, Check, Loader2, BookOpen, RefreshCw,
+  GraduationCap, Plus, Trash2, X, Check, Loader2, BookOpen, RefreshCw, Sparkles,
 } from 'lucide-react';
 import { api, Card, inputCls } from './tosShared';
 import type { TosExamType } from '../../types';
 import { enablePush, pushPermission, type PushState } from '../student-portal/push';
-import { SUBJECT_DEPARTMENTS, normalizeExamSubjects, type ExamSubject } from '../../lib/examSubjects';
+import { SUBJECT_DEPARTMENTS, normalizeExamSubjects, defaultSubjectsForExam, mergeDefaultSubjects, type ExamSubject } from '../../lib/examSubjects';
 
 /** Batch 64: a custom exam a facility typed on the signup form, waiting for
  *  the TOS admin to approve it into the registry or discard it. */
@@ -16,6 +16,16 @@ interface ExamRequest {
   requestedBy?: string;
   requestedAt?: string;
   status?: string;
+}
+
+/** Batch 136: one exam's auto-fill plan: the default subjects to append and
+ * exactly what a confirm will write. */
+interface FillItem {
+  id: string;
+  name: string;
+  merged: ExamSubject[];
+  added: ExamSubject[];
+  kept: number;
 }
 
 /**
@@ -54,6 +64,12 @@ const TosExamRegistry: React.FC = () => {
   const [reqBusy, setReqBusy] = useState('');
   const [reqMsg, setReqMsg] = useState('');
   const [pushOn, setPushOn] = useState<PushState>(() => pushPermission());
+  // Batch 136: auto-fill the registry's subject lists from TOS's default
+  // subject list for each launch programme. Dry-run first: the preview lists
+  // exactly what would be added and nothing is written until the admin
+  // confirms it.
+  const [fillOpen, setFillOpen] = useState(false);
+  const [fillBusy, setFillBusy] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -72,6 +88,17 @@ const TosExamRegistry: React.FC = () => {
   }, []);
 
   useEffect(load, [load]);
+
+  // Batch 136: the auto-fill plan, derived from the live registry: one entry
+  // per exam with a known default list and at least one subject missing.
+  const fillPlan = React.useMemo<FillItem[]>(() => exams
+    .map((ex) => {
+      const defaults = defaultSubjectsForExam(ex.id, ex.name);
+      if (!defaults.length) return null;
+      const { merged, added, kept } = mergeDefaultSubjects(ex.subjects, defaults);
+      return added.length ? { id: ex.id, name: ex.name, merged, added, kept } : null;
+    })
+    .filter((x): x is FillItem => Boolean(x)), [exams]);
 
   const addExam = async () => {
     setExamErr('');
@@ -164,6 +191,35 @@ const TosExamRegistry: React.FC = () => {
     }
   };
 
+  // Batch 136: write the auto-fill plan. The PATCHes run one exam at a time
+  // so a failure mid-way leaves the exams already done filled.
+  const applyFill = async () => {
+    setExamErr('');
+    setFillBusy(true);
+    try {
+      const done: TosExamType[] = [];
+      for (const item of fillPlan) {
+        const d: any = await api(`/api/tos/exam-types/${encodeURIComponent(item.id)}`, { method: 'PATCH', body: { subjects: item.merged } });
+        if (d?.exam) done.push(d.exam as TosExamType);
+      }
+      setExams((list) => list.map((x) => {
+        const hit = done.find((r) => r.id === x.id);
+        return hit ? { ...x, ...hit } : x;
+      }));
+      // Any open editor draft for a filled exam would now be stale: drop it.
+      setSubjDrafts((dd) => {
+        const n = { ...dd };
+        for (const r of done) delete n[r.id];
+        return n;
+      });
+      setFillOpen(false);
+    } catch (e: any) {
+      setExamErr(e?.message || 'Auto-filling the subject lists failed.');
+    } finally {
+      setFillBusy(false);
+    }
+  };
+
   const removeExam = async (exam: TosExamType) => {
     setExamErr('');
     setExamBusy(true);
@@ -231,6 +287,15 @@ const TosExamRegistry: React.FC = () => {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
+          {fillPlan.length > 0 && (
+            <button
+              onClick={() => setFillOpen(true)}
+              title="Fill each exam's subject list with the popular subjects TOS ships for that programme"
+              className="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-orange-600 text-[11px] font-bold text-white hover:bg-orange-500"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> Auto-fill subject lists ({fillPlan.length})
+            </button>
+          )}
         </div>
         {pendingReqs.length > 0 && (
           <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-3 space-y-2">
@@ -446,6 +511,48 @@ const TosExamRegistry: React.FC = () => {
           </button>
         </div>
         {examErr && <p className="text-[11px] text-rose-300">{examErr}</p>}
+        {fillOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+            onClick={() => { if (!fillBusy) setFillOpen(false); }}
+          >
+            <div
+              className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-4 space-y-3 max-h-[80vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <p className="text-sm font-bold text-white flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-orange-400" /> Auto-fill subject lists
+              </p>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Preview before anything is written. Subjects each exam already has stay exactly as they are; only the missing popular subjects for that programme are added.
+              </p>
+              <div className="space-y-2">
+                {fillPlan.map((p) => (
+                  <div key={p.id} className="rounded-xl border border-white/10 bg-white/5 p-2.5 space-y-1">
+                    <p className="text-xs font-bold text-white">{p.name} · add {p.added.length}, keep {p.kept}</p>
+                    <p className="text-[10px] text-slate-400 leading-relaxed">{p.added.map((x) => x.name).join(', ')}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  onClick={applyFill}
+                  disabled={fillBusy || !fillPlan.length}
+                  className="h-8 px-3 rounded-lg bg-emerald-600 text-[11px] font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  {fillBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : `Add subjects to ${fillPlan.length} exam${fillPlan.length === 1 ? '' : 's'}`}
+                </button>
+                <button
+                  onClick={() => setFillOpen(false)}
+                  disabled={fillBusy}
+                  className="h-8 px-3 rounded-lg border border-white/10 bg-white/5 text-[11px] font-bold text-slate-300 hover:text-white disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </Card>
   );

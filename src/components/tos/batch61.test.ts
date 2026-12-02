@@ -20,7 +20,7 @@ function check(cond: boolean, msg: string) { if (!cond) { fails++; console.log('
 const ext = fs.readFileSync('src/server/extendedRoutes.ts', 'utf8');
 check(ext.includes("if (!['mcq', 'theory', 'both'].includes(qType))"), 'question types locked to mcq/theory/both on POST and PATCH');
 check(ext.includes("questionType: id === 'exam-jamb' ? 'mcq' : 'both'"), 'read backfills questionType (JAMB mcq, others both)');
-check(ext.includes("questionType: qType }"), 'exam creation carries questionType');
+check(ext.includes("questionType: qType, subjects }"), 'exam creation carries questionType'); // batch 136: payload also carries the pre-filled subjects
 check(ext.includes("app.patch('/api/tos/exam-types/:id'"), 'PATCH /api/tos/exam-types/:id exists');
 check(ext.includes("const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-')"), 'registry names slugify (keys stay clean)');
 

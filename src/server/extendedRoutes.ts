@@ -28,7 +28,7 @@ import {
   sendOtpEmail,
 } from './email';
 import { validateStudentInvite, buildStudentInviteDoc, studentInviteFirstLoginClaims } from './studentInvite';
-import { normalizeExamSubjects } from '../lib/examSubjects';
+import { normalizeExamSubjects, defaultSubjectsForExam } from '../lib/examSubjects';
 import {
   beginStaffFirstLogin,
   completeFirstLogin,
@@ -1143,7 +1143,14 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const qType = String(req.body?.questionType || 'mcq').trim().toLowerCase();
       if (!['mcq', 'theory', 'both'].includes(qType)) throw httpError(400, 'Question type must be mcq, theory or both.');
       const now = new Date().toISOString();
-      const payload = { id, name, addedAt: now, addedBy: String(caller.email || caller.uid || ''), questionType: qType };
+      // Batch 136: a registered exam that matches a launch programme (JAMB,
+      // WAEC, NECO, IJMB, JUPEB, BECE, common entrance) starts with TOS's
+      // default subject list of the popular subjects that programme asks
+      // for, unless the caller sent their own list.
+      const subjects = Array.isArray(req.body?.subjects)
+        ? normalizeExamSubjects(req.body?.subjects)
+        : defaultSubjectsForExam(id, name);
+      const payload = { id, name, addedAt: now, addedBy: String(caller.email || caller.uid || ''), questionType: qType, subjects };
       await adminDb.collection('examTypes').doc(id).set(payload);
       res.json({ ok: true, exam: payload });
     } catch (error: any) {
@@ -1260,7 +1267,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         if (!dup.exists) {
           // Custom exams run both question forms until an admin narrows them,
           // mirroring the registry's default for non-JAMB exams.
-          const payload = { id: examId, name, addedAt: now, addedBy: String(caller.email || caller.uid || ''), questionType: 'both' };
+          // Batch 136: an approved custom exam whose name matches a launch
+          // programme (someone typed JAMB on signup) still gets that
+          // programme's default subject list; genuinely new exams start empty.
+          const payload = { id: examId, name, addedAt: now, addedBy: String(caller.email || caller.uid || ''), questionType: 'both', subjects: defaultSubjectsForExam(examId, name) };
           await adminDb.collection('examTypes').doc(examId).set(payload);
         }
         addedExam = { id: examId, name, questionType: 'both' };
