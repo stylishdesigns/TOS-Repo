@@ -16,6 +16,7 @@ import { useApp } from '../../../context/AppContext';
 import { useFirebase } from '../../../context/FirebaseContext';
 import type { Student } from '../../../types';
 import { programmePicksOf } from '../../../lib/programmeGate';
+import { examMatchesStudent, examKeyOf } from './classes/utils/practice';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -282,9 +283,13 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     questions.forEach((q) => { if (q.subject) set.add(q.subject); });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [questions]);
+  // BATCH 128: matched subjects are scoped to the picked programme's bank
+  // section, so a WAEC student on a JAMB-only bank gets the honest
+  // not-available card instead of another exam's subjects.
   const matchedSubjects = useMemo(
-    () => bankSubjects.filter((sub) => registeredSubjects.includes(sub.trim().toLowerCase())),
-    [bankSubjects, registeredSubjects]
+    () => bankSubjects.filter((sub) => registeredSubjects.includes(sub.trim().toLowerCase())
+      && questions.some((q) => String(q.subject) === sub && (pipeline === 'all' || examMatchesStudent(q.examType, pipeline)))),
+    [bankSubjects, registeredSubjects, questions, pipeline]
   );
   const subjectsBlocked = registeredSubjects.length === 0 || matchedSubjects.length === 0;
 
@@ -295,18 +300,32 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
       a === lastSub ? -1 : b === lastSub ? 1 : a.localeCompare(b));
   }, [matchedSubjects]);
 
-  // Exam types the centre enables (audience types) that also exist in the
-  // bank. A centre with none recorded, older setups included, gets whatever
-  // the bank carries rather than an empty step.
+  // Exam types the centre enables (audience types). With BATCH 128 the
+  // practice picker lists the student's own exam programmes, never the bank's
+  // contents: a WAEC student sees WAEC and, when that programme's bank
+  // section is empty, the honest not-available card instead of another
+  // exam's questions. A student with no programme recorded yet (older
+  // setups) keeps the bank-derived picker so the step is never empty.
   const centreExamTypes = useMemo(() => {
     const list = ((activeCentre?.audienceTypes || []) as string[]).map((t) => String(t).trim().toLowerCase()).filter(Boolean);
     return list.length > 0 ? list : null;
   }, [activeCentre]);
   const examChoices = useMemo(() => {
-    const inBank = Array.from(new Set<string>(questions.map((q) => String(q.examType || 'jamb')))).sort((a, b) => a.localeCompare(b));
-    const matched = centreExamTypes ? inBank.filter((et) => centreExamTypes.includes(et)) : inBank;
-    return matched.length > 0 ? matched : inBank;
-  }, [questions, centreExamTypes]);
+    const mine = Array.from(new Set(programmeNames.map((n) => examKeyOf(n)).filter(Boolean)));
+    if (mine.length === 0) {
+      const inBank = Array.from(new Set<string>(questions.map((q) => String(q.examType || 'jamb')))).sort((a, b) => a.localeCompare(b));
+      const matched = centreExamTypes ? inBank.filter((et) => centreExamTypes.includes(et)) : inBank;
+      return matched.length > 0 ? matched : inBank;
+    }
+    const allowed = centreExamTypes ? mine.filter((et) => centreExamTypes.includes(et)) : mine;
+    return allowed.length > 0 ? allowed : mine;
+  }, [programmeNames, questions, centreExamTypes]);
+  // The chips carry the student's own programme names.
+  const examLabels = useMemo(() => {
+    const m: Record<string, string> = {};
+    programmeNames.forEach((n) => { const k = examKeyOf(n); if (k && !m[k]) m[k] = n; });
+    return m;
+  }, [programmeNames]);
 
   // Registered subjects the bank does not have yet (spelling differences, new subjects).
   const unmatchedRegistered = useMemo(() => {
@@ -334,7 +353,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     questions.forEach((q) => {
       if (!q.topic) return;
       if (q.subject !== subject) return;
-      if (pipeline !== 'all' && q.examType !== pipeline) return;
+      if (pipeline !== 'all' && !examMatchesStudent(q.examType, pipeline)) return;
       set.add(q.topic);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
@@ -348,7 +367,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
 
   const filtered = useMemo(() => questions.filter((q) => {
     if (registeredSubjects.length > 0 && !registeredSubjects.includes(String(q.subject).trim().toLowerCase())) return false;
-    if (pipeline !== 'all' && q.examType !== pipeline) return false;
+    if (pipeline !== 'all' && !examMatchesStudent(q.examType, pipeline)) return false;
     if (subject !== 'all' && q.subject !== subject) return false;
     if (year !== 'all' && String(q.year) !== year) return false;
     if (topic !== 'all' && q.topic !== topic) return false;
@@ -1151,7 +1170,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
                 onClick={() => { setPipeline(et); setTopic('all'); setStep(2); }}
                 className="w-full min-h-[60px] rounded-2xl border-2 border-[#E2E8F0] bg-white px-4 py-4 flex items-center justify-between text-left hover:border-orange-600 transition-all cursor-pointer"
               >
-                <span className="text-base font-extrabold text-[#0F172A]">{pipelineLabel(et)}</span>
+                <span className="text-base font-extrabold text-[#0F172A]">{examLabels[et] || pipelineLabel(et)}</span>
                 <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
               </button>
             ))}

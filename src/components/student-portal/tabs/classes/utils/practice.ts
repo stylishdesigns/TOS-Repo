@@ -26,7 +26,7 @@ export interface BankQuestion {
 // question's exam tags, either way, case-insensitive; the legacy combined
 // WAEC/NECO tag answers for WAEC and NECO; untagged questions and students
 // without an exam on their profile see everything.
-const examKeyOf = (raw: unknown): string =>
+export const examKeyOf = (raw: unknown): string =>
   String(raw ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
 const examCandidateKeysOf = (key: string): string[] => {
