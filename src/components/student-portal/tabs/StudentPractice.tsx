@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   RefreshCw,
   Search,
@@ -165,9 +166,13 @@ function clearResume() {
 
 interface StudentPracticeProps {
   student: Student;
+  // Batch 125: the session stands the bottom nav down (and holds the PWA
+  // reload) and tells the CBT wrapper to hide the Practice | Analytics toggle.
+  onHideBottomNav?: (hide: boolean) => void;
+  onSessionActiveChange?: (active: boolean) => void;
 }
 
-export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => {
+export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHideBottomNav, onSessionActiveChange }) => {
   const { activeCentre } = useApp();
   const { user } = useFirebase();
   const [screen, setScreen] = useState<Screen>('loading');
@@ -196,6 +201,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
   const [picked, setPicked] = useState<string | null>(null);
   // Set by the close (X) button; the dialog asks before leaving a session.
   const [confirmLeave, setConfirmLeave] = useState(false);
+  // Batch 125: the floating question dropdown (progress + jump) and the
+  // submit-early confirmation.
+  const [qJump, setQJump] = useState(false);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
@@ -452,6 +461,29 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
     });
   }, [screen, session, answers, qIndex, feedbackMode, subject, topic, pipeline]);
 
+  // Batch 125: while a practice session is on screen, the bottom nav and the
+  // Practice | Analytics toggle stand down so nothing pulls the student out
+  // mid-session. The PWA auto-reload holds too, same as the mock screens.
+  const hideNavRef = useRef(onHideBottomNav);
+  hideNavRef.current = onHideBottomNav;
+  const sessionActiveRef = useRef(onSessionActiveChange);
+  sessionActiveRef.current = onSessionActiveChange;
+  useEffect(() => {
+    const active = screen === 'session';
+    if (active) {
+      try { sessionStorage.setItem('tos:defer-pwa-reload', '1'); } catch { /* ignore */ }
+      hideNavRef.current?.(true);
+      sessionActiveRef.current?.(true);
+    }
+    return () => {
+      if (active) {
+        try { sessionStorage.setItem('tos:defer-pwa-reload', '0'); } catch { /* ignore */ }
+        hideNavRef.current?.(false);
+        sessionActiveRef.current?.(false);
+      }
+    };
+  }, [screen]);
+
   // Quietly send any summary that went unsent last time (P5a), once per mount.
   useEffect(() => {
     if (!user) return;
@@ -646,20 +678,29 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
         {/* Progress */}
         <div className="bg-white rounded-3xl p-4 border border-slate-200/90 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-2">
-            <span className="text-sm font-extrabold text-slate-900">Question {qIndex + 1} of {session.length}</span>
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs font-semibold text-slate-400 truncate">
-                {pipelineLabel(q.examType)} · {q.subject}{q.year ? ` · ${q.year}` : ''}
-              </span>
               <button
                 type="button"
-                aria-label="Close practice"
+                aria-label="Back to practice home"
                 onClick={() => setConfirmLeave(true)}
                 className="shrink-0 w-9 h-9 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center hover:bg-slate-200 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <ArrowLeft className="w-4 h-4" />
               </button>
+              <div className="min-w-0">
+                <span className="text-sm font-extrabold text-slate-900 block leading-tight">Question {qIndex + 1} of {session.length}</span>
+                <span className="text-xs font-semibold text-slate-400 truncate block">
+                  {pipelineLabel(q.examType)} · {q.subject}{q.year ? ` · ${q.year}` : ''}
+                </span>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setConfirmSubmit(true)}
+              className="shrink-0 h-9 px-3.5 rounded-full bg-orange-600 text-white text-xs font-extrabold hover:bg-orange-700 cursor-pointer"
+            >
+              Submit
+            </button>
           </div>
           <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
             <div
@@ -668,34 +709,6 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
             />
           </div>
         </div>
-
-        {/* Question strip (Test mode): jump straight to any question */}
-        {endMode && session.length > 1 ? (
-          <div className="bg-white rounded-3xl p-3 border border-slate-200/90 shadow-sm">
-            <div className="flex flex-wrap gap-1.5 justify-center">
-              {session.map((sq, i) => {
-                const answered = Boolean(answers[sq.id]);
-                const current = i === qIndex;
-                return (
-                  <button
-                    key={sq.id}
-                    type="button"
-                    onClick={() => { setPicked(null); setQIndex(i); }}
-                    className={`w-9 h-9 rounded-xl text-xs font-extrabold flex items-center justify-center transition-all cursor-pointer ${
-                      current
-                        ? 'bg-orange-600 text-white'
-                        : answered
-                          ? 'bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)]'
-                          : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {i + 1}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
 
         {/* Question */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
@@ -761,36 +774,72 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
           </div>
         ) : null}
 
-        {/* Navigation */}
-        <div className={`flex gap-2.5 ${endMode ? '' : 'flex-col'}`}>
-          {endMode ? (
+        {/* Navigation (batch 125): Previous at the left edge, the floating
+            question dropdown in the middle, Next at the right edge. The
+            dropdown lists every question number with its answered state. */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={qIndex === 0}
+            onClick={back}
+            className={`shrink-0 h-12 px-4 rounded-2xl flex items-center justify-center gap-1.5 text-sm font-extrabold transition-all ${
+              qIndex === 0 ? 'bg-slate-100 text-slate-300 cursor-not-allowed' : 'bg-white border border-[#E2E8F0] text-[#0F172A] hover:border-[#CBD5E1] cursor-pointer'
+            }`}
+          >
+            <ChevronLeft className="w-4 h-4" /> Previous
+          </button>
+          <div className="relative flex-1 min-w-0">
             <button
               type="button"
-              disabled={qIndex === 0}
-              onClick={back}
-              className={`flex-1 h-12 rounded-2xl flex items-center justify-center text-sm font-extrabold transition-all ${
-                qIndex === 0 ? 'bg-slate-100 text-slate-300 cursor-not-allowed' : 'bg-white border border-[#E2E8F0] text-[#0F172A] hover:border-[#CBD5E1] cursor-pointer'
-              }`}
+              onClick={() => setQJump((v) => !v)}
+              className="w-full h-12 rounded-2xl bg-white border border-[#E2E8F0] px-3 flex items-center justify-center gap-1.5 text-sm font-extrabold text-[#0F172A] hover:border-[#CBD5E1] cursor-pointer"
             >
-              Back
+              <span className="truncate">Q {qIndex + 1} of {session.length}</span>
+              <ChevronRight className={`w-4 h-4 shrink-0 transition-transform ${qJump ? 'rotate-90' : 'rotate-180'}`} />
             </button>
-          ) : null}
+            {qJump ? (
+              <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-60 max-h-72 overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-1.5 z-30">
+                {session.map((sq, i) => {
+                  const answered = Boolean(answers[sq.id]);
+                  const current = i === qIndex;
+                  return (
+                    <button
+                      key={sq.id}
+                      type="button"
+                      onClick={() => { setPicked(null); setQJump(false); setQIndex(i); }}
+                      className={`w-full h-9 px-2 rounded-xl flex items-center gap-2 text-xs font-bold cursor-pointer transition-colors ${
+                        current
+                          ? 'bg-orange-600 text-white'
+                          : answered
+                            ? 'bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)]'
+                            : 'bg-slate-50 text-slate-500 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${current ? 'bg-white/25' : answered ? 'bg-white/20' : 'border border-slate-300 bg-white'}`}>
+                        {answered ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
+                      </span>
+                      <span className="truncate">Question {i + 1}{answered ? '' : ' · not answered'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
           <button
             type="button"
             disabled={endMode ? selected === null : picked === null}
             onClick={next}
-            className={`flex-1 h-12 rounded-2xl flex items-center justify-center gap-2 text-sm font-extrabold transition-all ${
+            className={`shrink-0 h-12 px-4 rounded-2xl flex items-center justify-center gap-1.5 text-sm font-extrabold transition-all ${
               (endMode ? selected === null : picked === null)
                 ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
                 : 'bg-orange-600 text-white shadow-sm hover:bg-orange-700 cursor-pointer'
             }`}
           >
-            {isLast ? 'Finish' : 'Next question'}
-            <ChevronRight className="w-4 h-4" />
+            {isLast ? 'Finish' : 'Next'} <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
-        {confirmLeave ? (
+                {confirmLeave ? (
           <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
             <div className="bg-white rounded-3xl p-5 w-full max-w-sm space-y-4 shadow-xl">
               <h3 className="text-lg font-black text-slate-900">Leave practice?</h3>
@@ -806,6 +855,33 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
                 <button
                   type="button"
                   onClick={() => setConfirmLeave(false)}
+                  className="flex-1 h-12 rounded-2xl bg-slate-100 text-[#0F172A] text-sm font-extrabold hover:bg-slate-200 cursor-pointer"
+                >
+                  Keep going
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {confirmSubmit ? (
+          <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl p-5 w-full max-w-sm space-y-4 shadow-xl">
+              <h3 className="text-lg font-black text-slate-900">Submit practice?</h3>
+              <p className="text-sm text-slate-500 font-medium">
+                You have answered {session.filter((sq) => answers[sq.id]).length} of {session.length}. Anything unanswered won&apos;t count.
+              </p>
+              <div className="flex gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => { setConfirmSubmit(false); clearResume(); sendSessionSummary(); setScreen('done'); }}
+                  className="flex-1 h-12 rounded-2xl bg-orange-600 text-white text-sm font-extrabold hover:bg-orange-700 cursor-pointer"
+                >
+                  Submit practice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmSubmit(false)}
                   className="flex-1 h-12 rounded-2xl bg-slate-100 text-[#0F172A] text-sm font-extrabold hover:bg-slate-200 cursor-pointer"
                 >
                   Keep going

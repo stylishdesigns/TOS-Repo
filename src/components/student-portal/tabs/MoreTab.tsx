@@ -565,6 +565,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // Batch 107: academic details are read-only until Edit, the same pattern as
   // personal details.
   const [acadEditing, setAcadEditing] = useState(false);
+  // Batch 125: which ticked programme's subject dropdown is open (edit mode).
+  const [acadOpenProgramme, setAcadOpenProgramme] = useState<string>('');
   // Batch 120: the first programme track is selected by default when the
   // academic details modal opens, so the view always shows a subject list.
   useEffect(() => {
@@ -1529,16 +1531,91 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   </button>
                 </div>
 
-                {/* Batch 117: Registered Subjects sits at the top of the editor
-                    and is the pick surface: one section per ticked exam
-                    programme, app-branded chips, the exam's own cap as the only
-                    limit. Save stays pinned at the bottom. Facilities without
-                    exam programmes keep the legacy subject popup. */}
+                {/* Batch 125: the exam-programmes card leads the editor. Each
+                    ticked programme carries its own subject dropdown directly
+                    beneath it, so a programme's subjects and checkmarking sit
+                    together. Save stays pinned at the bottom. */}
+                {acadEditing && centreProgrammeObjs.length > 0 ? (
+                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                    <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Exam Programmes</span>
+                    <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then pick its subjects right under it.</p>
+                    <div className="space-y-2">
+                      {centreProgrammeObjs.map((p) => {
+                        const keyName = p.name.toLowerCase();
+                        const ticked = acadPicks.some((x) => x.programmeName.toLowerCase() === keyName);
+                        const cap = capForExam(p.name);
+                        const pick = acadPicks.find((x) => x.programmeName.toLowerCase() === keyName);
+                        const programmeSubjects: string[] = Array.isArray((p as any).subjects) ? (p as any).subjects : [];
+                        return (
+                          <div key={p.name} className="bg-white rounded-lg border border-slate-200 p-2">
+                            <label className="flex items-center space-x-2 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={ticked}
+                                onChange={() => { setAcadOpenProgramme(''); toggleAcadProgramme(p.name); }}
+                                className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                              />
+                              <span className="font-bold text-slate-900 leading-tight">
+                                {p.name}
+                                {cap > 0 ? <span className="text-[10px] text-slate-400 font-normal"> · up to {cap} subjects</span> : null}
+                              </span>
+                            </label>
+                            {ticked ? (
+                              programmeSubjects.length === 0 ? (
+                                <p className="text-[10px] text-slate-400 italic mt-1.5 ml-6">No subjects listed for this programme yet.</p>
+                              ) : (
+                                <div className="relative mt-1.5 ml-6">
+                                  <button
+                                    type="button"
+                                    onClick={() => setAcadOpenProgramme((open) => (open === keyName ? '' : keyName))}
+                                    className="w-full min-h-[40px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:border-orange-300 transition-colors"
+                                  >
+                                    <span className={`text-xs font-semibold truncate ${pick && pick.subjects.length > 0 ? 'text-slate-900' : 'text-slate-400'}`}>
+                                      {pick && pick.subjects.length > 0 ? pick.subjects.join(', ') : 'Pick subjects'}
+                                    </span>
+                                    <span className="text-[10px] font-bold text-slate-400 shrink-0">
+                                      {cap > 0 ? `${pick ? pick.subjects.length : 0} / ${cap} selected` : `${pick ? pick.subjects.length : 0} selected`}
+                                    </span>
+                                  </button>
+                                  {acadOpenProgramme === keyName ? (
+                                    <div className="absolute z-30 left-0 right-0 top-full mt-1 bg-white rounded-xl border border-slate-200 shadow-xl max-h-56 overflow-y-auto p-1.5 space-y-0.5">
+                                      {programmeSubjects.map((sub) => {
+                                        const on = Boolean(pick && pick.subjects.includes(sub));
+                                        return (
+                                          <button
+                                            key={sub}
+                                            type="button"
+                                            onClick={() => toggleAcadSubject(p.name, sub, cap)}
+                                            className={`w-full min-h-[36px] px-2.5 rounded-lg flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer transition-colors ${on ? 'bg-orange-600 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
+                                          >
+                                            <span className="truncate">{sub}</span>
+                                            {on ? <Check className="w-3.5 h-3.5 shrink-0" /> : null}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : null}
+                                </div>
+                              )
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* Batch 125: Registered Subjects sits below the Exam
+                    Programmes card, where each ticked programme now carries its
+                    own subject dropdown. This card stays as the read-only
+                    summary of what is registered, one section per programme.
+                    Facilities without exam programmes keep the legacy subject
+                    popup. */}
                 <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
                   <div>
                     <p className="text-sm font-black text-slate-900">Registered Subjects</p>
                     {acadEditing && centreProgrammeObjs.length > 0 ? (
-                      <p className="text-[11px] text-slate-500 font-medium">Pick each ticked programme's subjects here.</p>
+                      <p className="text-[11px] text-slate-500 font-medium">Each ticked programme above carries its own subject picks under it.</p>
                     ) : (
                       <p className="text-[11px] text-slate-500 font-medium">
                         {registeredNames.length === 0 ? 'None registered yet' : `${registeredNames.length} registered`}
@@ -1548,7 +1625,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
 
                   {acadEditing && centreProgrammeObjs.length > 0 ? (
                     acadPicks.length === 0 ? (
-                      <p className="text-xs text-slate-500 font-medium leading-relaxed">Tick an exam programme below, then pick its subjects here.</p>
+                      <p className="text-xs text-slate-500 font-medium leading-relaxed">Tick an exam programme above, then pick its subjects.</p>
                     ) : (
                       <div className="space-y-2">
                         {acadPicks.map((pk) => {
@@ -1570,14 +1647,12 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                                   {list.map((sub: string) => {
                                     const on = pk.subjects.includes(sub);
                                     return (
-                                      <button
+                                      <span
                                         key={sub}
-                                        type="button"
-                                        onClick={() => toggleAcadSubject(pk.programmeName, sub, cap)}
-                                        className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${on ? 'bg-orange-600 border-orange-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:border-orange-300'}`}
+                                        className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 ${on ? 'bg-orange-600 border-orange-600 text-white' : 'bg-white border-slate-200 text-slate-700'}`}
                                       >
                                         {on ? <Check className="w-3 h-3" /> : null}{sub}
-                                      </button>
+                                      </span>
                                     );
                                   })}
                                 </div>
@@ -1671,38 +1746,11 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
 
                 <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
                   {acadEditing && centreProgrammeObjs.length > 0 ? (
-                    // Batch 115: tick every programme the student sits, then
-                    // pick that programme's subjects beneath it. The first
-                    // programme is the primary and sets the fee.
-                    <div className="col-span-2 bg-slate-50 p-3 rounded-xl border border-slate-100">
-                      <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Exam Programmes</span>
-                      <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then pick its subjects on the Registered Subjects card above.</p>
-                      <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                        {centreProgrammeObjs.map((p) => {
-                          const keyName = p.name.toLowerCase();
-                          const ticked = acadPicks.some((x) => x.programmeName.toLowerCase() === keyName);
-                          const cap = capForExam(p.name);
-                          const pick = acadPicks.find((x) => x.programmeName.toLowerCase() === keyName);
-                          return (
-                            <div key={p.name} className="bg-white rounded-lg border border-slate-200 p-2">
-                              <label className="flex items-center space-x-2 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={ticked}
-                                  onChange={() => toggleAcadProgramme(p.name)}
-                                  className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                                />
-                                <span className="font-bold text-slate-900 leading-tight">
-                                  {p.name}
-                                  {cap > 0 ? <span className="text-[10px] text-slate-400 font-normal"> · up to {cap} subjects</span> : null}
-                                </span>
-                              </label>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : centreProgrammeNames.length > 0 ? (
+                    // Batch 125: the exam-programmes card moved above the
+                    // Registered Subjects card, where each ticked programme
+                    // now carries its own subject dropdown.
+                    null
+                                    ) : centreProgrammeNames.length > 0 ? (
                     <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
                       <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Programme Track</span>
                       {acadEditing ? (

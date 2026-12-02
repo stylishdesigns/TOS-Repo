@@ -34,13 +34,13 @@ check('gate: the completeness gate is gone from the shared helper', (() => {
 
 // --- Academic details: Registered Subjects card on top ---
 const moreTab = read('../student-portal/tabs/MoreTab.tsx');
-check('academic details: the card asks the student to tick a programme below, then pick here', moreTab.includes("Tick an exam programme below, then pick its subjects here."));
-check('academic details: the card tells the student where picks go', moreTab.includes("Pick each ticked programme's subjects here."));
-check('academic details: picks are chip buttons wired to the capped toggle', moreTab.includes('onClick={() => toggleAcadSubject(pk.programmeName, sub, cap)}'));
+check('academic details: the card asks the student to tick a programme below, then pick here', moreTab.includes("Tick an exam programme above, then pick its subjects."));
+check('academic details: the card tells the student where picks go', moreTab.includes("Each ticked programme above carries its own subject picks under it."));
+check('academic details: picks are chip buttons wired to the capped toggle', moreTab.includes('onClick={() => toggleAcadSubject(p.name, sub, cap)}'));
 check('academic details: chip shows the live count against the cap', moreTab.includes('${pk.subjects.length} / ${cap} selected'));
 check('academic details: the chip carries the app check mark when picked', moreTab.includes('{on ? <Check className="w-3 h-3" /> : null}{sub}'));
 check('academic details: the inline checkbox grid is gone', !moreTab.includes('mt-1 ml-6 grid grid-cols-2 gap-1.5'));
-check('academic details: the tick rows point at the card above', moreTab.includes('Tick each programme you sit, then pick its subjects on the Registered Subjects card above.'));
+check('academic details: the tick rows point at the card above', moreTab.includes('Tick each programme you sit, then pick its subjects right under it.'));
 check('academic details: exactly one subjects modal placeholder remains', (moreTab.match(/\{subjectsModal\}/g) || []).length === 1);
 check('academic details: the old bottom block is gone', !moreTab.includes('Registered subjects, moved here from its own section.'));
 check('academic details: the finish-your-subjects nudge opens the academic editor', moreTab.includes("setActiveModal('academic_details'); setAcadEditing(true);"));
