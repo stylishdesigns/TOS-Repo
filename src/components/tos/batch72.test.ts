@@ -6,8 +6,8 @@
  * (3) The reminder title input renders dark, readable text.
  * (4) The exam-programme form starts with no tuition fee and lets any amount
  *     be typed and fully deleted.
- * (5) The exam-programme title is uppercase-only and no programme code is
- *     shown under its name anywhere.
+ * (5) The exam-programme title comes from the exam dropdown (batch 114) and
+ *     is uppercased, and no programme code is shown under its name anywhere.
  */
 import { readFileSync } from 'fs';
 
@@ -44,10 +44,12 @@ check('the fee input keeps what is typed and allows deleting it all',
 check('the fee field is optional and the edit form keeps the saved amount',
   prog.includes('Tuition fee (&#8358;)') && !prog.includes('Tuition fee (&#8358;) *') && prog.includes("fee: String(prog.fee ?? ''),"));
 
-// (5) uppercase title, no code under the name
-check('the exam-programme title is uppercase-only',
-  prog.includes('name: e.target.value.toUpperCase()') &&
-  prog.includes('placeholder="E.G. WAEC / WASSCE COMPREHENSIVE EXAM PREP"'));
+// (5) the title is picked from the exam dropdown and uppercased; the old
+// free-text title input is gone since batch 114.
+check('the exam-programme title comes from the exam dropdown, uppercased',
+  prog.includes('label="Exam Program *"') &&
+  prog.includes('String(val).toUpperCase()') &&
+  !prog.includes('Exam Program Title *'));
 check('no programme code is shown under its name anywhere',
   !prog.includes('Code: {prog.code}') && !fees.includes('{programme.code}') &&
   !fin.includes('{p.code}') && !pub.includes('{prog.code}'));

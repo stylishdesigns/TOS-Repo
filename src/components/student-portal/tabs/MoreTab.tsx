@@ -2544,53 +2544,43 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 10: Log Out */}
             {activeModal === 'logout' && (
               <div className="p-6 overflow-y-auto space-y-4 text-center">
-                <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+                <div
+                  className="w-14 h-14 rounded-full flex items-center justify-center mx-auto"
+                  style={{ background: 'color-mix(in srgb, var(--brand, #EA580C) 10%, white)', color: 'var(--brand, #EA580C)' }}
+                >
                   <LogOut className="w-7 h-7" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black text-slate-900">Log out of Student Session</h3>
+                  <h3 className="text-lg font-black text-slate-900">Log out</h3>
                   <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
-                    Are you sure you want to end this student portal session or switch to another user?
+                    Are you sure you want to log out?
                   </p>
                 </div>
 
                 <div className="pt-3 space-y-2">
-                  {isAdmin ? (
-                    <button
-                      onClick={() => {
-                        setActiveModal(null);
-                        setViewMode('portal');
-                        setAdminSection('dashboard');
-                      }}
-                      className="w-full py-3.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm shadow-md active:scale-98 transition-all"
-                    >
-                      Switch to Admin Dashboard
-                    </button>
-                  ) : (
-                    <button
-                      onClick={async () => {
-                        setActiveModal(null);
-                        try {
-                          await logout();
-                          addToast({
-                            type: 'success',
-                            title: 'Logged Out',
-                            description: 'You have been successfully signed out of the portal.',
-                          });
-                        } catch (e) {
-                          console.error(e);
-                        }
-                      }}
-                      className="w-full py-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-md active:scale-98 transition-all"
-                    >
-                      Logout & Exit Session
-                    </button>
-                  )}
+                  <button
+                    onClick={async () => {
+                      setActiveModal(null);
+                      try {
+                        await logout();
+                        addToast({
+                          type: 'success',
+                          title: 'Logged Out',
+                          description: 'You have been successfully signed out of the portal.',
+                        });
+                      } catch (e) {
+                        console.error(e);
+                      }
+                    }}
+                    className="w-full py-3.5 rounded-xl bg-[var(--brand,#EA580C)] hover:opacity-90 text-white font-bold text-sm shadow-md active:scale-98 transition-all"
+                  >
+                    Log out
+                  </button>
                   <button
                     onClick={() => setActiveModal(null)}
                     className="w-full py-3 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs hover:bg-slate-50"
                   >
-                    Stay Signed In
+                    Stay signed in
                   </button>
                 </div>
               </div>

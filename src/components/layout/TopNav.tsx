@@ -465,25 +465,28 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300">
             <div className="p-8 text-center">
-              <div className="w-16 h-16 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+              <div
+                className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4"
+                style={{ background: 'color-mix(in srgb, var(--brand, #0F172A) 10%, white)', color: 'var(--brand, #0F172A)' }}
+              >
                 <LogOut className="w-8 h-8" />
               </div>
-              <h3 className="text-xl font-bold text-slate-900 mb-2">Sign Out?</h3>
+              <h3 className="text-xl font-bold text-slate-900 mb-2">Log out</h3>
               <p className="text-sm text-slate-500 mb-8 leading-relaxed">
-                Are you sure you want to log out? You will need your credentials to sign back in.
+                Are you sure you want to log out?
               </p>
               <div className="grid grid-cols-2 gap-3">
                 <button
                   onClick={() => setShowLogoutConfirm(false)}
                   className="py-3 px-4 rounded-xl border border-slate-200 text-slate-600 font-bold text-sm hover:bg-slate-50 transition-all"
                 >
-                  Cancel
+                  Stay signed in
                 </button>
                 <button
                   onClick={handleLogout}
                   className="py-3 px-4 rounded-xl bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] font-bold text-sm hover:bg-black shadow-lg shadow-black/10 transition-all active:scale-95"
                 >
-                  Sign Out
+                  Log out
                 </button>
               </div>
             </div>

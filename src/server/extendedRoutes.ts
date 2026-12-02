@@ -1151,13 +1151,36 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       requireTos(req);
       const id = String(req.params?.id || '').trim();
       if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw httpError(400, 'A valid exam id is required.');
-      const qType = String(req.body?.questionType || '').trim().toLowerCase();
-      if (!['mcq', 'theory', 'both'].includes(qType)) throw httpError(400, 'Question type must be mcq, theory or both.');
+      // BATCH 114: the patch also carries the per-exam subject caps the TOS
+      // admin sets for students. questionType is optional so a caps-only save
+      // works; minSubjects 0 means no minimum requirement, maxSubjects 0
+      // means no limit.
+      const bodyQType = req.body?.questionType;
+      let qType: string | null = null;
+      if (bodyQType !== undefined && bodyQType !== null && String(bodyQType).trim() !== '') {
+        qType = String(bodyQType).trim().toLowerCase();
+        if (!['mcq', 'theory', 'both'].includes(qType)) throw httpError(400, 'Question type must be mcq, theory or both.');
+      }
+      const capOf = (raw: unknown, label: string): number | null => {
+        if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+        const n = Math.floor(Number(raw));
+        if (!Number.isFinite(n) || n < 0 || n > 30) throw httpError(400, `${label} must be between 0 and 30.`);
+        return n;
+      };
+      const minSubjects = capOf(req.body?.minSubjects, 'Minimum subjects');
+      const maxSubjects = capOf(req.body?.maxSubjects, 'Maximum subjects');
+      if (minSubjects !== null && maxSubjects !== null && minSubjects > 0 && maxSubjects > 0 && minSubjects > maxSubjects) {
+        throw httpError(400, 'The minimum cannot exceed the maximum.');
+      }
       const ref = adminDb.collection('examTypes').doc(id);
       const snap = await ref.get();
       if (!snap.exists) throw httpError(404, 'That exam is not registered.');
-      await ref.set({ questionType: qType, updatedAt: new Date().toISOString() }, { merge: true });
-      res.json({ ok: true, exam: { id, ...(snap.data() as Record<string, any>), questionType: qType } });
+      const update: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+      if (qType) update.questionType = qType;
+      if (minSubjects !== null) update.minSubjects = minSubjects;
+      if (maxSubjects !== null) update.maxSubjects = maxSubjects;
+      await ref.set(update, { merge: true });
+      res.json({ ok: true, exam: { id, ...(snap.data() as Record<string, any>), ...update } });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Updating the exam failed.' });
@@ -1297,6 +1320,52 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
     return out;
   };
+
+  // BATCH 114: the exam-programme allowlist. A facility builds its exam
+  // programmes from the exams it picked at onboarding (centre doc
+  // audienceTypes) plus the exams the TOS registry attaches to its facility
+  // kind (facilityTypes.exams), intersected with the APPROVED exam registry
+  // (examTypes). A custom exam typed at onboarding only joins the list once
+  // the TOS admin approves it (examRequests -> examTypes), so its question
+  // bank can be developed first. Each exam carries its TOS-set min/max
+  // subject caps. A centre that recorded no onboarding exams stays ungated:
+  // the whole approved registry is available, the same fallback the mock
+  // gate uses, so nothing empties out because an old field is missing.
+  app.get('/api/centre/exam-allowlist', requireAdminRole(['Super Admin']), async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.query.centreId || '').trim().slice(0, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const centreSnap = await adminDb.collection('centres').doc(centreId).get();
+      const centre = (centreSnap.data() || {}) as Record<string, any>;
+      const own = (Array.isArray(centre.audienceTypes) ? centre.audienceTypes : [])
+        .map((x: any) => String(x || '').trim().toUpperCase())
+        .filter(Boolean);
+      const typeName = String(centre.facilityType || '').trim().toLowerCase();
+      const types = await listFacilityTypes();
+      const typeExams = ((types.find((t: Record<string, any>) => String(t.name || '').toLowerCase() === typeName)?.exams || []) as unknown[])
+        .map((x) => String(x || '').trim().toUpperCase())
+        .filter(Boolean);
+      const wanted = new Set<string>([...own, ...typeExams]);
+      const snap = await adminDb.collection('examTypes').get();
+      const registry = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>));
+      const pool = wanted.size ? registry.filter((e) => wanted.has(String(e.name || '').trim().toUpperCase())) : registry;
+      const exams = pool
+        .map((e) => ({
+          id: String(e.id),
+          name: String(e.name || '').trim(),
+          minSubjects: Number.isFinite(Number(e.minSubjects)) && Number(e.minSubjects) > 0 ? Math.floor(Number(e.minSubjects)) : 0,
+          maxSubjects: Number.isFinite(Number(e.maxSubjects)) && Number(e.maxSubjects) > 0 ? Math.floor(Number(e.maxSubjects)) : 0,
+        }))
+        .filter((e) => e.name)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      res.json({ ok: true, exams });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Exam allowlist failed.' });
+    }
+  });
 
   // Public read for the signup form: the dropdown lists these kinds and
   // picking one pre-selects its exams. Rate limited like the other public

@@ -169,8 +169,21 @@ export const SubjectsManager: React.FC = () => {
     setShowModal(true);
   };
 
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
+
   const handleDelete = (id: string, name: string) => {
-    deleteSubject(id);
+    setConfirmDelete({ id, name });
+  };
+
+  const handleConfirmDelete = () => {
+    if (!confirmDelete) return;
+    deleteSubject(confirmDelete.id);
+    addToast({
+      type: 'success',
+      title: 'Subject Deleted',
+      description: `${confirmDelete.name} has been removed.`,
+    });
+    setConfirmDelete(null);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -353,6 +366,35 @@ export const SubjectsManager: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Delete Subject Confirmation Modal */}
+      {confirmDelete && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 text-center">
+            <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="font-bold text-base text-slate-900">Delete this subject?</h3>
+            <p className="text-xs text-slate-500 mt-1.5 mb-6 leading-relaxed">
+              This will remove <span className="font-bold text-slate-800">{confirmDelete.name}</span> from your subjects. This cannot be undone.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                onClick={() => setConfirmDelete(null)}
+                className="py-3 px-4 rounded-xl border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-50 transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDelete}
+                className="py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-md active:scale-95 transition-all"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Subject Modal */}
       {showModal && (

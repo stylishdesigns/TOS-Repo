@@ -308,6 +308,11 @@ export interface TosExamType {
   name: string;
   addedAt?: string;
   addedBy?: string;
+  /** BATCH 114: TOS-set caps on how many subjects a student may pick for this
+   * exam. 0 (or missing) means no cap: minSubjects 0 = any number from one up,
+   * maxSubjects 0 = unlimited. */
+  minSubjects?: number;
+  maxSubjects?: number;
 }
 
 export interface ClassRating {

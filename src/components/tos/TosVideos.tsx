@@ -92,6 +92,14 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   // exam).
   const [examFilter, setExamFilter] = useState<string>('All');
   const [exams, setExams] = useState<TosExamType[]>([]);
+  // BATCH 114: per-exam subject caps. The TOS admin sets the minimum and
+  // maximum number of subjects a student may pick for each exam; 0 means no
+  // cap. Saved straight to the exam-types registry on blur.
+  const [capDrafts, setCapDrafts] = useState<Record<string, { min: string; max: string }>>({});
+  const [capBusy, setCapBusy] = useState('');
+  const [capSaved, setCapSaved] = useState('');
+  const capOfExam = (ex: TosExamType, key: 'min' | 'max') =>
+    capDrafts[ex.id]?.[key] ?? String((key === 'min' ? ex.minSubjects : ex.maxSubjects) || 0);
   const [examsOpen, setExamsOpen] = useState(false);
   const [examName, setExamName] = useState('');
   const [examBusy, setExamBusy] = useState(false);
@@ -222,6 +230,29 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
       setExamErr(e?.message || 'Registering the exam failed.');
     } finally {
       setExamBusy(false);
+    }
+  };
+
+  // BATCH 114: save the subject caps for one exam.
+  const saveCaps = async (ex: TosExamType) => {
+    if (!capDrafts[ex.id]) return;
+    const min = Math.max(0, Math.min(30, Math.floor(Number(capDrafts[ex.id].min) || 0)));
+    const max = Math.max(0, Math.min(30, Math.floor(Number(capDrafts[ex.id].max) || 0)));
+    if (min === Number(ex.minSubjects || 0) && max === Number(ex.maxSubjects || 0)) return;
+    if (min > 0 && max > 0 && min > max) {
+      setExamErr('The minimum cannot exceed the maximum.');
+      return;
+    }
+    setCapBusy(ex.id);
+    try {
+      const d: any = await api(`/api/tos/exam-types/${encodeURIComponent(ex.id)}`, { method: 'PATCH', body: { minSubjects: min, maxSubjects: max } });
+      if (d?.exam) setExams((list) => list.map((x) => (x.id === ex.id ? { ...x, ...(d.exam as TosExamType) } : x)));
+      setCapSaved(ex.id);
+      window.setTimeout(() => setCapSaved(''), 1500);
+    } catch (e: any) {
+      setExamErr(e?.message || 'Saving the subject caps failed.');
+    } finally {
+      setCapBusy('');
     }
   };
 
@@ -768,8 +799,9 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
               {reqMsg && <p className="text-[11px] text-emerald-300">{reqMsg}</p>}
               <div className="space-y-1.5 max-h-64 overflow-y-auto">
                 {exams.map((ex) => (
-                  <div key={ex.id} className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-                    <span className="text-xs font-bold text-white flex-1 truncate">{ex.name}</span>
+                  <div key={ex.id} className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-white flex-1 truncate">{ex.name}</span>
                     {examConfirmId === ex.id ? (
                       <span className="flex items-center gap-1.5">
                         <button
@@ -796,6 +828,33 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     )}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                      <span className="shrink-0">Subjects per student:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={30}
+                        value={capOfExam(ex, 'min')}
+                        onChange={(e) => setCapDrafts((d) => ({ ...d, [ex.id]: { min: e.target.value, max: capOfExam(ex, 'max') } }))}
+                        onBlur={() => saveCaps(ex)}
+                        className="w-12 h-7 rounded-lg border border-white/15 bg-white/5 px-1.5 text-center text-[10px] font-bold text-white outline-none focus:border-orange-400"
+                        placeholder="min"
+                      />
+                      <span>to</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={30}
+                        value={capOfExam(ex, 'max')}
+                        onChange={(e) => setCapDrafts((d) => ({ ...d, [ex.id]: { min: capOfExam(ex, 'min'), max: e.target.value } }))}
+                        onBlur={() => saveCaps(ex)}
+                        className="w-12 h-7 rounded-lg border border-white/15 bg-white/5 px-1.5 text-center text-[10px] font-bold text-white outline-none focus:border-orange-400"
+                        placeholder="max"
+                      />
+                      <span className="text-slate-500">(0 = no cap)</span>
+                      {capBusy === ex.id ? <Loader2 className="w-3 h-3 animate-spin text-slate-400" /> : capSaved === ex.id ? <Check className="w-3 h-3 text-emerald-400" /> : null}
+                    </div>
                   </div>
                 ))}
                 {!exams.length && <p className="text-xs text-slate-500 py-2">No exams registered yet.</p>}

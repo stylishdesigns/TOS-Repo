@@ -37,9 +37,28 @@ type ProgrammeSubsection =
   | 'Archived Exam Programs';
 
 export const ProgrammesManager: React.FC = () => {
-  const { programmes, subjects: allSubjects, addProgramme, updateProgramme, students, settings, updateSettings, addToast, seatsSummary, refreshSeatsSummary } = useApp();
+  const { programmes, subjects: allSubjects, addProgramme, updateProgramme, students, settings, updateSettings, addToast, seatsSummary, refreshSeatsSummary, activeCentreId } = useApp();
 
   const [activeSubsection, setActiveSubsection] = useState<ProgrammeSubsection>('Exam Programmes');
+  // BATCH 114: the exam dropdown is the facility's own allowlist, not free
+  // text. The server /api/centre/exam-allowlist returns the exams the facility
+  // picked at onboarding plus the exams the TOS registry attaches to its
+  // facility kind, intersected with the APPROVED exam registry, each with its
+  // TOS-set subject caps. A custom exam typed at onboarding joins only once
+  // the TOS admin approves it, so its question bank exists first.
+  const [allowedExams, setAllowedExams] = useState<Array<{ name: string; minSubjects: number; maxSubjects: number }>>([]);
+  const loadAllowlist = async () => {
+    if (!activeCentreId) return;
+    try {
+      const r = await fetch(`/api/centre/exam-allowlist?centreId=${encodeURIComponent(activeCentreId)}`);
+      const d = await r.json().catch(() => null);
+      if (d && d.ok && Array.isArray(d.exams)) {
+        setAllowedExams(d.exams.map((e: any) => ({ name: String(e.name || '').trim(), minSubjects: Number(e.minSubjects) || 0, maxSubjects: Number(e.maxSubjects) || 0 })).filter((e: any) => e.name));
+      }
+    } catch {
+      // The form keeps its current name options; the allowlist is a filter, not the save path.
+    }
+  };
 
   const [selectedStatus, setSelectedStatus] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -113,6 +132,7 @@ export const ProgrammesManager: React.FC = () => {
       selectedSubjects: [],
     });
     setShowAddModal(true);
+    void loadAllowlist();
   };
 
   const handleOpenEdit = (prog: Programme) => {
@@ -130,7 +150,17 @@ export const ProgrammesManager: React.FC = () => {
       selectedSubjects: prog.subjects || [],
     });
     setShowAddModal(true);
+    void loadAllowlist();
   };
+
+  // The dropdown's options: the facility's approved exams, plus the current
+  // name when editing a legacy programme named outside the allowlist, so an
+  // edit never breaks an existing programme.
+  const examNameOptions = (() => {
+    const names = allowedExams.map((e) => e.name);
+    if (editingProg && formData.name && !names.includes(formData.name)) names.push(formData.name);
+    return names.map((n) => ({ value: n, label: n }));
+  })();
 
   const toggleSubjectSelection = (subjectName: string) => {
     setFormData(prev => ({
@@ -621,31 +651,25 @@ export const ProgrammesManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Exam Program Title *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="E.G. WAEC / WASSCE COMPREHENSIVE EXAM PREP"
+                <ModernSelect
+                  label="Exam Program *"
                   value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value.toUpperCase() })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
+                  onChange={(val) => setFormData({ ...formData, name: String(val).toUpperCase() })}
+                  options={examNameOptions}
+                  placeholder={allowedExams.length ? 'Select the exam' : 'No approved exams yet'}
                 />
+                {(() => {
+                  const cap = allowedExams.find((e) => e.name === formData.name);
+                  if (!cap || (!cap.minSubjects && !cap.maxSubjects)) return null;
+                  const parts: string[] = [];
+                  if (cap.maxSubjects > 0) parts.push(`a student can pick up to ${cap.maxSubjects} subjects`);
+                  if (cap.minSubjects > 0) parts.push(`at least ${cap.minSubjects} required`);
+                  return <p className="text-[11px] text-slate-500 mt-1">TOS caps: {parts.join(', ')}.</p>;
+                })()}
               </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Syllabus Overview & Description
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Summary of syllabus targets, lab practicals, CBT drills..."
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none resize-none"
-                />
-              </div>
+{/* BATCH 114: the syllabus overview field is gone. Programmes keep their
+                 stored description in the data for legacy display. */}
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1.5">Exam Subjects (Curriculum Scope) *</label>
@@ -673,16 +697,6 @@ export const ProgrammesManager: React.FC = () => {
                   <div className="space-y-1.5">
                     <div className="grid grid-cols-2 gap-3">
                       <ModernSelect
-                        label="Duration *"
-                        value={String(dur.value)}
-                        onChange={(val) => setFormData({ ...formData, duration: `${val} ${dur.unit}` })}
-                        options={
-                          dur.unit === 'Years'
-                            ? [1, 2, 3, 4, 5].map((y) => ({ value: String(y), label: durationLabel(y, 'Years') }))
-                            : Array.from({ length: 60 }, (_, i) => i + 1).map((m) => ({ value: String(m), label: durationLabel(m, 'Months') }))
-                        }
-                      />
-                      <ModernSelect
                         label="Duration unit"
                         value={dur.unit}
                         onChange={(val) => {
@@ -696,6 +710,16 @@ export const ProgrammesManager: React.FC = () => {
                           { value: 'Months', label: 'Months' },
                           { value: 'Years', label: 'Years' },
                         ]}
+                      />
+                      <ModernSelect
+                        label="Duration *"
+                        value={String(dur.value)}
+                        onChange={(val) => setFormData({ ...formData, duration: `${val} ${dur.unit}` })}
+                        options={
+                          dur.unit === 'Years'
+                            ? [1, 2, 3, 4, 5].map((y) => ({ value: String(y), label: durationLabel(y, 'Years') }))
+                            : Array.from({ length: 60 }, (_, i) => i + 1).map((m) => ({ value: String(m), label: durationLabel(m, 'Months') }))
+                        }
                       />
                     </div>
                     <p className="text-[10px] text-slate-400 italic">
