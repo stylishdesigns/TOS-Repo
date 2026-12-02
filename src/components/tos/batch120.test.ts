@@ -188,20 +188,14 @@ check(
 // --- Admin payment form (src/components/finance/FinanceManager.tsx) ---
 const fin = read('../finance/FinanceManager.tsx');
 check(
-  'finance: the cover picker appears only for multi-programme candidates',
-  fin.includes('recordNeedsPicker && (')
+  'finance: the payment-cover picker is GONE since batch 139 (a payment covers the combined balance)',
+  !fin.includes('Covers which exam program?') &&
+    !fin.includes('payProgrammeId') &&
+    !fin.includes('.filter((pick) => !!pick.programmeId)')
 );
 check(
-  'finance: only picks that carry a programme id can be attributed',
-  fin.includes('.filter((pick) => !!pick.programmeId)')
-);
-check(
-  'finance: the recorded payment carries the chosen programme',
-  fin.includes('programmeId: payProgrammeId || undefined,')
-);
-check(
-  'finance: the picker defaults to the first programme',
-  fin.includes("setPayProgrammeId(recordPicks[0]?.programmeId || '');")
+  'finance: exam program fee rides the same header row and pushes to the right screen edge on desktop (batch 139)',
+  fin.includes('sm:flex-1') && fin.includes('text-slate-900 bg-white hover:bg-orange-50')
 );
 
 // --- Student view (src/components/student-portal/tabs/MoreTab.tsx) ---

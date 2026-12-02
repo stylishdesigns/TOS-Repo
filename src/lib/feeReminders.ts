@@ -18,7 +18,9 @@ export interface FeeReminderSettings {
 }
 
 export const DEFAULT_FEE_REMINDER_SETTINGS: FeeReminderSettings = {
-  enabled: false,
+  // BATCH 139: reminders are ON by default for every facility; a facility that
+  // saved the toggle OFF keeps its own choice.
+  enabled: true,
   daysBefore: 7,
   weeklyMonday: false,
   channels: { email: true, push: true, chat: true },

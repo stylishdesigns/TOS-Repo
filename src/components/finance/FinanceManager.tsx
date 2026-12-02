@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { resolveStudentFee, resolveStudentBalance, studentProgrammeSet } from '../../lib/fees';
+import { resolveStudentFee, resolveStudentBalance } from '../../lib/fees';
 import { useProgrammePackages } from '../../lib/programmePackages';
 import { PaymentRecord, isConfirmedPayment, Student } from '../../types';
 import { DEFAULT_FEE_REMINDER_SETTINGS, FEE_REMINDER_DAY_OPTIONS, normalizeFeeReminderSettings, renderChatTemplate } from '../../lib/feeReminders';
@@ -62,9 +62,8 @@ export const FinanceManager: React.FC = () => {
   const [bankAccountNumber, setBankAccountNumber] = useState(settings.bankAccountNumber || '0123456789');
   const [bankAccountName, setBankAccountName] = useState(settings.bankAccountName || centreName);
   const [cashPaymentGuide, setCashPaymentGuide] = useState(
-    settings.cashPaymentGuide ||
-      'Please proceed in person to the Facility Accounts Bursar, Mr. Adeleke, at the Admin Office (Reception Block A, 1st Floor). Always collect an official stamped paper receipt upon payment.'
-  );
+    settings.cashPaymentGuide || ''
+  ); // BATCH 139: empty by default, the facility writes their own
 
   // Preview evidence modal
   const [viewEvidenceModal, setViewEvidenceModal] = useState<{ url: string; title: string } | null>(null);
@@ -74,7 +73,6 @@ export const FinanceManager: React.FC = () => {
   const [amountPaid, setAmountPaid] = useState('');
   // BATCH 120: the exam programme a recorded payment covers, so a deleted or
   // archived programme takes its payments out of the balance with it.
-  const [payProgrammeId, setPayProgrammeId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'Bank Transfer' | 'Cash'>('Bank Transfer');
   const [adminNote, setAdminNote] = useState('');
   const [proofUrl, setProofUrl] = useState('');
@@ -100,7 +98,7 @@ export const FinanceManager: React.FC = () => {
   const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
 
   // Automatic payment reminder settings (Fees & Payments > settings > Automatic Reminders).
-  const [remEnabled, setRemEnabled] = useState(false);
+  const [remEnabled, setRemEnabled] = useState(true); // BATCH 139: automatic reminders default ON for every facility
   const [remDays, setRemDays] = useState(7);
   const [remMonday, setRemMonday] = useState(false);
   const [remEmail, setRemEmail] = useState(true);
@@ -148,14 +146,9 @@ export const FinanceManager: React.FC = () => {
   // BATCH 116: the facility's fee packages price a multi-programme student.
   const { activeCentreId } = useApp();
   const packages = useProgrammePackages(activeCentreId);
-  // BATCH 120: the candidate's exam programmes, for the payment-cover picker.
-  // Only picks that carry a programme id can be attributed on the server, so
-  // a student with legacy name-only picks stays unattributed.
-  const recordCandidate = students.find((st) => st.id === selectedStudentId) || null;
-  const recordPicks = recordCandidate
-    ? studentProgrammeSet(recordCandidate).filter((pick) => !!pick.programmeId)
-    : [];
-  const recordNeedsPicker = recordPicks.length > 1;
+  // BATCH 139: no payment-cover picker. Every student's balance is the COMBINED
+  // balance across all their programmes, so a recorded payment covers the whole
+  // balance; the server attributes it to the student's first programme by default.
   const feeOf = (st: Student) => resolveStudentFee(st, programmes, packages);
   const balOf = (st: Student) => resolveStudentBalance(st, programmes, packages).balance;
 
@@ -164,6 +157,15 @@ export const FinanceManager: React.FC = () => {
 
   const handleSaveChannelSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    // BATCH 139: nothing saves while the cash guide is empty — the facility must write their own.
+    if (!cashPaymentGuide.trim()) {
+      addToast({
+        type: 'error',
+        title: 'Cash Payment Info Required',
+        description: "Write your facility's cash payment instructions before saving.",
+      });
+      return;
+    }
     await updateSettings({
       bankName,
       bankAccountNumber,
@@ -329,10 +331,6 @@ export const FinanceManager: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    setPayProgrammeId(recordPicks[0]?.programmeId || '');
-    // Re-point the picker whenever the candidate or the modal changes.
-  }, [selectedStudentId, showRecordModal]);
 
   const handleProofPick = async (file: File | null) => {
     if (!file) return;
@@ -363,7 +361,7 @@ export const FinanceManager: React.FC = () => {
     const result = await recordPayment({
       studentId: st.id,
       amountPaid: amount,
-      programmeId: payProgrammeId || undefined,
+      // No programme picker since batch 139: the payment covers the combined balance.
       method: paymentMethod,
       note: adminNote.trim() || undefined,
       evidenceUrl: proofUrl || undefined,
@@ -392,7 +390,7 @@ export const FinanceManager: React.FC = () => {
     <div id="finance-management-page" className="p-4 md:p-8 space-y-6 max-w-7xl mx-auto">
       {/* Header & Section Controls */}
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-        <div>
+        <div className="sm:flex-1">
           <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">
             Fees & Payments
           </h2>
@@ -412,17 +410,17 @@ export const FinanceManager: React.FC = () => {
               <span>Record Payment</span>
             </button>
 
-            {/* Exam program fee settings sit beside Record Payment, right-hand side */}
+            {/* BATCH 139: Exam program fee rides the same row as Record Payment; on desktop it pushes to the right-hand edge of the screen, and its text is darker (was faded slate-700) */}
             <button
               type="button"
               onClick={() => {
                 setShowTariffModal(true);
                 setEditingProgrammeId(null);
               }}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-orange-50 hover:text-orange-600 hover:border-orange-300 border border-slate-200 rounded-xl shadow-xs transition-all group cursor-pointer"
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-slate-900 bg-white hover:bg-orange-50 hover:text-orange-600 hover:border-orange-300 border border-slate-200 rounded-xl shadow-xs transition-all group cursor-pointer"
               title="Configure Exam Program Fees, Bank Details & Cash Guide"
             >
-              <Settings className="w-4 h-4 text-slate-400 group-hover:text-orange-600 group-hover:rotate-90 transition-transform duration-500" />
+              <Settings className="w-4 h-4 text-slate-600 group-hover:text-orange-600 group-hover:rotate-90 transition-transform duration-500" />
               <span>Exam program fee</span>
             </button>
           </div>
@@ -593,14 +591,6 @@ export const FinanceManager: React.FC = () => {
                 }))}
               />
 
-              {recordNeedsPicker && (
-                <ModernSelect
-                  label="Covers which exam program?"
-                  value={payProgrammeId}
-                  onChange={(val) => setPayProgrammeId(val)}
-                  options={recordPicks.map((pick) => ({ value: pick.programmeId as string, label: pick.programmeName }))}
-                />
-              )}
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
@@ -613,7 +603,7 @@ export const FinanceManager: React.FC = () => {
                   placeholder="e.g. 25000"
                   value={amountPaid}
                   onChange={(e) => setAmountPaid(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 focus:border-orange-500 outline-none"
                 />
               </div>
 
@@ -750,7 +740,7 @@ export const FinanceManager: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                <h5 className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Payment history ({history.length})</h5>
+                <h5 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Payment history ({history.length})</h5>
                 {history.length === 0 ? (
                   <p className="py-4 text-center text-[13px] text-slate-700 font-medium">No payments recorded yet.</p>
                 ) : (
@@ -760,14 +750,14 @@ export const FinanceManager: React.FC = () => {
                         <div className="flex items-center gap-2 min-w-0">
                           <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <div className="min-w-0">
-                            <p className="text-[11px] font-bold text-slate-800">{formatDateLong(h.date)}</p>
-                            <p className="text-[9px] text-slate-500 truncate">{h.method}{h.expiresAt ? ` • to ${formatDateLong(h.expiresAt)}` : ''}</p>
+                            <p className="text-[13px] font-bold text-slate-800">{formatDateLong(h.date)}</p>
+                            <p className="text-[11px] text-slate-500 truncate">{h.method}{h.expiresAt ? ` • to ${formatDateLong(h.expiresAt)}` : ''}</p>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <div className="text-right">
-                            <p className="text-[11px] font-black text-slate-900">{settings.currencySymbol}{(h.amountPaid || 0).toLocaleString()}</p>
-                            <span className={`text-[9px] font-bold ${h.status === 'Paid' ? 'text-emerald-600' : h.status === 'Partial' ? 'text-amber-600' : h.status === 'Pending' ? 'text-blue-600' : 'text-rose-600'}`}>
+                            <p className="text-[13px] font-black text-slate-900">{settings.currencySymbol}{(h.amountPaid || 0).toLocaleString()}</p>
+                            <span className={`text-[10px] font-bold ${h.status === 'Paid' ? 'text-emerald-600' : h.status === 'Partial' ? 'text-amber-600' : h.status === 'Pending' ? 'text-blue-600' : 'text-rose-600'}`}>
                               {h.status === 'Pending' ? 'Awaiting confirmation' : h.status}
                             </span>
                           </div>
@@ -775,10 +765,10 @@ export const FinanceManager: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setViewEvidenceModal({ url: h.evidenceUrl!, title: `${selectedDetailStudent.name} - Payment Evidence` })}
-                              className="p-1.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors cursor-pointer"
-                              title="View payment evidence"
+                              className="shrink-0 rounded-md overflow-hidden border border-slate-200 bg-white hover:border-orange-400 transition-colors cursor-pointer"
+                              title="Tap to view payment evidence"
                             >
-                              <ImageIcon className="w-3.5 h-3.5" />
+                              <img src={h.evidenceUrl} alt="Payment evidence" className="w-9 h-9 object-cover" />
                             </button>
                           )}
                         </div>
@@ -1097,10 +1087,8 @@ export const FinanceManager: React.FC = () => {
                   <div>
                     <textarea
                       rows={3}
-                      required
                       value={cashPaymentGuide}
                       onChange={(e) => setCashPaymentGuide(e.target.value)}
-                      placeholder="e.g. Please proceed in person to the Facility Accounts Bursar, Mr. Adeleke, at the Admin Office (Reception Block A, 1st Floor). Always collect an official stamped paper receipt upon payment."
                       className="w-full bg-white border border-amber-300 rounded-lg p-2.5 text-xs text-slate-900 font-medium focus:border-orange-500 outline-none"
                     />
                   </div>
