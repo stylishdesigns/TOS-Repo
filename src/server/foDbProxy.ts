@@ -1,6 +1,8 @@
 import express from "express";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminDb, adminAuth } from "./firebaseAdmin";
+import { FieldValue } from "firebase-admin/firestore";
+import { buildCounters, examCandidateKeys } from "./questionBankLibrary";
 
 /**
  * Fo database proxy (read-only, phase 1).
@@ -551,6 +553,92 @@ export function registerFoDbProxy(app: express.Express): void {
     } catch (err: any) {
       console.error("[fo-db-proxy] set-centre-brand failed:", err?.message || err);
       reject(res, 500, "The brand color write failed on the server.");
+    }
+  });
+
+  // Fo question-bank repair (user-approved in chat, 2026-12-02): the Testing
+  // subject's two soft-removed questions must show under JAMB again, and the
+  // Oct 26 recount wrote byExamType counter maps in a flat shape the shelf's
+  // exam filter cannot read, which hid Chemistry and Government. This op
+  // restores removed questions (dry run first) and rebuilds both streams'
+  // counter documents in the correct nested shape.
+  app.post("/api/internal/fs/qb-restore-removed", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const subjectFilter = typeof body.subject === "string" && body.subject.trim().length > 0 && body.subject.trim().length <= 150
+      ? body.subject.trim() : null;
+    const confirmed = body.confirm === "RESTORE-REMOVED";
+    const jambShelf = async () => {
+      const shelf: Record<string, string[]> = {};
+      for (const kind of ["practice", "mock"] as const) {
+        const [computed] = await buildCounters(kind);
+        const keys = examCandidateKeys("jamb");
+        shelf[kind] = computed.subjects
+          .filter((s) => keys.reduce((n, k) => n + (Number(s.byExamType[k]?.total) || 0), 0) > 0)
+          .map((s) => `${s.label} (${s.total})`);
+      }
+      return shelf;
+    };
+    try {
+      let q: any = adminDb.collection("qbQuestions").where("status", "==", "removed").limit(MAX_DOCS);
+      if (subjectFilter) q = q.where("subject", "==", subjectFilter);
+      const snap = await q.get();
+      const docs = snap.docs.map((d: any) => ({
+        id: d.id, kind: String(d.data().kind || ""), subject: String(d.data().subject || ""),
+        topic: String(d.data().topic || ""),
+      }));
+      if (!confirmed) {
+        console.log(`[fo-db-proxy] qb-restore-removed preview: ${docs.length} removed question(s)${subjectFilter ? ` subject=${subjectFilter}` : ""}`);
+        return res.json({
+          ok: true, dryRun: true, wouldRestore: docs.length, documents: docs, jambShelf: await jambShelf(),
+          note: 'Dry run: nothing written. Call again with confirm:"RESTORE-REMOVED" to restore these to published and recount both streams.',
+        });
+      }
+      const now = new Date().toISOString();
+      let batch = adminDb.batch();
+      let ops = 0;
+      const flush = async () => { await batch.commit(); batch = adminDb.batch(); ops = 0; };
+      for (const d of snap.docs) {
+        if (ops >= 400) await flush();
+        batch.update(d.ref, {
+          status: "published",
+          removedAt: FieldValue.delete(),
+          removedByUid: FieldValue.delete(),
+          updatedAt: now,
+        });
+        ops += 1;
+      }
+      if (ops > 0) await flush();
+      for (const kind of ["practice", "mock"] as const) {
+        const [computed] = await buildCounters(kind);
+        batch = adminDb.batch();
+        ops = 0;
+        batch.set(adminDb.collection("qbCounts").doc(kind), {
+          kind, total: computed.total, byStatus: computed.byStatus,
+          changed: computed.changed, byExamType: computed.byExamType,
+          subjects: Object.fromEntries(computed.subjects.map((s) => [s.key, { total: s.total, label: s.label }])),
+          setup: { backfilled: true, recounted: true, updatedAt: now },
+          updatedAt: now,
+        });
+        ops += 1;
+        for (const s of computed.subjects) {
+          if (ops >= 400) await flush();
+          const ref = adminDb.collection("qbCounts").doc(`${kind}__s__${s.key}`);
+          const byTopic: Record<string, any> = {};
+          for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
+          batch.set(ref, {
+            kind, subjectKey: s.key, label: s.label, total: s.total,
+            byStatus: s.byStatus, byExamType: s.byExamType,
+            byTopic, byYear: s.byYear, updatedAt: now,
+          });
+          ops += 1;
+        }
+        await batch.commit();
+      }
+      console.log(`[fo-db-proxy] qb-restore-removed: restored ${docs.length} question(s), recounted practice+mock`);
+      res.json({ ok: true, restored: docs.length, documents: docs, jambShelf: await jambShelf() });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] qb-restore-removed failed:", err?.message || err);
+      reject(res, 500, "The restore failed on the server.");
     }
   });
 }

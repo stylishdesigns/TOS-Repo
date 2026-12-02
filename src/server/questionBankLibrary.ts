@@ -1429,12 +1429,12 @@ function auditSafe(caller: Caller, action: string, after: Record<string, unknown
   }).catch((err) => console.error('[questionBank] audit write failed:', err?.message || err));
 }
 
-async function buildCounters(kind: Kind) {
+export async function buildCounters(kind: Kind) {
   const byStatus: Record<string, number> = { draft: 0, published: 0, removed: 0 };
-  const byExamType: Record<string, number> = {};
+  const byExamType: Record<string, { total: number }> = {};
   const subjects = new Map<string, {
     key: string; label: string; total: number; byStatus: Record<string, number>;
-    byExamType: Record<string, number>; byYear: Record<string, number>;
+    byExamType: Record<string, { total: number }>; byYear: Record<string, number>;
     topics: Map<string, { key: string; label: string; total: number; byYear: Record<string, number> }>;
   }>();
   let total = 0;
@@ -1451,7 +1451,7 @@ async function buildCounters(kind: Kind) {
       if (active) total += 1;
       byStatus[status] = (byStatus[status] || 0) + 1;
       const examType = String(d.examType || 'jamb');
-      if (active) byExamType[examType] = (byExamType[examType] || 0) + 1;
+      if (active) byExamType[examType] = { total: (Number(byExamType[examType]?.total) || 0) + 1 };
       if (publishedAt && String(d.updatedAt || '') > publishedAt) changed += 1;
       const entry = subjects.get(sKey) || {
         key: sKey, label: String(d.subject || ''), total: 0,
@@ -1461,7 +1461,7 @@ async function buildCounters(kind: Kind) {
       entry.label = String(d.subject || '');
       if (active) entry.total += 1;
       entry.byStatus[status] = (entry.byStatus[status] || 0) + 1;
-      if (active) entry.byExamType[examType] = (entry.byExamType[examType] || 0) + 1;
+      if (active) entry.byExamType[examType] = { total: (Number(entry.byExamType[examType]?.total) || 0) + 1 };
       const tKey = mapKey(d.topic);
       if (tKey && active) {
         const t = entry.topics.get(tKey) || { key: tKey, label: String(d.topic || ''), total: 0, byYear: {} as Record<string, number> };
