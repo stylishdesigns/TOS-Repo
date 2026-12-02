@@ -9,6 +9,7 @@ export interface NormalizedStudentInvite {
   branchName: string;
   department: string;
   subjects: string[];
+  programmes: Array<{ programmeId: string; programmeName: string; subjects: string[] }>;
   courseOfStudy: string;
   universityChoice: string;
   dob: string;
@@ -44,7 +45,21 @@ export function validateStudentInvite(body: any): { error?: string; value?: Norm
       programmeId: clean(body?.programmeId, 80),
       branchName: clean(body?.branchName, 80) || 'Main Campus',
       department: clean(body?.department, 40) || 'Science',
-      subjects: Array.isArray(body?.subjects) ? body.subjects.map((x: any) => String(x)).filter(Boolean).slice(0, 20) : [],
+      subjects: Array.isArray(body?.subjects) ? body.subjects.map((x: any) => String(x)).filter(Boolean).slice(0, 40) : [],
+      // Batch 115: every exam programme the student sits, each with its own
+      // subject picks. Empty for the legacy single-programme enrolment.
+      programmes: Array.isArray(body?.programmes)
+        ? body.programmes
+            .slice(0, 8)
+            .map((p: any) => ({
+              programmeId: clean(p?.programmeId, 80),
+              programmeName: clean(p?.programmeName, 120),
+              subjects: Array.isArray(p?.subjects)
+                ? Array.from(new Set(p.subjects.map((x: any) => String(x).trim()).filter(Boolean))).slice(0, 20)
+                : [],
+            }))
+            .filter((p: any) => p.programmeName)
+        : [],
       courseOfStudy: clean(body?.courseOfStudy, 120),
       universityChoice: clean(body?.universityChoice, 120),
       dob: clean(body?.dob, 20),
@@ -110,6 +125,9 @@ export function buildStudentInviteDoc(
     branchName: v.branchName,
     department: v.department,
     subjects: v.subjects,
+    // Batch 115: the multi-programme picks, omitted when the caller sent
+    // none (legacy single-programme enrolment keeps the old record shape).
+    ...((v.programmes || []).length > 0 ? { programmes: v.programmes } : {}),
     courseOfStudy: v.courseOfStudy,
     universityChoice: v.universityChoice,
     studentId,

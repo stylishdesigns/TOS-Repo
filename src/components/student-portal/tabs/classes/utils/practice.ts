@@ -42,14 +42,29 @@ export function examMatchesStudent(questionExam: unknown, studentExam: string): 
   return qKeys.some((k) => sKeys.includes(k));
 }
 
+// Batch 115: a student may sit several exam programmes. A question belongs
+// to the student when its exam matches ANY exam they are registered for;
+// an empty list means no filter.
+export function examMatchesAnyStudent(questionExam: unknown, studentExams: string[]): boolean {
+  if (!Array.isArray(studentExams) || studentExams.length === 0) return true;
+  return studentExams.some((e) => examMatchesStudent(questionExam, e));
+}
+
+// Shared by the question bank's topic and question filters so both accept
+// one exam or a whole set of the student's exams.
+export function examFilterMatches(questionExam: unknown, examType: string | string[] | undefined): boolean {
+  if (Array.isArray(examType)) return examMatchesAnyStudent(questionExam, examType);
+  return examMatchesStudent(questionExam, examType || '');
+}
+
 export interface QuestionBankProvider {
-  getTopics(subject: string, examType?: string): Promise<{ topic: string; total: number }[]>;
+  getTopics(subject: string, examType?: string | string[]): Promise<{ topic: string; total: number }[]>;
   getQuestions(
     subject: string,
     topic: string | null,
     count: number,
     excludeIds: string[],
-    examType?: string
+    examType?: string | string[]
   ): Promise<BankQuestion[]>;
 }
 
@@ -81,7 +96,7 @@ function shuffle<T>(array: T[]): T[] {
  * Never falls back to mock questions.
  */
 export class FirestoreQuestionBank implements QuestionBankProvider {
-  async getTopics(subject: string, examType: string = ''): Promise<{ topic: string; total: number }[]> {
+  async getTopics(subject: string, examType: string | string[] = ''): Promise<{ topic: string; total: number }[]> {
     try {
       const q = query(
         collection(db, 'questionBank'),
@@ -93,7 +108,7 @@ export class FirestoreQuestionBank implements QuestionBankProvider {
 
       snapshot.forEach((docSnap) => {
         const data = docSnap.data();
-        if (!examMatchesStudent(data.examType, examType)) return;
+        if (!examFilterMatches(data.examType, examType)) return;
         const topic = data.topic ? String(data.topic).trim() : 'General';
         topicCounts.set(topic, (topicCounts.get(topic) || 0) + 1);
       });
@@ -112,7 +127,7 @@ export class FirestoreQuestionBank implements QuestionBankProvider {
     topic: string | null,
     count: number = 10,
     excludeIds: string[] = [],
-    examType: string = ''
+    examType: string | string[] = ''
   ): Promise<BankQuestion[]> {
     try {
       let q = topic
@@ -131,7 +146,7 @@ export class FirestoreQuestionBank implements QuestionBankProvider {
 
       snapshot.forEach((docSnap) => {
         const data = docSnap.data();
-        if (!examMatchesStudent(data.examType, examType)) return;
+        if (!examFilterMatches(data.examType, examType)) return;
         allQuestions.push({
           id: docSnap.id,
           subject: data.subject || subject,

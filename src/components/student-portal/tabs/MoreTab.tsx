@@ -470,11 +470,35 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       .then((d: any) => {
         if (alive && Array.isArray(d.programmes)) {
           setCentreProgrammeNames(d.programmes.map((p: any) => String(p?.name || '')).filter(Boolean));
+          setCentreProgrammeObjs(
+            d.programmes
+              .map((p: any) => ({ name: String(p?.name || ''), subjects: Array.isArray(p?.subjects) ? p.subjects.map(String) : [] }))
+              .filter((p: any) => p.name),
+          );
         }
       })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
+  // Batch 115: the exam registry's subject caps, so each programme's subject
+  // picker stops at the exam's TOS maximum (0 = no cap).
+  const [centreProgrammeObjs, setCentreProgrammeObjs] = useState<Array<{ name: string; subjects: string[] }>>([]);
+  const [examCaps, setExamCaps] = useState<Record<string, { minSubjects: number; maxSubjects: number }>>({});
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/public/exam-registry')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('no'))))
+      .then((d: any) => {
+        if (!alive || !Array.isArray(d.exams)) return;
+        const map: Record<string, { minSubjects: number; maxSubjects: number }> = {};
+        for (const e of d.exams) map[String(e.name || '').trim().toUpperCase()] = { minSubjects: Number(e.minSubjects) || 0, maxSubjects: Number(e.maxSubjects) || 0 };
+        setExamCaps(map);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const capForExam = (name: string) => examCaps[String(name || '').trim().toUpperCase()]?.maxSubjects || 0;
+
   const programmeTrackLabel = useMemo(() => {
     const wanted = (student.programmeName || '').trim().toLowerCase();
     if (!wanted) return '';
@@ -487,6 +511,29 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // balance and status stay consistent.
   const [acadDeptDraft, setAcadDeptDraft] = useState<string>(student.department || '');
   const [acadTrackDraft, setAcadTrackDraft] = useState<string>(programmeTrackLabel || '');
+  // Batch 115: the multi-programme picks. Seeded from the student's own
+  // programmes when present, else from the legacy single programme track.
+  const [acadPicks, setAcadPicks] = useState<Array<{ programmeId: string; programmeName: string; subjects: string[] }>>([]);
+  const [acadPicksBase, setAcadPicksBase] = useState<string>('[]');
+  const acadPicksJson = JSON.stringify(acadPicks);
+  const toggleAcadProgramme = (name: string) => {
+    setAcadPicks((prev) => {
+      const k = name.toLowerCase();
+      if (prev.some((x) => x.programmeName.toLowerCase() === k)) {
+        return prev.filter((x) => x.programmeName.toLowerCase() !== k);
+      }
+      return [...prev, { programmeId: '', programmeName: name, subjects: [] }];
+    });
+  };
+  // Extra ticks past the exam's cap are ignored (0 = no cap).
+  const toggleAcadSubject = (name: string, sub: string, cap: number) => {
+    setAcadPicks((prev) => prev.map((x) => {
+      if (x.programmeName.toLowerCase() !== name.toLowerCase()) return x;
+      if (x.subjects.includes(sub)) return { ...x, subjects: x.subjects.filter((sm) => sm !== sub) };
+      if (cap > 0 && x.subjects.length >= cap) return x;
+      return { ...x, subjects: [...x.subjects, sub] };
+    }));
+  };
   const [savingAcad, setSavingAcad] = useState(false);
   // Batch 107: academic details are read-only until Edit, the same pattern as
   // personal details.
@@ -494,23 +541,50 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   useEffect(() => {
     setAcadDeptDraft(student.department || '');
     setAcadTrackDraft(programmeTrackLabel || '');
+    const multi = Array.isArray(student.programmes) && student.programmes.length
+      ? (student.programmes as any[])
+          .map((p: any) => ({
+            programmeId: String(p?.programmeId || ''),
+            programmeName: String(p?.programmeName || ''),
+            subjects: Array.isArray(p?.subjects) ? p.subjects.map(String) : [],
+          }))
+          .filter((p: any) => p.programmeName)
+      : [];
+    const picks = multi.length > 0
+      ? multi
+      : programmeTrackLabel
+        ? [{ programmeId: '', programmeName: programmeTrackLabel, subjects: (student.subjects || []).map(String) }]
+        : [];
+    setAcadPicks(picks);
+    setAcadPicksBase(JSON.stringify(picks));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [student.id, student.department, student.programmeName, centreProgrammeNames]);
+  }, [student.id, student.department, student.programmeName, student.programmes, student.subjects, centreProgrammeNames]);
   const academicDirty =
     (acadDeptDraft || '') !== (student.department || '') ||
-    (acadTrackDraft || '') !== (programmeTrackLabel || '');
+    (acadTrackDraft || '') !== (programmeTrackLabel || '') ||
+    acadPicksJson !== acadPicksBase;
   const handleSaveAcademic = async () => {
     if (savingAcad || !academicDirty) return;
     setSavingAcad(true);
     try {
       const d: any = await api('/api/student/programme-fee', {
         method: 'POST',
-        body: { department: acadDeptDraft, programmeName: acadTrackDraft },
+        body: { department: acadDeptDraft, programmes: acadPicks },
       });
       const patch: any = {
         department: (d.department || acadDeptDraft) as any,
         programmeName: d.programmeName || acadTrackDraft,
       };
+      // Batch 115: carry the multi-programme picks and the legacy fields the
+      // server kept in sync (primary programme id/name/exam, subject union).
+      if (Array.isArray(d.programmes)) {
+        patch.programmes = d.programmes;
+        const primary: any = d.programmes[0] || null;
+        if (primary && primary.programmeId) patch.programmeId = primary.programmeId;
+        if (primary && primary.programmeName) patch.examToRegister = primary.programmeName;
+        const union = Array.from(new Set(d.programmes.flatMap((p: any) => p.subjects || [])));
+        if (union.length > 0) patch.subjects = union;
+      }
       if (d.feeApplied) {
         patch.totalFee = d.totalFee;
         patch.outstandingBalance = d.outstandingBalance;
@@ -1414,7 +1488,57 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
-                  {centreProgrammeNames.length > 0 ? (
+                  {acadEditing && centreProgrammeObjs.length > 0 ? (
+                    // Batch 115: tick every programme the student sits, then
+                    // pick that programme's subjects beneath it. The first
+                    // programme is the primary and sets the fee.
+                    <div className="col-span-2 bg-slate-50 p-3 rounded-xl border border-slate-100">
+                      <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Exam Programmes</span>
+                      <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit and pick its subjects.</p>
+                      <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                        {centreProgrammeObjs.map((p) => {
+                          const keyName = p.name.toLowerCase();
+                          const ticked = acadPicks.some((x) => x.programmeName.toLowerCase() === keyName);
+                          const cap = capForExam(p.name);
+                          const pick = acadPicks.find((x) => x.programmeName.toLowerCase() === keyName);
+                          return (
+                            <div key={p.name} className="bg-white rounded-lg border border-slate-200 p-2">
+                              <label className="flex items-center space-x-2 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={ticked}
+                                  onChange={() => toggleAcadProgramme(p.name)}
+                                  className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                                />
+                                <span className="font-bold text-slate-900 leading-tight">
+                                  {p.name}
+                                  {cap > 0 ? <span className="text-[10px] text-slate-400 font-normal"> · up to {cap} subjects</span> : null}
+                                </span>
+                              </label>
+                              {ticked && (
+                                <div className="mt-1 ml-6 grid grid-cols-2 gap-1.5">
+                                  {p.subjects.map((sub: string) => (
+                                    <label key={sub} className="flex items-center space-x-1.5 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={!!pick?.subjects.includes(sub)}
+                                        onChange={() => toggleAcadSubject(p.name, sub, cap)}
+                                        className="w-3.5 h-3.5 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                                      />
+                                      <span className="text-slate-700">{sub}</span>
+                                    </label>
+                                  ))}
+                                  {p.subjects.length === 0 && (
+                                    <p className="text-[10px] text-slate-400 italic col-span-2">No subjects listed for this programme yet.</p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : centreProgrammeNames.length > 0 ? (
                     <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
                       <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Programme Track</span>
                       {acadEditing ? (
@@ -1428,7 +1552,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                           placeholder="Select programme track"
                         />
                       ) : (
-                        <span className="font-bold text-slate-900 block leading-tight">{programmeTrackLabel || '\u2014'}</span>
+                        <span className="font-bold text-slate-900 block leading-tight">{(acadPicks.map((pk) => pk.programmeName).filter(Boolean).join(' · ') || programmeTrackLabel) || '\u2014'}</span>
                       )}
                     </div>
                   ) : (

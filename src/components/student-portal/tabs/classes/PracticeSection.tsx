@@ -29,7 +29,18 @@ export const PracticeSection: React.FC<PracticeSectionProps> = ({
   // tags every question with its exam; the student's own exam keyword filters
   // it, the same way video resources do. A student without an exam on their
   // profile sees everything.
-  const studentExam = student.examToRegister || student.programmeName || '';
+  // Batch 115: the student may sit several exam programmes; questions come
+  // from every exam they are registered for. The legacy single-programme
+  // fields stay as the fallback.
+  const studentExams = (() => {
+    const out: string[] = [];
+    const push = (v: unknown) => { const t = String(v ?? '').trim(); if (t && !out.includes(t)) out.push(t); };
+    ((student as any).programmes || []).forEach((p: any) => push(p?.programmeName));
+    push(student.examToRegister);
+    push(student.programmeName);
+    return out;
+  })();
+  const studentExam = studentExams[0] || '';
 
   // Available subjects for student
   const availableSubjects = useMemo(() => {
@@ -143,7 +154,7 @@ export const PracticeSection: React.FC<PracticeSectionProps> = ({
     const currentProgress = progressMap[topicName];
     const excludeIds = currentProgress?.recentIds || [];
 
-    const questions = await bank.getQuestions(selectedSubject, topicName, 10, excludeIds, studentExam);
+    const questions = await bank.getQuestions(selectedSubject, topicName, 10, excludeIds, studentExams.length ? studentExams : studentExam);
     if (questions.length === 0) {
       return;
     }

@@ -183,11 +183,19 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     setArchivePage(1);
   }, [showArchive, selectedWeek, activeFrequency]);
 
+  // Batch 115: the student may sit several exam programmes; a mock matches
+  // when its title names ANY programme they are registered for. With no
+  // programme recorded at all, everything still shows (old behaviour).
+  const studentExamNames = Array.from(new Set([
+    String(student.programmeName || ''),
+    ...((student as any).programmes || []).map((p: any) => String(p?.programmeName || '')),
+  ].map((n) => n.trim().toLowerCase()).filter(Boolean)));
+
   // Filter exams based on student's programme (department) and subjects
   const availableExams = exams.filter(ex => {
     const matchesDept = ex.department === 'All' || 
                        ex.department.toLowerCase() === (student.department || '').toLowerCase() ||
-                       ex.title.toLowerCase().includes((student.programmeName || '').toLowerCase());
+                       (studentExamNames.length === 0 || studentExamNames.some((n) => ex.title.toLowerCase().includes(n)));
     
     const matchesSubjects = ex.subjects.some(sub => (student.subjects || []).includes(sub));
     
@@ -272,7 +280,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
   const allArchiveExams = exams.filter(ex => {
     const matchesDept = ex.department === 'All' || 
                        ex.department.toLowerCase() === (student.department || '').toLowerCase() ||
-                       ex.title.toLowerCase().includes((student.programmeName || '').toLowerCase());
+                       (studentExamNames.length === 0 || studentExamNames.some((n) => ex.title.toLowerCase().includes(n)));
     const matchesSubjects = ex.subjects.some(sub => (student.subjects || []).includes(sub));
     const examStart = ex.startTime ? new Date(ex.startTime) : new Date(0);
     const examEnd = ex.endTime ? new Date(ex.endTime) : new Date(9999, 11, 31);

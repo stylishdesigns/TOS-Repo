@@ -938,28 +938,93 @@ async function startServer() {
         throw new PaymentError(400, "Your facility could not be resolved");
       }
 
-      let programme: Record<string, any> | null = null;
-      if (programmeName) {
+      // Batch 115: a student can sit several exam programmes. The body may
+      // carry a programmes array, each entry with its own subject picks; the
+      // FIRST entry is the primary programme and still drives the fee. Every
+      // name must be one of the facility's own programmes, and subjects are
+      // clamped to the exam's registry cap (0 = no cap). A body without the
+      // array keeps the old single-programme behaviour.
+      const rawProgrammes = Array.isArray(req.body?.programmes) ? req.body.programmes : [];
+      const programmesInput = rawProgrammes
+        .slice(0, 8)
+        .map((p: any) => ({
+          programmeId: String(p?.programmeId || "").slice(0, 80),
+          programmeName: String(p?.programmeName || "").trim().slice(0, 120),
+          subjects: Array.isArray(p?.subjects)
+            ? Array.from(new Set(p.subjects.map((x: any) => String(x).trim()).filter(Boolean))).slice(0, 20)
+            : [],
+        }))
+        .filter((p: any) => p.programmeName);
+
+      const wantsProgramme = programmesInput.length > 0 || !!programmeName;
+      let centreProgrammes: Record<string, any>[] = [];
+      let resolvedProgrammes: Array<{ programmeId: string; programmeName: string; subjects: string[] }> = [];
+      let primaryFee = 0;
+      if (wantsProgramme) {
         const progSnap = await adminDb.collection("programmes").where("centreId", "==", centreId).get();
-        programme =
-          progSnap.docs
-            .map((d) => d.data() as Record<string, any>)
-            .find((p) => String(p.name || "").trim().toLowerCase() === programmeName.toLowerCase()) || null;
-        if (!programme) {
-          throw new PaymentError(400, "That programme is not one of your facility's programmes");
+        centreProgrammes = progSnap.docs.map((d) => d.data() as Record<string, any>);
+        const examSnap = await adminDb.collection("examTypes").get();
+        const examCaps = new Map<string, number>();
+        for (const d of examSnap.docs) {
+          const e = d.data() as Record<string, any>;
+          const n = String(e.name || "").trim().toUpperCase();
+          const mx = Number(e.maxSubjects);
+          if (n && Number.isFinite(mx) && mx > 0) examCaps.set(n, Math.floor(mx));
+        }
+        const findProgramme = (name: string) =>
+          centreProgrammes.find((p) => String(p.name || "").trim().toLowerCase() === name.toLowerCase()) || null;
+        if (programmesInput.length > 0) {
+          for (const entry of programmesInput) {
+            const match = findProgramme(entry.programmeName);
+            if (!match) {
+              throw new PaymentError(400, "That programme is not one of your facility's programmes");
+            }
+            const canonical = String(match.name || "").trim();
+            const cap = examCaps.get(canonical.toUpperCase()) || 0;
+            resolvedProgrammes.push({
+              programmeId: entry.programmeId || String(match.id || ""),
+              programmeName: canonical,
+              subjects: cap > 0 ? entry.subjects.slice(0, cap) : entry.subjects,
+            });
+            if (resolvedProgrammes.length === 1) primaryFee = Number(match.fee);
+          }
+        } else {
+          const match = findProgramme(programmeName);
+          if (!match) {
+            throw new PaymentError(400, "That programme is not one of your facility's programmes");
+          }
+          const canonical = String(match.name || "").trim();
+          const cap = examCaps.get(canonical.toUpperCase()) || 0;
+          const own = Array.isArray(s.subjects) ? s.subjects.map(String) : [];
+          resolvedProgrammes = [
+            {
+              programmeId: String(match.id || ""),
+              programmeName: canonical,
+              subjects: cap > 0 ? own.slice(0, cap) : own,
+            },
+          ];
+          primaryFee = Number(match.fee);
         }
       }
+      const programme = resolvedProgrammes[0] || null;
 
       const updates: Record<string, any> = {};
       if (department && department !== String(s.department || "")) {
         updates.department = department;
       }
-      const canonicalName = programme ? String(programme.name || "").trim() : programmeName;
+      const canonicalName = programme ? programme.programmeName : programmeName;
       if (canonicalName !== String(s.programmeName || "")) {
         updates.programmeName = canonicalName;
+        updates.examToRegister = canonicalName;
+      }
+      if (programme) {
+        if (programme.programmeId) updates.programmeId = programme.programmeId;
+        updates.programmes = resolvedProgrammes;
+        const unionSubjects = Array.from(new Set(resolvedProgrammes.flatMap((p) => p.subjects || []))).slice(0, 40);
+        if (unionSubjects.length > 0) updates.subjects = unionSubjects;
       }
 
-      const rawFee = programme ? Number(programme.fee) : 0;
+      const rawFee = primaryFee;
       const fee = Number.isFinite(rawFee) && rawFee > 0 ? Math.round(rawFee) : 0;
       let fees: ReturnType<typeof feeState> | null = null;
       if (fee > 0 && fee !== Number(s.totalFee || 0)) {
@@ -993,6 +1058,7 @@ async function startServer() {
         success: true,
         department: updates.department !== undefined ? updates.department : String(s.department || ""),
         programmeName: updates.programmeName !== undefined ? updates.programmeName : String(s.programmeName || ""),
+        programmes: updates.programmes !== undefined ? updates.programmes : (Array.isArray(s.programmes) ? s.programmes : []),
         feeApplied: !!fees,
         totalFee: fees ? fees.totalFee : Number(s.totalFee || 0),
         outstandingBalance: fees ? fees.outstandingBalance : Number(s.outstandingBalance || 0),

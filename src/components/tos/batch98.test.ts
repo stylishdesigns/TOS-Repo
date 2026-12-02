@@ -34,6 +34,8 @@ const invite = {
   parentName: 'Bola Obi',
   parentWhatsApp: '08031111111',
   totalFee: 50000,
+  // Batch 115: the multi-programme picks; empty here for the legacy shape.
+  programmes: [],
 };
 
 const doc = buildStudentInviteDoc(invite, 'uid-1', 'centre-1', 'STU-1234');

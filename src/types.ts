@@ -128,6 +128,10 @@ export interface Student {
   courseOfStudy?: string;
   universityChoice?: string;
   examToRegister?: string;
+  // Batch 115: every exam programme the student sits, each with its own
+  // subject picks. The FIRST entry is the primary programme and drives the
+  // fee; the legacy single-programme fields above stay in sync with it.
+  programmes?: Array<{ programmeId: string; programmeName: string; subjects: string[] }>;
   studentId?: string;
   emailVerified?: boolean;
   registrationDate: string;

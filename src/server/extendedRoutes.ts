@@ -1033,6 +1033,13 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
             const v = String(row?.[key] || '').trim().toUpperCase();
             if (v && !examStrings.includes(v)) examStrings.push(v);
           }
+          // Batch 115: a multi-programme student carries every exam they sit.
+          if (Array.isArray(row.programmes)) {
+            for (const p of row.programmes) {
+              const v = String(p?.programmeName || '').trim().toUpperCase();
+              if (v && !examStrings.includes(v)) examStrings.push(v);
+            }
+          }
         }
       } catch { examStrings = []; }
       // Batch 44: every facility decides whether its students ever see the
@@ -1364,6 +1371,30 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Exam allowlist failed.' });
+    }
+  });
+
+  // Public read of the exam registry's subject caps. The enrolment form and
+  // the student's own academic-details editor both cap each programme's
+  // subject picks at the exam's TOS maximum (0 = no cap). Reads nothing
+  // per-facility and writes nothing.
+  app.get('/api/public/exam-registry', async (req, res) => {
+    try {
+      const snap = await adminDb.collection('examTypes').get();
+      const exams = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+        .map((e) => ({
+          id: String(e.id),
+          name: String(e.name || '').trim(),
+          minSubjects: Number.isFinite(Number(e.minSubjects)) && Number(e.minSubjects) > 0 ? Math.floor(Number(e.minSubjects)) : 0,
+          maxSubjects: Number.isFinite(Number(e.maxSubjects)) && Number(e.maxSubjects) > 0 ? Math.floor(Number(e.maxSubjects)) : 0,
+        }))
+        .filter((e) => e.name)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      res.set('Cache-Control', 'no-store');
+      res.json({ ok: true, exams });
+    } catch {
+      res.status(500).json({ error: 'Could not load the exam registry.' });
     }
   });
 

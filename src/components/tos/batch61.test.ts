@@ -53,10 +53,12 @@ check(mr.includes('const singlePaper = isSinglePaperExam'), 'settings shape foll
 // --- Student practice filter ---
 const prac = fs.readFileSync('src/components/student-portal/tabs/classes/utils/practice.ts', 'utf8');
 check(prac.includes('export function examMatchesStudent'), 'examMatchesStudent exported for the practice UI');
-check(prac.includes('if (!examMatchesStudent(data.examType, examType)) return;'), 'getQuestions drops other exams\u2019 questions');
+// Batch 115: the filter helper takes one exam or the student's whole exam set.
+check(prac.includes('if (!examFilterMatches(data.examType, examType)) return;'), 'getQuestions drops other exams\u2019 questions');
 check(prac.includes('getTopics(subject: string, examType: string'), 'topic counts are exam-scoped too');
 const ps = fs.readFileSync('src/components/student-portal/tabs/classes/PracticeSection.tsx', 'utf8');
-check(ps.includes('student.examToRegister || student.programmeName'), 'the student\u2019s exam keyword drives the filter');
+// Batch 115: the exam set is built from every registered programme.
+check(ps.includes('const studentExams = (() => {') && ps.includes('push(student.examToRegister);'), 'the student\u2019s exam keyword drives the filter');
 
 // --- UI: picker first in both tabs ---
 const qb = fs.readFileSync('src/components/tos/TosQuestionBank.tsx', 'utf8');

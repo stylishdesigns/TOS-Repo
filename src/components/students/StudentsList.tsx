@@ -35,7 +35,6 @@ export const StudentsList: React.FC = () => {
   // a blank space here, and the server refuses them anyway.
   const seatAreaAllowed = activeUser?.role === 'Super Admin';
 
-
   const [activeViewTab, setActiveViewTab] = useState<'directory' | 'seats' | 'payments'>('directory');
   const [programmeFilter, setProgrammeFilter] = useState('All Programmes');
   const [statusFilter, setStatusFilter] = useState('All Status');
@@ -46,7 +45,6 @@ export const StudentsList: React.FC = () => {
   // Batch 99: the Enroll Student button shows a busy state so the admin
   // sees the enrolment working instead of a dead click.
   const [enrolling, setEnrolling] = useState(false);
-
 
   // Form states for new student. The fields mirror the facility's public
   // sign-up form one for one, so an admin-enrolled record carries exactly
@@ -78,6 +76,52 @@ export const StudentsList: React.FC = () => {
     courseOfStudy: '',
     universityChoice: '',
   });
+
+  // Batch 115: a student can sit more than one exam programme. Each ticked
+  // programme carries its own subject picks; the first tick is the primary
+  // programme and drives the fee. The legacy single-programme fields in
+  // formData stay in sync from these picks.
+  const [programmePicks, setProgrammePicks] = useState<Array<{ programmeId: string; programmeName: string; subjects: string[] }>>([]);
+  const [examCaps, setExamCaps] = useState<Record<string, { minSubjects: number; maxSubjects: number }>>({});
+  useEffect(() => {
+    let dead = false;
+    fetch('/api/public/exam-registry')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('no'))))
+      .then((d: any) => {
+        if (dead || !Array.isArray(d.exams)) return;
+        const map: Record<string, { minSubjects: number; maxSubjects: number }> = {};
+        for (const e of d.exams) map[String(e.name || '').trim().toUpperCase()] = { minSubjects: Number(e.minSubjects) || 0, maxSubjects: Number(e.maxSubjects) || 0 };
+        setExamCaps(map);
+      })
+      .catch(() => {});
+    return () => { dead = true; };
+  }, []);
+  const capForProgramme = (name: string) => examCaps[String(name || '').trim().toUpperCase()]?.maxSubjects || 0;
+  const toggleProgramme = (p: any) => {
+    setProgrammePicks((prev) => {
+      if (prev.some((x) => x.programmeId === p.id)) return prev.filter((x) => x.programmeId !== p.id);
+      return [...prev, { programmeId: String(p.id || ''), programmeName: String(p.name || ''), subjects: [] }];
+    });
+  };
+  // Extra ticks past the exam's cap are ignored (0 = no cap).
+  const togglePickSubject = (programmeId: string, sub: string, cap: number) => {
+    setProgrammePicks((prev) => prev.map((x) => {
+      if (x.programmeId !== programmeId) return x;
+      if (x.subjects.includes(sub)) return { ...x, subjects: x.subjects.filter((sm) => sm !== sub) };
+      if (cap > 0 && x.subjects.length >= cap) return x;
+      return { ...x, subjects: [...x.subjects, sub] };
+    }));
+  };
+  // Keep the legacy single-programme fields aligned with the first tick and
+  // the subject union with every tick, so validation and save read one shape.
+  useEffect(() => {
+    setFormData((f) => ({
+      ...f,
+      programmeId: programmePicks[0]?.programmeId || '',
+      subjects: Array.from(new Set(programmePicks.flatMap((pk) => pk.subjects))),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [programmePicks]);
 
   // Username mirrors the sign-up form: suggested from the student's name,
   // editable, and checked live against the same availability endpoint.
@@ -138,11 +182,6 @@ export const StudentsList: React.FC = () => {
   const subjectOptions = selectableSubjects.length > 0
     ? selectableSubjects
     : Array.from(new Set((programmes || []).flatMap((p: any) => p.subjects || []).map(String))).sort();
-  const toggleSubject = (sub: string) =>
-    setFormData((f) => ({
-      ...f,
-      subjects: f.subjects.includes(sub) ? f.subjects.filter((x) => x !== sub) : [...f.subjects, sub],
-    }));
   const totalPages = Math.ceil(filteredStudents.length / itemsPerPage) || 1;
   const paginatedStudents = filteredStudents.slice(
     (currentPage - 1) * itemsPerPage,
@@ -169,8 +208,10 @@ export const StudentsList: React.FC = () => {
     if (formData.phone.replace(/\D/g, '').length !== 11) { fail('The phone number must be exactly 11 digits.'); return; }
     if (!formData.parentName.trim()) { fail('Enter the parent or guardian name.'); return; }
     if (formData.parentWhatsApp.replace(/\D/g, '').length !== 11) { fail("The parent's WhatsApp number must be exactly 11 digits."); return; }
-    if (!formData.programmeId) { fail('Choose the exam programme.'); return; }
-    if (formData.subjects.length === 0) { fail('Pick at least one subject to register.'); return; }
+    // Batch 115: at least one programme ticked, and every ticked programme
+    // needs at least one of its subjects picked.
+    if (programmePicks.length === 0) { fail('Tick at least one exam programme.'); return; }
+    if (programmePicks.some((pk) => pk.subjects.length === 0)) { fail('Pick at least one subject for every ticked programme.'); return; }
     if (!formData.courseOfStudy) { fail('Choose the intended course.'); return; }
     if (enrolling) return;
     setEnrolling(true);
@@ -198,6 +239,8 @@ export const StudentsList: React.FC = () => {
         programmeId: formData.programmeId,
         programmeName: prog?.name || 'JAMB Intensive',
         examToRegister: prog?.name || '',
+        programmes: programmePicks,
+        subjects: Array.from(new Set(programmePicks.flatMap((pk) => pk.subjects))),
         branchName: branch?.name || 'Main Campus',
         emailVerified: false,
         avatar: '',
@@ -239,6 +282,7 @@ export const StudentsList: React.FC = () => {
       courseOfStudy: '',
       universityChoice: '',
     });
+    setProgrammePicks([]);
     setUsernameTouched(false);
     setUsernameStatus('idle');
     setEnrolling(false);
@@ -799,15 +843,57 @@ export const StudentsList: React.FC = () => {
                 </div>
               </div>
 
-              <ModernSelect
-                label="Target Exam Programme *"
-                value={formData.programmeId}
-                onChange={(val) => setFormData((f) => ({ ...f, programmeId: val }))}
-                options={programmes.map(p => ({
-                  value: p.id,
-                  label: `${p.name} (\u20A6${(p.fee || 0).toLocaleString()})`
-                }))}
-              />
+              {/* Batch 115: a student can sit more than one exam programme. Tick every
+                  programme the student is sitting; each ticked programme shows
+                  its own subject list to pick from. The first tick is the
+                  primary programme and drives the fee. */}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Exam Programmes *</label>
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 max-h-44 overflow-y-auto space-y-2">
+                  {programmes.map((p: any) => {
+                    const ticked = programmePicks.some((x) => x.programmeId === p.id);
+                    const cap = capForProgramme(p.name);
+                    const pool = (Array.isArray(p.subjects) && p.subjects.length ? p.subjects : subjectOptions).map(String);
+                    const pick = programmePicks.find((x) => x.programmeId === p.id);
+                    return (
+                      <div key={p.id}>
+                        <label className="flex items-center space-x-2 cursor-pointer group">
+                          <input
+                            type="checkbox"
+                            checked={ticked}
+                            onChange={() => toggleProgramme(p)}
+                            className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                          />
+                          <span className="text-xs font-semibold text-slate-700 group-hover:text-slate-900">
+                            {`${p.name} (\u20A6${(p.fee || 0).toLocaleString()})${cap > 0 ? ` \u00B7 up to ${cap} subjects` : ''}`}
+                          </span>
+                        </label>
+                        {ticked && (
+                          <div className="mt-1 ml-6 bg-white border border-slate-200 rounded-lg p-2 max-h-32 overflow-y-auto space-y-1.5">
+                            {pool.map((sub: string) => (
+                              <label key={sub} className="flex items-center space-x-2 cursor-pointer group">
+                                <input
+                                  type="checkbox"
+                                  checked={!!pick?.subjects.includes(sub)}
+                                  onChange={() => togglePickSubject(String(p.id), sub, cap)}
+                                  className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                                />
+                                <span className="text-xs text-slate-700 group-hover:text-slate-900">{sub}</span>
+                              </label>
+                            ))}
+                            {pool.length === 0 && (
+                              <p className="text-[10px] text-slate-400 italic">No exam subjects registered yet. Add them in the Subjects section first.</p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {(programmes || []).length === 0 && (
+                    <p className="text-[10px] text-slate-400 italic">No exam programmes yet. Add them in Programmes first.</p>
+                  )}
+                </div>
+              </div>
 
               <ModernSelect
                 label="Department *"
@@ -820,25 +906,7 @@ export const StudentsList: React.FC = () => {
                 ]}
               />
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Subjects to Register *</label>
-                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 max-h-40 overflow-y-auto space-y-2">
-                  {subjectOptions.map((sub) => (
-                    <label key={sub} className="flex items-center space-x-2 cursor-pointer group">
-                      <input
-                        type="checkbox"
-                        checked={formData.subjects.includes(sub)}
-                        onChange={() => toggleSubject(sub)}
-                        className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                      />
-                      <span className="text-xs text-slate-700 group-hover:text-slate-900">{sub}</span>
-                    </label>
-                  ))}
-                  {subjectOptions.length === 0 && (
-                    <p className="text-[10px] text-slate-400 italic">No exam subjects registered yet. Add them in the Subjects section first.</p>
-                  )}
-                </div>
-              </div>
+              
 
               <div className="grid grid-cols-2 gap-3">
                 <ModernSelect
@@ -854,7 +922,6 @@ export const StudentsList: React.FC = () => {
                   options={[{ value: '', label: 'Not decided yet' }, ...UNIVERSITIES.map((u) => ({ value: u, label: u }))]}
                 />
               </div>
-
 
               <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
                 <button
