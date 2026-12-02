@@ -6,6 +6,7 @@ import { PaymentRecord, isConfirmedPayment, Student } from '../../types';
 import { DEFAULT_FEE_REMINDER_SETTINGS, FEE_REMINDER_DAY_OPTIONS, normalizeFeeReminderSettings, renderChatTemplate } from '../../lib/feeReminders';
 import { nextPaymentDue, formatDateLong, todayISO } from '../../lib/paymentDates';
 import { ModernSelect } from '../ui/ModernSelect';
+import { BrandDatePicker } from '../ui/BrandDatePicker';
 import { uploadPaymentProof } from '../../lib/paymentProof';
 import { ProofOfPaymentUpload } from '../ui/ProofOfPaymentUpload';
 import {
@@ -31,6 +32,7 @@ import {
 
 export const FinanceManager: React.FC = () => {
   const {
+    brandAccent,
     payments,
     students,
     programmes,
@@ -632,20 +634,22 @@ export const FinanceManager: React.FC = () => {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <span className="block text-[10px] font-semibold text-slate-500 mb-1">Takes effect from</span>
-                    <input
-                      type="date"
+<BrandDatePicker
                       value={paymentFrom}
-                      onChange={(e) => setPaymentFrom(e.target.value)}
-                      className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs font-semibold"
+                      onChange={setPaymentFrom}
+                      accent={brandAccent || '#ea580c'}
+                      placeholder="Pick date"
+                      ariaLabel="Payment takes effect from"
                     />
                   </div>
                   <div>
                     <span className="block text-[10px] font-semibold text-slate-500 mb-1">Expires on</span>
-                    <input
-                      type="date"
+<BrandDatePicker
                       value={paymentTo}
-                      onChange={(e) => setPaymentTo(e.target.value)}
-                      className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs font-semibold"
+                      onChange={setPaymentTo}
+                      accent={brandAccent || '#ea580c'}
+                      placeholder="Pick date"
+                      ariaLabel="Payment expires on"
                     />
                   </div>
                 </div>
@@ -661,7 +665,7 @@ export const FinanceManager: React.FC = () => {
                   placeholder="e.g. Paid cash at bursary counter / Reference note"
                   value={adminNote}
                   onChange={(e) => setAdminNote(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium bg-slate-50 focus:bg-white focus:border-orange-500 outline-none"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium bg-slate-50 focus:bg-white text-slate-900 focus:border-orange-500 outline-none"
                 />
               </div>
 
@@ -1219,20 +1223,22 @@ export const FinanceManager: React.FC = () => {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <span className="block text-[10px] font-semibold text-slate-500 mb-1">Takes effect from</span>
-                    <input
-                      type="date"
+<BrandDatePicker
                       value={reviewFrom}
-                      onChange={(e) => setReviewFrom(e.target.value)}
-                      className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs font-semibold"
+                      onChange={setReviewFrom}
+                      accent={brandAccent || '#ea580c'}
+                      placeholder="Pick date"
+                      ariaLabel="Review takes effect from"
                     />
                   </div>
                   <div>
                     <span className="block text-[10px] font-semibold text-slate-500 mb-1">Expires on</span>
-                    <input
-                      type="date"
+<BrandDatePicker
                       value={reviewTo}
-                      onChange={(e) => setReviewTo(e.target.value)}
-                      className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs font-semibold"
+                      onChange={setReviewTo}
+                      accent={brandAccent || '#ea580c'}
+                      placeholder="Pick date"
+                      ariaLabel="Review expires on"
                     />
                   </div>
                 </div>

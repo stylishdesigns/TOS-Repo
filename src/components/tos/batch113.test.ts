@@ -20,11 +20,11 @@ const more = read('src/components/student-portal/tabs/MoreTab.tsx');
 const routes = read('src/server/notificationRoutes.ts');
 
 // --- ID card: the facility name and the footer read bold and white ---
-check('id card: facility name text carries the thickened weight 800 style', more.includes('font-weight="800" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke"'));
-check('id card: the thickened style appears on all three facility-name texts', (more.match(/font-weight="800" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7"/g) || []).length === 3);
+check('id card: facility name text carries the thickened weight 900 style (batch 128)', more.includes('font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke"'));
+check('id card: the thickened style appears on all three facility-name texts (900 since batch 128)', (more.match(/font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7"/g) || []).length === 3);
 check('id card: facility name sizes bumped', more.includes('const centreSize = centreLines.length > 1 ? (centreLineLen > 18 ? 14 : 16) : 17;'));
 check('id card: the grey "Issued by the facility" footer is gone', !more.includes('fill="#64748B" text-anchor="middle">Issued by the facility'));
-check('id card: footer is white and bold', /<text x="220" y="684"[^>]*font-weight="bold" fill="#FFFFFF"[^>]*>Issued by the facility<\/text>/.test(more));
+check('id card: footer is white and bold', /<text x="220" y="684"[^>]*font-weight="900" fill="#FFFFFF"[^>]*>Issued by the facility<\/text>/.test(more));
 check('id card: the old thin centreSize row is gone', !more.includes('(centreLineLen > 18 ? 13 : 15) : 15;'));
 
 // --- queue: a reminder whose moment is past never queues ---

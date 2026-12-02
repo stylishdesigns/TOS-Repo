@@ -1364,31 +1364,70 @@ import { FirebaseProvider } from './context/FirebaseContext';
 // opened, so the first screen no longer waits for the whole app. The
 // sign-in, access-code, password and landing screens stay bundled (eager)
 // so the first door a visitor knocks on always opens instantly.
-const DashboardOverview = lazy(() => import('./components/dashboard/DashboardOverview').then((m) => ({ default: m.DashboardOverview })));
-const StudentsList = lazy(() => import('./components/students/StudentsList').then((m) => ({ default: m.StudentsList })));
-const AdmissionsManager = lazy(() => import('./components/admissions/AdmissionsManager').then((m) => ({ default: m.AdmissionsManager })));
-const SubjectsManager = lazy(() => import('./components/academics/SubjectsManager').then((m) => ({ default: m.SubjectsManager })));
-const ProgrammesManager = lazy(() => import('./components/programmes/ProgrammesManager').then((m) => ({ default: m.ProgrammesManager })));
-const FinanceManager = lazy(() => import('./components/finance/FinanceManager').then((m) => ({ default: m.FinanceManager })));
-const StaffPayManager = lazy(() => import('./components/staff/StaffPayManager').then((m) => ({ default: m.StaffPayManager })));
-const TutorsManager = lazy(() => import('./components/tutors/TutorsManager').then((m) => ({ default: m.TutorsManager })));
-const PerformanceManager = lazy(() => import('./components/academics/PerformanceManager').then((m) => ({ default: m.PerformanceManager })));
-const CBTManager = lazy(() => import('./components/academics/CBTManager').then((m) => ({ default: m.CBTManager })));
-const TimetableManager = lazy(() => import('./components/academics/TimetableManager').then((m) => ({ default: m.TimetableManager })));
-const AttendanceTracker = lazy(() => import('./components/academics/AttendanceTracker').then((m) => ({ default: m.AttendanceTracker })));
-const ResourcesManager = lazy(() => import('./components/academics/ResourcesManager').then((m) => ({ default: m.ResourcesManager })));
-const AnnouncementsManager = lazy(() => import('./components/communications/AnnouncementsManager').then((m) => ({ default: m.AnnouncementsManager })));
-const ChatManager = lazy(() => import('./components/communications/ChatManager').then((m) => ({ default: m.ChatManager })));
-const AdminChatEntry = lazy(() => import('./components/communications/AdminChatEntry').then((m) => ({ default: m.AdminChatEntry })));
-const WebsiteLanding = lazy(() => import('./components/dashboard/WebsiteLanding').then((m) => ({ default: m.WebsiteLanding })));
-const StudentPortal = lazy(() => import('./components/student-portal/StudentPortal').then((m) => ({ default: m.StudentPortal })));
-const TutorPortal = lazy(() => import('./components/tutor-portal/TutorPortal').then((m) => ({ default: m.TutorPortal })));
-const CmsManager = lazy(() => import('./components/cms/CmsManager').then((m) => ({ default: m.CmsManager })));
-const StaffRolesManager = lazy(() => import('./components/staff/StaffRolesManager').then((m) => ({ default: m.StaffRolesManager })));
-const SettingsView = lazy(() => import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
-const StudentDetailModal = lazy(() => import('./components/modals/StudentDetailModal').then((m) => ({ default: m.StudentDetailModal })));
-const TosPortal = lazy(() => import('./components/tos/TosPortal').then((m) => ({ default: m.TosPortal })));
-const PublicLandingPageLazy = lazy(() => import('./components/landing/PublicLandingPage').then((m) => ({ default: m.PublicLandingPage })));
+// Batch 128: a stale open tab can no longer fetch a section file after a new
+// deploy renames the hashed assets, and reading the component off the failed
+// import crashed the whole app ("Cannot read properties of undefined
+// (reading 'SubjectsManager')"). The loader retries the import once, then
+// shows a branded reload screen for that one section instead of killing the
+// whole app.
+const SectionLoadError = () => (
+  <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 p-8 text-center">
+    <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-200 flex items-center justify-center">
+      <AlertCircle className="w-6 h-6 text-orange-600" />
+    </div>
+    <p className="font-black text-slate-900 text-lg">This section could not load</p>
+    <p className="text-xs text-slate-500 max-w-xs">The app may be running an older copy. Reload to pick up the latest version.</p>
+    <button
+      type="button"
+      onClick={() => window.location.reload()}
+      className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold cursor-pointer"
+    >
+      Reload Application
+    </button>
+  </div>
+);
+
+const lazySection = (load: () => Promise<{ default: any }>) =>
+  lazy(() =>
+    load()
+      .then((m) => {
+        if (!m || !m.default) throw new Error('section module was empty');
+        return m;
+      })
+      .catch(() => new Promise<{ default: any }>((resolve) => {
+        setTimeout(() => {
+          load()
+            .then((m2) => resolve(m2 && m2.default ? m2 : { default: SectionLoadError }))
+            .catch(() => resolve({ default: SectionLoadError }));
+        }, 350);
+      }))
+  );
+
+const DashboardOverview = lazySection(() => import('./components/dashboard/DashboardOverview').then((m) => ({ default: m.DashboardOverview })));
+const StudentsList = lazySection(() => import('./components/students/StudentsList').then((m) => ({ default: m.StudentsList })));
+const AdmissionsManager = lazySection(() => import('./components/admissions/AdmissionsManager').then((m) => ({ default: m.AdmissionsManager })));
+const SubjectsManager = lazySection(() => import('./components/academics/SubjectsManager').then((m) => ({ default: m.SubjectsManager })));
+const ProgrammesManager = lazySection(() => import('./components/programmes/ProgrammesManager').then((m) => ({ default: m.ProgrammesManager })));
+const FinanceManager = lazySection(() => import('./components/finance/FinanceManager').then((m) => ({ default: m.FinanceManager })));
+const StaffPayManager = lazySection(() => import('./components/staff/StaffPayManager').then((m) => ({ default: m.StaffPayManager })));
+const TutorsManager = lazySection(() => import('./components/tutors/TutorsManager').then((m) => ({ default: m.TutorsManager })));
+const PerformanceManager = lazySection(() => import('./components/academics/PerformanceManager').then((m) => ({ default: m.PerformanceManager })));
+const CBTManager = lazySection(() => import('./components/academics/CBTManager').then((m) => ({ default: m.CBTManager })));
+const TimetableManager = lazySection(() => import('./components/academics/TimetableManager').then((m) => ({ default: m.TimetableManager })));
+const AttendanceTracker = lazySection(() => import('./components/academics/AttendanceTracker').then((m) => ({ default: m.AttendanceTracker })));
+const ResourcesManager = lazySection(() => import('./components/academics/ResourcesManager').then((m) => ({ default: m.ResourcesManager })));
+const AnnouncementsManager = lazySection(() => import('./components/communications/AnnouncementsManager').then((m) => ({ default: m.AnnouncementsManager })));
+const ChatManager = lazySection(() => import('./components/communications/ChatManager').then((m) => ({ default: m.ChatManager })));
+const AdminChatEntry = lazySection(() => import('./components/communications/AdminChatEntry').then((m) => ({ default: m.AdminChatEntry })));
+const WebsiteLanding = lazySection(() => import('./components/dashboard/WebsiteLanding').then((m) => ({ default: m.WebsiteLanding })));
+const StudentPortal = lazySection(() => import('./components/student-portal/StudentPortal').then((m) => ({ default: m.StudentPortal })));
+const TutorPortal = lazySection(() => import('./components/tutor-portal/TutorPortal').then((m) => ({ default: m.TutorPortal })));
+const CmsManager = lazySection(() => import('./components/cms/CmsManager').then((m) => ({ default: m.CmsManager })));
+const StaffRolesManager = lazySection(() => import('./components/staff/StaffRolesManager').then((m) => ({ default: m.StaffRolesManager })));
+const SettingsView = lazySection(() => import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
+const StudentDetailModal = lazySection(() => import('./components/modals/StudentDetailModal').then((m) => ({ default: m.StudentDetailModal })));
+const TosPortal = lazySection(() => import('./components/tos/TosPortal').then((m) => ({ default: m.TosPortal })));
+const PublicLandingPageLazy = lazySection(() => import('./components/landing/PublicLandingPage').then((m) => ({ default: m.PublicLandingPage })));
 
 const PageFallback = () => (
   <div className="p-6 space-y-4 animate-pulse" aria-busy="true" aria-label="Loading page">

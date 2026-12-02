@@ -182,8 +182,8 @@ function buildCardSvg(opts: {
     <rect x="0" y="0" width="440" height="700" fill="url(#bg)"/>
     <rect x="0" y="0" width="440" height="700" fill="url(#glow)"/>
     ${centreLines.length > 1
-      ? `<text x="220" y="52" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="800" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text><text x="220" y="74" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="800" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[1])}</text>`
-      : `<text x="220" y="62" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="800" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text>`}
+      ? `<text x="220" y="52" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text><text x="220" y="74" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[1])}</text>`
+      : `<text x="220" y="62" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text>`}
     <text x="220" y="${centreSubtitleY}" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD_SOFT}" letter-spacing="3" text-anchor="middle">STUDENT IDENTITY CARD</text>
     ${photo}
     <circle cx="220" cy="210" r="88" fill="none" stroke="${GOLD}" stroke-width="3.5"/>
@@ -199,10 +199,38 @@ function buildCardSvg(opts: {
     <text x="40" y="600" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">REGISTERED SUBJECTS</text>
     ${subjects.length === 0 ? `<text x="40" y="628" font-family="Arial, sans-serif" font-size="11" fill="#94A3B8">None registered yet</text>` : chips.join('')}
     <rect x="40" y="662" width="360" height="1" fill="#FFFFFF" fill-opacity="0.08"/>
-    <text x="220" y="684" font-family="Arial, sans-serif" font-size="10" font-weight="bold" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.5" paint-order="stroke" text-anchor="middle">Issued by the facility</text>
+    <text x="220" y="684" font-family="Arial, sans-serif" font-size="10" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.5" paint-order="stroke" text-anchor="middle">Issued by the facility</text>
   </g>
   <rect x="8" y="8" width="424" height="684" rx="28" fill="none" stroke="${GOLD}" stroke-opacity="0.55" stroke-width="2"/>
 </svg>`;
+}
+
+// Batch 128: the ID card mirrors the student's live registration. Academic
+// picks are saved on the student as programmes ({programmeId, programmeName,
+// subjects}); the legacy single programmeName/subjects fields stay as the
+// fallback so old records keep their card. Picks naming a programme the
+// facility has since deleted are filtered out against the live list when
+// that list is loaded.
+function cardProgrammeOf(student: any, liveNames: string[]): { programme: string; subjects: string[] } {
+  const names = (liveNames || []).map((n) => String(n || '').trim().toLowerCase()).filter(Boolean);
+  const picks = (Array.isArray(student?.programmes) ? student.programmes : []).filter((p: any) =>
+    names.length === 0 || names.includes(String(p?.programmeName || '').trim().toLowerCase())
+  );
+  const programme = picks
+    .map((p: any) => String(p?.programmeName || '').trim())
+    .filter(Boolean)
+    .join(' · ');
+  const subjects: string[] = [];
+  picks.forEach((p: any) =>
+    (Array.isArray(p?.subjects) ? p.subjects : []).forEach((s: any) => {
+      const v = String(s).trim();
+      if (v && !subjects.includes(v)) subjects.push(v);
+    })
+  );
+  return {
+    programme: programme || String(student?.programmeName || '').trim(),
+    subjects: subjects.length > 0 ? subjects : (Array.isArray(student?.subjects) ? student.subjects : []),
+  };
 }
 
 /** A read-only details row: the label and the saved value, nothing to edit. */
@@ -859,13 +887,14 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       }
       const initials =
         student.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || '?';
+      const cardInfo = cardProgrammeOf(student, centreProgrammeObjs.map((p) => p.name));
       const svg = buildCardSvg({
         centreName: centreName || 'Education facility',
         name: student.name,
-        programme: student.programmeName || '',
+        programme: cardInfo.programme,
         department: student.department || '',
         session: settings.academicSession || '',
-        subjects: student.subjects || [],
+        subjects: cardInfo.subjects,
         avatarDataUrl: photo,
         initials,
         status: student.status || 'Active',
@@ -1916,7 +1945,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 {(() => {
                   const studentInitials = student.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || '?';
                   const cardPhoto = realAvatar(student.avatar);
-                  const chips = student.subjects || [];
+                  const cardInfo = cardProgrammeOf(student, centreProgrammeObjs.map((p) => p.name));
+                  const chips = cardInfo.subjects;
                   const session = settings.academicSession || '';
                   return (
                     <div
@@ -1924,7 +1954,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                       style={{ background: 'linear-gradient(160deg,#0A1020 0%,#111C33 55%,#1B2540 100%)', border: '2px solid rgba(234,179,8,0.55)', maxWidth: 340 }}
                     >
                       <div className="p-6 text-center">
-                        <p className="text-[15px] font-bold tracking-wide leading-tight break-words">{centreName}</p>
+                        <p className="text-[15px] font-black text-white tracking-wide leading-tight break-words">{centreName}</p>
                         <p className="text-[9px] text-[#FDE68A] tracking-[0.3em] mt-1">STUDENT IDENTITY CARD</p>
 
                         <div className="mt-5 flex justify-center">
@@ -1945,7 +1975,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         <div className="mt-4 pt-3 border-t border-[#EAB308]/30 space-y-2.5 text-left px-1">
                           <div>
                             <p className="text-[9px] text-[#EAB308] tracking-[0.15em] font-semibold">PROGRAMME</p>
-                            <p className="text-[13px] font-bold text-white truncate">{student.programmeName || '\u2014'}</p>
+                            <p className="text-[13px] font-bold text-white truncate">{cardInfo.programme || '\u2014'}</p>
                           </div>
                           <div>
                             <p className="text-[9px] text-[#EAB308] tracking-[0.15em] font-semibold">DEPARTMENT</p>
@@ -1972,7 +2002,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         )}
 
                         <div className="mt-4 pt-3 border-t border-white/10">
-                          <p className="text-[10px] text-slate-500">Issued by the facility</p>
+                          <p className="text-[10px] font-bold text-white tracking-wide">Issued by the facility</p>
                         </div>
                       </div>
                     </div>

@@ -21,9 +21,11 @@ import {
 } from 'lucide-react';
 import { uploadPaymentProof } from '../../lib/paymentProof';
 import { ProofOfPaymentUpload } from '../ui/ProofOfPaymentUpload';
+import { BrandDatePicker } from '../ui/BrandDatePicker';
 
 export const StudentDetailModal: React.FC = () => {
   const {
+    brandAccent,
     selectedStudent,
     setSelectedStudent,
     deleteStudentPermanently,
@@ -301,21 +303,23 @@ export const StudentDetailModal: React.FC = () => {
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">Takes effect from</label>
-                  <input
-                    type="date"
+<BrandDatePicker
                     value={paymentFrom}
-                    onChange={(e) => setPaymentFrom(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                    onChange={setPaymentFrom}
+                    accent={brandAccent || '#ea580c'}
+                    placeholder="Pick date"
+                    ariaLabel="Manual payment takes effect from"
                   />
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">Expires on</label>
-                  <input
-                    type="date"
+<BrandDatePicker
                     value={paymentTo}
-                    onChange={(e) => setPaymentTo(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                    onChange={setPaymentTo}
+                    accent={brandAccent || '#ea580c'}
+                    placeholder="Pick date"
+                    ariaLabel="Manual payment expires on"
                   />
                 </div>
 
