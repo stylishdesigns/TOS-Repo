@@ -733,8 +733,8 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
           are added for. JAMB, WAEC, NECO, IJMB and JUPEB are already there;
           add any other exam, remove one with two taps. */}
       {examsOpen && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => !examBusy && setExamsOpen(false)}>
-          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-slate-900 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[80] flex items-start justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto" onClick={() => !examBusy && setExamsOpen(false)}>
+          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-slate-900 shadow-2xl overflow-hidden my-6" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/5">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <GraduationCap className="w-4 h-4 text-orange-400" /> Registered exams

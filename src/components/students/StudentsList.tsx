@@ -853,7 +853,8 @@ export const StudentsList: React.FC = () => {
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Exam Programmes *</label>
                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 max-h-44 overflow-y-auto space-y-2">
-                  {programmes.map((p: any) => {
+                  {/* Batch 117: archived programs stay away from new students. */}
+                  {programmes.filter((p: any) => p.status !== 'Archived').map((p: any) => {
                     const ticked = programmePicks.some((x) => x.programmeId === p.id);
                     const cap = capForProgramme(p.name);
                     const pool = (Array.isArray(p.subjects) && p.subjects.length ? p.subjects : subjectOptions).map(String);

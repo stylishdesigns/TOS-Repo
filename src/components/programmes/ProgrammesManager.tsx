@@ -25,6 +25,7 @@ import {
   Archive,
   ListTree,
   Tag,
+  Trash2,
 } from 'lucide-react';
 import { ModernSelect } from '../ui/ModernSelect';
 import { ExamProgrammesFeesTab } from './ExamProgrammesFeesTab';
@@ -69,6 +70,10 @@ export const ProgrammesManager: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   // BATCH 116: the facility's fee packages for multi-programme students.
   const [showPackagesModal, setShowPackagesModal] = useState(false);
+  // BATCH 117: deleting a launched programme asks first, then removes it
+  // from every student enrolled on it through the server route.
+  const [confirmDeleteProg, setConfirmDeleteProg] = useState(false);
+  const [deletingProg, setDeletingProg] = useState(false);
   const [editingProg, setEditingProg] = useState<Programme | null>(null);
   const [inspectingProg, setInspectingProg] = useState<Programme | null>(null);
 
@@ -255,6 +260,34 @@ export const ProgrammesManager: React.FC = () => {
     }
 
     setShowAddModal(false);
+  };
+
+  // BATCH 117: the delete walks through the server route so every student
+  // enrolled on the programme is pruned in the same step, and fee packages
+  // that held it are pruned or removed. The snapshot listener refreshes the
+  // lists on its own.
+  const handleDeleteProgramme = async () => {
+    if (!editingProg || !activeCentreId || deletingProg) return;
+    setDeletingProg(true);
+    try {
+      const r = await fetch(`/api/centre/programmes/${encodeURIComponent(editingProg.id)}?centreId=${encodeURIComponent(activeCentreId)}`, { method: 'DELETE' });
+      const d = await r.json().catch(() => null);
+      if (d && d.ok) {
+        addToast({
+          type: 'success',
+          title: `${d.name || editingProg.name} deleted.`,
+          message: d.studentsUpdated ? `${d.studentsUpdated} student${d.studentsUpdated === 1 ? '' : 's'} updated.` : undefined,
+        });
+        setShowAddModal(false);
+      } else {
+        addToast({ type: 'error', title: (d && d.error) || 'Deleting the programme failed.' });
+      }
+    } catch {
+      addToast({ type: 'error', title: 'Deleting the programme failed.' });
+    } finally {
+      setDeletingProg(false);
+      setConfirmDeleteProg(false);
+    }
   };
 
   return (
@@ -483,7 +516,7 @@ export const ProgrammesManager: React.FC = () => {
 
                   <div className="flex items-center space-x-1.5">
                     <button
-                      onClick={() => handleOpenEdit(prog)}
+                      onClick={() => { handleOpenEdit(prog); setConfirmDeleteProg(false); }}
                       className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-white rounded-md border border-transparent hover:border-slate-200 transition-colors"
                       title="Edit Programme details"
                     >
@@ -749,20 +782,57 @@ export const ProgrammesManager: React.FC = () => {
                 );
               })()}
 
-              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm"
-                >
-                  {editingProg ? 'Save Changes' : 'Create Exam Program'}
-                </button>
+              <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                {editingProg ? (
+                  confirmDeleteProg ? (
+                    <div className="flex items-center space-x-2 min-w-0">
+                      <span className="text-[11px] font-bold text-rose-700 hidden sm:block">
+                        Remove it from every student on it?
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleDeleteProgramme}
+                        disabled={deletingProg}
+                        className="px-3 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-sm cursor-pointer transition-all disabled:opacity-60 shrink-0"
+                      >
+                        {deletingProg ? 'Deleting\u2026' : 'Yes, delete it'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteProg(false)}
+                        className="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
+                      >
+                        Keep it
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteProg(true)}
+                      className="px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 rounded-lg flex items-center space-x-1.5 cursor-pointer transition-all shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete programme</span>
+                    </button>
+                  )
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddModal(false)}
+                    className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm"
+                  >
+                    {editingProg ? 'Save Changes' : 'Create Exam Program'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
