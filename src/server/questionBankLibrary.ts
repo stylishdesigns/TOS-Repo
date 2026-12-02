@@ -544,8 +544,13 @@ export function registerQuestionBankLibraryRoutes(
         }
         if (items.length >= limit) break;
         if (snap.size <= limit) break;
-        // Continue the trim loop from where this round stopped.
-        start = { v: orderByValues(sort, words.length > 0 || status === 'changed', lastReturned), i: lastReturned!.id };
+        // Continue the trim loop from where this round stopped. The anchor is
+        // the last MATCHED document, but a full page can match nothing (a
+        // WAEC/NECO pick over a JAMB-only bank, or a search with zero hits),
+        // so fall back to the page's own last document; with neither, stop.
+        const anchor = trimLoopAnchor(lastReturned, lastDoc);
+        if (!anchor) break;
+        start = { v: orderByValues(sort, words.length > 0 || status === 'changed', anchor), i: anchor.id };
       }
       if (items.length >= limit && lastReturned) {
         nextCursor = Buffer.from(JSON.stringify({ v: orderByValues(sort, words.length > 0 || status === 'changed', lastReturned), i: lastReturned.id })).toString('base64');
@@ -1394,6 +1399,16 @@ export function registerQuestionBankLibraryRoutes(
     }
   });
 
+}
+
+// Batch 130: the trim loop's cursor anchor. The last matched document wins;
+// when a whole page matched nothing the page's own last document continues
+// the scan, and with neither the loop stops instead of reading a null id.
+export function trimLoopAnchor(
+  lastReturned: QueryDocumentSnapshot | null,
+  lastDoc: QueryDocumentSnapshot | null,
+): QueryDocumentSnapshot | null {
+  return lastReturned ?? lastDoc;
 }
 
 function orderByValues(sort: string, forceUpdated: boolean, doc: QueryDocumentSnapshot | null): unknown[] {
