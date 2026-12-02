@@ -15,7 +15,7 @@ const check = (name: string, cond: boolean) => {
 };
 const routes = fs.readFileSync('src/server/extendedRoutes.ts', 'utf8');
 const types = fs.readFileSync('src/types.ts', 'utf8');
-const videos = fs.readFileSync('src/components/tos/TosVideos.tsx', 'utf8');
+const videos = fs.readFileSync('src/components/tos/TosExamRegistry.tsx', 'utf8'); // batch 134: the registry moved from TosVideos into the Settings tab
 const subjectsMgr = fs.readFileSync('src/components/academics/SubjectsManager.tsx', 'utf8');
 const pkg = fs.readFileSync('package.json', 'utf8');
 

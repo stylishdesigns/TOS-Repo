@@ -23,6 +23,7 @@ import { QuestionBankHub, MockPapersTab } from './TosQuestionHub';
 import { MocksTab } from './TosMocks';
 import { TosChat } from './TosChat';
 import { TosVideos } from './TosVideos';
+import TosExamRegistry from './TosExamRegistry';
 import { TosFacilityTypes } from './TosFacilityTypes';
 import { WebsiteTab } from './TosWebsite';
 import ProposalsTab from './TosProposals';
@@ -513,6 +514,10 @@ const SettingsTab: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      {/* Batch 134: the exam registry lives in Settings now, at the top, so
+          the registered exams and each exam's subject list editor are easy to
+          find. */}
+      <TosExamRegistry />
       <Card title="Seat policy">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <Field label="Paid seats for facilities not on trial">

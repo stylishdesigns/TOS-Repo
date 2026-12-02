@@ -35,11 +35,11 @@ check(routes.includes("app.post('/api/tos/exam-requests/:id/decide'"), 'POST dec
 check(routes.includes("collection('examTypes').doc(examId).set(payload)"), 'approve registers the exam in the library');
 check(routes.includes("'That request has already been reviewed.'"), 'a decided request cannot be decided twice');
 
-const vids = repo('src/components/tos/TosVideos.tsx');
+const vids = repo('src/components/tos/TosExamRegistry.tsx');
 check(vids.includes("api('/api/tos/exam-requests')"), 'the Exams panel loads the requests');
 check(vids.includes('Custom exam requests'), 'the requests section renders in the exams modal');
 check(vids.includes("decide(rq, 'approve')") && vids.includes("decide(rq, 'discard')"), 'approve and discard buttons are wired');
-check(vids.includes('pendingReqs.length > 0 && ('), 'the Exams button shows a badge when requests wait');
+check(vids.includes('pendingReqs.length > 0 && ('), 'the registry card shows the requests block when requests wait');
 check(vids.includes("from '../student-portal/push'"), 'the console reuses the app push module to opt in');
 check(vids.includes('enableConsolePush'), 'turn-on-push control is wired');
 

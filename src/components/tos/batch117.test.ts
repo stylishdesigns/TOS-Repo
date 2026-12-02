@@ -1,7 +1,7 @@
 /**
  * Batch 117 checks: exam programme lifecycle and the TOS registry popup.
- * (1) The registered-exams popup scrolls instead of clipping its top and
- * bottom. (2) An archived exam programme actually shows in the Archived
+ * (1) The registered-exams panel (in the console's Settings tab since batch
+ * 134) keeps its list scrollable and its own Refresh control. (2) An archived exam programme actually shows in the Archived
  * Exam Programs tab, is hidden from every new-student enrolment picker,
  * and stays on the students already enrolled in it. (3) The edit form
  * carries a delete button with a confirmation, and deleting removes the
@@ -21,12 +21,12 @@ function check(name: string, cond: boolean) {
   passed += 1;
 }
 
-// --- 1. the registered-exams popup scrolls ---
+// --- 1. the registered-exams panel (batch 134: moved into the Settings tab) ---
 {
-  const tv = read('src/components/tos/TosVideos.tsx');
-  check('popup: the overlay scrolls a tall card', tv.includes('z-[80] flex items-start justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto'));
-  check('popup: the card sits off the edges so nothing clips', tv.includes('shadow-2xl overflow-hidden my-6'));
-  check('popup: the exam list still scrolls inside the card', tv.includes('max-h-64 overflow-y-auto'));
+  const rg = read('src/components/tos/TosExamRegistry.tsx');
+  check('registry: the card renders in the Settings tab', rg.includes('Card title="Registered exams"'));
+  check('registry: the exam list still scrolls inside the card', rg.includes('max-h-96 overflow-y-auto'));
+  check('registry: the card keeps its own Refresh control', rg.includes('RefreshCw'));
 }
 
 // --- 2. the Archived tab is a real list ---
