@@ -7,6 +7,7 @@
  * See paymentLogic.ts for the trust model.
  */
 import type { Firestore } from 'firebase-admin/firestore';
+import { studentProgrammeSet } from '../lib/fees';
 import {
   PaymentError,
   MAX_PENDING_PER_STUDENT,
@@ -54,6 +55,8 @@ export interface SubmitPaymentInput {
   studentId: string;
   amount: number;
   method: 'Card' | 'Bank Transfer' | 'Cash';
+  /** BATCH 120: the exam programme this payment covers, when known. */
+  programmeId?: unknown;
   note?: unknown;
   evidenceUrl?: unknown;
   evidenceName?: unknown;
@@ -109,17 +112,41 @@ export async function submitPayment(
 
     const totalFee = typeof s.totalFee === 'number' ? s.totalFee : 0;
     const paymentId = `pay-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+    // BATCH 120: a payment can carry the exam programme it covers, so a
+    // deleted or archived programme takes its payments out of the balance
+    // with it. The caller may name the programme; a student with exactly one
+    // programme attributes itself; anything else stays unattributed and
+    // counts while the receipt's programme name still matches a live pick.
+    const studentPicks = studentProgrammeSet(s as any);
+    const requestedProgrammeId = typeof input.programmeId === 'string' ? input.programmeId.trim() : '';
+    let attributedProgrammeId = '';
+    let attributedProgrammeName = '';
+    if (requestedProgrammeId) {
+      if (!/^[a-zA-Z0-9_\-]{1,128}$/.test(requestedProgrammeId)) {
+        throw new PaymentError(400, 'Invalid programmeId');
+      }
+      const hit = studentPicks.find((pick) => pick.programmeId === requestedProgrammeId);
+      if (!hit) {
+        throw new PaymentError(400, "That programme is not one of this student's registered exam programmes");
+      }
+      attributedProgrammeId = hit.programmeId;
+      attributedProgrammeName = hit.programmeName;
+    } else if (studentPicks.length === 1) {
+      attributedProgrammeId = studentPicks[0].programmeId;
+      attributedProgrammeName = studentPicks[0].programmeName;
+    }
     const basePayment: Record<string, any> = {
       centreId: studentCentreId,
       studentId,
       studentName: typeof s.name === 'string' ? s.name : '',
-      programmeName: typeof s.programmeName === 'string' ? s.programmeName : '',
+      programmeName: attributedProgrammeName || (typeof s.programmeName === 'string' ? s.programmeName : ''),
       amountPaid: amount,
       totalFee,
       method,
       date: new Date().toISOString().split('T')[0],
       createdAt: Date.now(),
     };
+    if (attributedProgrammeId) basePayment.programmeId = attributedProgrammeId;
     if (typeof note === 'string' && note.trim()) basePayment.note = note.trim().slice(0, 500);
     if (typeof evidenceUrl === 'string' && evidenceUrl) basePayment.evidenceUrl = evidenceUrl;
     if (typeof evidenceName === 'string' && evidenceName) basePayment.evidenceName = evidenceName.slice(0, 200);

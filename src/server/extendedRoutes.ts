@@ -43,6 +43,7 @@ import { registerQuestionBankRoutes } from './questionBankRoutes';
 import { registerProposalRoutes } from './proposalPage';
 import { registerProposalApiRoutes } from './proposalRoutes';
 import { adminRoleOf, requireAdminRole } from './adminRoles';
+import { resolveStudentFee, resolveStudentPaid } from '../lib/fees';
 
 /**
  * Prompt C routes: public lead capture and verification, the TOS platform
@@ -1477,31 +1478,38 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const byId = new Map(progSnap.docs.map((d) => [d.id, d.data() as Record<string, any>]));
 
       const stuSnap = await adminDb.collection('students').where('centreId', '==', centreId).limit(1000).get();
-      const updates: Array<{ ref: FirebaseFirestore.DocumentReference; data: Record<string, unknown> }> = [];
+      const delNameKey = String(prog.name || '').trim().toLowerCase();
+      const updates: Array<{ ref: FirebaseFirestore.DocumentReference; data: Record<string, unknown>; student: Record<string, any> }> = [];
       for (const d of stuSnap.docs) {
         const s = (d.data() || {}) as Record<string, any>;
         const picks = Array.isArray(s.programmes) ? s.programmes as any[] : null;
-        const kept = picks ? picks.filter((p) => String(p?.programmeId || '') !== id) : null;
+        // BATCH 120: name-only picks leave with the programme too, so no
+        // orphaned pick keeps pointing at a programme that no longer exists.
+        const kept = picks ? picks.filter((p) =>
+          String(p?.programmeId || '') !== id &&
+          !(!String(p?.programmeId || '') && String(p?.programmeName || '').trim().toLowerCase() === delNameKey)
+        ) : null;
         const arrayPruned = !!picks && kept!.length !== picks.length;
         const legacyHit = String(s.programmeId || '') === id;
         if (!arrayPruned && !legacyHit) continue;
         const data: Record<string, unknown> = { programmeId: '', programmeName: '' };
         if (arrayPruned) data.programmes = kept;
-        updates.push({ ref: d.ref, data });
-      }
-      for (let i = 0; i < updates.length; i += 400) {
-        const chunk = adminDb.batch();
-        updates.slice(i, i + 400).forEach((u) => chunk.update(u.ref, u.data));
-        await chunk.commit();
+        updates.push({ ref: d.ref, data, student: { ...s, ...data } as Record<string, any> });
       }
 
       let packagesRemoved = 0;
       let packagesUpdated = 0;
       const pkgSnap = await adminDb.collection('programmePackages').where('centreId', '==', centreId).get();
+      // BATCH 120: the packages as the fee rules will see them after this
+      // delete, for the student rebase below.
+      const remainingPackages: any[] = [];
       for (const d of pkgSnap.docs) {
         const pkg = (d.data() || {}) as Record<string, any>;
         const ids: string[] = (Array.isArray(pkg.programmeIds) ? pkg.programmeIds : []).map((x: any) => String(x)).filter((x: string) => x !== id);
-        if (ids.length === (Array.isArray(pkg.programmeIds) ? pkg.programmeIds.length : 0)) continue;
+        if (ids.length === (Array.isArray(pkg.programmeIds) ? pkg.programmeIds.length : 0)) {
+          remainingPackages.push({ id: d.id, ...pkg });
+          continue;
+        }
         if (ids.length < 2) {
           await d.ref.delete();
           packagesRemoved += 1;
@@ -1509,8 +1517,42 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           const names = ids.map((pid) => String((byId.get(pid) || {}).name || ''));
           const totalFee = ids.reduce((sum, pid) => sum + (Number((byId.get(pid) || {}).fee) || 0), 0);
           await d.ref.set({ programmeIds: ids, programmeNames: names, totalFee, updatedAt: new Date().toISOString(), updatedBy: String(caller.email || caller.uid || '') }, { merge: true });
+          remainingPackages.push({ id: d.id, ...pkg, programmeIds: ids, programmeNames: names, totalFee });
           packagesUpdated += 1;
         }
+      }
+
+      // BATCH 120: rebase every affected student's stored fee fields from the
+      // live rules. Only ACTIVE programmes count toward the fee, a payment
+      // tied to the deleted programme stops counting with it, and the stored
+      // copies are rewritten to match so no surface keeps showing the deleted
+      // programme's money. A bespoke admin fee (feeOverride) stands untouched.
+      const remainingProgrammes = progSnap.docs
+        .filter((docSnap) => docSnap.id !== id)
+        .map((docSnap) => ({ id: docSnap.id, ...(docSnap.data() || {}) })) as any[];
+      for (const u of updates) {
+        try {
+          const stu = u.student;
+          if (stu.feeOverride) continue;
+          const paySnap = await adminDb.collection('payments').where('studentId', '==', u.ref.id).get();
+          const theirPayments = paySnap.docs.map((docSnap) => docSnap.data());
+          const newPaid = resolveStudentPaid(stu as any, theirPayments, remainingProgrammes);
+          const newFee = resolveStudentFee(stu as any, remainingProgrammes, remainingPackages);
+          const outstanding = Math.max(newFee - newPaid, 0);
+          const paymentStatus = newFee <= 0 ? 'Pending' : outstanding <= 0 ? 'Paid' : newPaid > 0 ? 'Partial' : 'Pending';
+          u.data.paidAmount = newPaid;
+          u.data.totalFee = newFee;
+          u.data.outstandingBalance = outstanding;
+          u.data.paymentStatus = paymentStatus;
+        } catch (rebaseErr) {
+          console.warn('Programme delete fee rebase failed for a student:', rebaseErr);
+        }
+      }
+
+      for (let i = 0; i < updates.length; i += 400) {
+        const chunk = adminDb.batch();
+        updates.slice(i, i + 400).forEach((u) => chunk.update(u.ref, u.data));
+        await chunk.commit();
       }
 
       await ref.delete();

@@ -2,6 +2,8 @@ import { allowedSectionsFor, isSectionInList } from '../lib/roleAccess';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { initialsAvatar } from '../lib/avatar';
 import { api } from '../components/tos/tosShared';
+import { resolveStudentFee, resolveStudentPaid, studentProgrammeSet } from '../lib/fees';
+import { useProgrammePackages } from '../lib/programmePackages';
 import {
   TenantSettings,
   Branch,
@@ -256,7 +258,7 @@ interface AppContextType {
   addCBTQuestion: (question: Omit<CBTQuestion, 'id'>) => void;
 
   payments: PaymentRecord[];
-  recordPayment: (payment: { studentId: string; amountPaid: number; method?: 'Card' | 'Bank Transfer' | 'Cash'; note?: string; evidenceUrl?: string; evidenceName?: string; effectiveFrom?: string; expiresAt?: string }) => Promise<RecordPaymentResult | void>;
+  recordPayment: (payment: { studentId: string; amountPaid: number; programmeId?: string; method?: 'Card' | 'Bank Transfer' | 'Cash'; note?: string; evidenceUrl?: string; evidenceName?: string; effectiveFrom?: string; expiresAt?: string }) => Promise<RecordPaymentResult | void>;
   setStudentTotalFee: (input: { studentId: string; totalFee: number }) => Promise<{ totalFee: number; outstandingBalance: number; paymentStatus: string } | void>;
   confirmPayment: (paymentId: string, action: 'confirm' | 'reject', reason?: string, dates?: { effectiveFrom?: string; expiresAt?: string }) => Promise<boolean>;
   /** Admin-only: run the automated payment reminder sweep for this facility right now. */
@@ -3020,6 +3022,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // BATCH 120: the facility's fee packages in provider scope, so the
+  // archive/restore fee rebase prices a student the same way every display does.
+  const packages = useProgrammePackages(activeCentreId);
+
   const updateProgramme = async (id: string, progData: Partial<Programme>) => {
     try {
       await updateDoc(doc(db, 'programmes', id), progData);
@@ -3038,6 +3044,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               description: 'The fee was saved, but student balances could not be updated. Open the exam programme and save the fee again.',
             });
           }
+        }
+      }
+      // BATCH 120: archiving or restoring an exam programme changes what the
+      // student owes. The programme's fee and its payments leave the balance
+      // while it is archived and come straight back on restore, so rebase
+      // every affected student's stored fee fields from the live rules and
+      // nothing keeps counting a programme the facility paused.
+      const prevProgramme = programmes.find((p) => p.id === id);
+      const nextStatus = typeof progData.status === 'string' ? progData.status : '';
+      const prevStatus = prevProgramme ? String((prevProgramme as any).status || '') : '';
+      if (nextStatus && nextStatus !== prevStatus && (nextStatus === 'Archived' || prevStatus === 'Archived')) {
+        try {
+          const progAfter = { ...(prevProgramme || {}), ...progData, id } as Programme;
+          const programmesForRebase = programmes.map((p) => (p.id === id ? progAfter : p));
+          const progNameKey = String(progAfter.name || '').trim().toLowerCase();
+          const affected = students.filter((st) =>
+            studentProgrammeSet(st).some(
+              (pick) =>
+                (pick.programmeId && pick.programmeId === id) ||
+                (!pick.programmeId && String(pick.programmeName || '').trim().toLowerCase() === progNameKey)
+            )
+          );
+          for (const st of affected) {
+            // A fee the admin set for this one student stands: no fee change,
+            // so its payments must not be rebased either, or the balance
+            // would move without the fee moving.
+            if ((st as any).feeOverride) continue;
+            const newPaid = resolveStudentPaid(st, payments, programmesForRebase);
+            const newFee = (st as any).feeOverride
+              ? Number(st.totalFee || 0)
+              : resolveStudentFee(st, programmesForRebase, packages);
+            const outstanding = Math.max(newFee - newPaid, 0);
+            const paymentStatus = newFee <= 0 ? 'Pending' : outstanding <= 0 ? 'Paid' : newPaid > 0 ? 'Partial' : 'Pending';
+            await updateStudent(
+              st.id,
+              { paidAmount: newPaid, totalFee: newFee, outstandingBalance: outstanding, paymentStatus } as any,
+              { silent: true }
+            );
+          }
+        } catch (rebaseErr) {
+          console.warn('Programme archive/restore fee rebase failed:', rebaseErr);
         }
       }
       // No toast here: callers show exactly one tailored toast per action.

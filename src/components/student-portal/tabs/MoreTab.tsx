@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { initialsAvatar } from '../../../lib/avatar';
 import { nextPaymentDue, formatDateLong } from '../../../lib/paymentDates';
 import { useApp } from '../../../context/AppContext';
-import { resolveStudentFee, studentProgrammeCount } from '../../../lib/fees';
+import { resolveStudentFee, studentProgrammeCount, studentProgrammeSet } from '../../../lib/fees';
+import { programmePicksOf } from '../../../lib/programmeGate';
 import { useProgrammePackages } from '../../../lib/programmePackages';
 import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
 import { api, Json } from '../../tos/tosShared';
@@ -310,6 +311,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     });
     return acc;
   }, [registeredNames, centreSubjects]);
+
+  // Batch 120: the view side of the Registered Subjects card. Each programme
+  // the student sits is a toggle chip; the one tapped shows that programme's
+  // own registered subjects beneath it, before any editing.
+  const viewProgrammes = useMemo(
+    () => studentProgrammeSet(student).map((p) => p.programmeName).filter(Boolean),
+    [student]
+  );
+  const [viewTrack, setViewTrack] = useState<string>('');
   // When adding subjects the student sees General subjects plus the ones for
   // their own department; everything comes from the facility's registered
   // subjects, never a hardcoded list.
@@ -550,6 +560,17 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // Batch 107: academic details are read-only until Edit, the same pattern as
   // personal details.
   const [acadEditing, setAcadEditing] = useState(false);
+  // Batch 120: the first programme track is selected by default when the
+  // academic details modal opens, so the view always shows a subject list.
+  useEffect(() => {
+    if (activeModal === 'academic_details' && !acadEditing && viewProgrammes.length > 0) {
+      setViewTrack((cur) =>
+        cur && viewProgrammes.some((n) => n.trim().toLowerCase() === cur.trim().toLowerCase())
+          ? cur
+          : viewProgrammes[0]
+      );
+    }
+  }, [activeModal, acadEditing, viewProgrammes]);
   useEffect(() => {
     setAcadDeptDraft(student.department || '');
     setAcadTrackDraft(programmeTrackLabel || '');
@@ -1557,6 +1578,49 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         })}
                       </div>
                     )
+                  ) : centreProgrammeObjs.length > 0 && viewProgrammes.length > 0 ? (
+                    // Batch 120 view: the programme tracks sit above their
+                    // subject registries. Tapping a track shows the subjects
+                    // the student registered for it; facilities without exam
+                    // programmes keep the flat list below.
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        {viewProgrammes.map((name) => {
+                          const on = viewTrack.trim().toLowerCase() === name.trim().toLowerCase();
+                          return (
+                            <button
+                              key={name}
+                              type="button"
+                              onClick={() => setViewTrack(name)}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1 cursor-pointer transition-colors ${on ? 'bg-orange-600 border-orange-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:border-orange-300'}`}
+                            >
+                              {on ? <Check className="w-3 h-3" /> : null}{name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {(() => {
+                        const trackPicks = programmePicksOf(student, viewTrack);
+                        const trackProg = centreProgrammeObjs.find((p: any) => String(p.name).toLowerCase() === viewTrack.trim().toLowerCase());
+                        const trackCap = trackProg ? capForExam(trackProg.name) : 0;
+                        return trackPicks.length === 0 ? (
+                          <p className="text-xs text-slate-500 font-medium leading-relaxed">
+                            No subjects registered for {viewTrack || 'this programme'} yet.
+                          </p>
+                        ) : (
+                          <>
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              {trackCap > 0 ? `${trackPicks.length} / ${trackCap} selected` : `${trackPicks.length} selected`}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {trackPicks.map((sub) => (
+                                <span key={sub} className="px-2 py-1 rounded-full bg-white text-[11px] font-semibold text-slate-700 border border-slate-200">{sub}</span>
+                              ))}
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
                   ) : (
                     <>
                       {acadEditing && selectableCentreSubjects.length > 0 && (

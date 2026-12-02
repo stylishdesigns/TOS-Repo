@@ -31,13 +31,15 @@ function check(name: string, cond: boolean) {
 {
   const fees = read('src/lib/fees.ts');
   check('fees: resolveStudentFee accepts packages', fees.includes('packages: ProgrammePackage[] = []'));
-  check('fees: exact-set match before the fee sum', fees.indexOf('const matched = matchProgrammePackage(set, packages);') < fees.indexOf('const sum = sumProgrammeFees(set, programmes);'));
+  // Batch 120 realignment: the fee sum now prices only programmes that resolve to an ACTIVE status, so the sum line is the resolved reduce.
+  check('fees: exact-set match before the fee sum', fees.indexOf('const matched = matchProgrammePackage(activeSet, packages);') < fees.indexOf('const sum = resolved.reduce('));
   check('fees: multi-programme students only, two or more', fees.includes('set.length > 1'));
-  check('fees: feeOverride still wins over packages', fees.indexOf('feeOverride') < fees.indexOf('matchProgrammePackage(set, packages)'));
+  check('fees: feeOverride still wins over packages', fees.indexOf('feeOverride') < fees.indexOf('matchProgrammePackage('));
   check('fees: resolveStudentBalance passes packages through', fees.includes('resolveStudentFee(student, programmes, packages)'));
   check('fees: studentProgrammeCount exists for the fee displays', fees.includes('export const studentProgrammeCount'));
   check('fees: match is order-independent (sorted set key)', fees.includes(".sort().join('|')"));
-  check('fees: single-programme legacy path untouched', fees.includes('const liveFee = prog ? Number(prog.fee || 0) : 0;'));
+  // Batch 120 realignment: the single-programme path is one resolved read now (same rule it always followed), with the stored copy as the no-fee-set fallback.
+  check('fees: single-programme legacy path untouched', fees.includes('const sum = resolved.reduce(') && fees.includes('return Number(student.totalFee || 0);'));
   check('fees: package read is live, not stored on the student', !fees.includes('student.packagePrice'));
 }
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { resolveStudentFee, resolveStudentBalance } from '../../lib/fees';
+import { resolveStudentFee, resolveStudentBalance, studentProgrammeSet } from '../../lib/fees';
 import { useProgrammePackages } from '../../lib/programmePackages';
 import { PaymentRecord, isConfirmedPayment, Student } from '../../types';
 import { DEFAULT_FEE_REMINDER_SETTINGS, FEE_REMINDER_DAY_OPTIONS, normalizeFeeReminderSettings, renderChatTemplate } from '../../lib/feeReminders';
@@ -70,6 +70,9 @@ export const FinanceManager: React.FC = () => {
   // New payment form
   const [selectedStudentId, setSelectedStudentId] = useState(students[0]?.id || '');
   const [amountPaid, setAmountPaid] = useState('');
+  // BATCH 120: the exam programme a recorded payment covers, so a deleted or
+  // archived programme takes its payments out of the balance with it.
+  const [payProgrammeId, setPayProgrammeId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'Bank Transfer' | 'Cash'>('Bank Transfer');
   const [adminNote, setAdminNote] = useState('');
   const [proofUrl, setProofUrl] = useState('');
@@ -143,6 +146,14 @@ export const FinanceManager: React.FC = () => {
   // BATCH 116: the facility's fee packages price a multi-programme student.
   const { activeCentreId } = useApp();
   const packages = useProgrammePackages(activeCentreId);
+  // BATCH 120: the candidate's exam programmes, for the payment-cover picker.
+  // Only picks that carry a programme id can be attributed on the server, so
+  // a student with legacy name-only picks stays unattributed.
+  const recordCandidate = students.find((st) => st.id === selectedStudentId) || null;
+  const recordPicks = recordCandidate
+    ? studentProgrammeSet(recordCandidate).filter((pick) => !!pick.programmeId)
+    : [];
+  const recordNeedsPicker = recordPicks.length > 1;
   const feeOf = (st: Student) => resolveStudentFee(st, programmes, packages);
   const balOf = (st: Student) => resolveStudentBalance(st, programmes, packages).balance;
 
@@ -316,6 +327,11 @@ export const FinanceManager: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    setPayProgrammeId(recordPicks[0]?.programmeId || '');
+    // Re-point the picker whenever the candidate or the modal changes.
+  }, [selectedStudentId, showRecordModal]);
+
   const handleProofPick = async (file: File | null) => {
     if (!file) return;
     setProofBusy(true);
@@ -345,6 +361,7 @@ export const FinanceManager: React.FC = () => {
     const result = await recordPayment({
       studentId: st.id,
       amountPaid: amount,
+      programmeId: payProgrammeId || undefined,
       method: paymentMethod,
       note: adminNote.trim() || undefined,
       evidenceUrl: proofUrl || undefined,
@@ -573,6 +590,15 @@ export const FinanceManager: React.FC = () => {
                   label: `${st.name} — Bal: ${settings.currencySymbol}${(balOf(st) || 0).toLocaleString()}`
                 }))}
               />
+
+              {recordNeedsPicker && (
+                <ModernSelect
+                  label="Covers which exam program?"
+                  value={payProgrammeId}
+                  onChange={(val) => setPayProgrammeId(val)}
+                  options={recordPicks.map((pick) => ({ value: pick.programmeId as string, label: pick.programmeName }))}
+                />
+              )}
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
