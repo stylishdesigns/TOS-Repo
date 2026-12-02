@@ -512,7 +512,11 @@ export function registerQuestionBankLibraryRoutes(
 
       for (let round = 0; round < (search || examPostFilter ? QB_PAGE_BUDGET : 1); round += 1) {
         let page = query.limit(limit + 1) as Query;
-        if (start) page = page.startAfter(...(start.v as any[]), adminDb.collection(QB_QUESTIONS).doc(start.i));
+        // The document reference alone carries the cursor: Firestore reads
+        // the order-by values off it, so the value list must NOT be spread
+        // in front of it (values + document = more cursor values than the
+        // query's orderBy fields -> "Too many cursor values specified").
+        if (start) page = page.startAfter(adminDb.collection(QB_QUESTIONS).doc(start.i));
         const snap = await page.get();
         if (snap.empty) break;
         for (const s of snap.docs) {
