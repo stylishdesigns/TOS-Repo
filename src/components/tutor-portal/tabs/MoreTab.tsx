@@ -31,6 +31,8 @@ interface MoreTabProps {
 export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
   const { addToast, activeCentreId, centreName, bgTheme, setBgTheme, updateTutor } = useApp();
   const [editOpen, setEditOpen] = useState(false);
+  // Batch 112: the profile sheet opens read-only; Edit at the bottom unlocks it.
+  const [profileEditing, setProfileEditing] = useState(false);
   // Next-pay details popup (batch 105)
   const [nextPayOpen, setNextPayOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
@@ -143,6 +145,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
         bio: draftBio.trim()
       });
       setEditOpen(false);
+      setProfileEditing(false);
       addToast({ type: 'success', title: 'Profile updated', description: 'Your details have been saved.' });
     } finally {
       setSaving(false);
@@ -211,7 +214,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
       {/* 2. Menu Sections */}
       <div className="space-y-2">
         <button
-          onClick={() => { setDraftName(tutor.name); setDraftPhone(tutor.phone || ''); setDraftBio(tutor.bio || ''); setEditOpen(true); }}
+          onClick={() => { setDraftName(tutor.name); setDraftPhone(tutor.phone || ''); setDraftBio(tutor.bio || ''); setProfileEditing(false); setEditOpen(true); }}
           className="w-full bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-between group active:scale-[0.98] transition-all"
         >
           <div className="flex items-center space-x-3">
@@ -436,13 +439,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                 <div className="min-w-0">
                   <p className="text-xs font-black text-slate-700 tracking-tight">Profile photo</p>
                   <p className="text-[11px] text-slate-500 font-medium">Shown to students and staff across the portal.</p>
-                  <button
-                    onClick={() => avatarRef.current?.click()}
-                    disabled={uploadingAvatar}
-                    className="mt-2 px-3 py-1.5 rounded-xl bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest active:scale-[0.98] transition disabled:opacity-60"
-                  >
-                    {uploadingAvatar ? 'Uploading...' : 'Change photo'}
-                  </button>
+                  {profileEditing && (
+                    <button
+                      onClick={() => avatarRef.current?.click()}
+                      disabled={uploadingAvatar}
+                      className="mt-2 px-3 py-1.5 rounded-xl bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest active:scale-[0.98] transition disabled:opacity-60"
+                    >
+                      {uploadingAvatar ? 'Uploading...' : 'Change photo'}
+                    </button>
+                  )}
                 </div>
                 <input
                   ref={avatarRef}
@@ -457,8 +462,9 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                 <input
                   value={draftName}
                   onChange={(e) => setDraftName(e.target.value)}
+                  readOnly={!profileEditing}
                   maxLength={80}
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-800 focus:outline-none focus:border-orange-300"
+                  className={`w-full px-4 py-3 rounded-2xl border text-sm font-bold focus:outline-none ${profileEditing ? 'bg-slate-50 border-slate-200 text-slate-800 focus:border-orange-300' : 'bg-slate-50 border-slate-100 text-slate-500 cursor-default'}`}
                 />
               </div>
               <div>
@@ -466,10 +472,11 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                 <input
                   value={draftPhone}
                   onChange={(e) => setDraftPhone(e.target.value)}
+                  readOnly={!profileEditing}
                   maxLength={24}
                   inputMode="tel"
                   placeholder="Your phone number"
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
+                  className={`w-full px-4 py-3 rounded-2xl border text-sm font-bold focus:outline-none placeholder:text-slate-400 ${profileEditing ? 'bg-slate-50 border-slate-200 text-slate-800 focus:border-orange-300' : 'bg-slate-50 border-slate-100 text-slate-500 cursor-default'}`}
                 />
               </div>
               <div>
@@ -477,10 +484,11 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                 <textarea
                   value={draftBio}
                   onChange={(e) => setDraftBio(e.target.value)}
+                  readOnly={!profileEditing}
                   rows={3}
                   maxLength={300}
                   placeholder="A short note students and colleagues see"
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300 resize-none"
+                  className={`w-full px-4 py-3 rounded-2xl border text-sm font-medium focus:outline-none placeholder:text-slate-400 resize-none ${profileEditing ? 'bg-slate-50 border-slate-200 text-slate-800 focus:border-orange-300' : 'bg-slate-50 border-slate-100 text-slate-500 cursor-default'}`}
                 />
               </div>
               <div>
@@ -493,12 +501,14 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                   )}
                 </div>
               </div>
+              {/* Batch 112: Edit while the sheet is read-only; tapping it
+                  unlocks the fields and this button becomes Save. */}
               <button
-                onClick={saveProfile}
+                onClick={() => { if (!profileEditing) setProfileEditing(true); else saveProfile(); }}
                 disabled={saving}
                 className="w-full py-3.5 rounded-2xl bg-orange-600 text-white text-sm font-black active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2"
               >
-                {saving && <Loader2 className="w-4 h-4 animate-spin" />} Save changes
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />} {profileEditing ? 'Save Changes' : 'Edit Details'}
               </button>
             </div>
           </div>

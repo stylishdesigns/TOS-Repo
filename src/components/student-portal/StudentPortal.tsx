@@ -681,8 +681,10 @@ export const StudentPortal: React.FC = () => {
           Batch 104: the header steps aside across the whole chat area — the
           chats/channels/status lists and every open conversation — so it can
           never block what the chat shows. It returns everywhere else, and the
-          bottom nav (with the chat orb) stays. */}
-      {(!titoOpen && activeTab !== 'chat') && (
+          bottom nav (with the chat orb) stays.
+          Batch 112: it also steps aside while the Status screen is open, so
+          the status sender's name and profile picture are never covered. */}
+      {(!titoOpen && !statusScreenOpen && activeTab !== 'chat') && (
       <header className="bg-slate-950 text-white px-4 py-3 z-[55] sticky top-0 overflow-hidden shadow-md border-b border-slate-800">
         <div className="max-w-7xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 relative">
           {/* Facility name, dead centre of the header menu, always shown in full.

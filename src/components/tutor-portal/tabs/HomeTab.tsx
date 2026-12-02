@@ -10,15 +10,12 @@ import {
   X,
   ClipboardList,
   BarChart3,
-  Wallet,
-  Award
+  Wallet
 } from 'lucide-react';
-import { formatPayInfo } from '../../staff/PaySetupFields';
 import { formatDateLong } from '../../../lib/paymentDates';
-import { computeNextPayDate, payDueStatus, overdueDays } from '../../../lib/staffPay';
+import { computeNextPayDate, payDueStatus } from '../../../lib/staffPay';
 import { CalendarView } from '../../common/CalendarView';
 import { TutorHistoryView } from './TutorHistoryView';
-import { NextPayDetails } from './NextPayDetails';
 import { slotsToActivities } from '../../../lib/planner';
 import { useScrollLock } from '../../../hooks/useScrollLock';
 
@@ -38,8 +35,6 @@ const QUICK_ACCESS = [
 export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
   const { timetable, settings, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder } = useApp();
   const [showSchedule, setShowSchedule] = useState(false);
-  // Next-pay details popup (batch 105)
-  const [nextPayOpen, setNextPayOpen] = useState(false);
   const [showRatings, setShowRatings] = useState(false);
   const [showGreeting, setShowGreeting] = useState(false);
   useScrollLock(showSchedule);
@@ -173,13 +168,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
               </p>
             </div>
           </div>
-          <button
-            onClick={(e) => { e.stopPropagation(); setShowGreeting(true); }}
-            className="shrink-0 p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 transition-colors"
-            title="Full greetings"
-          >
-            <Award className="w-5 h-5 text-orange-400" />
-          </button>
+          {/* Batch 112: the Award ("tie") icon button is gone, matching the
+              student card; the card tap still opens the full greetings. */}
         </div>
 
         <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between text-xs">
@@ -190,44 +180,36 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
         </div>
       </div>
 
-      {/* 1b. Pay flash: their next pay date, straight from the pay setup */}
+      {/* 1b. Pay flash: next pay date and the amount, nothing else. Batch 112:
+          it no longer opens a details popup and its label no longer swaps —
+          one steady line, simple as ABC. The card still turns red while a pay
+          is overdue, and the More tab's My Pay line keeps its details. */}
       {(() => {
         const t = tutor as any;
         if (!t?.payFrequency) return null;
         const nextPay = computeNextPayDate(t.payFrequency, t.payDay, t.lastPaidAt);
         if (!nextPay) return null;
         const status = payDueStatus(nextPay);
-        const daysLate = status === 'overdue' ? overdueDays(nextPay) : 0;
+        const rate = Number(t.ratePerPeriod);
+        const amount = Number.isFinite(rate) && rate > 0 ? `₦${rate.toLocaleString('en-NG')}` : '';
         return (
-          <button
-            type="button"
-            onClick={() => setNextPayOpen(true)}
-            className={`w-full rounded-2xl p-3.5 flex items-center justify-between text-left border ${
+          <div
+            className={`w-full rounded-2xl p-3.5 flex items-center space-x-2.5 border ${
               status === 'overdue'
                 ? 'bg-rose-500 border-rose-400 text-white'
                 : 'bg-[var(--brand,#EA580C)] border-black/10 text-white'
-            } cursor-pointer active:scale-[0.99] transition-transform`}
+            }`}
           >
-            <div className="flex items-center space-x-2.5 min-w-0">
-              <Wallet className="w-4 h-4 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-widest opacity-90">
-                  {status === 'overdue'
-                    ? `Pay overdue by ${daysLate} day${daysLate > 1 ? 's' : ''}`
-                    : status === 'due'
-                      ? 'Pay due today'
-                      : 'Next Pay'}
-                </p>
-                <p className="text-xs font-bold truncate">
-                  {formatDateLong(nextPay)} · {formatPayInfo(t, true)}
-                </p>
-              </div>
+            <Wallet className="w-4 h-4 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[10px] font-black uppercase tracking-widest opacity-90">Next Pay</p>
+              <p className="text-xs font-bold truncate">
+                {formatDateLong(nextPay)}{amount ? ` · ${amount}` : ''}
+              </p>
             </div>
-          </button>
+          </div>
         );
       })()}
-
-      <NextPayDetails open={nextPayOpen} onClose={() => setNextPayOpen(false)} tutor={tutor as any} />
 
       {/* 2. Quick Stats: real numbers only, no student totals */}
       <div className="grid grid-cols-2 gap-3">

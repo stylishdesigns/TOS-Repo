@@ -1491,6 +1491,9 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
         )}
       </div>
 
+      {/* Batch 112: the chip text is pinned dark inline. In dark mode the
+          shared canvas text flip turned the chip label light on these white
+          chips, which read as faded; light mode was unaffected. */}
       {staff && fanOpen && data?.settings && data.enabled !== false && (
         <div className="flex justify-end gap-2">
           {([
@@ -1503,7 +1506,8 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
               type="button"
               disabled={it.disabled}
               onClick={it.disabled ? undefined : it.onPick}
-              className={`px-3.5 py-2.5 rounded-2xl bg-white border border-slate-200 shadow-sm text-xs font-black text-slate-700 flex items-center gap-1.5 active:scale-95 transition ${it.disabled ? 'opacity-40' : ''}`}
+              className={`px-3.5 py-2.5 rounded-2xl bg-white border border-slate-200 shadow-sm text-xs font-black flex items-center gap-1.5 active:scale-95 transition ${it.disabled ? 'opacity-40' : ''}`}
+              style={{ color: '#1e293b' }}
             >
               {it.key === 'text' ? <span className="text-sm font-black leading-none">Aa</span> : it.key === 'photo' ? <ImageIcon className="w-4 h-4" /> : <Film className="w-4 h-4" />}
               {it.label}
