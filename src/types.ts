@@ -332,6 +332,10 @@ export interface TosExamType {
    * maxSubjects 0 = unlimited. */
   minSubjects?: number;
   maxSubjects?: number;
+  /** BATCH 133: the registry's centralised subject list for this exam, each
+   * subject tagged with its department. The TOS admin maintains it; facility
+   * subjects managers pick from it instead of typing subjects. */
+  subjects?: Array<{ name: string; department: string }>;
 }
 
 export interface ClassRating {

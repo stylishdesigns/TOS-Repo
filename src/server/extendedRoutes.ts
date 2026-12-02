@@ -28,6 +28,7 @@ import {
   sendOtpEmail,
 } from './email';
 import { validateStudentInvite, buildStudentInviteDoc, studentInviteFirstLoginClaims } from './studentInvite';
+import { normalizeExamSubjects } from '../lib/examSubjects';
 import {
   beginStaffFirstLogin,
   completeFirstLogin,
@@ -1187,6 +1188,15 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (qType) update.questionType = qType;
       if (minSubjects !== null) update.minSubjects = minSubjects;
       if (maxSubjects !== null) update.maxSubjects = maxSubjects;
+      // BATCH 133: the registry's centralised subject list for this exam.
+      // When the key is present the array replaces the whole list (trimmed,
+      // deduped case-insensitively, department falls back to General); when
+      // it is absent the stored list is untouched, so caps-only saves keep
+      // working as before.
+      if (req.body?.subjects !== undefined) {
+        if (!Array.isArray(req.body.subjects)) throw httpError(400, 'The subject list must be a list of subjects.');
+        update.subjects = normalizeExamSubjects(req.body.subjects);
+      }
       await ref.set(update, { merge: true });
       res.json({ ok: true, exam: { id, ...(snap.data() as Record<string, any>), ...update } });
     } catch (error: any) {
@@ -1636,6 +1646,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           name: String(e.name || '').trim(),
           minSubjects: Number.isFinite(Number(e.minSubjects)) && Number(e.minSubjects) > 0 ? Math.floor(Number(e.minSubjects)) : 0,
           maxSubjects: Number.isFinite(Number(e.maxSubjects)) && Number(e.maxSubjects) > 0 ? Math.floor(Number(e.maxSubjects)) : 0,
+          // BATCH 133: the TOS admin's centralised subject list for this exam,
+          // departments included, so facility screens pick from it instead of typing subjects.
+          subjects: normalizeExamSubjects(e.subjects),
         }))
         .filter((e) => e.name)
         .sort((a, b) => a.name.localeCompare(b.name));

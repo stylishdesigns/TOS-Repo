@@ -6,6 +6,7 @@ import {
 import { api, fmtDate, inputCls } from './tosShared';
 import type { VideoResource, TosExamType } from '../../types';
 import { enablePush, pushPermission, type PushState } from '../student-portal/push';
+import { SUBJECT_DEPARTMENTS, normalizeExamSubjects, type ExamSubject } from '../../lib/examSubjects';
 
 /** Batch 64: a custom exam a facility typed on the signup form, waiting for
  *  the TOS admin to approve it into the registry or discard it. */
@@ -96,6 +97,13 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   // maximum number of subjects a student may pick for each exam; 0 means no
   // cap. Saved straight to the exam-types registry on blur.
   const [capDrafts, setCapDrafts] = useState<Record<string, { min: string; max: string }>>({});
+  // BATCH 133: the registry's centralised per-exam subject list editor.
+  const [subjOpen, setSubjOpen] = useState('');
+  const [subjDrafts, setSubjDrafts] = useState<Record<string, ExamSubject[]>>({});
+  const [subjName, setSubjName] = useState('');
+  const [subjDept, setSubjDept] = useState<string>('General');
+  const [subjBusy, setSubjBusy] = useState('');
+  const [subjSaved, setSubjSaved] = useState('');
   const [capBusy, setCapBusy] = useState('');
   const [capSaved, setCapSaved] = useState('');
   const capOfExam = (ex: TosExamType, key: 'min' | 'max') =>
@@ -253,6 +261,55 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
       setExamErr(e?.message || 'Saving the subject caps failed.');
     } finally {
       setCapBusy('');
+    }
+  };
+
+  // BATCH 133: edit the registry's centralised subject list for one exam.
+  // The draft lives per exam so switching between exams never loses work;
+  // Save replaces the stored list wholesale.
+  const draftOf = (ex: TosExamType): ExamSubject[] =>
+    subjDrafts[ex.id] ?? (Array.isArray(ex.subjects) ? (ex.subjects as ExamSubject[]) : []);
+
+  const openSubjects = (ex: TosExamType) => {
+    setSubjOpen((cur) => (cur === ex.id ? '' : ex.id));
+    setSubjName('');
+    setSubjDept('General');
+    setExamErr('');
+  };
+
+  const draftAdd = (ex: TosExamType) => {
+    const name = subjName.trim().slice(0, 60);
+    if (!name) return;
+    setSubjDrafts((d) => ({ ...d, [ex.id]: normalizeExamSubjects([...draftOf(ex), { name, department: subjDept as ExamSubject['department'] }]) }));
+    setSubjName('');
+  };
+
+  const draftRename = (ex: TosExamType, idx: number, name: string) => {
+    setSubjDrafts((d) => ({ ...d, [ex.id]: draftOf(ex).map((s, i) => (i === idx ? { ...s, name: name.slice(0, 60) } : s)) }));
+  };
+
+  const draftDept = (ex: TosExamType, idx: number, department: string) => {
+    setSubjDrafts((d) => ({ ...d, [ex.id]: draftOf(ex).map((s, i) => (i === idx ? { ...s, department: department as ExamSubject['department'] } : s)) }));
+  };
+
+  const draftRemove = (ex: TosExamType, idx: number) => {
+    setSubjDrafts((d) => ({ ...d, [ex.id]: draftOf(ex).filter((_, i) => i !== idx) }));
+  };
+
+  const saveSubjects = async (ex: TosExamType) => {
+    setExamErr('');
+    setSubjBusy(ex.id);
+    try {
+      const subjects = normalizeExamSubjects(draftOf(ex));
+      const d: any = await api(`/api/tos/exam-types/${encodeURIComponent(ex.id)}`, { method: 'PATCH', body: { subjects } });
+      if (d?.exam) setExams((list) => list.map((x) => (x.id === ex.id ? { ...x, ...(d.exam as TosExamType) } : x)));
+      setSubjDrafts((dd) => ({ ...dd, [ex.id]: subjects }));
+      setSubjSaved(ex.id);
+      window.setTimeout(() => setSubjSaved(''), 1500);
+    } catch (e: any) {
+      setExamErr(e?.message || 'Saving the subject list failed.');
+    } finally {
+      setSubjBusy('');
     }
   };
 
@@ -854,6 +911,90 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                       />
                       <span className="text-slate-500">(0 = no cap)</span>
                       {capBusy === ex.id ? <Loader2 className="w-3 h-3 animate-spin text-slate-400" /> : capSaved === ex.id ? <Check className="w-3 h-3 text-emerald-400" /> : null}
+                    </div>
+                    <div className="pt-0.5">
+                      <button
+                        onClick={() => openSubjects(ex)}
+                        className="inline-flex items-center gap-1.5 text-[10px] font-bold text-orange-300 hover:text-orange-200"
+                      >
+                        <BookOpen className="w-3 h-3" />
+                        Subject list{Array.isArray(ex.subjects) && ex.subjects.length ? ` · ${ex.subjects.length}` : ' · not set yet'}
+                      </button>
+                      {subjOpen === ex.id && (
+                        <div className="mt-1.5 space-y-1.5 rounded-lg border border-white/10 bg-black/30 p-2">
+                          {(subjDrafts[ex.id] || []).map((s, i) => (
+                            <div key={`${s.name}-${i}`} className="flex items-center gap-1.5">
+                              <input
+                                value={s.name}
+                                onChange={(e) => draftRename(ex, i, e.target.value)}
+                                maxLength={60}
+                                className="flex-1 h-7 rounded-lg border border-white/15 bg-white/5 px-2 text-[10px] font-semibold text-white outline-none focus:border-orange-400"
+                                aria-label={`Subject ${i + 1} name`}
+                              />
+                              <select
+                                value={s.department}
+                                onChange={(e) => draftDept(ex, i, e.target.value)}
+                                className="h-7 rounded-lg border border-white/15 bg-white/5 px-1 text-[10px] font-bold text-slate-200 outline-none focus:border-orange-400"
+                                aria-label={`Subject ${i + 1} department`}
+                              >
+                                {SUBJECT_DEPARTMENTS.map((d) => (
+                                  <option key={d} value={d} className="text-slate-900">{d}</option>
+                                ))}
+                              </select>
+                              <button
+                                onClick={() => draftRemove(ex, i)}
+                                className="p-1 rounded text-slate-500 hover:text-rose-300"
+                                aria-label={`Remove ${s.name}`}
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+                          {!(subjDrafts[ex.id] || []).length && (
+                            <p className="text-[10px] text-slate-500">No subjects yet. Add the subjects students sit for in {ex.name}.</p>
+                          )}
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              value={subjName}
+                              onChange={(e) => setSubjName(e.target.value)}
+                              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); draftAdd(ex); } }}
+                              placeholder="Add a subject, e.g. Biology"
+                              maxLength={60}
+                              className="flex-1 h-7 rounded-lg border border-white/15 bg-white/5 px-2 text-[10px] font-semibold text-white outline-none focus:border-orange-400"
+                            />
+                            <select
+                              value={subjDept}
+                              onChange={(e) => setSubjDept(e.target.value)}
+                              className="h-7 rounded-lg border border-white/15 bg-white/5 px-1 text-[10px] font-bold text-slate-200 outline-none focus:border-orange-400"
+                              aria-label="New subject department"
+                            >
+                              {SUBJECT_DEPARTMENTS.map((d) => (
+                                <option key={d} value={d} className="text-slate-900">{d}</option>
+                              ))}
+                            </select>
+                            <button
+                              onClick={() => draftAdd(ex)}
+                              disabled={!subjName.trim()}
+                              className="h-7 px-2.5 rounded-lg bg-white/10 text-[10px] font-bold text-white hover:bg-white/20 disabled:opacity-50"
+                            >
+                              Add
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-between pt-0.5">
+                            <span className="text-[10px] text-slate-500">
+                              {(subjDrafts[ex.id] || []).length} subject{(subjDrafts[ex.id] || []).length === 1 ? '' : 's'} · facilities pick from this list
+                            </span>
+                            <button
+                              onClick={() => saveSubjects(ex)}
+                              disabled={subjBusy === ex.id}
+                              className="inline-flex items-center gap-1.5 h-7 px-3 rounded-lg bg-orange-500 text-[10px] font-extrabold text-white hover:bg-orange-400 disabled:opacity-50"
+                            >
+                              {subjBusy === ex.id ? <Loader2 className="w-3 h-3 animate-spin" /> : subjSaved === ex.id ? <Check className="w-3 h-3" /> : null}
+                              Save subjects
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}

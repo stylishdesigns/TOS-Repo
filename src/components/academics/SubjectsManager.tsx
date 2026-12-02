@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   BookOpen,
@@ -8,7 +8,11 @@ import {
   Trash2,
   X,
   Filter,
+  Check,
+  ChevronDown,
 } from 'lucide-react';
+import { planSubjectAdds, type ExamSubject } from '../../lib/examSubjects';
+import { examKeyOf } from '../student-portal/tabs/classes/utils/practice';
 import { ModernSelect } from '../ui/ModernSelect';
 
 export interface SubjectEntry {
@@ -106,7 +110,7 @@ const DEFAULT_SUBJECT_ENTRIES: SubjectEntry[] = [
 ];
 
 export const SubjectsManager: React.FC = () => {
-  const { students, subjects, addSubject, updateSubject, deleteSubject, addToast } = useApp();
+  const { students, subjects, addSubject, updateSubject, deleteSubject, addToast, programmes } = useApp();
 
   const [selectedDept, setSelectedDept] = useState<string>('All');
   const [search, setSearch] = useState<string>('');
@@ -118,6 +122,72 @@ export const SubjectsManager: React.FC = () => {
     department: 'General' as SubjectEntry['department'],
     description: '',
   });
+
+  // BATCH 133: the exam registry's centralised subject lists. The TOS admin
+  // maintains one list per exam; this screen lets the facility tick from the
+  // right list instead of typing subjects one by one. The registry read is
+  // public, so no auth dance: fetch once on mount.
+  const [registry, setRegistry] = useState<Array<{ name: string; subjects: ExamSubject[] }>>([]);
+  const [regLoading, setRegLoading] = useState(false);
+  const [regOpen, setRegOpen] = useState('');
+  const [regPicks, setRegPicks] = useState<Record<string, string[]>>({});
+  const [regAdded, setRegAdded] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    setRegLoading(true);
+    fetch('/api/public/exam-registry')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('registry load failed'))))
+      .then((d) => {
+        if (alive && d?.ok && Array.isArray(d.exams)) setRegistry(d.exams);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setRegLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const registrySubjectsFor = (name: string): ExamSubject[] => {
+    const key = examKeyOf(name);
+    const hit = registry.find((e) => examKeyOf(e.name) === key);
+    return hit?.subjects || [];
+  };
+
+  const activeExamProgrammes = (programmes || []).filter((p) => p.status !== 'Archived');
+
+  const toggleRegPick = (examKey: string, subjectName: string) => {
+    setRegPicks((cur) => {
+      const picked = cur[examKey] || [];
+      const next = picked.includes(subjectName) ? picked.filter((n) => n !== subjectName) : [...picked, subjectName];
+      return { ...cur, [examKey]: next };
+    });
+  };
+
+  const addPicked = (progName: string) => {
+    const examKey = examKeyOf(progName);
+    const list = registrySubjectsFor(progName);
+    const picks = regPicks[examKey] || [];
+    const plan = planSubjectAdds(list, (subjects || []).map((s) => s.name), picks);
+    if (!plan.toAdd.length) return;
+    plan.toAdd.forEach((sub) => {
+      addSubject({
+        name: sub.name.toUpperCase(),
+        department: sub.department as SubjectEntry['department'],
+        description: '',
+      });
+    });
+    setRegPicks((cur) => ({ ...cur, [examKey]: [] }));
+    setRegAdded(examKey);
+    window.setTimeout(() => setRegAdded(''), 1500);
+    addToast({
+      type: 'success',
+      title: 'Subjects Added',
+      description: `${plan.toAdd.length} subject${plan.toAdd.length === 1 ? '' : 's'} added from the ${progName} registry list.`,
+    });
+  };
 
   // Calculate Most Registered Subject
   const getMostRegistered = () => {
@@ -266,6 +336,102 @@ export const SubjectsManager: React.FC = () => {
           </p>
           <p className="text-[10px] text-slate-400 font-medium mt-1">By {mostRegistered.count} Candidates</p>
         </div>
+      </div>
+
+      {/* BATCH 133: pick from the exam registry */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200/90 shadow-xs">
+        <div className="flex items-center space-x-2.5">
+          <div className="w-8 h-8 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+            <Check className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-slate-900">Pick from the exam registry</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              The subject list set for each exam programme. Tick what you teach, then add them to your list.
+            </p>
+          </div>
+        </div>
+        {activeExamProgrammes.length === 0 ? (
+          <p className="text-xs text-slate-400 mt-3">No exam programmes yet. Set them up under Programmes, then pick your subjects here.</p>
+        ) : regLoading ? (
+          <p className="text-xs text-slate-400 mt-3">Loading the subject lists…</p>
+        ) : (
+          <div className="mt-3 space-y-2">
+            {activeExamProgrammes.map((prog) => {
+              const examKey = examKeyOf(prog.name);
+              const list = registrySubjectsFor(prog.name);
+              const picks = regPicks[examKey] || [];
+              const plan = planSubjectAdds(list, (subjects || []).map((sub) => sub.name), picks);
+              return (
+                <div key={prog.id} className="rounded-xl border border-slate-200 overflow-hidden">
+                  <button
+                    onClick={() => setRegOpen((cur) => (cur === examKey ? '' : examKey))}
+                    className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 transition-colors text-left"
+                  >
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">{prog.name}</p>
+                      <p className="text-[10px] text-slate-500 mt-0.5">
+                        {list.length ? `${list.length} subjects on the registry list` : 'No registry subject list yet'}
+                      </p>
+                    </div>
+                    <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${regOpen === examKey ? 'rotate-180' : ''}`} />
+                  </button>
+                  {regOpen === examKey && (
+                    <div className="p-3 space-y-2">
+                      {!list.length ? (
+                        <p className="text-xs text-slate-400">
+                          The registry has no subject list for {prog.name} yet, so nothing to tick. Add your subjects with the Add Subject button above.
+                        </p>
+                      ) : (
+                        <>
+                          <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                            {list.map((sub) => {
+                              const isAdded = plan.already.includes(sub.name);
+                              const isPicked = picks.includes(sub.name) || isAdded;
+                              return (
+                                <label
+                                  key={sub.name}
+                                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left ${isAdded ? 'border-slate-100 bg-slate-50' : 'border-slate-200 bg-white hover:bg-orange-50/50'} cursor-pointer`}
+                                >
+                                  <span className="flex items-center gap-2.5 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={isPicked}
+                                      disabled={isAdded}
+                                      onChange={() => toggleRegPick(examKey, sub.name)}
+                                      className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 accent-orange-600"
+                                    />
+                                    <span className="text-xs font-semibold text-slate-900 truncate">{sub.name}</span>
+                                  </span>
+                                  {isAdded ? (
+                                    <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">Added</span>
+                                  ) : (
+                                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full shrink-0">{sub.department}</span>
+                                  )}
+                                </label>
+                              );
+                            })}
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] text-slate-400">{plan.toAdd.length} new · {plan.already.length} already added</span>
+                            <button
+                              onClick={() => addPicked(prog.name)}
+                              disabled={!plan.toAdd.length || regAdded === examKey}
+                              className={`px-3 py-1.5 text-[11px] font-bold text-white rounded-lg transition-all flex items-center gap-1.5 ${regAdded === examKey ? 'bg-emerald-600' : 'bg-orange-600 hover:bg-orange-700 disabled:opacity-50'}`}
+                            >
+                              {regAdded === examKey ? <Check className="w-3.5 h-3.5" /> : null}
+                              {regAdded === examKey ? 'Added' : `Add ${plan.toAdd.length || ''} to your subjects`.replace('  ', ' ')}
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Filter and Search Bar */}
