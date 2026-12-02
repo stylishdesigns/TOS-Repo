@@ -393,7 +393,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   }, [screen, bank?.version]);
 
   // Pre-fill from the student's last choices (P4a): runs once per entry to
-  // the setup screen. With a single exam available the exam step is skipped.
+  // BATCH 127: the exam programme step always shows, so the student picks
+  // the programme they want to practise from before anything else, even when
+  // only one exists (it comes preselected and one tap starts it).
   const prefillDone = useRef(false);
   useEffect(() => {
     if (screen !== 'home' || prefillDone.current) return;
@@ -409,10 +411,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
       if (last.difficulty) setDifficulty(last.difficulty);
       if (last.length) setLength(last.length);
       if (last.mode === 'instant' || last.mode === 'end') setFeedbackMode(last.mode);
-      setStep(exams.length === 1 ? 2 : 1);
+      setStep(1);
     } else if (exams.length === 1) {
       setPipeline(exams[0]);
-      setStep(2);
+      setStep(1);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
@@ -1111,7 +1113,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
       {/* Step 1: choose your exam */}
       {step === 1 ? (
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
-          {stepHeader('Practice', 'Choose your exam to start.', null)}
+          {stepHeader('Practice', 'Choose your exam programme to start.', null)}
           {progressBar}
           {resumeData ? (
             <button
@@ -1163,7 +1165,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
       {/* Step 2: choose a subject */}
       {step === 2 ? (
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
-          {stepHeader('Choose a subject', 'Pick what you want to practise today.', examChoices.length > 1 ? () => setStep(1) : null)}
+          {stepHeader('Choose a subject', 'Pick what you want to practise today.', () => setStep(1))}
           {progressBar}
           {examSkipped && pipeline !== 'all' ? (
             <p className="text-xs font-bold text-slate-400">{pipelineLabel(pipeline)}</p>

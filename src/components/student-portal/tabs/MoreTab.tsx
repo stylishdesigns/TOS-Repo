@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { initialsAvatar } from '../../../lib/avatar';
 import { nextPaymentDue, formatDateLong } from '../../../lib/paymentDates';
@@ -601,9 +601,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       );
     }
   }, [activeModal, acadEditing, viewProgrammes]);
-  useEffect(() => {
-    setAcadDeptDraft(student.department || '');
-    setAcadTrackDraft(programmeTrackLabel || '');
+  // The editor's seed: the stored record, with ghost picks pruned (BATCH 123).
+  const baseAcadPicks = () => {
     const multi = Array.isArray(student.programmes) && student.programmes.length
       ? (student.programmes as any[])
           .map((p: any) => ({
@@ -617,15 +616,38 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     // ghost pick in the stored array; the editor seeds only picks that still
     // match a live facility programme, so the deleted name never shows here.
     const pruned = centreProgrammeNames.length > 0 ? liveProgrammePicks(multi, centreProgrammeNames) : multi;
-    const picks = pruned.length > 0
+    return pruned.length > 0
       ? pruned
       : programmeTrackLabel
         ? [{ programmeId: '', programmeName: programmeTrackLabel, subjects: (student.subjects || []).map(String) }]
         : [];
+  };
+  useEffect(() => {
+    setAcadDeptDraft(student.department || '');
+    setAcadTrackDraft(programmeTrackLabel || '');
+    const picks = baseAcadPicks();
     setAcadPicks(picks);
     setAcadPicksBase(JSON.stringify(picks));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [student.id, student.department, student.programmeName, student.programmes, student.subjects, centreProgrammeNames]);
+  // BATCH 127: leaving the academic details modal without saving discards the
+  // whole edit session: edit mode closes, the open programme dropdown closes
+  // and every draft resets to the stored record, so reopening always shows
+  // the read-only view exactly as it was before the edit began.
+  const prevAcadModalRef = useRef(activeModal);
+  useEffect(() => {
+    if (prevAcadModalRef.current === 'academic_details' && activeModal !== 'academic_details') {
+      setAcadEditing(false);
+      setAcadOpenProgramme('');
+      setAcadDeptDraft(student.department || '');
+      setAcadTrackDraft(programmeTrackLabel || '');
+      const picks = baseAcadPicks();
+      setAcadPicks(picks);
+      setAcadPicksBase(JSON.stringify(picks));
+    }
+    prevAcadModalRef.current = activeModal;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeModal]);
   const academicDirty =
     (acadDeptDraft || '') !== (student.department || '') ||
     (acadTrackDraft || '') !== (programmeTrackLabel || '') ||

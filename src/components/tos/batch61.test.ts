@@ -62,11 +62,12 @@ check(ps.includes('const studentExams = (() => {') && ps.includes('push(student.
 
 // --- UI: picker first in both tabs ---
 const qb = fs.readFileSync('src/components/tos/TosQuestionBank.tsx', 'utf8');
-check(qb.includes('mr-1">Exam</span>'), 'exam picker row present in Question Bank');
+// Batch 127: the pick is mandatory and speaks exam-programme language.
+check(qb.includes('>Exam programme</span>'), 'exam programme picker row present in Question Bank');
 check(qb.includes('Question types'), 'Question types editor reachable');
 check(qb.includes('/api/tos/exam-types'), 'Question Bank reads the registry');
 check(qb.includes('takes theory questions only'), 'theory-only exams warn at import');
-check(qb.includes('All exams'), 'an All exams escape hatch exists');
+check(!qb.includes('All exams') && qb.includes('Choose an exam programme'), 'the bank is gated on a picked exam programme (batch 127)');
 const mb = fs.readFileSync('src/components/tos/TosMocks.tsx', 'utf8');
 check(mb.includes('useExamRegistry'), 'Mocks reads the registry');
 check(mb.includes('Choose an exam first: every mock is built for one exam.'), 'create is gated on a picked exam');

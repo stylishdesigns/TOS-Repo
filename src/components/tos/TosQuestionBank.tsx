@@ -50,6 +50,9 @@ const emptyImports = (): ImportDefaults => ({
 // Stream choice is remembered on this device and shared with the Library
 // screen, so both halves of Question Bank follow the same stream.
 const QB_STREAM_KEY = 'TOS_qb_stream';
+// BATCH 127: the exam programme pick is remembered here too, so the console
+// reopens inside the programme last worked on instead of an unscoped view.
+const QB_EXAM_KEY = 'TOS_qb_exam';
 
 export const QuestionBankTab: React.FC<{ refreshKey: number; view?: 'edit' | 'publish'; kind?: Kind; onKindChange?: (k: Kind) => void }> = ({ refreshKey, view = 'edit', kind: kindProp, onKindChange }) => {
   // U1: the stream is chosen once in the shared Question Bank header; the
@@ -68,10 +71,20 @@ export const QuestionBankTab: React.FC<{ refreshKey: number; view?: 'edit' | 'pu
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  // Batch 60: the exam picker. The registry drives the chips; an empty pick
-  // means All exams. Question types are edited from the button on this row.
+  // Batch 60: the exam programme picker. The registry drives the chips;
+  // BATCH 127 makes the pick mandatory (no unscoped view) and puts each
+  // programme's question types on its bank screen.
   const [exams, setExams] = useState<RegistryExam[]>([]);
-  const [examPick, setExamPick] = useState('');
+  // BATCH 127: no unscoped All-exams view. The tab opens on the remembered
+  // programme, or on the programme chooser until one is picked; the whole tab
+  // (list, import, publish) scopes to that programme's bank.
+  const [examPick, setExamPick] = useState<string>(() => {
+    try { return localStorage.getItem(QB_EXAM_KEY) || ''; } catch { return ''; }
+  });
+  const pickExam = (key: string) => {
+    setExamPick(key);
+    try { localStorage.setItem(QB_EXAM_KEY, key); } catch { /* storage unavailable */ }
+  };
   const [showQTypes, setShowQTypes] = useState(false);
   const examLabel = useCallback((key: string) => {
     const hit = exams.find((e) => examKeyOf(e.name) === key);
@@ -327,16 +340,32 @@ export const QuestionBankTab: React.FC<{ refreshKey: number; view?: 'edit' | 'pu
 
   return (
     <div className="space-y-5">
-      {/* Batch 60: the exam picker is the first screen here. Pick an exam and
-          the whole tab scopes to it; Question types sets what each exam's
-          pipeline takes. */}
+      {/* BATCH 127: the exam programme chooser is the gate. Nothing in the
+          question bank opens until a programme is picked; the whole tab then
+          scopes to it, and its MCQ / theory / both setting sits on the bank
+          screen itself (same registry field the import pipeline enforces). */}
+      {examPick === '' ? (
+        <Card title="Choose an exam programme">
+          <p className="text-sm text-slate-400 mb-4">
+            Question banks are split by exam programme. Pick one below to open and edit its bank; each programme's question-type setting (MCQ only, theory only, or both) sits on its bank screen.
+          </p>
+          <div className="flex flex-wrap gap-2.5">
+            {exams.map((e) => (
+              <button key={e.id} type="button" onClick={() => pickExam(examKeyOf(e.name))}
+                className="min-h-[64px] px-5 py-3 rounded-2xl border border-white/10 bg-slate-950/40 text-left hover:border-orange-500/40 hover:bg-slate-900/60 transition-colors">
+                <span className="block text-sm font-extrabold text-white">{e.name}</span>
+                <span className="block text-[11px] font-semibold text-slate-400 mt-0.5">{qTypeLabel(e.questionType)}</span>
+              </button>
+            ))}
+            {exams.length === 0 && <span className="text-xs text-slate-500 py-3">Loading exams…</span>}
+          </div>
+        </Card>
+      ) : (
+        <>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 mr-1">Exam</span>
-        <button type="button" onClick={() => setExamPick('')} className={examPick === '' ? chipActive : chipIdle}>
-          All exams
-        </button>
+        <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 mr-1">Exam programme</span>
         {exams.map((e) => (
-          <button key={e.id} type="button" onClick={() => setExamPick(examKeyOf(e.name))}
+          <button key={e.id} type="button" onClick={() => pickExam(examKeyOf(e.name))}
             title={`${e.name}: ${qTypeLabel(e.questionType)}`}
             className={examPick === examKeyOf(e.name) ? chipActive : chipIdle}>
             {e.name}
@@ -347,6 +376,25 @@ export const QuestionBankTab: React.FC<{ refreshKey: number; view?: 'edit' | 'pu
           <SlidersHorizontal className="w-3.5 h-3.5" /> Question types
         </button>
       </div>
+      {/* BATCH 127: the picked programme's own question-type switch, right on
+          the bank screen. Same registry field and endpoint the Question types
+          editor and the import pipeline read, so every surface stays in sync. */}
+      {(() => {
+        const picked = exams.find((e) => examKeyOf(e.name) === examPick);
+        if (!picked) return null;
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 mr-1">Question types · {picked.name}</span>
+            {(['mcq', 'theory', 'both'] as const).map((t) => (
+              <button key={t} type="button" onClick={() => saveQType(picked.id, t)}
+                className={picked.questionType === t ? chipActive : chipIdle}>
+                {qTypeLabel(t)}
+              </button>
+            ))}
+            <span className="text-xs text-slate-500">What this programme's bank accepts.</span>
+          </div>
+        );
+      })()}
       {view === 'publish' && (
         <>
           {/* U5: the Publish tab tidied into one status card: what is live now,
@@ -638,6 +686,9 @@ export const QuestionBankTab: React.FC<{ refreshKey: number; view?: 'edit' | 'pu
           {setupMsg && <p className="font-semibold text-amber-100">{setupMsg}</p>}
         </div>
       )}
+        </>
+      )}
+
         </>
       )}
 
