@@ -1,33 +1,122 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ListPlus, Loader2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { Check, ListPlus, Loader2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, inputCls } from './tosShared';
+import { legacyExamsOf, normExamName, toggleExamPick } from './facilityTypeExams';
 
 /**
- * FACILITY TYPE REGISTRY (batch 54). The kinds of education facility TOS
- * serves and the exam programmes each one prepares students for. Platform
- * staff manage the list here; the signup flow's Type-of-facility dropdown
- * and its exam pre-selection read it live through /api/public/facility-types,
- * so an edit here changes what new owners see the next time the form opens.
- * The first read seeds the six launch kinds, so the list is never empty.
- * Server-only collection (facilityTypes); nothing on the facility side reads
- * it directly, so no Firestore rules release is needed.
+ * FACILITY TYPE REGISTRY (batch 54, exam picker in batch 119). The kinds of
+ * education facility TOS serves and the exam programmes each one prepares
+ * students for. Platform staff manage the list here; the signup flow's
+ * Type-of-facility dropdown and its exam pre-selection read it live through
+ * /api/public/facility-types, so an edit here changes what new owners see
+ * the next time the form opens. The first read seeds the six launch kinds,
+ * so the list is never empty. Server-only collection (facilityTypes);
+ * nothing on the facility side reads it directly, so no Firestore rules
+ * release is needed.
+ * Batch 119: exam programmes are no longer typed. Both the add form and the
+ * edit form pick from the exam registry (/api/tos/exam-types, the same
+ * library the video lessons tag against), one tap each way. Exams saved on
+ * a kind before this picker that the registry does not know stay visible
+ * as dashed chips and can be removed with a tap, so an edit never drops
+ * them silently.
  */
 
 interface FacilityType { id: string; name: string; exams: string[]; addedAt?: string; }
 
+// Mirrors the server's cap in sanitizeFacilityExams; the server truncates
+// silently past it, so the picker stops the 9th pick with a message instead.
+const EXAM_CAP = 8;
+
+const ExamChipPicker: React.FC<{
+  picked: string[];
+  registry: string[];
+  regLoading: boolean;
+  regErr: string;
+  onToggle: (name: string) => void;
+  onRetry: () => void;
+}> = ({ picked, registry, regLoading, regErr, onToggle, onRetry }) => {
+  if (regLoading) {
+    return (
+      <p className="text-xs text-slate-400 flex items-center gap-2">
+        <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading the exam registry…
+      </p>
+    );
+  }
+  if (regErr) {
+    return (
+      <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-100 flex items-center justify-between gap-3">
+        <span>The exam registry could not load{regErr ? `: ${regErr}` : ''}</span>
+        <button onClick={onRetry} className="underline underline-offset-2 hover:text-white">Retry</button>
+      </div>
+    );
+  }
+  if (!registry.length) {
+    return <p className="text-xs text-slate-400">The exam registry is empty. Register the examinations in Learning Resources first, then pick them here.</p>;
+  }
+  const legacy = legacyExamsOf(picked, registry);
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap gap-1.5">
+        {registry.map((x) => {
+          const on = picked.includes(x);
+          return on ? (
+            <button key={x} type="button" onClick={() => onToggle(x)} title={`Remove ${x}`}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-orange-500 text-xs font-extrabold text-white hover:bg-orange-400 transition-colors">
+              <Check className="w-3.5 h-3.5" /> {x}
+            </button>
+          ) : (
+            <button key={x} type="button" onClick={() => onToggle(x)} title={`Add ${x}`}
+              className="inline-flex items-center h-8 px-3 rounded-full border border-white/10 bg-white/5 text-xs font-bold text-slate-300 hover:text-white hover:bg-white/10 transition-colors">
+              {x}
+            </button>
+          );
+        })}
+      </div>
+      {legacy.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {legacy.map((x) => (
+            <button key={x} type="button" onClick={() => onToggle(x)} title="Not in the exam registry. Tap to remove."
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-dashed border-amber-500/50 bg-amber-500/10 text-xs font-bold text-amber-200 hover:bg-amber-500/20 transition-colors">
+              <X className="w-3.5 h-3.5" /> {x}
+            </button>
+          ))}
+          <span className="text-[10px] text-amber-300/80">Not in the exam registry. Tap to remove.</span>
+        </div>
+      )}
+      <p className="text-[10px] text-slate-500">Tap an exam to add it, tap again to remove. Up to {EXAM_CAP} per kind.</p>
+    </div>
+  );
+};
+
 export const TosFacilityTypes = ({ refreshKey }: { refreshKey: number }) => {
   const [types, setTypes] = useState<FacilityType[]>([]);
+  const [registry, setRegistry] = useState<string[]>([]);
+  const [regLoading, setRegLoading] = useState(true);
+  const [regErr, setRegErr] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [formErr, setFormErr] = useState('');
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
-  const [exams, setExams] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
   const [editId, setEditId] = useState('');
   const [editName, setEditName] = useState('');
-  const [editExams, setEditExams] = useState('');
+  const [editPicked, setEditPicked] = useState<string[]>([]);
   const [confirmId, setConfirmId] = useState('');
+
+  const loadRegistry = useCallback(async () => {
+    setRegErr(''); setRegLoading(true);
+    try {
+      const d: any = await api('/api/tos/exam-types');
+      const names = (Array.isArray(d?.exams) ? d.exams : [])
+        .map((e: any) => normExamName(e?.name || e?.id?.replace(/^exam-/, '')))
+        .filter(Boolean);
+      setRegistry(Array.from(new Set<string>(names)).sort((a, b) => a.localeCompare(b)));
+    } catch (e: any) {
+      setRegErr(e?.message || 'Exam list failed.');
+    } finally { setRegLoading(false); }
+  }, []);
 
   const load = useCallback(async () => {
     setErr(''); setLoading(true);
@@ -41,7 +130,18 @@ export const TosFacilityTypes = ({ refreshKey }: { refreshKey: number }) => {
 
   // refreshKey bumps when the console reloads its data; the tab itself only
   // loads when it opens or the Refresh button is pressed. No auto-refresh.
-  useEffect(() => { load(); }, [refreshKey, load]);
+  useEffect(() => { load(); loadRegistry(); }, [refreshKey, load, loadRegistry]);
+
+  const toggle = (which: 'add' | 'edit') => (exam: string) => {
+    setFormErr('');
+    const apply = (list: string[], set: (v: string[]) => void) => {
+      const { next, err: capErr } = toggleExamPick(list, exam, registry, EXAM_CAP);
+      if (capErr) { setFormErr(capErr); return; }
+      set(next);
+    };
+    if (which === 'add') apply(picked, setPicked);
+    else apply(editPicked, setEditPicked);
+  };
 
   const add = async () => {
     setFormErr('');
@@ -49,9 +149,9 @@ export const TosFacilityTypes = ({ refreshKey }: { refreshKey: number }) => {
     if (!nm) { setFormErr('Type the facility kind to add.'); return; }
     setBusy(true);
     try {
-      const d: any = await api('/api/tos/facility-types', { method: 'POST', body: { name: nm, exams } });
+      const d: any = await api('/api/tos/facility-types', { method: 'POST', body: { name: nm, exams: picked.join(', ') } });
       if (d?.type) setTypes((list) => [...list, d.type].sort((a, b) => String(a.name).localeCompare(String(b.name))));
-      setName(''); setExams(''); setAdding(false);
+      setName(''); setPicked([]); setAdding(false);
     } catch (e: any) {
       setFormErr(e?.message || 'Adding the facility kind failed.');
     } finally { setBusy(false); }
@@ -63,9 +163,9 @@ export const TosFacilityTypes = ({ refreshKey }: { refreshKey: number }) => {
     if (!nm) { setFormErr('Type the facility kind name.'); return; }
     setBusy(true);
     try {
-      const d: any = await api(`/api/tos/facility-types/${editId}`, { method: 'PATCH', body: { name: nm, exams: editExams } });
+      const d: any = await api(`/api/tos/facility-types/${editId}`, { method: 'PATCH', body: { name: nm, exams: editPicked.join(', ') } });
       if (d?.type) setTypes((list) => list.map((t) => (t.id === editId ? { ...t, ...d.type } : t)).sort((a, b) => String(a.name).localeCompare(String(b.name))));
-      setEditId(''); setEditName(''); setEditExams('');
+      setEditId(''); setEditName(''); setEditPicked([]);
     } catch (e: any) {
       setFormErr(e?.message || 'Saving the facility kind failed.');
     } finally { setBusy(false); }
@@ -112,21 +212,19 @@ export const TosFacilityTypes = ({ refreshKey }: { refreshKey: number }) => {
 
       <p className="text-xs text-slate-400">
         The signup form's Type of facility dropdown and the exams it pre-selects read this list live. Add a kind,
-        attach the exam programmes it prepares students for, and new owners see it the next time the form opens.
-        Exam programmes are stored in capitals, up to 8 per kind.
+        pick the exam programmes it prepares students for from the exam registry, and new owners see it the next
+        time the form opens. Exams are stored in capitals, up to {EXAM_CAP} per kind.
       </p>
 
       {adding && (
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
-          <div className="grid sm:grid-cols-2 gap-3">
-            <label className="block">
-              <span className="block text-xs font-bold text-slate-300 mb-1.5">Facility kind</span>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Vocational centre" className={inputCls} maxLength={60} />
-            </label>
-            <label className="block">
-              <span className="block text-xs font-bold text-slate-300 mb-1.5">Exam programmes (comma separated)</span>
-              <input value={exams} onChange={(e) => setExams(e.target.value)} placeholder="e.g. JAMB, WAEC, NECO" className={inputCls} />
-            </label>
+          <label className="block">
+            <span className="block text-xs font-bold text-slate-300 mb-1.5">Facility kind</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Vocational centre" className={inputCls} maxLength={60} />
+          </label>
+          <div>
+            <span className="block text-xs font-bold text-slate-300 mb-1.5">Exam programmes</span>
+            <ExamChipPicker picked={picked} registry={registry} regLoading={regLoading} regErr={regErr} onToggle={toggle('add')} onRetry={loadRegistry} />
           </div>
           <div className="flex items-center gap-3">
             <button onClick={add} disabled={busy} className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-orange-500 text-sm font-extrabold text-white hover:bg-orange-400 transition-colors disabled:opacity-60">
@@ -148,7 +246,7 @@ export const TosFacilityTypes = ({ refreshKey }: { refreshKey: number }) => {
             <ListPlus className="w-6 h-6 text-orange-400" />
           </div>
           <h3 className="text-sm font-bold text-white mb-1">No facility kinds yet</h3>
-          <p className="text-xs text-slate-400 max-w-sm mx-auto">Add the first kind and the exam programmes it prepares students for.</p>
+          <p className="text-xs text-slate-400 max-w-sm mx-auto">Add the first kind and pick the exam programmes it prepares students for.</p>
         </div>
       )}
 
@@ -157,13 +255,18 @@ export const TosFacilityTypes = ({ refreshKey }: { refreshKey: number }) => {
           <div key={t.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             {editId === t.id ? (
               <div className="space-y-3">
-                <div className="grid sm:grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="block text-xs font-bold text-slate-300 mb-1.5">Facility kind</span>
                   <input value={editName} onChange={(e) => setEditName(e.target.value)} className={inputCls} maxLength={60} />
-                  <input value={editExams} onChange={(e) => setEditExams(e.target.value)} className={inputCls} placeholder="JAMB, WAEC, NECO" />
+                </label>
+                <div>
+                  <span className="block text-xs font-bold text-slate-300 mb-1.5">Exam programmes</span>
+                  <ExamChipPicker picked={editPicked} registry={registry} regLoading={regLoading} regErr={regErr} onToggle={toggle('edit')} onRetry={loadRegistry} />
                 </div>
                 <div className="flex items-center gap-3">
                   <button onClick={saveEdit} disabled={busy} className="h-10 px-4 rounded-xl bg-orange-500 text-sm font-extrabold text-white hover:bg-orange-400 transition-colors disabled:opacity-60">Save</button>
                   <button onClick={() => { setEditId(''); setFormErr(''); }} className="h-10 px-4 rounded-xl border border-white/10 bg-white/5 text-sm font-bold text-slate-300 hover:text-white transition-colors">Cancel</button>
+                  {formErr && <span className="text-xs text-rose-300">{formErr}</span>}
                 </div>
               </div>
             ) : (
@@ -176,7 +279,7 @@ export const TosFacilityTypes = ({ refreshKey }: { refreshKey: number }) => {
                 </span>
                 <span className="ml-auto flex items-center gap-1.5">
                   <button
-                    onClick={() => { setEditId(t.id); setEditName(t.name); setEditExams((t.exams || []).join(', ')); setFormErr(''); }}
+                    onClick={() => { setEditId(t.id); setEditName(t.name); setEditPicked((t.exams || []).map(normExamName)); setFormErr(''); }}
                     className="h-8 px-3 rounded-lg border border-white/10 bg-white/5 text-xs font-bold text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
                   >
                     Edit
