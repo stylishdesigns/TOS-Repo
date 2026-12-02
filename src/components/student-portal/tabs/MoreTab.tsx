@@ -5,6 +5,7 @@ import { nextPaymentDue, formatDateLong } from '../../../lib/paymentDates';
 import { useApp } from '../../../context/AppContext';
 import { resolveStudentFee, studentProgrammeCount, studentProgrammeSet } from '../../../lib/fees';
 import { programmePicksOf, liveProgrammePicks } from '../../../lib/programmeGate';
+import { DEFAULT_FACILITY_POLICY, policyBlocks } from '../../../lib/facilityPolicy';
 import { useProgrammePackages } from '../../../lib/programmePackages';
 import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
 import { api, Json } from '../../tos/tosShared';
@@ -291,6 +292,7 @@ const downscaleEvidenceImage = (dataUrl: string): Promise<string> =>
 
 export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const {
+    activeCentre,
     settings,
     payments,
     recordPayment,
@@ -1365,7 +1367,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 1: Personal Details (Video 00:00) */}
             {activeModal === 'personal_details' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">Personal Details</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -1590,7 +1592,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                     <button
                       type="submit"
                       onClick={(e) => { if (!personalEditing) { e.preventDefault(); setPersonalEditing(true); } }}
-                      className="w-full py-3.5 px-4 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-sm shadow-md active:scale-98 transition-all"
+                      className="w-full py-3.5 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm shadow-md active:scale-98 transition-all"
                     >
                       {personalEditing ? 'Save Changes' : 'Edit Details'}
                     </button>
@@ -1603,7 +1605,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 record, so rows without data simply do not appear. */}
             {activeModal === 'academic_details' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">
                       Academic Details
@@ -1929,7 +1931,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 as a picture. */}
             {activeModal === 'id_card' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">ID Card</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -2025,7 +2027,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         {/* MODAL 4: Fees and Payments */}
             {activeModal === 'tuition_statement' && (
               <div className="p-6 overflow-y-auto space-y-4 max-h-[85vh]">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">
                       Fees and Payments
@@ -2537,7 +2539,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 5: Change Account PIN (Exact Match to video 00:05!) */}
             {activeModal === 'change_password' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">Change Password</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -2626,7 +2628,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                     <button
                       type="submit"
                       disabled={savingPw}
-                      className="w-full py-3.5 px-4 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-sm shadow-md active:scale-98 transition-all disabled:opacity-60"
+                      className="w-full py-3.5 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm shadow-md active:scale-98 transition-all disabled:opacity-60"
                     >
                       {savingPw ? 'Updating...' : 'Update Password'}
                     </button>
@@ -2638,7 +2640,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 7: Appearance (Exact Match to video 00:08!) */}
             {activeModal === 'theme_settings' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">Appearance</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -2721,7 +2723,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 8: Help & Support (Exact Match to video 00:10!) */}
             {activeModal === 'help_support' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">Help & Support</h3>
                     <p className="text-xs text-slate-500 mt-1 leading-relaxed">
@@ -2883,7 +2885,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 9: Centre Policy (Video 00:13) */}
             {activeModal === 'exam_policy' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">
                       Facility Policy
@@ -2901,38 +2903,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 </div>
 
                 <div className="space-y-3.5 text-xs text-slate-700 pt-2 leading-relaxed">
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                    <h4 className="font-bold text-slate-900">
-                      1. Examination Hall & CBT Lab Protocol
-                    </h4>
-                    <p>
-                      Candidates are strictly expected to arrive at the CBT lab 15 minutes before the
-                      commencement of any scheduled simulation drill. Mobile phones, programmable
-                      calculators, and unauthorized materials are prohibited inside test terminals.
-                    </p>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                    <h4 className="font-bold text-slate-900">
-                      2. Attendance & Mock Eligibility
-                    </h4>
-                    <p>
-                      To qualify for state and national preparatory mock assessments, students must
-                      maintain a verified roll-call attendance rate of at least 80% across all registered
-                      lecture cohorts.
-                    </p>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                    <h4 className="font-bold text-slate-900">
-                      3. Data Protection & Parental Transparency
-                    </h4>
-                    <p>
-                      Candidate performance records, weekly mock scores, and facility arrival times are
-                      confidentially shared with designated parents/sponsors via automated SMS and
-                      Parent Monitor Portal access.
-                    </p>
-                  </div>
+                  {policyBlocks(activeCentre?.facilityPolicy || DEFAULT_FACILITY_POLICY).map((block, bi) => (
+                    <div key={bi} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                      {block.split('\n').map((line, li) => (
+                        <p key={li} className={li === 0 ? 'font-bold text-slate-900' : 'mt-1'}>
+                          {line}
+                        </p>
+                      ))}
+                    </div>
+                  ))}
                 </div>
               </div>
             )}

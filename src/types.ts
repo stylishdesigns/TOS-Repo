@@ -610,6 +610,7 @@ export interface Centre {
   autoApproveStudents: boolean;
   createdAt: string;
   accessCode?: string;
+  facilityPolicy?: string; // batch 143: the facility's own policy text, shown in the student More tab
 }
 
 export interface CentreBilling {

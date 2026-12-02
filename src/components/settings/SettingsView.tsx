@@ -1,6 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { AccessCodeSettings } from './AccessCodeSettings';
+import { DEFAULT_FACILITY_POLICY } from '../../lib/facilityPolicy';
 import { WebsiteLanding } from '../dashboard/WebsiteLanding';
 import { ACCENTS } from '../../landing/landingContent';
 import { ModernSelect } from '../ui/ModernSelect';
@@ -98,6 +99,15 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
   const [accent, setAccent] = useState('');
   const [accentDraft, setAccentDraft] = useState('');
   const [accentBusy, setAccentBusy] = useState(false);
+  // Facility policy (batch 143): the editor seeds with the saved text, else
+  // the shared default, once the centre record is in.
+  const [policyDraft, setPolicyDraft] = useState<string | null>(null);
+  const [policyBusy, setPolicyBusy] = useState(false);
+  useEffect(() => {
+    if (policyDraft === null && activeCentre) {
+      setPolicyDraft(String(activeCentre.facilityPolicy || DEFAULT_FACILITY_POLICY));
+    }
+  }, [activeCentre, policyDraft]);
   React.useEffect(() => {
     if (mode !== 'facility' || !activeCentreId) return;
     fetch('/api/centre/landing').then((r) => (r.ok ? r.json() : null)).then((d) => {
@@ -127,6 +137,22 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
       addToast({ type: 'error', title: 'Save Failed', description: err?.message || 'The colour could not be saved. Please try again.' });
     } finally {
       setAccentBusy(false);
+    }
+  };
+
+  const handlePolicySave = async () => {
+    try {
+      setPolicyBusy(true);
+      const r = await fetch('/api/centre/facility-policy', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ policy: policyDraft ?? '' }) });
+      const d = await r.json().catch(() => null);
+      if (!r.ok || d?.error) throw new Error(d?.error || 'The policy could not be saved. Please try again.');
+      const saved = String(d.facilityPolicy ?? '');
+      setPolicyDraft(saved || DEFAULT_FACILITY_POLICY);
+      addToast({ type: 'success', title: 'Policy Saved', description: 'Students now see this policy on their More tab.' });
+    } catch (err: any) {
+      addToast({ type: 'error', title: 'Save Failed', description: err?.message || 'The policy could not be saved. Please try again.' });
+    } finally {
+      setPolicyBusy(false);
     }
   };
 
@@ -831,6 +857,31 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
 
           {/* Access code (Prompt C Part C): owner-managed, server-verified. */}
           <AccessCodeSettings />
+
+          {/* Facility policy (batch 143): the facility writes its own rules;
+              the student More tab shows this text, falling back to the default. */}
+          <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
+            <div className="border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-slate-900">Facility policy</h3>
+              <p className="text-[13px] text-slate-700">
+                The rules students see under More in their portal. It starts with a standard set; edit it to say things your way, or save it blank to keep the standard set.
+              </p>
+            </div>
+            <textarea
+              value={policyDraft ?? ''}
+              onChange={(e) => setPolicyDraft(e.target.value)}
+              rows={10}
+              maxLength={5000}
+              aria-label="Facility policy"
+              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm text-slate-800 leading-relaxed focus:border-[var(--brand,#0f172a)] outline-none resize-y"
+            />
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[11px] text-slate-400">{(policyDraft ?? '').length}/5000 characters</p>
+              <button type="button" onClick={handlePolicySave} disabled={policyBusy} className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] hover:brightness-110 disabled:opacity-50 transition-colors">
+                {policyBusy ? 'Saving…' : 'Save policy'}
+              </button>
+            </div>
+          </div>
 
           {/* Facility logo: upload, replace or remove; the landing page and app icon follow it. */}
           <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
