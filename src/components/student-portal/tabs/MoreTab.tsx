@@ -268,11 +268,19 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const [activeModal, setActiveModal] = useState<ModalType>(null);
 
   // My subjects: view and edit the student's registered subjects from the centre's own list
+  // Batch 117: the "finish your subjects" nudges on practice and mocks land
+  // on the academic details editor itself, where subjects are picked on the
+  // Registered Subjects card. The legacy subjects popup stays only for
+  // facilities that never set up exam programmes.
   const [showSubjectsEditor, setShowSubjectsEditor] = useState<boolean>(() => {
     try {
-      if (sessionStorage.getItem('EXCELLENCE_open_subject_editor') === '1') {
+      if (
+        sessionStorage.getItem('EXCELLENCE_open_subject_editor') === '1' ||
+        sessionStorage.getItem('EXCELLENCE_open_academic_details') === '1'
+      ) {
         sessionStorage.removeItem('EXCELLENCE_open_subject_editor');
-        return true;
+        sessionStorage.removeItem('EXCELLENCE_open_academic_details');
+        setTimeout(() => { setActiveModal('academic_details'); setAcadEditing(true); }, 0);
       }
     } catch {}
     return false;
@@ -1491,6 +1499,103 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   </button>
                 </div>
 
+                {/* Batch 117: Registered Subjects sits at the top of the editor
+                    and is the pick surface: one section per ticked exam
+                    programme, app-branded chips, the exam's own cap as the only
+                    limit. Save stays pinned at the bottom. Facilities without
+                    exam programmes keep the legacy subject popup. */}
+                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
+                  <div>
+                    <p className="text-sm font-black text-slate-900">Registered Subjects</p>
+                    {acadEditing && centreProgrammeObjs.length > 0 ? (
+                      <p className="text-[11px] text-slate-500 font-medium">Pick each ticked programme's subjects here.</p>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 font-medium">
+                        {registeredNames.length === 0 ? 'None registered yet' : `${registeredNames.length} registered`}
+                      </p>
+                    )}
+                  </div>
+
+                  {acadEditing && centreProgrammeObjs.length > 0 ? (
+                    acadPicks.length === 0 ? (
+                      <p className="text-xs text-slate-500 font-medium leading-relaxed">Tick an exam programme below, then pick its subjects here.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {acadPicks.map((pk) => {
+                          const prog = centreProgrammeObjs.find((p: any) => String(p.name).toLowerCase() === pk.programmeName.toLowerCase());
+                          const cap = prog ? capForExam(prog.name) : 0;
+                          const list: string[] = prog ? prog.subjects : [];
+                          return (
+                            <div key={pk.programmeName} className="bg-white rounded-xl border border-slate-200 p-2.5">
+                              <div className="flex items-center justify-between mb-1.5">
+                                <span className="text-xs font-black text-slate-900">{pk.programmeName}</span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                  {cap > 0 ? `${pk.subjects.length} / ${cap} selected` : `${pk.subjects.length} selected`}
+                                </span>
+                              </div>
+                              {list.length === 0 ? (
+                                <p className="text-[10px] text-slate-400 italic">No subjects listed for this programme yet.</p>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {list.map((sub: string) => {
+                                    const on = pk.subjects.includes(sub);
+                                    return (
+                                      <button
+                                        key={sub}
+                                        type="button"
+                                        onClick={() => toggleAcadSubject(pk.programmeName, sub, cap)}
+                                        className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${on ? 'bg-orange-600 border-orange-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:border-orange-300'}`}
+                                      >
+                                        {on ? <Check className="w-3 h-3" /> : null}{sub}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  ) : (
+                    <>
+                      {acadEditing && selectableCentreSubjects.length > 0 && (
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={openSubjectsEditor}
+                            className="h-9 px-3.5 rounded-xl bg-orange-600 text-white text-xs font-bold hover:bg-orange-700 transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+                          >
+                            Add or remove
+                          </button>
+                        </div>
+                      )}
+                      {registeredNames.length === 0 ? (
+                        <p className="text-xs text-slate-500 font-medium leading-relaxed">
+                          You have no registered subjects yet. Choose from your facility's list below.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {groupOrder.map((dept) =>
+                            groupedRegistered[dept] ? (
+                              <div key={dept}>
+                                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">{dept}</div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {groupedRegistered[dept].map((n) => (
+                                    <span key={n} className="px-2 py-1 rounded-full bg-white text-[11px] font-semibold text-slate-700 border border-slate-200">{n}</span>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : null
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {subjectsModal}
+
                 <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
                   {acadEditing && centreProgrammeObjs.length > 0 ? (
                     // Batch 115: tick every programme the student sits, then
@@ -1498,7 +1603,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                     // programme is the primary and sets the fee.
                     <div className="col-span-2 bg-slate-50 p-3 rounded-xl border border-slate-100">
                       <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Exam Programmes</span>
-                      <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit and pick its subjects.</p>
+                      <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then pick its subjects on the Registered Subjects card above.</p>
                       <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                         {centreProgrammeObjs.map((p) => {
                           const keyName = p.name.toLowerCase();
@@ -1519,24 +1624,6 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                                   {cap > 0 ? <span className="text-[10px] text-slate-400 font-normal"> · up to {cap} subjects</span> : null}
                                 </span>
                               </label>
-                              {ticked && (
-                                <div className="mt-1 ml-6 grid grid-cols-2 gap-1.5">
-                                  {p.subjects.map((sub: string) => (
-                                    <label key={sub} className="flex items-center space-x-1.5 cursor-pointer">
-                                      <input
-                                        type="checkbox"
-                                        checked={!!pick?.subjects.includes(sub)}
-                                        onChange={() => toggleAcadSubject(p.name, sub, cap)}
-                                        className="w-3.5 h-3.5 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                                      />
-                                      <span className="text-slate-700">{sub}</span>
-                                    </label>
-                                  ))}
-                                  {p.subjects.length === 0 && (
-                                    <p className="text-[10px] text-slate-400 italic col-span-2">No subjects listed for this programme yet.</p>
-                                  )}
-                                </div>
-                              )}
                             </div>
                           );
                         })}
@@ -1624,57 +1711,11 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   </button>
                   <p className="text-[10px] text-slate-400 font-medium mt-1.5 text-center">
                     {acadEditing
-                      ? 'Saves your department and programme track. Picking a facility programme applies its approved fee.'
+                      ? 'Saves your department, exam programmes and registered subjects. Picking a facility programme applies its approved fee.'
                       : 'Your academic details are read-only. Tap Edit to change them.'}
                   </p>
                 </div>
 
-                {/* Registered subjects, moved here from its own section. The
-                    student adds or removes subjects right in this popup, and
-                    saving goes through the same server-checked update as
-                    before. */}
-                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-black text-slate-900">Registered Subjects</p>
-                      <p className="text-[11px] text-slate-500 font-medium">
-                        {registeredNames.length === 0 ? 'None registered yet' : `${registeredNames.length} registered`}
-                      </p>
-                    </div>
-                    {acadEditing && selectableCentreSubjects.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={openSubjectsEditor}
-                        className="h-9 px-3.5 rounded-xl bg-orange-600 text-white text-xs font-bold hover:bg-orange-700 transition-colors cursor-pointer disabled:opacity-60 shrink-0"
-                      >
-                        Add or remove
-                      </button>
-                    )}
-                  </div>
-
-                  {registeredNames.length === 0 ? (
-                    <p className="text-xs text-slate-500 font-medium leading-relaxed">
-                      You have no registered subjects yet. Choose from your facility's list below.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {groupOrder.map((dept) =>
-                        groupedRegistered[dept] ? (
-                          <div key={dept}>
-                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">{dept}</div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {groupedRegistered[dept].map((n) => (
-                                <span key={n} className="px-2 py-1 rounded-full bg-white text-[11px] font-semibold text-slate-700 border border-slate-200">{n}</span>
-                              ))}
-                            </div>
-                          </div>
-                        ) : null
-                      )}
-                    </div>
-                  )}
-
-                  {subjectsModal}
-                </div>
               </div>
             )}
 

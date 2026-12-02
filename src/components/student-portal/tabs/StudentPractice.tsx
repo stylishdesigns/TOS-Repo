@@ -14,6 +14,7 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { useFirebase } from '../../../context/FirebaseContext';
 import type { Student } from '../../../types';
+import { fetchExamCaps, studentProgrammeGates, programmePicksOf } from '../../../lib/programmeGate';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -237,11 +238,38 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
 
   const questions = bank?.questions ?? [];
 
-  // Registered subjects, normalised so matching ignores case and extra spaces.
-  const registeredSubjects = useMemo(
-    () => (student?.subjects || []).map((sub) => String(sub).trim().toLowerCase()).filter(Boolean),
-    [student]
+  // Batch 117: per-programme gates. The exam's "Subjects per student" max is
+  // the only limit: a programme's sections open once its subjects are picked
+  // up to that max, and stay locked with a nudge to Academic details before.
+  const [examCaps, setExamCaps] = useState<Record<string, { minSubjects: number; maxSubjects: number }>>({});
+  useEffect(() => {
+    let alive = true;
+    fetchExamCaps().then((m) => { if (alive) setExamCaps(m); });
+    return () => { alive = false; };
+  }, []);
+  const gates = useMemo(() => studentProgrammeGates(student, examCaps), [student, examCaps]);
+  const [activeProgramme, setActiveProgramme] = useState<string>('');
+  useEffect(() => {
+    if (gates.length === 0) return;
+    const names = gates.map((g) => g.name.toLowerCase());
+    if (!activeProgramme || !names.includes(activeProgramme.toLowerCase())) {
+      const firstIncomplete = gates.find((g) => g.cap > 0 && !g.complete);
+      setActiveProgramme((firstIncomplete || gates[0]).name);
+    }
+  }, [gates, activeProgramme]);
+  const activeGate = gates.find((g) => g.name.toLowerCase() === activeProgramme.toLowerCase()) || null;
+  const gateLocked = !!activeGate && activeGate.cap > 0 && !activeGate.complete;
+  const programmePicks = useMemo(
+    () => (activeGate ? programmePicksOf(student, activeGate.name) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeGate?.name, student]
   );
+  const registeredSubjects = useMemo(() => {
+    // The active programme's picks scope practice; the student's whole union
+    // stays as the fallback when a programme has no picks recorded yet.
+    const base = programmePicks.length > 0 ? programmePicks : (student?.subjects || []);
+    return base.map((sub) => String(sub).trim().toLowerCase()).filter(Boolean);
+  }, [programmePicks, student]);
   const bankSubjects = useMemo(() => {
     const set = new Set<string>();
     questions.forEach((q) => { if (q.subject) set.add(q.subject); });
@@ -281,9 +309,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
       .filter((sub) => Boolean(sub) && !bankLower.has(sub.toLowerCase()));
   }, [bankSubjects, student]);
 
-  // Opens the profile tab with the subjects editor ready.
+  // Batch 117: the nudge lands on the academic details editor, where subjects
+  // are picked on the Registered Subjects card.
   const openProfileSubjects = () => {
-    try { sessionStorage.setItem('EXCELLENCE_open_subject_editor', '1'); } catch {}
+    try { sessionStorage.setItem('EXCELLENCE_open_academic_details', '1'); } catch {}
     try { window.location.hash = 'student/more'; } catch {}
   };
 
@@ -559,6 +588,51 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
     );
   }
 
+  // ------------------------------------- programme subjects incomplete (batch 117)
+  if (screen === 'home' && gateLocked && activeGate) {
+    return (
+      <div className="space-y-4">
+        {gates.length > 1 && (
+          <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
+            {gates.map((g) => {
+              const on = g.name.toLowerCase() === activeProgramme.toLowerCase();
+              return (
+                <button
+                  key={g.name}
+                  type="button"
+                  onClick={() => setActiveProgramme(g.name)}
+                  className={`h-10 px-4 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center justify-center border ${
+                    on ? 'bg-orange-700 text-white border-orange-700 shadow-sm font-extrabold' : 'bg-white text-slate-700 border-[#E2E8F0] hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{g.name}{g.cap > 0 ? ` · ${g.have}/${g.cap}` : ''}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm text-center space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center mx-auto shadow-sm">
+            <BookOpen className="w-8 h-8" />
+          </div>
+          <div className="space-y-1.5 max-w-xs mx-auto">
+            <h3 className="text-lg font-black text-slate-900 tracking-tight">Complete your {activeGate.name} subjects</h3>
+            <p className="text-xs text-slate-500 leading-relaxed font-medium">
+              You have {activeGate.have} of {activeGate.cap}. {activeGate.name} practice opens once you finish the picks.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openProfileSubjects}
+            className="w-full max-w-xs mx-auto h-11 rounded-2xl bg-orange-600 text-white text-xs font-extrabold hover:bg-orange-700 transition-colors cursor-pointer"
+          >
+            Finish my picks
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // ------------------------------------------------------- no matching subjects
   if (screen === 'home' && subjectsBlocked) {
     return (
@@ -576,14 +650,14 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
           {registeredSubjects.length > 0
             ? `These are the ${registeredSubjects.length} subjects you registered for. Missing one?`
             : 'You have not registered any subjects yet.'}{' '}
-          Update your subjects in Profile.
+          Pick your subjects in Academic details.
         </p>
         <button
           type="button"
           onClick={openProfileSubjects}
           className="w-full max-w-xs mx-auto h-11 rounded-2xl bg-orange-600 text-white text-xs font-extrabold hover:bg-orange-700 transition-colors cursor-pointer"
         >
-          Update your subjects in Profile
+          Finish your picks in Academic details
         </button>
       </div>
     );
@@ -1074,7 +1148,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
             onClick={openProfileSubjects}
             className="w-full text-left px-1 h-11 flex items-center text-sm font-bold text-orange-700 underline underline-offset-2 cursor-pointer"
           >
-            Missing a subject? Update it in Profile
+            Missing a subject? Finish your picks in Academic details
           </button>
         </div>
       ) : null}

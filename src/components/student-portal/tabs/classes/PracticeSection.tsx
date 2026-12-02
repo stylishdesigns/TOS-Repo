@@ -13,6 +13,7 @@ import {
 import { PracticeSession } from './PracticeSession';
 import { PracticeSummary } from './PracticeSummary';
 import { examMatchesStudent } from './utils/practice';
+import { fetchExamCaps, studentProgrammeGates, programmePicksOf } from '../../../../lib/programmeGate';
 
 interface PracticeSectionProps {
   student: Student;
@@ -41,21 +42,58 @@ export const PracticeSection: React.FC<PracticeSectionProps> = ({
     return out;
   })();
   const studentExam = studentExams[0] || '';
+  // Batch 117: per-programme gates. The exam's "Subjects per student" max is
+  // the only limit: a programme's sections open once its subjects are picked
+  // up to that max, and stay locked with a nudge to Academic details before.
+  const [examCaps, setExamCaps] = useState<Record<string, { minSubjects: number; maxSubjects: number }>>({});
+  useEffect(() => {
+    let alive = true;
+    fetchExamCaps().then((m) => { if (alive) setExamCaps(m); });
+    return () => { alive = false; };
+  }, []);
+  const gates = useMemo(() => studentProgrammeGates(student, examCaps), [student, examCaps]);
+  const [activeProgramme, setActiveProgramme] = useState<string>('');
+  useEffect(() => {
+    if (gates.length === 0) return;
+    const names = gates.map((g) => g.name.toLowerCase());
+    if (!activeProgramme || !names.includes(activeProgramme.toLowerCase())) {
+      const firstIncomplete = gates.find((g) => g.cap > 0 && !g.complete);
+      setActiveProgramme((firstIncomplete || gates[0]).name);
+    }
+  }, [gates, activeProgramme]);
+  const activeGate = gates.find((g) => g.name.toLowerCase() === activeProgramme.toLowerCase()) || null;
+  const gateLocked = !!activeGate && activeGate.cap > 0 && !activeGate.complete;
+  const programmePicks = useMemo(
+    () => (activeGate ? programmePicksOf(student, activeGate.name) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeGate?.name, student]
+  );
+  const openAcademicDetails = () => {
+    try { sessionStorage.setItem('EXCELLENCE_open_academic_details', '1'); } catch {}
+    try { window.location.hash = 'student/more'; } catch {}
+  };
 
-  // Available subjects for student
+  // Batch 117: the active programme's picks scope the subject list; the
+  // student's whole union and then the default list stay as fallbacks.
   const availableSubjects = useMemo(() => {
+    if (activeGate && programmePicks.length > 0) return programmePicks;
     if (student.subjects && student.subjects.length > 0) {
       return student.subjects;
     }
     return ['Mathematics', 'English Language', 'Physics', 'Chemistry', 'Biology'];
-  }, [student.subjects]);
-
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeGate?.name, programmePicks, student.subjects]);
   const [selectedSubject, setSelectedSubject] = useState<string>(() => {
     if (initialSubject && availableSubjects.includes(initialSubject)) {
       return initialSubject;
     }
     return availableSubjects[0] || 'Mathematics';
   });
+  useEffect(() => {
+    if (availableSubjects.length > 0 && !availableSubjects.includes(selectedSubject)) {
+      setSelectedSubject(availableSubjects[0]);
+    }
+  }, [availableSubjects, selectedSubject]);
 
   const [topics, setTopics] = useState<{ topic: string; total: number }[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, TopicProgress>>({});
@@ -256,8 +294,71 @@ export const PracticeSection: React.FC<PracticeSectionProps> = ({
     );
   }
 
+  // Batch 117: a programme whose subjects are short of the exam's max keeps
+  // its practice locked behind a nudge back to Academic details.
+  if (gateLocked && activeGate) {
+    return (
+      <div className="space-y-4">
+        {gates.length > 1 && (
+          <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
+            {gates.map((g) => {
+              const on = g.name.toLowerCase() === activeProgramme.toLowerCase();
+              return (
+                <button
+                  key={g.name}
+                  type="button"
+                  onClick={() => setActiveProgramme(g.name)}
+                  className={`h-10 px-4 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center justify-center border ${
+                    on ? 'bg-orange-700 text-white border-orange-700 shadow-sm font-extrabold' : 'bg-white text-slate-700 border-[#E2E8F0] hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{g.name}{g.cap > 0 ? ` · ${g.have}/${g.cap}` : ''}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="bg-white rounded-[20px] p-8 border border-[#E2E8F0] shadow-2xs text-center space-y-3">
+          <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center mx-auto">
+            <BookOpen className="w-7 h-7" />
+          </div>
+          <h4 className="text-sm font-black text-slate-900">Complete your {activeGate.name} subjects</h4>
+          <p className="text-xs text-slate-500 font-medium leading-relaxed">
+            You have {activeGate.have} of {activeGate.cap}. {activeGate.name} practice opens once you finish the picks.
+          </p>
+          <button
+            type="button"
+            onClick={openAcademicDetails}
+            className="w-full h-11 rounded-2xl bg-orange-600 text-white text-xs font-extrabold hover:bg-orange-700 transition-colors cursor-pointer"
+          >
+            Finish my picks
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 animate-in fade-in duration-300">
+      {gates.length > 1 && (
+          <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
+            {gates.map((g) => {
+              const on = g.name.toLowerCase() === activeProgramme.toLowerCase();
+              return (
+                <button
+                  key={g.name}
+                  type="button"
+                  onClick={() => setActiveProgramme(g.name)}
+                  className={`h-10 px-4 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center justify-center border ${
+                    on ? 'bg-orange-700 text-white border-orange-700 shadow-sm font-extrabold' : 'bg-white text-slate-700 border-[#E2E8F0] hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{g.name}{g.cap > 0 ? ` · ${g.have}/${g.cap}` : ''}</span>
+                </button>
+              );
+            })}
+          </div>
+      )}
       {/* Subject Chips (horizontal, height 40, active #C2410C with white text) */}
       <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
         {availableSubjects.map((subject) => {

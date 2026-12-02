@@ -736,6 +736,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
           onHideBottomNav={onHideBottomNav}
           onGoToProfile={onGoToProfile}
           onExitToGeneral={() => setActiveFrequency('General')}
+          student={student}
         />
       );
     }

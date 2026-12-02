@@ -74,6 +74,7 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
           key={mockView}
           initialTab={mockView === 'leaderboard' ? 'board' : 'today'}
           onGoToProfile={onGoToProfile}
+          student={student}
           onHideBottomNav={(hide) => {
             // Hold the PWA auto-reload while an exam screen is up.
             try { sessionStorage.setItem('tos:defer-pwa-reload', hide ? '1' : '0'); } catch {}
