@@ -1,4 +1,5 @@
 import { brandVars } from '../../lib/brand';
+import { scheduleAuthReset } from '../../lib/authReset';
 import React, { useEffect, useState } from 'react';
 import { useFirebase } from '../../context/FirebaseContext';
 import { useApp } from '../../context/AppContext';
@@ -178,6 +179,14 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
     // Batch 82: the whole app holds from the moment the credentials leave
     // this form; no portal paints until the first-login check below decides.
     setLoginHandoffPending(true);
+    // Batch 114: the sign-in button may never spin forever. On some Android
+    // devices Firebase Auth's persistence wedges once a session has lived on
+    // the page (firebase-js-sdk#10339): this promise never settles even
+    // though the server signed the account in. If the chain is still running
+    // after 20 seconds, reload the page. The reload IS the recovery: a
+    // wedged sign-in still reached the server, so the fresh boot resumes
+    // straight into the portal, the same as closing and reopening the app.
+    const cancelAuthReset = scheduleAuthReset(() => { try { window.location.reload(); } catch { /* ignore */ } });
     try {
       const userCredential = await loginWithEmail(cleanEmail, cleanPassword);
       const uid = (userCredential as any)?.user?.uid;
@@ -380,6 +389,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
     } finally {
       // Use a small delay to ensure React state updates have registered if we're not staying in loading mode
       setTimeout(() => setIsLoading(false), 100);
+      cancelAuthReset();
     }
   };
 

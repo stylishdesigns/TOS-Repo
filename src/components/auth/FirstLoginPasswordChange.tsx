@@ -3,6 +3,7 @@ import { updatePassword } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { KeyRound, Loader2, AlertCircle, CheckCircle2, Lock, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 import { brandVars } from '../../lib/brand';
+import { signOutAndReset } from '../../lib/authReset';
 import { friendlyAuthError } from './AuthPortal';
 
 /**
@@ -96,9 +97,11 @@ export const FirstLoginPasswordChange: React.FC<{ onDone: () => void; centre?: F
     }
   };
 
+  // Batch 114: sign-out ends with a page reload, so the next sign-in starts
+  // on a fresh auth initialisation (firebase-js-sdk#10339). The reload lands
+  // on the login screen the same way onDone() did.
   const signOut = async () => {
-    await auth.signOut().catch(() => {});
-    onDone();
+    await signOutAndReset(() => auth.signOut().catch(() => {}), () => { try { window.location.reload(); } catch { /* ignore */ } });
   };
 
   if (checking) {

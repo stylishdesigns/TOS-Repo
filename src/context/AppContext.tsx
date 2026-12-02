@@ -84,6 +84,7 @@ import {
 import { db, auth as firebaseAuth, firebaseConfigValues } from '../firebase';
 import { setThemeColor } from '../lib/brand';
 import { setLastGoodOwner, clearAllLastGood } from '../lib/lastGood';
+import { signOutAndReset } from '../lib/authReset';
 import { deviceKey } from '../lib/sessions';
 
 // -------------------------------------------------------------------------
@@ -3551,7 +3552,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try { sessionStorage.removeItem('tos_activeCentreOwner'); } catch { /* ignore */ }
     setPasswordChangePending(false);
     setStaffFirstLoginPending(false);
-    await signOut(firebaseAuth);
+    // Batch 114: the sign-out ends with a page reload, so the NEXT sign-in
+    // starts on a fresh auth initialisation. On some Android devices Firebase
+    // Auth's persistence wedges once a session has lived on the page
+    // (firebase-js-sdk#10339): the next sign-in's promise never settles even
+    // though the server signed the account in, so the login button spun
+    // forever until the app was killed and reopened. The reload is that fresh
+    // start, automatic; the cap keeps a wedged sign-out from delaying it.
+    await signOutAndReset(() => signOut(firebaseAuth), () => { try { window.location.reload(); } catch { /* ignore */ } });
   };
 
 

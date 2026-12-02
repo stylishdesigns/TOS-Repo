@@ -12,6 +12,7 @@ import {
   updatePassword as firebaseUpdatePassword
 } from 'firebase/auth';
 import { auth } from '../firebase';
+import { signOutAndReset } from '../lib/authReset';
 
 interface FirebaseContextType {
   user: User | null;
@@ -86,13 +87,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  // Batch 114: the sign-out ends with a page reload so the next sign-in
+  // starts on a fresh auth initialisation (firebase-js-sdk#10339 wedges the
+  // persistence layer on some Android devices once a session has lived on
+  // the page). The flag resets the AuthPortal does after this call are moot:
+  // the reload repaints the login screen from scratch.
   const logout = async () => {
-    try {
-      await signOut(auth);
-    } catch (error) {
-      console.error('Logout failed:', error);
-      throw error;
-    }
+    await signOutAndReset(() => signOut(auth), () => { try { window.location.reload(); } catch { /* ignore */ } });
   };
 
   return (
