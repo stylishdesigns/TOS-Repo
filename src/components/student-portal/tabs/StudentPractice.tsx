@@ -586,7 +586,34 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
     );
   }
 
-  // ------------------------------------------------------- no matching subjects
+  // ----------------------------------------------- no subjects picked at all
+  if (screen === 'home' && registeredSubjects.length === 0) {
+    return (
+      <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm text-center space-y-4">
+        <div className="w-16 h-16 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center mx-auto shadow-sm">
+          <BookOpen className="w-8 h-8" />
+        </div>
+        <div className="space-y-1.5 max-w-xs mx-auto">
+          <h3 className="text-lg font-black text-slate-900 tracking-tight">CBT Practice</h3>
+          <p className="text-xs text-slate-500 leading-relaxed font-medium">
+            Pick your subjects to start practising.
+          </p>
+        </div>
+        <p className="text-[11px] text-slate-500 font-medium leading-relaxed max-w-xs mx-auto">
+          You have not registered any subjects yet. Pick your subjects in Academic details.
+        </p>
+        <button
+          type="button"
+          onClick={openProfileSubjects}
+          className="w-full max-w-xs mx-auto h-11 rounded-2xl bg-orange-600 text-white text-xs font-extrabold hover:bg-orange-700 transition-colors cursor-pointer"
+        >
+          Pick your subjects in Academic details
+        </button>
+      </div>
+    );
+  }
+
+  // ------------------------- subjects picked, but the bank carries none of them yet
   if (screen === 'home' && subjectsBlocked) {
     return (
       <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm text-center space-y-4">
@@ -596,22 +623,13 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
         <div className="space-y-1.5 max-w-xs mx-auto">
           <h3 className="text-lg font-black text-slate-900 tracking-tight">CBT Practice</h3>
           <p className="text-xs text-slate-500 leading-relaxed font-medium">
-            Ask your facility to register your subjects.
+            Practice questions aren&apos;t available yet.
           </p>
         </div>
         <p className="text-[11px] text-slate-500 font-medium leading-relaxed max-w-xs mx-auto">
-          {registeredSubjects.length > 0
-            ? `These are the ${registeredSubjects.length} subjects you registered for. Missing one?`
-            : 'You have not registered any subjects yet.'}{' '}
-          Pick your subjects in Academic details.
+          Your subjects are all set. Questions for them haven&apos;t been added to the
+          practice bank yet. Check back soon.
         </p>
-        <button
-          type="button"
-          onClick={openProfileSubjects}
-          className="w-full max-w-xs mx-auto h-11 rounded-2xl bg-orange-600 text-white text-xs font-extrabold hover:bg-orange-700 transition-colors cursor-pointer"
-        >
-          Finish your picks in Academic details
-        </button>
       </div>
     );
   }

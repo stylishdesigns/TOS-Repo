@@ -53,7 +53,8 @@ const practice = read('../student-portal/tabs/StudentPractice.tsx');
 check('practice tab: no completeness gate anywhere', !practice.includes('gateLocked') && !practice.includes('studentProgrammeGates') && !practice.includes('fetchExamCaps'));
 check('practice tab: no locked nudge card', !practice.includes("You have {activeGate.have} of {activeGate.cap}"));
 check('practice tab: subjects scope to the active programme picks first', practice.includes('const base = programmePicks.length > 0 ? programmePicks : (student?.subjects || []);'));
-check('practice tab: the blocked card only covers a student with no subjects at all', practice.includes("if (screen === 'home' && subjectsBlocked) {"));
+check('practice tab: a student with no picks gets the pick-subjects card', practice.includes("if (screen === 'home' && registeredSubjects.length === 0) {") && practice.includes('Pick your subjects in Academic details'));
+check('practice tab: picks with no bank questions get the honest not-available card, no pick nudge', practice.includes("if (screen === 'home' && subjectsBlocked) {") && practice.includes("aren&apos;t available yet.") && practice.includes('Your subjects are all set') && !practice.includes('Ask your facility to register your subjects'));
 check('practice tab: the step-1 exam chooser still switches programmes', practice.includes('examChoices.map((et) => ('));
 
 // --- Classes practice ---
