@@ -7,7 +7,6 @@ import {
 import { api } from '../../tos/tosShared';
 import { MathText, cleanOptionText } from '../../common/MathText';
 import { useApp } from '../../../context/AppContext';
-import { fetchExamCaps, studentProgrammeGates } from '../../../lib/programmeGate';
 import type { Student } from '../../../types';
 
 /**
@@ -488,32 +487,9 @@ export const StudentMockTab: React.FC<{
   const [notice, setNotice] = useState('');
   const [rulesOpen, setRulesOpen] = useState(false);
   const skewRef = useRef(0);
-  // Batch 117: per-programme gates. The exam's "Subjects per student" max is
-  // the only limit: a programme's sections open once its subjects are picked
-  // up to that max, and stay locked with a nudge to Academic details before.
-  const [examCaps, setExamCaps] = useState<Record<string, { minSubjects: number; maxSubjects: number }>>({});
-  useEffect(() => {
-    let alive = true;
-    fetchExamCaps().then((m) => { if (alive) setExamCaps(m); });
-    return () => { alive = false; };
-  }, []);
-  const gates = useMemo(() => studentProgrammeGates(student || {}, examCaps), [student, examCaps]);
-  const [activeProgramme, setActiveProgramme] = useState<string>('');
-  useEffect(() => {
-    if (gates.length === 0) return;
-    const names = gates.map((g) => g.name.toLowerCase());
-    if (!activeProgramme || !names.includes(activeProgramme.toLowerCase())) {
-      const firstIncomplete = gates.find((g) => g.cap > 0 && !g.complete);
-      setActiveProgramme((firstIncomplete || gates[0]).name);
-    }
-  }, [gates, activeProgramme]);
-  const activeGate = gates.find((g) => g.name.toLowerCase() === activeProgramme.toLowerCase()) || null;
-  const gateLocked = !!activeGate && activeGate.cap > 0 && !activeGate.complete;
-  const openAcademicDetails = () => {
-    try { sessionStorage.setItem('EXCELLENCE_open_academic_details', '1'); } catch {}
-    try { window.location.hash = 'student/more'; } catch {}
-  };
-
+  // Batch 121: mocks are always open for every registered programme. There
+  // is no subject-completeness check and no lock; a student practises and
+  // sits mocks on whatever subjects they have picked, one or ten.
   const loadStatus = useCallback(async () => {
     setLoading(true); setStatusErr('');
     try {
@@ -598,7 +574,7 @@ export const StudentMockTab: React.FC<{
           upcoming) renders the same day card, so there is no Today/Past
           toggle to wonder about; the leaderboard keeps its own switch on the
           CBT tab above this screen. */}
-      {tab === 'day' && status && !gateLocked && (
+      {tab === 'day' && status && (
         <div className="px-4 pt-3 max-w-lg mx-auto">
           <div className={`${dark ? 'bg-slate-800/90 border border-slate-700' : 'bg-white border border-[#E2E8F0]'} rounded-[14px] shadow-2xs px-2 py-2 flex items-center gap-2`}>
             <button
@@ -630,47 +606,6 @@ export const StudentMockTab: React.FC<{
       <div className="px-4 py-4 space-y-4">
         {loading && <div className="h-40 rounded-3xl bg-slate-200/60 animate-pulse" />}
 
-        {/* Batch 117: a programme whose subjects are short of the exam's max
-            keeps its mocks locked behind a nudge back to Academic details. */}
-        {!loading && !statusErr && tab === 'day' && gateLocked && activeGate && (
-          <div className={`${dark ? 'bg-slate-800/90 border border-slate-700' : 'bg-white border border-[#E2E8F0]'} rounded-[20px] p-6 text-center space-y-3`}>
-            <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center mx-auto">
-              <BookOpen className="w-7 h-7" />
-            </div>
-            <h3 className="text-base font-black text-slate-900">Complete your {activeGate.name} subjects</h3>
-            <p className="text-xs text-slate-500 font-medium leading-relaxed">
-              You have {activeGate.have} of {activeGate.cap}. {activeGate.name} mocks open once you finish the picks.
-            </p>
-            <button
-              type="button"
-              onClick={openAcademicDetails}
-              className="w-full h-11 rounded-2xl bg-orange-600 text-white text-xs font-extrabold hover:bg-orange-700 transition-colors cursor-pointer"
-            >
-              Finish my picks
-            </button>
-          </div>
-        )}
-
-        {!loading && !statusErr && tab === 'day' && !gateLocked && gates.length > 1 && (
-          <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
-            {gates.map((g) => {
-              const on = g.name.toLowerCase() === activeProgramme.toLowerCase();
-              return (
-                <button
-                  key={g.name}
-                  type="button"
-                  onClick={() => setActiveProgramme(g.name)}
-                  className={`h-9 px-3.5 rounded-xl text-[11px] font-bold transition-all shrink-0 cursor-pointer flex items-center justify-center border ${
-                    on ? 'bg-orange-700 text-white border-orange-700' : dark ? 'bg-slate-800 text-slate-200 border-slate-700' : 'bg-white text-slate-700 border-[#E2E8F0]'
-                  }`}
-                >
-                  <span>{g.name}{g.cap > 0 ? ` · ${g.have}/${g.cap}` : ''}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {!loading && statusErr && (
           <div className="bg-white rounded-3xl border border-slate-200 p-6 text-center space-y-3">
             <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
@@ -680,7 +615,7 @@ export const StudentMockTab: React.FC<{
         )}
 
         {/* ------------------------------------------------ TODAY ---------- */}
-        {!loading && !statusErr && tab === 'day' && dayOffset === 0 && status && !gateLocked && (
+        {!loading && !statusErr && tab === 'day' && dayOffset === 0 && status && (
           <>
             {unseen && (
               <button onClick={() => openReview(unseen.mockId)} className="w-full bg-emerald-600 text-white rounded-3xl p-5 text-left flex items-center justify-between active:scale-[0.99] transition">
@@ -794,7 +729,7 @@ export const StudentMockTab: React.FC<{
         )}
 
         {/* ------------------------------------------------ ANY OTHER DAY -- */}
-        {!loading && !statusErr && tab === 'day' && dayOffset !== 0 && !gateLocked && (
+        {!loading && !statusErr && tab === 'day' && dayOffset !== 0 && (
           <>
             {dayInfo === null && !dayErr && <div className="h-40 rounded-3xl bg-slate-200/60 animate-pulse" />}
             {dayErr && (

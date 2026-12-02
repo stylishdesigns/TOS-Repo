@@ -1773,11 +1773,6 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   >
                     {savingAcad ? 'Saving…' : acadEditing ? 'Save Changes' : 'Edit Details'}
                   </button>
-                  <p className="text-[10px] text-slate-400 font-medium mt-1.5 text-center">
-                    {acadEditing
-                      ? 'Saves your department, exam programmes and registered subjects. Picking a facility programme applies its approved fee.'
-                      : 'Your academic details are read-only. Tap Edit to change them.'}
-                  </p>
                 </div>
 
               </div>
