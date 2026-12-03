@@ -51,14 +51,25 @@ export async function waitForInstallPrompt(ms: number): Promise<BeforeInstallPro
   return pendingInstallPrompt;
 }
 
-// True when this facility's app is already on the phone (Chrome then never
-// fires the install offer again).
-export async function detectInstalledApp(): Promise<boolean> {
+// True when THIS facility's app is already on the phone. Chrome reports
+// same-origin web apps from getInstalledRelatedApps, so the check must name
+// this facility's manifest id: without it a phone with one facility app
+// installed made every OTHER facility's install page report itself as
+// installed and never offer its own install. Pass the id only where the
+// page knows its facility (/app does); generic pages keep the plain check.
+export async function detectInstalledApp(expectedId?: string): Promise<boolean> {
   const nav = window.navigator as Navigator & { getInstalledRelatedApps?: () => Promise<unknown[]> };
   if (!nav.getInstalledRelatedApps) return false;
   try {
     const apps = await nav.getInstalledRelatedApps();
-    return Array.isArray(apps) && apps.length > 0;
+    if (!Array.isArray(apps)) return false;
+    if (!expectedId) return apps.length > 0;
+    return apps.some((a) => {
+      const app = a as { id?: string; url?: string };
+      const id = String(app?.id || '');
+      const url = String(app?.url || '');
+      return id === expectedId || url.includes(expectedId);
+    });
   } catch {
     return false;
   }

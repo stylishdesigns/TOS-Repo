@@ -101,6 +101,8 @@ export interface Student {
   id: string;
   centreId?: string;
   uid?: string;
+  /** Batch 96: the exact enrolment moment (ISO); anchors their notification feed. */
+  createdAt?: string;
   name: string;
   avatar: string;
   phone: string;
@@ -126,6 +128,10 @@ export interface Student {
   courseOfStudy?: string;
   universityChoice?: string;
   examToRegister?: string;
+  // Batch 115: every exam programme the student sits, each with its own
+  // subject picks. The FIRST entry is the primary programme and drives the
+  // fee; the legacy single-programme fields above stay in sync with it.
+  programmes?: Array<{ programmeId: string; programmeName: string; subjects: string[] }>;
   studentId?: string;
   emailVerified?: boolean;
   registrationDate: string;
@@ -188,6 +194,8 @@ export interface Tutor {
   hasChangedPassword?: boolean;
   photoUrl?: string;
   sessionExpiryDays?: number;
+  /** Batch 96: when this tutor joined (ISO); anchors their notification feed. */
+  createdAt?: string;
 }
 
 export interface Classroom {
@@ -216,6 +224,21 @@ export interface Programme {
   enrolledStudents: number;
   status: 'Active' | 'Upcoming' | 'Archived';
   category: 'JAMB' | 'WAEC' | 'NECO' | 'A-Levels' | 'SAT / International';
+}
+
+// BATCH 116: a fee package is a facility-set bundle price for students who
+// sit an exact set of two or more exam programmes together. The admin ticks
+// the programmes, sees their fee total, and sets the price those students
+// pay. Stored as data on the programmePackages collection, never hard-coded.
+export interface ProgrammePackage {
+  id: string;
+  centreId?: string;
+  programmeIds: string[];
+  programmeNames: string[];
+  totalFee: number;
+  packagePrice: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface TimetableSlot {
@@ -278,7 +301,7 @@ export interface StudyMaterial {
 
 // VIDEO RESOURCES (batch 41): platform-level YouTube lesson videos. Written
 // only by the TOS server routes; read everywhere (students see the same
-// platform library under Learning Resources > Video classes).
+// platform library under Resources > Video classes).
 export interface VideoResource {
   id: string;
   // Batch 42: the title field is gone. A video is identified by its exam
@@ -297,13 +320,22 @@ export interface VideoResource {
 }
 
 // The examinations TOS registers learning resources for, managed by the
-// platform admin from the Learning Resources tab (batch 42). Students never
+// platform admin from the Resources tab (batch 42). Students never
 // edit this list; they only match against it through their programme.
 export interface TosExamType {
   id: string;
   name: string;
   addedAt?: string;
   addedBy?: string;
+  /** BATCH 114: TOS-set caps on how many subjects a student may pick for this
+   * exam. 0 (or missing) means no cap: minSubjects 0 = any number from one up,
+   * maxSubjects 0 = unlimited. */
+  minSubjects?: number;
+  maxSubjects?: number;
+  /** BATCH 133: the registry's centralised subject list for this exam, each
+   * subject tagged with its department. The TOS admin maintains it; facility
+   * subjects managers pick from it instead of typing subjects. */
+  subjects?: Array<{ name: string; department: string }>;
 }
 
 export interface ClassRating {
@@ -578,6 +610,7 @@ export interface Centre {
   autoApproveStudents: boolean;
   createdAt: string;
   accessCode?: string;
+  facilityPolicy?: string; // batch 143: the facility's own policy text, shown in the student More tab
 }
 
 export interface CentreBilling {
@@ -683,9 +716,17 @@ export interface TosChatSettings {
   mockPracticeChannelName: string;
   /** Minimum rolling 7-day practice score for the TOS channel. */
   mockPracticeThresholdPercent: number;
+  /** How many distinct subjects a student must have practiced in the rolling
+   *  7-day window before they may post or comment anywhere. 0 = off. */
+  mockPracticeMinSubjects: number;
   photoMaxKb: number;
   retentionDays: number;
   messageMaxChars: number;
+  /** The TOS-wide pull-off between a member's own posts, in minutes. 0 = off.
+   *  A channel may set its own pull-off to override, or -1 to be exempt. */
+  globalPullOffMinutes: number;
+  /** Retired with the daily post cap (batch 155): the pull-off is the rate
+   *  control now. Kept so stored documents keep parsing. */
   postRateLimitPerDay: number;
   autoPosts: { mockOpen: boolean; resultsOut: boolean; practicePublished: boolean };
   status: TosStatusSettings;
@@ -693,11 +734,19 @@ export interface TosChatSettings {
 }
 
 export interface CentreChatSettings {
+  /** Retired: the old practice threshold for facility groups. Kept so stored
+   *  documents keep parsing; the gate reads the assessment settings instead. */
   defaultThresholdPercent: number;
-  /** Minimum answers in the 7-day window before the score counts at all. */
+  /** Retired with the old practice gate; the gate no longer reads it. */
   minAnswers: number;
-  autoSubjectGroups: boolean;
-  photosAllowed: boolean;
+  /** Facility groups gate on the facility's own assessments, never practice:
+   *  the average percentage across a student's assessment results. 0 = off. */
+  assessmentThresholdPercent: number;
+  /** How many distinct subjects a student must have been assessed in before
+   *  they may post in a facility group. 0 = off. */
+  assessmentMinSubjects: number;
+  /** Photos are always shareable now; videos stay off until the facility turns them on. */
+  videosAllowed: boolean;
   tutorsCanRemove: boolean;
   paused: boolean;
   muteDayOptions: number[];

@@ -2,6 +2,8 @@ import React from 'react';
 import { initialsAvatar } from '../../../lib/avatar';
 import { useApp } from '../../../context/AppContext';
 import { Student } from '../../../types';
+import { resolveStudentFee } from '../../../lib/fees';
+import { useProgrammePackages } from '../../../lib/programmePackages';
 import { PWAInstallButton } from '../../pwa/PWAInstallButton';
 import studentHeroAvatar from '../../../assets/images/regenerated_image_1789369642757.jpg';
 import {
@@ -14,7 +16,6 @@ import {
   ArrowRight,
   TrendingUp,
   MapPin,
-  Award,
   BookOpen,
   GraduationCap,
   Bell,
@@ -34,9 +35,16 @@ interface HomeTabProps {
 
 export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   // Attendance & Clock logic
-  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName } = useApp();
+  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName, programmes } = useApp();
   const [showAttendanceInfo, setShowAttendanceInfo] = React.useState(false);
   const [showCalendar, setShowCalendar] = React.useState(false);
+
+  // Fee read live from the student's programme (same rule as Profile and
+  // More), so a brand-new signup never reads as paid from a stale zero.
+  // BATCH 116: the facility's fee packages price a multi-programme student.
+  const packages = useProgrammePackages(student.centreId);
+  const liveFee = resolveStudentFee(student, programmes || [], packages);
+  const liveBalance = Math.max(0, liveFee - Number(student.paidAmount || 0));
 
   const [currentTime, setCurrentTime] = React.useState(new Date());
 
@@ -216,9 +224,16 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   // Check-in is locked until the facility's sign-in (resumption) time arrives:
   // the button reads closed, not open, before that moment.
   const beforeResumption = !clockedInAt && currentMinutes < resumptionMinutes;
-  // The chip on the line shows hour and minutes only; once the student has
-  // checked out it freezes at that moment instead of ticking on.
-  const chipTime = (clockedOutAt || currentTime).toLocaleTimeString('en-GB', { hour12: false, hour: '2-digit', minute: '2-digit' });
+  // The chip on the line shows hour and minutes only, and never runs past the
+  // facility's closing time: once the student has checked out it freezes at
+  // that moment, and a student who never checks out sees it stop at closing
+  // time instead of ticking on with the clock.
+  const chipSource = clockedOutAt
+    ? clockedOutAt
+    : clockedInAt && isClosingTime
+    ? closingToday
+    : currentTime;
+  const chipTime = chipSource.toLocaleTimeString('en-GB', { hour12: false, hour: '2-digit', minute: '2-digit' });
   const isLate = clockedInAt && (clockedInAt.getHours() * 60 + clockedInAt.getMinutes()) > lateMinutesThreshold;
   // The student has not checked in and the late gate has passed: nudge them
   // from inside the Attendance Check card (the old red header pill is gone).
@@ -266,13 +281,6 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
             </div>
           </div>
 
-          <button
-            onClick={() => onNavigateTab('more')}
-            className="shrink-0 p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 transition-colors"
-            title="View Student Profile & More"
-          >
-            <Award className="w-5 h-5 text-orange-400" />
-          </button>
         </div>
 
         {/* Programme Banner Pill */}
@@ -303,7 +311,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
 
         {showAttendanceInfo && (
           <div className="mb-4 p-3 rounded-xl bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-left">
-            <p className="font-black uppercase tracking-widest text-orange-400 mb-1.5 text-[10px]">Facility Hours</p>
+            <p className="font-light uppercase tracking-widest text-white mb-1.5 text-[10px]">Facility Hours</p>
             <ul className="space-y-1.5 opacity-90 font-medium text-[10px]">
               <li>• Resumption: {attendanceSettings.resumptionTime}</li>
               <li>• Late Gate: {attendanceSettings.lateArrivalTime}</li>
@@ -405,8 +413,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
             : clockedOutAt
             ? `Checked in ${clockInLabel} • Checked out ${clockOutLabel}`
             : isClosingTime
-            ? 'Time complete — you can check out now'
-            : `On-going • Check out opens at ${attendanceSettings.closingTime}`}
+            ? `Checked in ${clockInLabel} • Time complete — you can check out now`
+            : `Checked in ${clockInLabel} • Check out opens at ${attendanceSettings.closingTime}`}
         </p>
           </>
         ) : (
@@ -477,19 +485,19 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
             </div>
             <span
               className={`text-[10px] font-black px-2 py-0.5 rounded-lg ${
-                student.outstandingBalance > 0
+                liveBalance > 0
                   ? 'bg-amber-100 text-amber-800'
                   : 'bg-emerald-100 text-emerald-800'
               }`}
             >
-              {student.outstandingBalance > 0 ? 'Balance' : 'Cleared'}
+              {liveBalance > 0 ? 'Balance' : 'Cleared'}
             </span>
           </div>
           <div>
             <div className="text-lg font-black text-slate-900 truncate leading-snug">
-              {student.outstandingBalance > 0
-                ? `${settings.currencySymbol}${(student.outstandingBalance || 0).toLocaleString()}`
-                : '₦0 (Paid)'}
+              {liveBalance > 0
+                ? `${settings.currencySymbol}${liveBalance.toLocaleString()}`
+                : `${settings.currencySymbol}0 (Paid)`}
             </div>
             <div className="text-xs font-semibold text-slate-500 mt-0.5">Tuition Account</div>
           </div>

@@ -12,11 +12,12 @@ import {
   updatePassword as firebaseUpdatePassword
 } from 'firebase/auth';
 import { auth } from '../firebase';
+import { signOutAndReset } from '../lib/authReset';
 
 interface FirebaseContextType {
   user: User | null;
   loading: boolean;
-  loginWithGoogle: () => Promise<void>;
+  loginWithGoogle: () => Promise<any>;
   loginWithEmail: (email: string, pass: string) => Promise<any>;
   signUpWithEmail: (email: string, pass: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
@@ -42,7 +43,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const loginWithGoogle = async () => {
     const provider = new GoogleAuthProvider();
     try {
-      await signInWithPopup(auth, provider);
+      return await signInWithPopup(auth, provider);
     } catch (error) {
       console.error('Google login failed:', error);
       throw error;
@@ -86,13 +87,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  // Batch 114: the sign-out ends with a page reload so the next sign-in
+  // starts on a fresh auth initialisation (firebase-js-sdk#10339 wedges the
+  // persistence layer on some Android devices once a session has lived on
+  // the page). The flag resets the AuthPortal does after this call are moot:
+  // the reload repaints the login screen from scratch.
   const logout = async () => {
-    try {
-      await signOut(auth);
-    } catch (error) {
-      console.error('Logout failed:', error);
-      throw error;
-    }
+    await signOutAndReset(() => signOut(auth), () => { try { window.location.reload(); } catch { /* ignore */ } });
   };
 
   return (

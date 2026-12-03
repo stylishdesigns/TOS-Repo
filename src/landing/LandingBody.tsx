@@ -43,6 +43,15 @@ if (typeof window !== 'undefined') {
   });
 }
 
+// Batch 70: iPhone and iPad Safari never fire the browser's install pop-up,
+// so there the Install button keeps opening the how-to guide. Everywhere
+// else the pop-up is fired straight from the button.
+const isIOSDevice = (): boolean =>
+  typeof navigator !== 'undefined' && (
+    /iphone|ipad|ipod/i.test(navigator.userAgent || '') ||
+    (navigator.platform === 'MacIntel' && (navigator as any).maxTouchPoints > 1)
+  );
+
 const LandingInstallPill: React.FC<{
   centreName: string;
   accent: string;
@@ -50,30 +59,24 @@ const LandingInstallPill: React.FC<{
   radius: number;
   installUrl?: string;
 }> = ({ centreName, accent, on, radius, installUrl }) => {
-  // Tapping Install app always opens the animated install guide first; the
-  // guide's own Install app button fires the native install prompt.
+  // Batch 70: on Android (Chrome and friends) tapping Install app fires the
+  // browser's own install pop-up straight away, no guide. On iPhone the
+  // pop-up does not exist, so the button opens the how-to guide. If the
+  // pop-up is not ready at tap time, the guide opens as the fallback.
   const [guide, setGuide] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<null | 'cancelled' | 'noprompt'>(null);
-  const doInstall = async () => {
+  const doInstall = async (): Promise<'installed' | 'dismissed' | 'none'> => {
     setNote(null);
     // The pop-up is offered once per page: after a cancellation the next tap
     // reloads into a clean page so the pop-up can come back.
-    if (note === 'cancelled') { reloadForFreshInstallPrompt(); return; }
+    if (note === 'cancelled') { reloadForFreshInstallPrompt(); return 'dismissed'; }
     if (!installPromptEvent) {
-      // The browser has not offered the pop-up yet: give it a moment rather
-      // than sending anyone to the browser menu.
-      installPromptEvent = await new Promise((resolve) => {
-        let done = false;
-        const timer = window.setTimeout(() => { if (!done) resolve(null); }, 4000);
-        window.addEventListener('beforeinstallprompt', (e: Event) => {
-          if (done) return;
-          done = true;
-          window.clearTimeout(timer);
-          e.preventDefault();
-          resolve(e);
-        }, { once: true });
-      }) as any;
+      // Batch 80: no waiting. If the browser has not offered its install
+      // pop-up by tap time, the how-to guide opens straight away instead of
+      // holding the button for seconds hoping the pop-up shows up.
+      setNote('noprompt');
+      return 'none';
     }
     if (installPromptEvent) {
       let dismissed = false;
@@ -87,21 +90,33 @@ const LandingInstallPill: React.FC<{
       installPromptEvent = null;
       if (dismissed) {
         setNote('cancelled');
-        return;
+        return 'dismissed';
       }
       setBusy(true);
       window.setTimeout(() => setBusy(false), 2000);
-    } else {
-      setNote('noprompt');
+      return 'installed';
     }
+    setNote('noprompt');
+    return 'none';
   };
   const openInstall = () => setGuide(true);
+
+  // The header Install button: Android users get the browser's install
+  // pop-up immediately; iPhone users (and any browser that has not offered
+  // the pop-up) get the how-to guide.
+  const handleInstall = async () => {
+    setNote(null);
+    if (note === 'cancelled') { reloadForFreshInstallPrompt(); return; }
+    if (isIOSDevice()) { openInstall(); return; }
+    const outcome = await doInstall();
+    if (outcome === 'none') openInstall();
+  };
   return (
     <>
       <button
         type="button"
         className="lpb-installbtn"
-        onClick={openInstall}
+        onClick={handleInstall}
         style={{
           border: `1.5px solid ${accent}`,
           color: accent,
@@ -195,13 +210,18 @@ export const LandingBody: React.FC<{
   waHrefFor: (href: string) => string;
   installCentre?: string;
   installUrl?: string;
+  /** Public page only: a discreet staff sign-in link in the footer. */
+  staffSigninHref?: string;
+  /** The facility's logo image; shown in the header instead of the initial
+   *  tile when the facility has uploaded one. */
+  logoUrl?: string;
   formApi: LandingFormApi;
   /** Shows the floating WhatsApp button when set; pass the wa.me link. */
   waFab?: string;
   /** 'fixed' floats over the whole page (public page); 'sticky' floats
    *  inside the scrolling preview frame. */
   fabMode?: 'fixed' | 'sticky';
-}> = ({ content: c, centreName, waHrefFor, formApi, waFab, fabMode = 'fixed', installCentre, installUrl }) => {
+}> = ({ content: c, centreName, waHrefFor, formApi, waFab, fabMode = 'fixed', installCentre, installUrl, staffSigninHref, logoUrl }) => {
   const tpl = normalizeTemplateId(c.templateId);
   const preset = templatePreset(tpl);
   const accent = /^#[0-9a-fA-F]{6}$/.test(c.accent) ? c.accent : preset.accent;
@@ -446,7 +466,11 @@ export const LandingBody: React.FC<{
       {/* Header */}
       <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '18px 28px', borderBottom: isObsidian ? `1px solid color-mix(in srgb, ${accent} 30%, transparent)` : `1px solid color-mix(in srgb, ${ink} 12%, transparent)` }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <span style={{ flexShrink: 0, width: 38, height: 38, borderRadius: isObsidian ? 0 : smallRad, background: accent, color: on, display: 'grid', placeItems: 'center', fontWeight: 700, fontFamily: preset.headingFont }}>{initial}</span>
+          {logoUrl ? (
+            <img src={logoUrl} alt={`${name} logo`} style={{ flexShrink: 0, width: 38, height: 38, borderRadius: isObsidian ? 0 : smallRad, objectFit: 'contain', background: '#FFFFFF', padding: 2 }} />
+          ) : (
+            <span style={{ flexShrink: 0, width: 38, height: 38, borderRadius: isObsidian ? 0 : smallRad, background: accent, color: on, display: 'grid', placeItems: 'center', fontWeight: 700, fontFamily: preset.headingFont }}>{initial}</span>
+          )}
           <span className="lpb-brand" style={{ fontFamily: preset.headingFont, fontWeight: 700, fontSize: 18, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
         </div>
         <nav className="lpb-navl" style={{ display: 'flex', gap: 22, fontSize: 14, fontWeight: 600, color: mut }}>
@@ -457,9 +481,6 @@ export const LandingBody: React.FC<{
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           {installCentre ? (
             <LandingInstallPill centreName={name} accent={accent} on={on} radius={isObsidian ? 0 : smallRad} installUrl={installUrl} />
-          ) : null}
-          {c.hero.buttons[0]?.label ? (
-            <a className="lpb-navcta" {...btnProps(c.hero.buttons[0], true)}>{c.hero.buttons[0].label}</a>
           ) : null}
         </div>
       </header>
@@ -568,7 +589,7 @@ export const LandingBody: React.FC<{
           >
             <div>
               <h2 className="lpb-h2" style={{ fontSize: 38, lineHeight: 1.1 }}>{c.contact.title || 'Ready to enrol?'}</h2>
-              <p style={{ margin: '14px 0 0', fontSize: 16, lineHeight: 1.65, opacity: 0.92 }}>{c.contact.text}</p>
+              <p style={{ margin: '14px 0 0', fontSize: 16, lineHeight: 1.65, opacity: 0.92, color: '#FFFFFF' }}>{c.contact.text}</p>
               {c.contact.address || c.contact.phone || c.contact.hours ? (
                 <div style={{ marginTop: 18, display: 'grid', gap: 6, fontSize: 14, opacity: 0.9 }}>
                   {c.contact.address ? <span>{c.contact.address}</span> : null}
@@ -626,6 +647,9 @@ export const LandingBody: React.FC<{
               </a>
             ))}
           </div>
+        ) : null}
+        {staffSigninHref ? (
+          <a href={staffSigninHref} style={{ fontSize: 13, color: mut, textDecoration: 'underline', textUnderlineOffset: 3 }}>Staff sign-in</a>
         ) : null}
         <span>Powered by TutorialOS</span>
       </footer>

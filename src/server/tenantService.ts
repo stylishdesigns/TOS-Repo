@@ -1,6 +1,6 @@
 import { adminDb, adminAuth } from './firebaseAdmin';
-import { reconcileSeatOrder, renumberSeatsForCentre, migrateToLeadTier } from './seatDays';
-import { ensurePlansV2, ensurePlansV3 } from './seatUpgrades';
+import { reconcileSeatOrder, renumberSeatsForCentre, migrateToLeadTier, SEAT_FLOOR } from './seatDays';
+import { ensurePlansV2, ensurePlansV3, ensurePlansV4Prices } from './seatUpgrades';
 import {
   Centre,
   CentreBilling,
@@ -184,12 +184,13 @@ export function effectiveStatus(
 
   if (billing.skippedTrial) return 'pending_payment';
 
-  const trialEndsAt = billing.trialEndsAt ? new Date(billing.trialEndsAt) : null;
-  if (trialEndsAt && !isNaN(trialEndsAt.getTime())) {
-    if (trialEndsAt.getTime() >= t) return 'trial';
-    return trialEndsAt.getTime() + graceMs >= t ? 'overdue' : 'suspended';
-  }
-
+  // Batch 92: the free trial no longer exists in the product (removed in
+  // batch 26), so a trial date left on a billing document is leftover data.
+  // It must never drive a status again: no 'trial' label, and never 'overdue'
+  // or 'suspended'. Leftover trial data keeps the centre open as awaiting
+  // payment, exactly like a lead that has not upgraded yet, so the billing
+  // sweep can never suspend a lead on leftover trial data. The trial-leftover
+  // repair (provisioning.ts) clears the dead fields for good.
   return 'pending_payment';
 }
 
@@ -552,11 +553,14 @@ export function seatCapFor(
   // A seat cap the TOS console set directly (it differs from the plan's own
   // cap) is an explicit override and wins even during a trial, so the cap the
   // console shows is the cap the facility enforces.
+  // Batch 58: every facility starts with at least FIVE seats (the free
+  // grant). Older facilities whose billing cap still reads 0 or 2 from the
+  // old setup show and enforce at least five; a cap above five never shrinks.
   if (billing && Number(billing.seatCap) > 0 && (!plan || Number(billing.seatCap) !== Number(plan.seatCap))) {
-    return Number(billing.seatCap);
+    return Math.max(Number(billing.seatCap), SEAT_FLOOR);
   }
   if (status === 'trial' && plan?.trialSeatCap) return plan.trialSeatCap;
-  return billing?.seatCap ?? plan?.seatCap ?? 0;
+  return Math.max(Number(billing?.seatCap ?? plan?.seatCap ?? 0), SEAT_FLOOR);
 }
 
 /**
@@ -1177,6 +1181,7 @@ async function activateStudentTransactional(params: {
         studentName,
         assignedAt: nowIso,
         startedAt: nowIso,
+        aiCreditsSeedToken: '',
       },
       { merge: true }
     );
@@ -1507,7 +1512,10 @@ export async function setSeatSwitchService(params: {
 
   // Switch on: this seat is being brought back with its student on it, so the
   // daily count starts now.
-  await seatRef.set({ status: 'active', startedAt: nowIso, switchedOnAt: nowIso }, { merge: true });
+  await seatRef.set(
+    { status: 'active', startedAt: nowIso, switchedOnAt: nowIso, aiCreditsSeedToken: '' },
+    { merge: true }
+  );
   const fresh = (await seatRef.get()).data() as any;
   const { daysUsed, remaining } = seatUsage(fresh, now);
   try {
@@ -1627,7 +1635,7 @@ export async function assignStudentToSeatService(params: {
         studentUid: params.studentUid,
         studentName,
         assignedAt: nowIso,
-        ...(wasAvailable ? { startedAt: nowIso } : {}),
+        ...(wasAvailable ? { startedAt: nowIso, aiCreditsSeedToken: '' } : {}),
       },
       { merge: true }
     );
@@ -1691,6 +1699,7 @@ export async function getSeatsSummaryService(centreId: string): Promise<CentreSe
   // renames Plus to Premium and puts every lead on Free. One-time, guarded.
   try { await ensurePlansV2(); } catch { /* retried on the next seats read */ }
   try { await ensurePlansV3(); } catch { /* retried on the next seats read */ }
+  try { await ensurePlansV4Prices(); } catch { /* retried on the next seats read */ }
   const billing = await getBillingDoc(centreId);
   const centre = await getCentreDoc(centreId);
   const config = await getPlatformConfig();

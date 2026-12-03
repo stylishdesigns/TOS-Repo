@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp, AdminSection } from '../../context/AppContext';
+import { isSectionInList } from '../../lib/roleAccess';
 import {
   LayoutDashboard,
   Building2,
@@ -43,6 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
     setViewMode,
     centreName,
     activeCentre,
+  adminAllowedSections,
   } = useApp();
 
   const pendingAdmissionsCount = admissions.filter((a) => a.status === 'Pending').length;
@@ -97,6 +99,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
       ],
     },
   ];
+
+  // Batch 83: the sidebar only shows the sections this role may open.
+  const visibleNavGroups = navGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => isSectionInList(adminAllowedSections, item.id)),
+    }))
+    .filter((group) => group.items.length > 0);
 
   return (
     <>
@@ -159,7 +169,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
 
         {/* Navigation Sections */}
         <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5 scrollbar-thin scrollbar-thumb-slate-800">
-          {navGroups.map((group) => (
+          {visibleNavGroups.map((group) => (
             <div key={group.title} className="space-y-1">
               <p className="px-3 text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-1.5">
                 {group.title}

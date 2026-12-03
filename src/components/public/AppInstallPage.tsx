@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { getPendingInstallPrompt, waitForInstallPrompt, detectInstalledApp, resetPendingInstallPrompt, consumeInstallRetryFlag, reloadForFreshInstallPrompt } from '../../hooks/usePWAInstall';
 import { isAppOnlyOn } from '../portal/AppOnlyGate';
+import { InstallGuide } from './landing/InstallGuide';
 
 // Dedicated install page served at /app (the app-only gate links here, and so
 // does anyone who types the address). The facility's access code comes FIRST:
@@ -11,7 +12,7 @@ type InstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 };
 
-type AppCentre = { slug: string; name: string; logo: string };
+type AppCentre = { slug: string; name: string; logo: string; accent?: string };
 
 const CENTRE_KEY = 'tos:app-centre';
 
@@ -30,18 +31,33 @@ function mobileDevice(): boolean {
 // the browser judges installability, so the install pop-up offers the
 // facility's own app. The page reloads once right after a code lookup, so this
 // runs on a fresh load with the manifest already pointed at the facility.
+// Batch 84: the link's own ?centre= facility always wins. A tab remembers the
+// last facility it set up (tos:app-centre); when the user opens a SECOND
+// facility's install link in that same tab, the memory must not pick which app
+// Chrome is asked about, or Chrome reports the first facility's app as
+// installed, never offers the install pop-up, and the second facility can
+// never be installed on the same phone. The remembered facility is only a
+// fallback for links that carry no facility of their own.
+const urlCentreSlug = slugifyName((() => {
+  try { return new URLSearchParams(window.location.search).get('centre') || ''; } catch { return ''; }
+})());
 let appCentre: AppCentre | null = null;
 try {
   const raw = sessionStorage.getItem(CENTRE_KEY);
   if (raw) {
     const parsed = JSON.parse(raw) as AppCentre;
-    if (parsed && parsed.slug) {
-      appCentre = parsed;
-      const link = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
-      if (link) link.href = `/api/public/pwa-manifest?centre=${encodeURIComponent(parsed.slug)}`;
-    }
+    if (parsed && parsed.slug) appCentre = parsed;
   }
 } catch { /* storage unavailable: the page still works without branding */ }
+// A link to a different facility than the remembered one: the link wins and
+// the remembered one steps aside, so the page shows the link facility's own
+// name and logo and installs ITS app.
+if (urlCentreSlug && appCentre && urlCentreSlug !== appCentre.slug) appCentre = null;
+const manifestCentre = urlCentreSlug || appCentre?.slug || '';
+if (manifestCentre) {
+  const link = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
+  if (link) link.href = `/api/public/pwa-manifest?centre=${encodeURIComponent(manifestCentre)}`;
+}
 
 const initialsOf = (name: string) =>
   String(name || '').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join('') || 'TO';
@@ -56,14 +72,40 @@ export function AppInstallPage() {
   const [justInstalled, setJustInstalled] = useState(false);
   const [code, setCode] = useState('');
   const [looking, setLooking] = useState(false);
-  const [accent, setAccent] = useState<string>('');
+  const [accent, setAccent] = useState<string>(() => appCentre?.accent || '');
   const [codeError, setCodeError] = useState('');
   const [deferred, setDeferred] = useState<InstallPromptEvent | null>(() => getPendingInstallPrompt() as InstallPromptEvent | null);
   const [noPrompt, setNoPrompt] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [cancelled, setCancelled] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [retryHint] = useState(() => consumeInstallRetryFlag());
   const [appOnly, setAppOnly] = useState<boolean | null>(null);
+
+  const [urlCentre, setUrlCentre] = useState<AppCentre | null>(null);
+
+  // When the link carries ?centre= (the welcome email and the app-only gate
+  // both do), show that facility's own name and logo on this page straight
+  // away, before the access code is even entered.
+  useEffect(() => {
+    const slug = new URLSearchParams(window.location.search).get('centre');
+    if (!slug || appCentre) return;
+    let alive = true;
+    fetch(`/api/public/centre-by-slug?centre=${encodeURIComponent(slug)}`)
+      .then((r) => r.json())
+      .then((d: any) => {
+        if (!alive || !d || d.locked || !d.centreName) return;
+        setUrlCentre({ slug: slugifyName(d.centreName), name: String(d.centreName), logo: String(d.logoUrl || ''), accent: String(d.accent || '') });
+        // Batch 67: this device is installing this facility's app; remember
+        // the facility's launch branding so the boot splash is theirs from
+        // the very first launch.
+        if (/^#[0-9a-fA-F]{6}$/.test(String(d.accent || '')) && !/^#ea580c$/i.test(String(d.accent || ''))) {
+          try { localStorage.setItem('tos:launch-brand', JSON.stringify({ logo: String(d.logoUrl || ''), name: String(d.centreName), accent: String(d.accent) })); } catch { /* private mode */ }
+        }
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     isAppOnlyOn().then(setAppOnly).catch(() => undefined);
@@ -85,11 +127,13 @@ export function AppInstallPage() {
     document.body.style.background = '#0F172A';
     const media = window.matchMedia('(display-mode: standalone)');
     const onMode = () => { if (media.matches) setInstalled(true); };
-    const onAppInstalled = () => { setJustInstalled(true); setInstalled(true); };
+    const onAppInstalled = () => { setInstalling(false); setJustInstalled(true); setInstalled(true); };
     media.addEventListener?.('change', onMode);
     window.addEventListener('appinstalled', onAppInstalled);
     if (!media.matches) {
-      detectInstalledApp().then((yes) => { if (yes) setInstalled(true); });
+      // Batch 85: only THIS facility's app counts as installed, never another
+      // facility's app on the same phone.
+      detectInstalledApp(manifestCentre ? `/pwa/${manifestCentre}` : undefined).then((yes) => { if (yes) setInstalled(true); });
     }
     return () => {
       document.body.style.background = prevBg;
@@ -161,8 +205,11 @@ export function AppInstallPage() {
     }
     const choice = await evt.userChoice;
     if (choice.outcome === 'accepted') {
-      setJustInstalled(true);
+      // The browser says yes; the app lands in the next few seconds and the
+      // appinstalled event flips the card to "App installed".
+      setInstalling(true);
       setDeferred(null);
+      window.setTimeout(() => setInstalling(false), 20000);
     } else {
       setDeferred(null);
       resetPendingInstallPrompt();
@@ -172,6 +219,15 @@ export function AppInstallPage() {
 
   const card: CSSProperties = { background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 16, padding: 22, textAlign: 'center' };
   const primaryBtn: CSSProperties = { width: '100%', minHeight: 52, borderRadius: 12, border: 'none', background: accent || '#EA580C', color: '#fff', fontWeight: 800, fontSize: 16, cursor: 'pointer' };
+
+  const showCentre = centre || urlCentre;
+  const centreHint = !showCentre && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('centre');
+
+  // Batch 78: the browser tab carries the facility's name on its install
+  // guide, never the Tutorial OS wordmark.
+  useEffect(() => {
+    if (showCentre) document.title = showCentre.name || 'Tutorial OS';
+  }, [showCentre]);
 
   const loginCard = (
     <div style={{ ...card, background: 'rgba(22,163,74,0.14)', borderColor: 'rgba(34,197,94,0.35)' }}>
@@ -197,6 +253,16 @@ export function AppInstallPage() {
       <p style={{ color: '#94A3B8', fontSize: 15, lineHeight: 1.6, margin: '0 auto 26px', maxWidth: 420 }}>
         Enter your facility&apos;s access code so the app installs with your facility&apos;s own name, logo and colours. The code is in your welcome email.
       </p>
+      {(showCentre) && (
+        <div style={{ margin: '0 auto 18px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+          {showCentre.logo ? (
+            <img src={showCentre.logo} alt={showCentre.name} style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover', border: '1px solid rgba(255,255,255,0.18)' }} />
+          ) : (
+            <div style={{ width: 64, height: 64, borderRadius: 16, background: accent || '#EA580C', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 22 }}>{initialsOf(showCentre.name)}</div>
+          )}
+          <span style={{ fontWeight: 800, fontSize: 15, color: '#F8FAFC' }}>{showCentre.name}</span>
+        </div>
+      )}
       <div style={card}>
         <input
           value={code}
@@ -262,14 +328,28 @@ export function AppInstallPage() {
         </div>
       ) : mobile ? (
         <div style={{ display: 'grid', gap: 12, justifyItems: 'center' }}>
-          <button type="button" onClick={install} disabled={waiting} style={{ ...primaryBtn, minWidth: 240, minHeight: 56, fontSize: 16, opacity: waiting ? 0.75 : 1 }}>
-            {waiting ? 'Getting the install pop-up ready…' : 'Install the app'}
+          <button type="button" onClick={install} disabled={waiting || installing} style={{ ...primaryBtn, minWidth: 240, minHeight: 56, fontSize: 16, opacity: waiting ? 0.75 : 1 }}>
+            {installing ? 'Installing…' : waiting ? 'Getting the install pop-up ready…' : 'Install the app'}
           </button>
-          {noPrompt && !cancelled && (
-            <p style={{ fontSize: 13.5, color: '#FDBA74', margin: 0, lineHeight: 1.6, maxWidth: 400 }}>
-              Chrome didn&apos;t offer the install pop-up this time. Wait a few seconds and tap Install again. If the app is
-              already on this phone, open it from your home screen.
+          {installing && !justInstalled && !installed && (
+            <p style={{ fontSize: 13.5, color: '#86EFAC', margin: 0, lineHeight: 1.6, maxWidth: 400 }}>
+              Installing the {centre.name} app now. Give it a few seconds: the app appears on your home screen as soon as it is done, and this page will confirm it.
             </p>
+          )}
+          {noPrompt && !cancelled && (
+            <div style={{ width: '100%', maxWidth: 480 }}>
+              <InstallGuide
+                variant="overlay"
+                centreName={centre.name}
+                url={`tutorialos.com/${centre.slug}`}
+                accent={accent || '#EA580C'}
+                canPrompt={false}
+                noPrompt
+                onInstall={install}
+                onDone={() => { setNoPrompt(false); }}
+                onClose={() => { setNoPrompt(false); }}
+              />
+            </div>
           )}
           {cancelled && (
             <p style={{ fontSize: 13.5, color: '#FDBA74', margin: 0, lineHeight: 1.6, maxWidth: 400 }}>
@@ -305,13 +385,17 @@ export function AppInstallPage() {
   return (
     <div style={{ minHeight: '100dvh', background: '#0F172A', color: '#F8FAFC', display: 'flex', flexDirection: 'column', fontFamily: 'Inter, sans-serif' }}>
       <header style={{ padding: '18px 24px', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span style={{ width: 38, height: 38, borderRadius: 10, background: accent || '#EA580C', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" fill="none" stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
-            <path d="M9 12l2 2 4-4" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </span>
-        <span style={{ fontWeight: 800, fontSize: 17 }}>Tutorial OS</span>
+        {showCentre ? (
+          <>
+            {showCentre.logo ? <img src={showCentre.logo} alt={showCentre.name} style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} /> : <span style={{ width: 38, height: 38, borderRadius: 10, background: showCentre.accent || '#EA580C', color: '#fff', fontWeight: 800, fontSize: 15, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{initialsOf(showCentre.name)}</span>}
+            <span style={{ fontWeight: 800, fontSize: 17 }}>{showCentre.name}</span>
+          </>
+        ) : centreHint ? null : (
+          <>
+            <img src="/tos-brand-icon.png" alt="Tutorial OS" style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'contain', flexShrink: 0 }} />
+            <span style={{ fontWeight: 800, fontSize: 17 }}>Tutorial OS</span>
+          </>
+        )}
       </header>
 
       <main style={{ flex: 1, display: 'grid', placeItems: 'center', padding: '40px 20px', width: '100%', boxSizing: 'border-box' }}>
@@ -320,19 +404,19 @@ export function AppInstallPage() {
         </div>
       </main>
 
-      {appOnly && (
+      {appOnly && (!centreHint || showCentre) && (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '0 24px 6px' }}>
           <a
-            href="/#landing"
+            href={showCentre ? `/${showCentre.slug}` : '/#landing'}
             style={{
-              color: '#CBD5E1',
+              color: '#F1F5F9',
               textDecoration: 'none',
               fontWeight: 700,
               fontSize: 14,
               padding: '12px 22px',
               borderRadius: 12,
-              border: '1px solid rgba(255,255,255,0.16)',
-              background: 'rgba(255,255,255,0.04)',
+              border: '1px solid rgba(255,255,255,0.35)',
+              background: 'rgba(255,255,255,0.12)',
             }}
           >
             Back to landing page
@@ -340,7 +424,7 @@ export function AppInstallPage() {
         </div>
       )}
       <footer style={{ padding: '18px 24px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between', color: '#64748B', fontSize: 13 }}>
-        <span style={{ fontWeight: 700, color: '#94A3B8' }}>Tutorial OS</span>
+        <span style={{ fontWeight: 700, color: '#94A3B8' }}>{showCentre ? showCentre.name : centreHint ? '' : 'Tutorial OS'}</span>
         <span>One system for educational facilities.</span>
       </footer>
     </div>

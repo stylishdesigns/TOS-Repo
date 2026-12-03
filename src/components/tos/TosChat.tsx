@@ -1,23 +1,26 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { loadLastGood, saveLastGood } from '../../lib/lastGood';
+import { channelPhotoOrTile } from '../../lib/subjectTile';
 import { Loader2, RefreshCw, Send, Ban, Check, Plus, Megaphone, Settings2, ShieldAlert, Users, X, Camera } from 'lucide-react';
 import { copyText, makeLongPress, MessageActionSheet, ReactionChips } from '../communications/chatActions';
 import { api, Json } from './tosShared';
+import { ModernSelect } from '../ui/ModernSelect';
 import { TextComposer, MediaComposer, StatusViewer, Overlay } from '../student-portal/tabs/StatusTab';
 import { getAuth } from 'firebase/auth';
 
 // TOS chat screens (CH1 Step 5): the platform channel, the platform chat
-// settings (saved with the type-to-confirm APPLY step), and the escalation
+// settings (saved with a plain Save button), and the escalation
 // inbox. Everything here talks to the chat server routes; nothing is written
 // straight to the databases from these screens.
 
 type TosChatSettings = {
   defaultGroupSubjects: string[];
-  mockPracticeChannelName: string;
   mockPracticeThresholdPercent: number;
+  mockPracticeMinSubjects: number;
   photoMaxKb: number;
   retentionDays: number;
   messageMaxChars: number;
+  globalPullOffMinutes: number;
   postRateLimitPerDay: number;
   autoPosts: { mockOpen: boolean; resultsOut: boolean; practicePublished: boolean };
   status?: {
@@ -101,24 +104,59 @@ const inputCls = 'w-full bg-slate-950/60 border border-white/10 rounded-xl px-3 
 // conversation on screen straight away while a fresh sync runs behind it.
 let lastChannelState: ChannelState | null = null;
 
+const TRIO_EXAMS = ['jamb', 'waec', 'neco'];
+
+// Batch 148: shrink a picked image to a small jpeg in the browser so the
+// channel photo upload stays well inside the server's size cap.
+async function shrinkChannelPhoto(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height));
+  const w = Math.max(1, Math.round(bitmap.width * scale));
+  const h = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
 const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const [state, setState] = useState<ChannelState | null>(() => lastChannelState || loadLastGood<ChannelState>('tos:chat:state'));
   const [loading, setLoading] = useState(() => !(lastChannelState || loadLastGood<ChannelState>('tos:chat:state')));
   const [draft, setDraft] = useState('');
   const [posting, setPosting] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [actionMsg, setActionMsg] = useState<ChannelMessage | null>(null);
   const [replyTo, setReplyTo] = useState<ChannelMessage | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const [channels, setChannels] = useState<{ id: string; name: string; commentsEnabled?: boolean; audience?: string }[]>([]);
-  const [createAudience, setCreateAudience] = useState<string>('students');
-  const [editAudience, setEditAudience] = useState<string>('students');
-  const [newName, setNewName] = useState('');
-  const [createComments, setCreateComments] = useState(false);
-  const [editName, setEditName] = useState('');
-  const [editComments, setEditComments] = useState(false);
-  const [savingChannel, setSavingChannel] = useState(false);
+  // Batch 148: the channels screen is the exam dropdown, the General and
+  // Subjects toggles, and the list. Creating a channel, editing one, its
+  // profile picture and its exams all happen in the right slide-in panel.
+  const [channels, setChannels] = useState<{ id: string; name: string; commentsEnabled?: boolean; allowStudentPosts?: boolean; pullOffMinutes?: number; audience?: string; subject?: string | null; photoUrl?: string | null; examTypes?: string[] }[]>([]);
+  const [exams, setExams] = useState<{ id: string; name: string }[]>([]);
+  // 'all' shows every channel; 'trio' is the combined JAMB/WAEC/NECO view;
+  // any other value is one exam programme's key.
+  const [examPick, setExamPick] = useState<string>('trio');
+  const [channelTab, setChannelTab] = useState<'general' | 'subjects'>('general');
+  const [sideOpen, setSideOpen] = useState(false);
+  const [sideMode, setSideMode] = useState<'create' | 'edit'>('create');
+  const [sideId, setSideId] = useState('');
+  const [sideSubject, setSideSubject] = useState(false);
+  const [sideName, setSideName] = useState('');
+  const [sideAudience, setSideAudience] = useState('students');
+  const [sideComments, setSideComments] = useState(false);
+  const [sideAllowPosts, setSideAllowPosts] = useState(false);
+  const [sidePullOff, setSidePullOff] = useState('0');
+  const [sidePhotoUrl, setSidePhotoUrl] = useState('');
+  const [sidePhotoPreview, setSidePhotoPreview] = useState('');
+  const [sideExams, setSideExams] = useState<string[]>([]);
+  const [sideBusy, setSideBusy] = useState(false);
+  const [sideError, setSideError] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [planMsg, setPlanMsg] = useState('');
+  const [planRows, setPlanRows] = useState<string[]>([]);
+  const [planAction, setPlanAction] = useState<'' | 'create' | 'cleanup'>('');
+  const [planBusy, setPlanBusy] = useState<'' | 'preview' | 'run' | 'cleanup-preview' | 'cleanup-run'>('');
 
   const loadChannel = useCallback(async (channelId?: string) => {
     try {
@@ -140,7 +178,7 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const load = useCallback(async () => {
     try {
       const list: Json = await api('/api/tos/chat/channel/list');
-      const chans = list && (list as any).ok ? ((list as any).channels as { id: string; name: string; commentsEnabled?: boolean; audience?: string }[]) : [];
+      const chans = list && (list as any).ok ? ((list as any).channels as { id: string; name: string; commentsEnabled?: boolean; allowStudentPosts?: boolean; pullOffMinutes?: number; audience?: string; subject?: string | null; photoUrl?: string | null; examTypes?: string[] }[]) : [];
       setChannels(chans);
       const cachedId = lastChannelState?.channel?.id;
       const wanted = (cachedId && chans.some((c) => c.id === cachedId)) ? cachedId : (chans[0]?.id || '');
@@ -157,61 +195,190 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     await loadChannel(channelId);
   };
 
-  // Keep the edit form in step with whichever channel is open.
-  useEffect(() => {
-    const ch = (state?.channel as any) || null;
-    setEditName(ch ? String(ch.name || '') : '');
-    setEditComments(ch ? ch.commentsEnabled === true : false);
-    setEditAudience(ch && ch.audience === 'tutors' ? 'tutors' : ch && ch.audience === 'centre_admins' ? 'centre_admins' : 'students');
-  }, [state?.channel?.id, (state?.channel as any)?.commentsEnabled]);
-
-  const saveChannel = async () => {
-    const id = state?.channel?.id;
-    if (!id || savingChannel) return;
-    const name = editName.trim();
-    if (!name) { setError('Name the channel first.'); return; }
-    setSavingChannel(true);
-    setError('');
-    try {
-      const r: Json = await api('/api/tos/chat/channel/update', { method: 'POST', body: { channelId: id, name, commentsEnabled: editComments, audience: editAudience } });
-      if (r && r.ok) { await load(); onChanged(); }
-      else setError((r && (r as any).error) || 'Could not save the channel.');
-    } catch (e: any) {
-      setError(e?.message || 'Could not save the channel.');
-    } finally { setSavingChannel(false); }
-  };
-
   useEffect(() => { load(); }, [load]);
 
+  // The exam programmes for the dropdown and the sidebar's exam picker.
   useEffect(() => {
-    const t = setInterval(load, 15000);
-    return () => clearInterval(t);
-  }, [load]);
+    api('/api/tos/exam-types')
+      .then((r) => { if (r && (r as any).ok) setExams(((r as any).exams || []).map((e: any) => ({ id: String(e.id || ''), name: String(e.name || '') }))); })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [state?.messages.length]);
 
-  const audienceOptions = (
-    <>
-      <option value="students">Students</option>
-      <option value="tutors">Tutors</option>
-      <option value="centre_admins">Facility admins</option>
-    </>
-  );
+  const examKeyOfId = (id: string) => String(id || '').replace(/^exam-/, '');
 
-  const createChannel = async () => {
-    setBusy(true);
-    setError('');
+  // Which channels the picked dropdown option shows: an untagged channel
+  // (like an older general channel) belongs to every exam, and the combined
+  // trio option pools the three exams that share their channels.
+  const matchesExam = (c: { examTypes?: string[] }) => {
+    if (examPick === 'all') return true;
+    const tags = c.examTypes || [];
+    if (tags.length === 0) return true;
+    return tags.some((k) => (examPick === 'trio' ? TRIO_EXAMS : [examPick]).includes(k));
+  };
+  const generalList = channels.filter((c) => !c.subject && matchesExam(c));
+  const subjectList = channels.filter((c) => Boolean(c.subject) && matchesExam(c));
+  const shownList = channelTab === 'general' ? generalList : subjectList;
+  const examNamesOf = (keys: string[]) => keys.map((k) => exams.find((e) => examKeyOfId(e.id) === k)?.name || k).join(' · ');
+  const audienceLabel = (a?: string) => (a === 'tutors' ? 'Tutors' : a === 'centre_admins' ? 'Admins' : 'Students');
+
+  const openCreate = () => {
+    setSideMode('create');
+    setSideId('');
+    setSideSubject(false);
+    setSideName('');
+    setSideAudience('students');
+    setSideComments(false);
+    setSideAllowPosts(false);
+    setSidePullOff('0');
+    setSidePhotoUrl('');
+    setSidePhotoPreview('');
+    setSideExams(TRIO_EXAMS.filter((k) => exams.some((e) => examKeyOfId(e.id) === k)));
+    setSideError('');
+    setSideOpen(true);
+  };
+
+  const openEdit = (c: { id: string; name: string; commentsEnabled?: boolean; allowStudentPosts?: boolean; pullOffMinutes?: number; audience?: string; subject?: string | null; photoUrl?: string | null; examTypes?: string[] }) => {
+    setSideMode('edit');
+    setSideId(c.id);
+    setSideSubject(Boolean(c.subject));
+    setSideName(c.name);
+    setSideAudience(c.audience === 'tutors' ? 'tutors' : c.audience === 'centre_admins' ? 'centre_admins' : 'students');
+    setSideComments(c.commentsEnabled === true);
+    setSideAllowPosts(c.allowStudentPosts === true);
+    setSidePullOff(String(Math.round(Number(c.pullOffMinutes) || 0)));
+    setSidePhotoUrl(c.photoUrl || '');
+    setSidePhotoPreview(c.photoUrl || '');
+    setSideExams(c.subject ? [] : [...(c.examTypes || [])]);
+    setSideError('');
+    setSideOpen(true);
+  };
+
+  const closeSide = () => {
+    setSideOpen(false);
+    setPlanMsg('');
+    setPlanRows([]);
+    setPlanAction('');
+  };
+
+  const toggleExam = (key: string) => setSideExams((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+
+  const pickPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoBusy(true);
+    setSideError('');
     try {
-      const name = newName.trim();
-      if (!name) { setError('Type a channel name first.'); return; }
-      const r: Json = await api('/api/tos/chat/channel/create', { method: 'POST', body: { name, commentsEnabled: createComments, audience: createAudience } });
-      if (r && r.ok) { setNewName(''); setCreateComments(false); await load(); onChanged(); }
-      else setError((r && (r as any).error) || 'Could not create the channel.');
+      const dataUrl = await shrinkChannelPhoto(file);
+      setSidePhotoPreview(dataUrl);
+      const r: Json = await api('/api/tos/chat/channel-photo', { method: 'POST', body: { dataUrl } });
+      if (r && (r as any).ok && (r as any).url) setSidePhotoUrl(String((r as any).url));
+      else setSideError((r && (r as any).error) || 'Could not upload the picture.');
+    } catch (err: any) {
+      setSideError(err?.message || 'Could not upload the picture.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const clearPhoto = () => {
+    setSidePhotoUrl('');
+    setSidePhotoPreview('');
+  };
+
+  const saveSide = async () => {
+    if (sideBusy) return;
+    const name = sideName.trim();
+    if (!name) { setSideError('Name the channel first.'); return; }
+    setSideBusy(true);
+    setSideError('');
+    try {
+      if (sideMode === 'create') {
+        const r: Json = await api('/api/tos/chat/channel/create', { method: 'POST', body: { name, commentsEnabled: sideComments, allowStudentPosts: sideAllowPosts, pullOffMinutes: Math.round(Number(sidePullOff) || 0), audience: sideAudience, photoUrl: sidePhotoUrl, examTypes: sideExams } });
+        if (r && r.ok) { setSideOpen(false); await load(); onChanged(); }
+        else setSideError((r && (r as any).error) || 'Could not create the channel.');
+      } else {
+        const body: Record<string, unknown> = { channelId: sideId, name, commentsEnabled: sideComments, allowStudentPosts: sideAllowPosts, pullOffMinutes: Math.round(Number(sidePullOff) || 0), audience: sideAudience, photoUrl: sidePhotoUrl };
+        // A subject channel's exam list belongs to the registry, so only a
+        // custom channel sends its exam programmes back.
+        if (!sideSubject) body.examTypes = sideExams;
+        const r: Json = await api('/api/tos/chat/channel/update', { method: 'POST', body });
+        if (r && r.ok) { setSideOpen(false); await load(); onChanged(); }
+        else setSideError((r && (r as any).error) || 'Could not save the channel.');
+      }
     } catch (e: any) {
-      setError(e?.message || 'Could not create the channel.');
-    } finally { setBusy(false); }
+      setSideError(e?.message || 'Could not save the channel.');
+    } finally {
+      setSideBusy(false);
+    }
+  };
+
+  const previewSubjectChannels = async () => {
+    setPlanBusy('preview'); setError(''); setPlanMsg(''); setPlanRows([]); setPlanAction('');
+    try {
+      const r: Json = await api('/api/tos/chat/subject-channels/preview');
+      if (r && (r as any).ok) {
+        const create: any[] = (r as any).toCreate || [];
+        const extend: any[] = (r as any).toExtend || [];
+        if (create.length === 0 && extend.length === 0) {
+          setPlanMsg('Every registry subject already has its channel. Nothing to do.');
+          return;
+        }
+        setPlanAction('create');
+        setPlanMsg(`Will create ${create.length} new subject channel(s) and extend ${extend.length} existing one(s) with another exam. Confirm to run.`);
+        setPlanRows([...create.map((c) => `New: ${c.subject} (${(c.exams || []).join(', ') || 'no exam'})`), ...extend.map((c) => `Extend: ${c.subject} + ${(c.exams || []).join(', ')}`)].slice(0, 12));
+      } else setError((r && (r as any).error) || 'Could not build the plan.');
+    } catch (e: any) {
+      setError(e?.message || 'Could not build the plan.');
+    } finally { setPlanBusy(''); }
+  };
+
+  const runSubjectBackfill = async () => {
+    setPlanBusy('run'); setError('');
+    try {
+      const r: Json = await api('/api/tos/chat/subject-channels/backfill', { method: 'POST', body: {} });
+      if (r && (r as any).ok) {
+        setPlanMsg(`Done: ${(r as any).created} channel(s) created, ${(r as any).extended} extended with another exam.`);
+        setPlanRows([]); setPlanAction('');
+        await load(); onChanged();
+      } else setError((r && (r as any).error) || 'Could not create the channels.');
+    } catch (e: any) {
+      setError(e?.message || 'Could not create the channels.');
+    } finally { setPlanBusy(''); }
+  };
+
+  const previewCleanup = async () => {
+    setPlanBusy('cleanup-preview'); setError(''); setPlanMsg(''); setPlanRows([]); setPlanAction('');
+    try {
+      const r: Json = await api('/api/tos/chat/subject-groups/preview');
+      if (r && (r as any).ok) {
+        const count = Number((r as any).count || 0);
+        if (count === 0) { setPlanMsg('No old facility subject groups found. Nothing to remove.'); return; }
+        setPlanAction('cleanup');
+        setPlanMsg(`${count} old facility subject group(s) will be removed, messages included. Confirm to delete.`);
+        setPlanRows(((r as any).groups || []).slice(0, 12).map((g: any) => `${g.name} · ${g.centreName}`));
+      } else setError((r && (r as any).error) || 'Could not list the old groups.');
+    } catch (e: any) {
+      setError(e?.message || 'Could not list the old groups.');
+    } finally { setPlanBusy(''); }
+  };
+
+  const runCleanup = async () => {
+    setPlanBusy('cleanup-run'); setError('');
+    try {
+      const r: Json = await api('/api/tos/chat/subject-groups/delete', { method: 'POST', body: { confirm: 'DELETE' } });
+      if (r && (r as any).ok) {
+        setPlanMsg(`Done: ${(r as any).deleted} old subject group(s) removed.`);
+        setPlanRows([]); setPlanAction('');
+        await load(); onChanged();
+      } else setError((r && (r as any).error) || 'Could not remove the old groups.');
+    } catch (e: any) {
+      setError(e?.message || 'Could not remove the old groups.');
+    } finally { setPlanBusy(''); }
   };
 
   const post = async () => {
@@ -271,86 +438,207 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     if (!ok) setError('Could not copy on this device.');
   };
 
+  const sidePanel = (
+    <div className={`fixed inset-0 z-50 ${sideOpen ? '' : 'hidden'}`}>
+      <div className="absolute inset-0 bg-black/60" onClick={closeSide} />
+      <div role="dialog" aria-label="Channel settings" className="absolute right-0 top-0 h-full w-full max-w-sm bg-slate-900 border-l border-white/10 shadow-2xl overflow-y-auto p-4 space-y-4">
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-bold text-slate-100">{sideMode === 'create' ? 'New channel' : 'Channel settings'}</p>
+          <button onClick={closeSide} aria-label="Close" className="rounded-full p-1.5 text-slate-400 hover:bg-white/10 hover:text-slate-200"><X className="w-4 h-4" /></button>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="w-14 h-14 rounded-2xl overflow-hidden bg-slate-950/60 border border-white/10 shrink-0 flex items-center justify-center">
+            {sidePhotoPreview ? <img src={sidePhotoPreview} alt="Channel picture" className="w-full h-full object-cover" /> : <Camera className="w-5 h-5 text-slate-500" />}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold border border-white/10 text-slate-200 hover:border-white/25 cursor-pointer w-fit ${photoBusy ? 'opacity-60' : ''}`}>
+              {photoBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
+              {sidePhotoUrl || sidePhotoPreview ? 'Change picture' : 'Add profile picture'}
+              <input type="file" accept="image/*" className="hidden" onChange={pickPhoto} disabled={photoBusy} />
+            </label>
+            {(sidePhotoUrl || sidePhotoPreview) && (
+              <button onClick={clearPhoto} className="text-[10px] text-slate-400 underline w-fit">Remove picture</button>
+            )}
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label>Channel name</Label>
+          <input value={sideName} onChange={(e) => setSideName(e.target.value)} placeholder="Channel name, e.g. Mock and Practice" className={inputCls} />
+        </div>
+        <div className="space-y-1.5">
+          <Label>Who reads it</Label>
+          <select value={sideAudience} onChange={(e) => setSideAudience(e.target.value)} aria-label="Who this channel reaches" className={inputCls}>
+            <option value="students">Students</option>
+            <option value="tutors">Tutors</option>
+            <option value="centre_admins">Facility admins</option>
+          </select>
+        </div>
+        <label className="flex items-center gap-2 text-xs text-slate-300 font-medium cursor-pointer select-none w-fit">
+          <input type="checkbox" checked={sideComments} onChange={(e) => setSideComments(e.target.checked)} className="accent-orange-500 w-4 h-4" />
+          Allow comments on posts
+        </label>
+        <label className="flex items-center gap-2 text-xs text-slate-300 font-medium cursor-pointer select-none w-fit">
+          <input type="checkbox" checked={sideAllowPosts} onChange={(e) => setSideAllowPosts(e.target.checked)} className="accent-orange-500 w-4 h-4" />
+          Let members post here
+        </label>
+        {sideAllowPosts && (
+          <div className="space-y-1.5">
+            <Label>Pull-off before a member posts again</Label>
+            <select value={sidePullOff} onChange={(e) => setSidePullOff(e.target.value)} aria-label="Pull-off before a member posts again" className={inputCls}>
+              <option value="0">Follow the TOS-wide setting</option>
+              <option value="-1">No pull-off in this channel</option>
+              <option value="5">5 minutes</option>
+              <option value="10">10 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">1 hour</option>
+              <option value="120">2 hours</option>
+              <option value="360">6 hours</option>
+              <option value="720">12 hours</option>
+              <option value="1440">1 day</option>
+            </select>
+          </div>
+        )}
+        {!sideSubject && (
+          <div className="space-y-1.5">
+            <Label>Exam programmes</Label>
+            <p className="text-[10px] text-slate-400">Leave every chip off and the channel shows under every exam.</p>
+            <div className="flex flex-wrap gap-1.5">
+              {exams.map((e) => {
+                const key = examKeyOfId(e.id);
+                const on = sideExams.includes(key);
+                return (
+                  <button key={e.id} onClick={() => toggleExam(key)} aria-pressed={on} className={`px-2.5 py-1.5 rounded-full text-[10px] font-bold border ${on ? 'bg-orange-500 text-white border-orange-500' : 'text-slate-300 border-white/10 hover:border-white/25'}`}>
+                    {e.name}
+                  </button>
+                );
+              })}
+              {exams.length === 0 && <p className="text-[10px] text-slate-500">No exams in the registry yet.</p>}
+            </div>
+          </div>
+        )}
+        <button onClick={saveSide} disabled={sideBusy} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600 disabled:opacity-50">
+          {sideBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null} {sideMode === 'create' ? 'Create channel' : 'Save changes'}
+        </button>
+        {sideError && <p className="text-xs text-red-300">{sideError}</p>}
+        <div className="pt-3 border-t border-white/10 space-y-2">
+          <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Subject channels</p>
+          <p className="text-[11px] text-slate-400">Subject channels are created from the exam registry, one per unique subject, each with its own icon. Students only see the subjects they are enrolled in.</p>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={previewSubjectChannels} disabled={planBusy !== ''} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold bg-orange-500 text-white disabled:opacity-50">
+              {planBusy === 'preview' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />} Create from the registry
+            </button>
+            <button onClick={previewCleanup} disabled={planBusy !== ''} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold text-red-300 border border-red-400/30 disabled:opacity-50">
+              {planBusy === 'cleanup-preview' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Ban className="w-3.5 h-3.5" />} Remove old facility subject groups
+            </button>
+          </div>
+          {planMsg && <p className="text-[11px] text-slate-300 whitespace-pre-wrap">{planMsg}</p>}
+          {planRows.length > 0 && (
+            <div className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 space-y-0.5">
+              {planRows.map((row, i) => <p key={i} className="text-[10px] text-slate-400 truncate">{row}</p>)}
+            </div>
+          )}
+          {planAction === 'create' && (
+            <button onClick={runSubjectBackfill} disabled={planBusy !== ''} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold bg-orange-500 text-white disabled:opacity-50">
+              {planBusy === 'run' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Confirm create
+            </button>
+          )}
+          {planAction === 'cleanup' && (
+            <button onClick={runCleanup} disabled={planBusy !== ''} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold bg-red-500 text-white disabled:opacity-50">
+              {planBusy === 'cleanup-run' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Confirm delete
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
   if (loading && !state) {
     return <div className="py-14 flex items-center justify-center text-slate-400"><Loader2 className="w-5 h-5 animate-spin" /></div>;
   }
 
   if (!state || !state.channel) {
     return (
-      <Card>
-        <div className="flex items-start gap-3">
-          <div className="w-9 h-9 rounded-xl bg-orange-500/15 flex items-center justify-center shrink-0"><Megaphone className="w-4.5 h-4.5 text-orange-300" /></div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold text-slate-100">No channels yet</p>
-            <p className="text-xs text-slate-400 mt-1">Each channel reaches one audience: students, tutors or facility admins. Only TOS posts; that audience reads. Create as many as you need.</p>
-            <div className="mt-3 flex gap-2">
-              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Channel name, e.g. Mock and Practice" className="flex-1 min-w-0 bg-slate-950/60 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-orange-400/60 focus:outline-none" />
-              <button onClick={createChannel} disabled={busy} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600 disabled:opacity-50 shrink-0">
-                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Create
-              </button>
+      <>
+        <Card>
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-orange-500/15 flex items-center justify-center shrink-0"><Megaphone className="w-4.5 h-4.5 text-orange-300" /></div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold text-slate-100">No channels yet</p>
+              <p className="text-xs text-slate-400 mt-1">Each channel reaches one audience: students, tutors or facility admins. Only TOS posts; that audience reads. Create as many as you need.</p>
+              <div className="mt-3">
+                <button onClick={openCreate} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600"><Plus className="w-4 h-4" /> New channel</button>
+              </div>
+              {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
             </div>
-            {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
           </div>
-        </div>
-      </Card>
+        </Card>
+        {sidePanel}
+      </>
     );
   }
 
   return (
     <div className="space-y-4">
       <Card>
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <p className="text-sm font-bold text-slate-100">{state.channel.name}</p>
-            <button onClick={load} className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-slate-300 border border-white/10 hover:border-white/25"><RefreshCw className="w-3.5 h-3.5" /> Refresh</button>
+            <p className="text-sm font-bold text-slate-100">Channels</p>
+            <div className="flex gap-2">
+              <button onClick={load} className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-slate-300 border border-white/10 hover:border-white/25"><RefreshCw className="w-3.5 h-3.5" /> Refresh</button>
+              <button onClick={openCreate} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-orange-500 text-white hover:bg-orange-600"><Plus className="w-3.5 h-3.5" /> New channel</button>
+            </div>
           </div>
-          <p className="text-xs text-slate-400">Each channel reaches one audience (students, tutors or facility admins). Only TOS posts.</p>
-          {channels.length > 0 && (
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {channels.map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => selectChannel(c.id)}
-                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border ${state.channel && state.channel.id === c.id ? 'bg-orange-500 text-white border-orange-500' : 'text-slate-300 border-white/10 hover:border-white/25'}`}
-                >
-                  {c.name}
-                  <span className={`ml-1.5 text-[9px] font-black uppercase tracking-wider ${state.channel && state.channel.id === c.id ? 'text-orange-100' : 'text-slate-500'}`}>
-                    {c.audience === 'tutors' ? 'Tutors' : c.audience === 'centre_admins' ? 'Admins' : 'Students'}
-                  </span>
-                </button>
-              ))}
+          <p className="text-xs text-slate-400">Pick an exam programme, then flip between the general channels and the subject channels. Only TOS posts unless a channel opens posting to its members.</p>
+          <select aria-label="Exam programme" value={examPick} onChange={(e) => setExamPick(e.target.value)} className={inputCls}>
+            <option value="all">All exams ({channels.length})</option>
+            <option value="trio">JAMB · WAEC · NECO ({channels.filter((c) => (c.examTypes || []).length === 0 || (c.examTypes || []).some((k) => TRIO_EXAMS.includes(k))).length})</option>
+            {exams.filter((e) => !TRIO_EXAMS.includes(examKeyOfId(e.id))).map((e) => {
+              const key = examKeyOfId(e.id);
+              return <option key={e.id} value={key}>{e.name} ({channels.filter((c) => (c.examTypes || []).includes(key)).length})</option>;
+            })}
+          </select>
+          <div className="flex gap-2">
+            <button aria-pressed={channelTab === 'general'} onClick={() => setChannelTab('general')} className={`flex-1 px-3 py-2 rounded-xl text-xs font-bold border ${channelTab === 'general' ? 'bg-orange-500 text-white border-orange-500' : 'text-slate-300 border-white/10 hover:border-white/25'}`}>General ({generalList.length})</button>
+            <button aria-pressed={channelTab === 'subjects'} onClick={() => setChannelTab('subjects')} className={`flex-1 px-3 py-2 rounded-xl text-xs font-bold border ${channelTab === 'subjects' ? 'bg-orange-500 text-white border-orange-500' : 'text-slate-300 border-white/10 hover:border-white/25'}`}>Subjects ({subjectList.length})</button>
+          </div>
+          {shownList.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">Nothing under this pick yet.</p>
+          ) : (
+            <div className="space-y-1.5 max-h-80 overflow-y-auto">
+              {shownList.map((c) => {
+                const active = state.channel && state.channel.id === c.id;
+                return (
+                  <div
+                    key={c.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => selectChannel(c.id)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectChannel(c.id); } }}
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl border text-left cursor-pointer ${active ? 'bg-orange-500/15 border-orange-400/40' : 'border-white/10 hover:border-white/25'}`}
+                  >
+                    <div className="w-9 h-9 rounded-xl overflow-hidden bg-slate-950/60 border border-white/10 shrink-0 flex items-center justify-center">
+                      {c.subject
+                        ? <img src={channelPhotoOrTile(c.subject, c.photoUrl) || ''} alt="" className="w-full h-full object-cover" />
+                        : c.photoUrl ? <img src={c.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : <Megaphone className="w-4 h-4 text-orange-300" />}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-slate-100 truncate">
+                        {c.name}
+                        <span className={`ml-1.5 text-[9px] font-black uppercase tracking-wider ${active ? 'text-orange-200' : 'text-slate-500'}`}>{c.subject ? 'Subject' : audienceLabel(c.audience)}</span>
+                      </p>
+                      <p className="text-[10px] text-slate-400 truncate">
+                        {c.subject
+                          ? (examNamesOf(c.examTypes || []) || 'No exam')
+                          : `${(c.examTypes || []).length ? examNamesOf(c.examTypes || []) : 'All exams'}${c.commentsEnabled ? ' · comments on' : ' · announcement'}${c.allowStudentPosts ? ' · posting open' : ''}`}
+                      </p>
+                    </div>
+                    <button onClick={(e) => { e.stopPropagation(); openEdit(c); }} aria-label={`Settings for ${c.name}`} className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:text-slate-200 hover:bg-white/10"><Settings2 className="w-4 h-4" /></button>
+                  </div>
+                );
+              })}
             </div>
           )}
-          <div className="flex gap-2">
-            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New channel name" className="flex-1 min-w-0 bg-slate-950/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-orange-400/60 focus:outline-none" />
-            <select value={createAudience} onChange={(e) => setCreateAudience(e.target.value)} className="shrink-0 bg-slate-950/60 border border-white/10 rounded-xl px-2 py-2 text-xs text-slate-100 focus:outline-none" aria-label="Who this channel reaches">
-              {audienceOptions}
-            </select>
-            <button onClick={createChannel} disabled={busy || !newName.trim()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-orange-500 text-white disabled:opacity-50 shrink-0">
-              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />} Add channel
-            </button>
-          </div>
-          <label className="flex items-center gap-2 text-xs text-slate-300 font-medium cursor-pointer select-none w-fit">
-            <input type="checkbox" checked={createComments} onChange={(e) => setCreateComments(e.target.checked)} className="accent-orange-500 w-4 h-4" />
-            New channel: allow comments on posts
-          </label>
-
-          <div className="rounded-xl border border-white/10 bg-slate-950/40 p-3 space-y-2">
-            <p className="text-xs font-bold text-slate-200">Edit this channel</p>
-            <div className="flex gap-2">
-              <input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Channel name" className="flex-1 min-w-0 bg-slate-950/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-orange-400/60 focus:outline-none" />
-              <select value={editAudience} onChange={(e) => setEditAudience(e.target.value)} className="shrink-0 bg-slate-950/60 border border-white/10 rounded-xl px-2 py-2 text-xs text-slate-100 focus:outline-none" aria-label="Who this channel reaches">
-                {audienceOptions}
-              </select>
-              <button onClick={saveChannel} disabled={savingChannel} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-orange-500 text-white disabled:opacity-50 shrink-0">
-                {savingChannel ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null} Save
-              </button>
-            </div>
-            <label className="flex items-center gap-2 text-xs text-slate-300 font-medium cursor-pointer select-none w-fit">
-              <input type="checkbox" checked={editComments} onChange={(e) => setEditComments(e.target.checked)} className="accent-orange-500 w-4 h-4" />
-              Selected channel: allow comments on posts
-            </label>
-          </div>
           {error && <p className="text-xs text-red-300">{error}</p>}
         </div>
       </Card>
@@ -418,6 +706,7 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
           onCopy={actionMsg.text ? () => doCopy(actionMsg) : undefined}
         />
       )}
+      {sidePanel}
     </div>
   );
 };
@@ -438,7 +727,6 @@ const Toggle: React.FC<{ on: boolean; onChange: (v: boolean) => void; label: str
 
 const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
   const [s, setS] = useState<TosChatSettings | null>(null);
-  const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
@@ -465,15 +753,14 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
   };
 
   const save = async () => {
-    if (!s || confirmText.trim() !== 'APPLY') return;
+    if (!s) return;
     setBusy(true);
     setError('');
     setDone(false);
     try {
-      const r: Json = await api('/api/tos/chat/settings', { method: 'PUT', body: { confirm: 'APPLY', settings: s } });
+      const r: Json = await api('/api/tos/chat/settings', { method: 'PUT', body: { settings: s } });
       if (r && r.ok) {
         setS((r as any).settings as TosChatSettings);
-        setConfirmText('');
         setDone(true);
         onSaved();
       } else {
@@ -490,7 +777,7 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
       : <div className="py-14 flex items-center justify-center text-slate-400"><Loader2 className="w-5 h-5 animate-spin" /></div>;
   }
 
-  const changed = true; // Settings are guarded by the APPLY confirmation, not a dirty check.
+  const changed = true; // A plain Save button; nothing to confirm.
 
   return (
     <div className="space-y-4">
@@ -499,12 +786,43 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
         <p className="text-xs text-slate-400 mb-4">These apply to every facility. Facility settings sit inside these limits; they can be stricter, never wider.</p>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label>Channel name</Label>
-            <input value={s.mockPracticeChannelName} onChange={(e) => set('mockPracticeChannelName', e.target.value)} className={inputCls} />
+            <Label>Practice average to post or comment (%)</Label>
+            <ModernSelect
+              value={s.mockPracticeThresholdPercent}
+              onChange={(v: unknown) => set('mockPracticeThresholdPercent', Number(v))}
+              options={[
+                { value: 0, label: 'Off' },
+                { value: 30, label: '30%' },
+                { value: 40, label: '40%' },
+                { value: 50, label: '50%' },
+                { value: 60, label: '60%' },
+                { value: 70, label: '70%' },
+                { value: 80, label: '80%' },
+                { value: 90, label: '90%' },
+              ]}
+            />
+            <p className="text-[11px] text-slate-500 font-medium mt-1">Students below this rolling 7-day practice average cannot post or comment in channels. Off keeps every channel open to everyone.</p>
           </div>
           <div>
-            <Label>Channel access threshold (%)</Label>
-            <input type="number" min={0} max={100} value={s.mockPracticeThresholdPercent} onChange={(e) => set('mockPracticeThresholdPercent', Number(e.target.value))} className={inputCls} />
+            <Label>Subjects a student must practice</Label>
+            <ModernSelect
+              value={s.mockPracticeMinSubjects}
+              onChange={(v: unknown) => set('mockPracticeMinSubjects', Number(v))}
+              options={[
+                { value: 0, label: 'Off' },
+                { value: 1, label: '1 subject' },
+                { value: 2, label: '2 subjects' },
+                { value: 3, label: '3 subjects' },
+                { value: 4, label: '4 subjects' },
+                { value: 5, label: '5 subjects' },
+                { value: 6, label: '6 subjects' },
+                { value: 7, label: '7 subjects' },
+                { value: 8, label: '8 subjects' },
+                { value: 9, label: '9 subjects' },
+                { value: 10, label: '10 subjects' },
+              ]}
+            />
+            <p className="text-[11px] text-slate-500 font-medium mt-1">How many different subjects a student must have practiced in their last 7 days before posting or commenting anywhere. Works with the average above: a student must meet both.</p>
           </div>
           <div>
             <Label>Message length cap (characters)</Label>
@@ -519,11 +837,27 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
             <input type="number" min={1} max={365} value={s.retentionDays} onChange={(e) => set('retentionDays', Number(e.target.value))} className={inputCls} />
           </div>
           <div>
-            <Label>Posts per member per day</Label>
-            <input type="number" min={1} max={1000} value={s.postRateLimitPerDay} onChange={(e) => set('postRateLimitPerDay', Number(e.target.value))} className={inputCls} />
+            <Label>Pull-off before a member posts again (TOS-wide)</Label>
+            <ModernSelect
+              value={s.globalPullOffMinutes}
+              onChange={(v: unknown) => set('globalPullOffMinutes', Number(v))}
+              options={[
+                { value: 0, label: 'Off' },
+                { value: 5, label: '5 minutes' },
+                { value: 10, label: '10 minutes' },
+                { value: 15, label: '15 minutes' },
+                { value: 30, label: '30 minutes' },
+                { value: 60, label: '1 hour' },
+                { value: 120, label: '2 hours' },
+                { value: 360, label: '6 hours' },
+                { value: 720, label: '12 hours' },
+                { value: 1440, label: '1 day' },
+              ]}
+            />
+            <p className="text-[11px] text-slate-500 font-medium mt-1">The gap every member waits between their own posts, in every channel at once. A channel can set its own pull-off to override this, or choose no pull-off to be exempt.</p>
           </div>
         </div>
-        <p className="text-[11px] text-slate-500 mt-3">Ranges: messages 100 to 8000 characters, photos 10 to 10240 KB, retention 1 to 365 days, 1 to 1000 posts a day, threshold 0 to 100%. Values outside are clamped on save.</p>
+        <p className="text-[11px] text-slate-500 mt-3">Ranges: messages 100 to 8000 characters, photos 10 to 10240 KB, retention 1 to 365 days, threshold 0 to 100%, subjects 0 to 10. Values outside are clamped on save.</p>
       </Card>
 
       <Card>
@@ -547,10 +881,6 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
             <input type="number" min={1} max={500} value={s.status?.maxVideoMb ?? 50} onChange={(e) => setSt('maxVideoMb', Number(e.target.value))} className={inputCls} />
           </div>
           <div>
-            <Label>Music size cap (MB)</Label>
-            <input type="number" min={1} max={50} value={s.status?.maxAudioMb ?? 10} onChange={(e) => setSt('maxAudioMb', Number(e.target.value))} className={inputCls} />
-          </div>
-          <div>
             <Label>Text update length (chars)</Label>
             <input type="number" min={20} max={1000} value={s.status?.maxTextChars ?? 280} onChange={(e) => setSt('maxTextChars', Number(e.target.value))} className={inputCls} />
           </div>
@@ -561,7 +891,6 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
             ['allowText', 'Text'],
             ['allowPhoto', 'Photos'],
             ['allowVideo', 'Videos'],
-            ['allowMusic', 'Music'],
             ['allowReplies', 'Replies'],
           ] as const).map(([key, label]) => {
             const on = s.status ? s.status[key] !== false : true;
@@ -581,12 +910,6 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
       </Card>
 
       <Card>
-        <Label>Auto subject groups</Label>
-        <input value={(s.defaultGroupSubjects || []).join(', ')} onChange={(e) => set('defaultGroupSubjects', e.target.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 25))} placeholder="e.g. Biology, Chemistry, Use Of English" className={inputCls} />
-        <p className="text-[11px] text-slate-500 mt-1.5">Comma-separated. When a facility turns auto subject groups on, groups are built from these subjects. Up to 25.</p>
-      </Card>
-
-      <Card>
         <p className="text-sm font-bold text-slate-100 mb-1">Automatic TOS posts</p>
         <p className="text-xs text-slate-400 mb-3">These post into the channel on their own. Turning one off silences that announcement; it never blocks the work itself.</p>
         <div className="space-y-2">
@@ -598,14 +921,10 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
 
       <Card>
         <p className="text-sm font-bold text-slate-100 mb-1">Save changes</p>
-        <p className="text-xs text-slate-400 mb-3">Type APPLY to confirm. Settings apply to what happens next; nothing is rewritten in old messages.</p>
+        <p className="text-xs text-slate-400 mb-3">Settings apply to what happens next; nothing is rewritten in old messages.</p>
         <div className="flex items-end gap-2 flex-wrap">
-          <div className="w-40">
-            <Label>Confirmation</Label>
-            <input value={confirmText} onChange={(e) => { setConfirmText(e.target.value); setDone(false); }} placeholder="APPLY" className={inputCls} />
-          </div>
-          <button onClick={save} disabled={busy || confirmText.trim() !== 'APPLY' || !changed} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600 disabled:opacity-40">
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Apply settings
+          <button onClick={save} disabled={busy || !changed} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600 disabled:opacity-40">
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Save
           </button>
           {done && <span className="text-xs font-bold text-emerald-300 pb-2.5">Saved.</span>}
         </div>

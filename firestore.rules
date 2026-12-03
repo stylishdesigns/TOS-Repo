@@ -104,6 +104,18 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // ADMINS
     // -------------------------------------------------------------------------
+    // Batch 83: staff roles. The caller's admins record carries the role;
+    // these read it the same way the server does, so data-layer enforcement
+    // matches the section list the server hands the portal
+    // (src/lib/roleAccess.ts). Only evaluate after isAdmin() proved the
+    // record exists, because get() throws on a missing document.
+    function adminRole() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', '');
+    }
+    function isSuperAdmin() {
+      return adminRole() in ['Super Admin', 'Super Administrator'];
+    }
+
     match /admins/{adminId} {
       // Only admins of the same centre may read the staff list or write staff
       // records (platform staff act across centres).
@@ -116,12 +128,24 @@ service cloud.firestore {
       // and instantly pass every other centre rule for B. An admin can read,
       // create, change and remove admin records only inside their own centre,
       // and no write may move a record into or out of a centre.
-      allow read: if isAdminOfCentre(resource.data.get('centreId', ''))
+      // Batch 83 role enforcement: the staff list is only readable by the
+      // centre's Super Admin (owner) and Finance Admin (payroll needs it),
+      // plus a signed-in user's own record (by uid or by an email-filtered
+      // lookup, which the login flow needs). Platform staff act across
+      // centres. Writes stay Super-Admin-only; a staff member may still edit
+      // their OWN record, where the role and centre may not change.
+      allow read: if isTos()
+          || (isAdminOfCentre(resource.data.get('centreId', '')) && adminRole() in ['Super Admin', 'Super Administrator', 'Finance Admin', 'Accountant'])
           || (isSignedIn() && request.auth.uid == adminId)
           || (isSignedIn() && resource.data.email == request.auth.token.email);
-      allow create: if isAdminOfCentre(incoming().get('centreId', ''));
-      allow update: if isAdminOfCentre(existing().get('centreId', '')) && centreTagUnchanged();
-      allow delete: if isAdminOfCentre(existing().get('centreId', ''));
+      allow create: if isTos() || (isAdminOfCentre(incoming().get('centreId', '')) && isSuperAdmin());
+      allow update: if isTos()
+          || (isAdminOfCentre(existing().get('centreId', '')) && isSuperAdmin() && centreTagUnchanged())
+          || (isSignedIn() && request.auth.uid == adminId
+              && centreTagUnchanged()
+              && incoming().get('role', '') == existing().get('role', '')
+              && incoming().get('centreId', '') == existing().get('centreId', ''));
+      allow delete: if isTos() || (isAdminOfCentre(existing().get('centreId', '')) && isSuperAdmin());
     }
 
     // -------------------------------------------------------------------------

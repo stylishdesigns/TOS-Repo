@@ -10,7 +10,7 @@ import { isAppOnlyOn, isStandaloneDisplay, isDesktopBrowser } from '../portal/Ap
  * centre's login page follows. The code never reveals any centre data.
  */
 interface CentreCodeGateProps {
-  onProceed: (code: string, centreName: string, centreId?: string, accent?: string, logoUrl?: string) => void;
+  onProceed: (code: string, centreName: string, centreId?: string, accent?: string, logoUrl?: string, welcomeImageUrl?: string) => void;
   onBack: () => void;
   // Bound mode: the installed facility app belongs to ONE facility, so its
   // gate is locked to that facility. The facility's name and logo show up
@@ -23,10 +23,10 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [centre, setCentre] = useState<{ centreId?: string; centreName: string; suspended?: boolean; accentColor?: string } | null>(null);
+  const [centre, setCentre] = useState<{ centreId?: string; centreName: string; suspended?: boolean; accentColor?: string; welcomeImageUrl?: string } | null>(null);
   const [pendingCode, setPendingCode] = useState('');
   const [continuing, setContinuing] = useState(false);
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const codeRef = useRef<HTMLInputElement | null>(null);
 
   // The app-only check runs HERE, after the centre is confirmed and before the
   // login page: in a browser that cannot open the portals (phones, tablets and
@@ -40,58 +40,58 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
     try {
       const appOnly = await isAppOnlyOn();
       if (appOnly && !isStandaloneDisplay() && !isDesktopBrowser()) {
+        // The facility is already confirmed here: this code was just looked up
+        // and matched. Hand it to the install page so the user never types the
+        // access code twice; /app opens straight on the install step for this
+        // facility, already branded.
+        try {
+          const slug = String(centre.centreName || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+          if (slug) {
+            sessionStorage.setItem('tos:app-centre', JSON.stringify({
+              slug,
+              name: centre.centreName,
+              logo: String(centre.logoUrl || ''),
+              accent: String(centre.accentColor || ''),
+            }));
+            // This code is now the device's facility: drop any earlier signup's
+            // branding so it can never win over the code just used.
+            sessionStorage.removeItem('tos:signup-result');
+          }
+        } catch { /* storage unavailable: the install page asks for the code */ }
         window.location.href = '/app';
         return;
       }
     } catch { /* check unavailable: sign in as usual */ }
     setContinuing(false);
-    onProceed(pendingCode, centre.centreName, centre.centreId, centre.accentColor, centre.logoUrl);
+    onProceed(pendingCode, centre.centreName, centre.centreId, centre.accentColor, centre.logoUrl, centre.welcomeImageUrl);
   };
 
   useEffect(() => {
-    inputRefs.current[0]?.focus();
+    codeRef.current?.focus();
   }, []);
 
-  const handleDigitChange = (index: number, value: string) => {
-    const cleanVal = value.replace(/\D/g, '');
-    if (!cleanVal) {
-      const newDigits = [...digits];
-      newDigits[index] = '';
-      setDigits(newDigits);
-      return;
-    }
-    if (cleanVal.length > 1) {
-      const pasted = cleanVal.slice(0, 6).split('');
-      const newDigits = [...digits];
-      pasted.forEach((char, idx) => {
-        if (index + idx < 6) newDigits[index + idx] = char;
-      });
-      setDigits(newDigits);
-      inputRefs.current[Math.min(index + pasted.length, 5)]?.focus();
-      return;
-    }
-    const newDigits = [...digits];
-    newDigits[index] = cleanVal;
-    setDigits(newDigits);
-    if (index < 5) inputRefs.current[index + 1]?.focus();
+  // Batch 80 follow-up: the field is UNCONTROLLED. A controlled value makes
+  // the page re-render between keystrokes, and on a phone the keyboard's
+  // in-flight input then lands wherever the re-render left the caret, so
+  // digits arrived out of order. Reading the DOM value here, and rewriting it
+  // only when a non-digit was stripped, keeps every keystroke exactly where
+  // the typist put it.
+  const handleCodeChange = () => {
+    const raw = codeRef.current?.value ?? '';
+    const clean = raw.replace(/\D/g, '').slice(0, 6);
+    if (clean !== raw && codeRef.current) codeRef.current.value = clean;
+    setDigits(Array.from({ length: 6 }, (_, i) => clean[i] ?? ''));
+    // Batch 80: typing always clears the error and never shakes the page.
+    setError(null);
   };
 
-  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace' && !digits[index] && index > 0) {
-      inputRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-    if (!pasted) return;
-    setDigits(pasted.split('').concat(['', '', '', '', '', '']).slice(0, 6));
-    inputRefs.current[Math.min(pasted.length, 5)]?.focus();
-  };
-
+  // Batch 80: with one input there is no per-digit focus dance, so paste,
+  // backspace and fast typing all behave like an ordinary text box.
   const code = digits.join('');
   const isComplete = code.length === 6;
+  // The next slot the typist is about to fill, highlighted so the field is
+  // never a dark mystery on a phone.
+  const activeIdx = centre ? -1 : digits.findIndex((d) => !d);
 
   const handleLookup = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -123,33 +123,44 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
     setCentre(null);
     setPendingCode('');
     setDigits(['', '', '', '', '', '']);
+    if (codeRef.current) codeRef.current.value = '';
     setError(null);
-    setTimeout(() => inputRefs.current[0]?.focus(), 0);
+    setTimeout(() => codeRef.current?.focus(), 0);
   };
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-slate-950 p-4 relative overflow-hidden select-none" style={brandVars(centre?.accentColor)}>
+    <div className="min-h-screen w-full flex items-center justify-center bg-slate-950 p-4 relative overflow-hidden select-none" style={brandVars(centre?.accentColor || lockedCentre?.accent)}>
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] bg-orange-600/10 rounded-full blur-[140px] pointer-events-none" />
       <div className="absolute bottom-10 right-10 w-80 h-80 bg-blue-600/10 rounded-full blur-[120px] pointer-events-none" />
 
       <div className="w-full max-w-md bg-slate-900/90 border border-slate-800/80 rounded-3xl p-8 backdrop-blur-xl shadow-2xl relative z-10">
         <div className="flex flex-col items-center text-center mb-8">
-          <div className="w-16 h-16 rounded-2xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-orange-500 shadow-inner shadow-orange-500/20 mb-4">
-            <Building2 className="w-8 h-8" />
-          </div>
+          {/* Batch 67: the Tutorial OS mark belongs to the TOS-landing gate
+              only. The facility app's own gate (lockedCentre) carries the
+              facility's logo instead, or nothing. */}
+          {!lockedCentre && (
+            <img src="/tos-brand-icon.png" alt="Tutorial OS" className="w-16 h-16 rounded-2xl mb-4 shadow-lg" />
+          )}
+          {lockedCentre && lockedCentre.logoUrl ? (
+            <img src={lockedCentre.logoUrl} alt="Facility logo" className="w-16 h-16 rounded-2xl mb-4 shadow-lg object-contain bg-white p-1.5" />
+          ) : null}
           {lockedCentre ? (
             <>
               <h1 className="text-2xl font-black tracking-tight text-white mb-2">Facility access code</h1>
-              <p className="text-sm text-slate-400 font-medium max-w-xs">
-                Enter the 6-digit access code provided by your education facility.
-              </p>
+              {!centre && (
+                <p className="text-sm text-slate-400 font-medium max-w-xs">
+                  Enter the 6-digit access code provided by your education facility.
+                </p>
+              )}
             </>
           ) : (
             <>
               <h1 className="text-2xl font-black tracking-tight text-white mb-2">Which facility?</h1>
-              <p className="text-sm text-slate-400 font-medium max-w-xs">
-                Enter the 6-digit access code provided by your education facility.
-              </p>
+              {!centre && (
+                <p className="text-sm text-slate-400 font-medium max-w-xs">
+                  Enter the 6-digit access code provided by your education facility.
+                </p>
+              )}
             </>
           )}
         </div>
@@ -163,28 +174,42 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
 
         {!centre ? (
           <form onSubmit={handleLookup} className="space-y-6">
-            <div className="flex justify-between items-center gap-2 sm:gap-3 py-2">
-              {digits.map((digit, idx) => (
-                <input
-                  key={idx}
-                  ref={(el) => { inputRefs.current[idx] = el; }}
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  maxLength={1}
-                  value={digit}
-                  onChange={(e) => handleDigitChange(idx, e.target.value)}
-                  onKeyDown={(e) => handleKeyDown(idx, e)}
-                  onPaste={handlePaste}
-                  autoComplete="one-time-code"
-                  className={`w-12 h-14 sm:w-13 sm:h-16 text-center text-2xl font-black rounded-2xl border transition-all duration-200 outline-none
-                    ${
-                      digit
-                        ? 'border-orange-500 bg-orange-500/10 text-white shadow-lg shadow-orange-500/10'
-                        : 'border-slate-700 bg-slate-800/50 text-slate-300 focus:border-orange-500/80 focus:bg-slate-800'
-                    }`}
-                />
-              ))}
+            <div className="relative">
+              {/* Batch 80: the boxes are display only; one invisible input
+                  sits over them and takes every keystroke in order, so fast
+                  typing, backspace and paste all land and the page never
+                  jumps or shakes. */}
+              <div className="flex justify-between items-center gap-2 sm:gap-3 py-2 pointer-events-none" aria-hidden="true">
+                {digits.map((digit, idx) => (
+                  <div
+                    key={idx}
+                    className={`w-12 h-14 sm:w-13 sm:h-16 text-center text-2xl font-black rounded-2xl border grid place-items-center transition-colors
+                      ${
+                        digit
+                          ? 'border-orange-500 bg-orange-500/10 text-white shadow-lg shadow-orange-500/10'
+                          : idx === activeIdx
+                            ? 'border-orange-400 bg-orange-500/5 text-slate-300'
+                            : 'border-slate-600 bg-slate-800 text-slate-500'
+                      }`}
+                  >
+                    {digit}
+                  </div>
+                ))}
+              </div>
+              <input
+                ref={codeRef}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={6}
+                onChange={handleCodeChange}
+                autoComplete="one-time-code"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                aria-label="Facility access code"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-text outline-none"
+              />
             </div>
 
             <button
@@ -214,14 +239,14 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
           <div className="space-y-6">
             <div className="p-5 rounded-2xl bg-slate-800/60 border border-slate-700/60 text-center">
               {centre.logoUrl ? (
-                <img src={centre.logoUrl} alt="Facility logo" className="w-12 h-12 mx-auto rounded-xl object-contain bg-white p-1.5 mb-3 shadow-lg" />
+                <img src={centre.logoUrl} alt="Facility logo" className="w-20 h-20 mx-auto rounded-2xl object-contain bg-white p-2 mb-3 shadow-lg" />
               ) : (
-                <div className="w-12 h-12 mx-auto rounded-xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-orange-400 mb-3">
-                  <Building2 className="w-6 h-6" />
+                <div className="w-20 h-20 mx-auto rounded-2xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-orange-400 mb-3">
+                  <Building2 className="w-10 h-10" />
                 </div>
               )}
-              <p className="text-[11px] uppercase tracking-widest text-slate-500 font-bold mb-1">You are entering</p>
-              <p className="text-xl font-black text-white">{centre.centreName}</p>
+              <p className="text-xs uppercase tracking-widest text-white font-bold mb-1">You are entering</p>
+              <p className="text-3xl font-black text-white tracking-tight">{centre.centreName}</p>
               {centre.suspended && (
                 <p className="text-xs text-amber-400 font-medium mt-2">
                   This facility is currently inactive. Contact the facility administration.
@@ -268,7 +293,7 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
           <button
             type="button"
             onClick={onBack} data-gate-back
-            className="text-[11px] text-slate-600 hover:text-slate-400 font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 rounded-full border border-slate-600 text-slate-200 hover:text-white hover:border-slate-400 font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <ArrowRight className="w-3.5 h-3.5 rotate-180" />
             <span>Back to landing page</span>

@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { getAuth, signOut, updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
 import {
   LayoutDashboard, Users, Building2, Wallet, ScrollText, UserPlus, Loader2,
-  RefreshCw, Send, Ban, CheckCircle2, PlayCircle, Check, Plus, ShieldCheck,
+  RefreshCw, Send, Ban, CheckCircle2, PlayCircle, Check, Plus,
   ArrowUpRight, UserRound, BookOpen, CalendarDays, Copy, HelpCircle, Sparkles,
   AlertTriangle, X, ChevronRight, MessageSquare, Globe, Trash2, Settings, FileText,
-  PanelLeftClose, PanelLeftOpen, Share2, MonitorPlay,
+  PanelLeftClose, PanelLeftOpen, Share2, MonitorPlay, Shapes,
 } from 'lucide-react';
 import {
   api, fmtDate, fmtDateTime, LEAD_STATUS_LABELS, STATUS_STYLES, Json,
@@ -14,12 +14,18 @@ import {
 import { loadLastGood, saveLastGood } from '../../lib/lastGood';
 import { CentrePeople } from './TosDirectory';
 import { CentresTab, CentreDetail, CentreSlideOver, ConfirmBulkDelete } from './TosCentres';
+// Batch 84: the repo's rules file rides in the bundle so the console can
+// publish exactly what the repo holds.
+import { firestoreRulesText as rulesRaw } from '../../lib/firestoreRulesText';
 import { QuestionBankTab } from './TosQuestionBank';
 import { QuestionLibraryTab } from './TosQuestionLibrary';
 import { QuestionBankHub, MockPapersTab } from './TosQuestionHub';
 import { MocksTab } from './TosMocks';
 import { TosChat } from './TosChat';
 import { TosVideos } from './TosVideos';
+import TosExamRegistry from './TosExamRegistry';
+import { TosTrash } from './TosTrash';
+import { TosFacilityTypes } from './TosFacilityTypes';
 import { WebsiteTab } from './TosWebsite';
 import ProposalsTab from './TosProposals';
 
@@ -45,6 +51,9 @@ const OverviewTab: React.FC<{ onOpenCentre: (id: string) => void; refreshKey: nu
   const [error, setError] = useState('');
   const [sweeping, setSweeping] = useState(false);
   const [sweepResult, setSweepResult] = useState<string>('');
+  const [repairing, setRepairing] = useState(false);
+  const [repairPreview, setRepairPreview] = useState<any>(null);
+  const [repairMsg, setRepairMsg] = useState<string>('');
   const [noMockToday, setNoMockToday] = useState<boolean | null>(null);
 
   // MB2: computed from the real mock list, never a hard-coded date. A mock
@@ -77,6 +86,13 @@ const OverviewTab: React.FC<{ onOpenCentre: (id: string) => void; refreshKey: nu
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
+  const repairSummary = (r: any) => {
+    const lifts = (r.lifted || []).map((x: any) => x.name || x.centreId);
+    const cleaned = (r.clearedTrialFields || []).length;
+    if (!lifts.length && !cleaned) return 'Nothing to repair: no leftover trial data and no sweep-recorded suspensions.';
+    return `Would lift ${lifts.length} suspension${lifts.length === 1 ? '' : 's'}${lifts.length ? ` (${lifts.join(', ')})` : ''} and clean leftover trial data on ${cleaned} billing record${cleaned === 1 ? '' : 's'}.`;
+  };
+
   const runSweep = async () => {
     setSweeping(true);
     setSweepResult('');
@@ -88,6 +104,27 @@ const OverviewTab: React.FC<{ onOpenCentre: (id: string) => void; refreshKey: nu
       setSweepResult(e.message);
     } finally {
       setSweeping(false);
+    }
+  };
+
+  const runRepair = async (apply: boolean) => {
+    setRepairing(true);
+    setRepairMsg('');
+    try {
+      const r = await api('/api/tos/trial-leftovers/repair', { method: 'POST', body: { apply } });
+      if (apply) {
+        setRepairPreview(null);
+        const lifts = (r.lifted || []).length;
+        const cleaned = (r.clearedTrialFields || []).length;
+        setRepairMsg(`Repair applied: ${lifts} suspension${lifts === 1 ? '' : 's'} lifted, ${cleaned} billing record${cleaned === 1 ? '' : 's'} cleaned.`);
+        await load();
+      } else {
+        setRepairPreview(r);
+      }
+    } catch (e: any) {
+      setRepairMsg(e.message);
+    } finally {
+      setRepairing(false);
     }
   };
 
@@ -153,9 +190,22 @@ const OverviewTab: React.FC<{ onOpenCentre: (id: string) => void; refreshKey: nu
             {sweeping ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4 text-orange-400" />}
             Run billing sweep
           </button>
-          <p className="text-xs text-slate-500">Suspends facilities whose trial or paid period ended plus the grace days. Every suspension is audited. Also runs on the nightly schedule when one is set up.</p>
+          <p className="text-xs text-slate-500">Suspends facilities whose paid period ended plus the grace days. Every suspension is audited. Also runs on the nightly schedule when one is set up.</p>
         </div>
         {sweepResult && <p className="text-xs text-emerald-300 mt-3">{sweepResult}</p>}
+        <div className="flex flex-wrap items-center gap-3 mt-3 pt-3 border-t border-white/5">
+          <button
+            onClick={() => runRepair(repairPreview ? true : false)}
+            disabled={repairing}
+            className={repairPreview ? btnPrimary : btnGhost}
+          >
+            {repairing ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4 text-orange-400" />}
+            {repairPreview ? 'Apply trial repair' : 'Check trial leftovers'}
+          </button>
+          <p className="text-xs text-slate-500">Finds leftover trial data from before the trial was removed, and suspensions the billing sweep recorded on facilities that never paid. The first click only checks; the second click repairs. A suspension a person recorded is never touched.</p>
+        </div>
+        {repairPreview && <p className="text-xs text-amber-300 mt-2">{repairSummary(repairPreview)}</p>}
+        {repairMsg && <p className="text-xs text-emerald-300 mt-3">{repairMsg}</p>}
       </Card>
 
       <Card title="Recent platform activity">
@@ -403,8 +453,27 @@ const SettingsTab: React.FC = () => {
   const load = useCallback(async () => {
     try {
       const d = await api('/api/tos/plans');
-      setConfig(d.config || {});
-      saveLastGood('tos:plansConfig', d.config || {});
+      // Batch 91: the AI credit tables use the REAL plan ids
+      // (centre_free, centre_standard, centre_plus). Short names older saves
+      // wrote are folded onto their real id so nothing saved is lost.
+      const foldLegacy = (t: any) => {
+        const out: any = { ...(t || {}) };
+        if (out.standard !== undefined && out.centre_standard === undefined) out.centre_standard = out.standard;
+        if (out.premium !== undefined && out.centre_plus === undefined) out.centre_plus = out.premium;
+        if (out.centre_premium !== undefined && out.centre_plus === undefined) out.centre_plus = out.centre_premium;
+        return out;
+      };
+      const savedConfig: any = d.config || {};
+      const merged = {
+        tutorAiCostMessage: 1,
+        tutorAiCostImage: 5,
+        tutorAiQgMaxPerRun: 30,
+        ...savedConfig,
+        tutorAiAllowance: foldLegacy({ centre_free: 50, centre_standard: 200, centre_plus: 500, ...(foldLegacy(savedConfig.tutorAiAllowance) || {}) }),
+        tutorAiQgAllowance: foldLegacy({ centre_free: 0, centre_standard: 300, centre_plus: 1000, ...(foldLegacy(savedConfig.tutorAiQgAllowance) || {}) }),
+      };
+      setConfig(merged);
+      saveLastGood('tos:plansConfig', merged);
       setError('');
     } catch (e: any) {
       setError(e.message);
@@ -446,6 +515,10 @@ const SettingsTab: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      {/* Batch 134: the exam registry lives in Settings now, at the top, so
+          the registered exams and each exam's subject list editor are easy to
+          find. */}
+      <TosExamRegistry />
       <Card title="Seat policy">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <Field label="Paid seats for facilities not on trial">
@@ -491,6 +564,38 @@ const SettingsTab: React.FC = () => {
         <p className="text-[11px] text-slate-500 mt-3">
           Facilities see these details on the payment step of the upgrade flow, and the WhatsApp button opens this number.
           Leave a field empty to keep its current value.
+        </p>
+      </Card>
+
+      <Card title="AI credits">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <Field label="Credits per text message">
+            <input type="number" min="1" value={config.tutorAiCostMessage ?? 1} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiCostMessage: e.target.value }))} className={inputCls} />
+          </Field>
+          <Field label="Credits per message with a photo">
+            <input type="number" min="1" value={config.tutorAiCostImage ?? 5} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiCostImage: e.target.value }))} className={inputCls} />
+          </Field>
+          <Field label="Question generation credits per month (Standard)">
+            <input type="number" min="0" value={config.tutorAiQgAllowance?.centre_standard ?? 300} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiQgAllowance: { ...(c.tutorAiQgAllowance || {}), centre_standard: e.target.value } }))} className={inputCls} />
+          </Field>
+          <Field label="Question generation credits per month (Premium)">
+            <input type="number" min="0" value={config.tutorAiQgAllowance?.centre_plus ?? 1000} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiQgAllowance: { ...(c.tutorAiQgAllowance || {}), centre_plus: e.target.value } }))} className={inputCls} />
+          </Field>
+          <Field label="Max questions per single generation">
+            <input type="number" min="1" value={config.tutorAiQgMaxPerRun ?? 30} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiQgMaxPerRun: e.target.value }))} className={inputCls} />
+          </Field>
+          <Field label="AI credits per seat (Free plan)">
+            <input type="number" min="1" value={config.tutorAiAllowance?.centre_free ?? 50} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), centre_free: e.target.value } }))} className={inputCls} />
+          </Field>
+          <Field label="AI credits per seat (Standard plan)">
+            <input type="number" min="1" value={config.tutorAiAllowance?.centre_standard ?? 200} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), centre_standard: e.target.value } }))} className={inputCls} />
+          </Field>
+          <Field label="AI credits per seat (Premium plan)">
+            <input type="number" min="1" value={config.tutorAiAllowance?.centre_plus ?? 500} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), centre_plus: e.target.value } }))} className={inputCls} />
+          </Field>
+        </div>
+        <p className="text-[11px] text-slate-500 mt-3">
+          Every student spends from the pool riding their seat, and tutors and admins from their own free monthly pool sized by the facility's plan. A plain message costs the per-message number; a message with a photo costs the photo number. Question-generation credits are their own separate pool: every tutor and admin gets the plan's monthly allowance for AI question generation, one credit per generated question (theory or objective alike), refreshed on the 1st of every month. Question generation is not available on the Free plan. Saving applies live; the server reads these numbers fresh on every generation.
         </p>
       </Card>
 
@@ -824,6 +929,23 @@ const AccountTab: React.FC = () => {
     finally { setAppOnlyBusy(false); }
   };
 
+
+  // Batch 84: Firestore rules publishing. The server sends the file to
+  // Firebase's Rules API, which validates it before the live release moves,
+  // so a refused file leaves the live rules untouched.
+  const [rulesText, setRulesText] = useState<string>(() => rulesRaw);
+  const [rulesBusy, setRulesBusy] = useState(false);
+  const [rulesDone, setRulesDone] = useState('');
+  const [rulesErr, setRulesErr] = useState('');
+  const publishRules = async () => {
+    setRulesBusy(true); setRulesDone(''); setRulesErr('');
+    try {
+      const d: any = await api('/api/tos/firestore-rules/publish', { method: 'POST', body: { rules: rulesText } });
+      setRulesDone(`Live. Ruleset ${String(d?.rulesetName || '').split('/').pop() || 'updated'}.`);
+    } catch (e: any) { setRulesErr(e.message || 'Could not publish the rules.'); }
+    finally { setRulesBusy(false); }
+  };
+
   const signOutEverywhere = async () => {
     // Signing out of the TOS console returns to the TOS staff sign-in door,
     // never the landing page or a facility's access-code gate.
@@ -907,6 +1029,27 @@ const AccountTab: React.FC = () => {
         {appOnlyDone && <p className="text-emerald-300 text-xs mt-2">{appOnlyDone}</p>}
       </Card>
 
+      <Card title="Firestore rules">
+        <p className="text-[11px] text-slate-500 mb-2">
+          Publishes the rules file to the live database. Firebase validates the file first, so a bad file is refused and the live rules stay untouched.
+        </p>
+        <textarea
+          value={rulesText}
+          onChange={(e: any) => setRulesText(e.target.value)}
+          rows={10}
+          spellCheck={false}
+          className="w-full rounded-xl border border-slate-700 bg-slate-900 p-3 font-mono text-[11px] leading-4 text-slate-100 focus:outline-none focus:ring-2 focus:ring-orange-500/40"
+        />
+        <div className="flex items-center gap-2 mt-2">
+          <button onClick={publishRules} disabled={rulesBusy || !rulesText.trim()} className={btnPrimary}>
+            {rulesBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Publish rules'}
+          </button>
+          <button onClick={() => setRulesText(rulesRaw)} disabled={rulesBusy} className={btnGhost}>Reset to bundled copy</button>
+        </div>
+        {rulesDone && <p className="text-emerald-300 text-xs mt-2">{rulesDone}</p>}
+        {rulesErr && <p className="text-rose-300 text-xs mt-2">{rulesErr}</p>}
+      </Card>
+
       <Card title="Session">
         <button onClick={signOutEverywhere} className={btnGhost}>Sign out</button>
         <p className="text-[11px] text-slate-500 mt-2">Ends this session on this device.</p>
@@ -915,12 +1058,12 @@ const AccountTab: React.FC = () => {
   );
 };
 
-// N2: the sidebar groups its items into Business / Content / System. The
+// N2: the sidebar groups its items into Business / Content / Settings / System. The
 // same nav array and groups drive the desktop sidebar and the phone panel:
 // on phones the sections sit by the side exactly as arranged on the desktop,
 // with a collapse button that closes the panel and a round button that
 // brings it back.
-const GROUPS = ['Business', 'Content', 'System'] as const;
+const GROUPS = ['Business', 'Content', 'Settings', 'System'] as const;
 
 // ---------------------------------------------------------------------------
 // BATCH 27: UPGRADE REQUESTS
@@ -1119,12 +1262,14 @@ const TABS = [
   { id: 'plans', label: 'Plans', mlabel: 'Plans', icon: Wallet, group: 'Business' },
   { id: 'upgrades', label: 'Upgrade Requests', mlabel: 'Upgrades', icon: FileText, group: 'Business' },
   { id: 'proposals', label: 'Proposals', mlabel: 'Proposals', icon: Share2, group: 'Business' },
-  { id: 'settings', label: 'Settings', mlabel: 'Settings', icon: Settings, group: 'Business' },
+  { id: 'settings', label: 'Settings', mlabel: 'Settings', icon: Settings, group: 'Settings' },
   { id: 'questions', label: 'Question Bank', mlabel: 'Bank', icon: BookOpen, group: 'Content' },
   { id: 'mocks', label: 'Mocks', mlabel: 'Mocks', icon: CalendarDays, group: 'Content' },
-  { id: 'videos', label: 'Learning Resources', mlabel: 'Learning', icon: MonitorPlay, group: 'Content' },
+  { id: 'videos', label: 'Resources', mlabel: 'Resources', icon: MonitorPlay, group: 'Content' },
+  { id: 'trash', label: 'Trash', mlabel: 'Trash', icon: Trash2, group: 'Content' },
   { id: 'chat', label: 'Chat', mlabel: 'Chat', icon: MessageSquare, group: 'Content' },
   { id: 'website', label: 'Website', mlabel: 'Website', icon: Globe, group: 'Content' },
+  { id: 'ftypes', label: 'Facility types', mlabel: 'Types', icon: Shapes, group: 'Settings' },
   { id: 'audit', label: 'Audit log', mlabel: 'Audit', icon: ScrollText, group: 'System' },
   { id: 'team', label: 'Team', mlabel: 'Team', icon: Users, group: 'System' },
   { id: 'account', label: 'Account', mlabel: 'Account', icon: UserRound, group: 'System' },
@@ -1455,10 +1600,8 @@ export const TosPortal: React.FC = () => {
       {/* Sidebar (desktop) */}
       <aside className="hidden md:flex flex-col w-60 shrink-0 border-r border-white/5 bg-slate-950 p-5 sticky top-0 h-screen overflow-hidden">
         <div className="flex items-center gap-2.5 mb-8">
-          <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center">
-            <ShieldCheck className="w-5 h-5 text-orange-400" />
-          </div>
-          <div>
+          <img src="/tos-brand-icon.png" alt="Tutorial OS logo" className="w-10 h-10 rounded-xl object-cover border border-white/15" />
+          <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 px-2.5 py-1.5">
             <p className="text-[9px] font-black uppercase tracking-[0.35em] text-orange-400">Tutorial OS</p>
             <p className="text-sm font-black text-white">Platform</p>
           </div>
@@ -1473,10 +1616,8 @@ export const TosPortal: React.FC = () => {
       >
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5 text-orange-400" />
-            </div>
-            <div>
+            <img src="/tos-brand-icon.png" alt="Tutorial OS logo" className="w-10 h-10 rounded-xl object-cover border border-white/15" />
+            <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 px-2.5 py-1.5">
               <p className="text-[9px] font-black uppercase tracking-[0.35em] text-orange-400">Tutorial OS</p>
               <p className="text-sm font-black text-white">Platform</p>
             </div>
@@ -1517,12 +1658,14 @@ export const TosPortal: React.FC = () => {
             {tab === 'plans' && 'Pricing and feature flags. All stored as data. Seat settings live under Settings.'}
             {tab === 'upgrades' && 'Facilities that paid for seats and are waiting on your word. Approving creates their seats and emails them.'}
             {tab === 'proposals' && 'Generate a partnership proposal link or PDF for any facility, addressed to them by name.'}
-            {tab === 'settings' && 'Seat policy and platform settings. Saved values are enforced live and checked on the server.'}
+            {tab === 'settings' && 'Seat policy, payment account, platform settings and AI credits. Saved values are enforced live and checked on the server.'}
             {tab === 'questions' && 'Two separate banks: Practice and Mock. Pick one on the hub to work in.'}
             {tab === 'mocks' && "One mock a day for every facility's students. Create, freeze and manage them from here."}
-            {tab === 'videos' && 'YouTube lesson videos for students. Add a link, preview and watch it here, and every facility\'s Learning Resources shows it.'}
+            {tab === 'videos' && 'YouTube lesson videos for students. Add a link, preview and watch it here, and every facility\'s Resources shows it.'}
             {tab === 'chat' && 'The platform channel, chat settings and escalated reports.'}
             {tab === 'website' && 'Each facility\'s public landing page: template, content and publish.'}
+            {tab === 'ftypes' && 'The kinds of facilities that sign up and the exams each prepares students for. The signup form reads this list live.'}
+            {tab === 'trash' && 'Questions removed from a bank wait here 30 days. Restore them, or let the purge delete them for good.'}
             {tab === 'audit' && 'Every privileged action, recorded.'}
             {tab === 'team' && 'The people who run the platform.'}
             {tab === 'account' && 'Your platform profile, password and sign-out.'}
@@ -1536,6 +1679,8 @@ export const TosPortal: React.FC = () => {
         {tab === 'library' && <QuestionLibraryTab refreshKey={refreshKey} />}
         {tab === 'mocks' && <MocksTab refreshKey={refreshKey} openCreateSignal={mocksCreateKey} />}
         {tab === 'videos' && <TosVideos refreshKey={refreshKey} />}
+        {tab === 'trash' && <TosTrash />}
+        {tab === 'ftypes' && <TosFacilityTypes refreshKey={refreshKey} />}
         {tab === 'chat' && <TosChat refreshKey={refreshKey} />}
         {tab === 'website' && <WebsiteTab refreshKey={refreshKey} />}
         {tab === 'plans' && <PlansTab />}

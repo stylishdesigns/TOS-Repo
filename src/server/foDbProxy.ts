@@ -1,6 +1,8 @@
 import express from "express";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminDb, adminAuth } from "./firebaseAdmin";
+import { FieldValue } from "firebase-admin/firestore";
+import { buildCounters, examCandidateKeys } from "./questionBankLibrary";
 
 /**
  * Fo database proxy (read-only, phase 1).
@@ -551,6 +553,141 @@ export function registerFoDbProxy(app: express.Express): void {
     } catch (err: any) {
       console.error("[fo-db-proxy] set-centre-brand failed:", err?.message || err);
       reject(res, 500, "The brand color write failed on the server.");
+    }
+  });
+
+  // Fo question-bank repair (user-approved in chat, 2026-12-02): the Testing
+  // subject's two soft-removed questions must show under JAMB again, and the
+  // Oct 26 recount wrote byExamType counter maps in a flat shape the shelf's
+  // exam filter cannot read, which hid Chemistry and Government. This op
+  // restores removed questions (dry run first) and rebuilds both streams'
+  // counter documents in the correct nested shape.
+  app.post("/api/internal/fs/qb-restore-removed", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const subjectFilter = typeof body.subject === "string" && body.subject.trim().length > 0 && body.subject.trim().length <= 150
+      ? body.subject.trim() : null;
+    const confirmed = body.confirm === "RESTORE-REMOVED";
+    const jambShelf = async () => {
+      const shelf: Record<string, string[]> = {};
+      for (const kind of ["practice", "mock"] as const) {
+        const [computed] = await buildCounters(kind);
+        const keys = examCandidateKeys("jamb");
+        shelf[kind] = computed.subjects
+          .filter((s) => keys.reduce((n, k) => n + (Number(s.byExamType[k]?.total) || 0), 0) > 0)
+          .map((s) => `${s.label} (${s.total})`);
+      }
+      return shelf;
+    };
+    try {
+      let q: any = adminDb.collection("qbQuestions").where("status", "==", "removed").limit(MAX_DOCS);
+      if (subjectFilter) q = q.where("subject", "==", subjectFilter);
+      const snap = await q.get();
+      const docs = snap.docs.map((d: any) => ({
+        id: d.id, kind: String(d.data().kind || ""), subject: String(d.data().subject || ""),
+        topic: String(d.data().topic || ""),
+      }));
+      if (!confirmed) {
+        console.log(`[fo-db-proxy] qb-restore-removed preview: ${docs.length} removed question(s)${subjectFilter ? ` subject=${subjectFilter}` : ""}`);
+        return res.json({
+          ok: true, dryRun: true, wouldRestore: docs.length, documents: docs, jambShelf: await jambShelf(),
+          note: 'Dry run: nothing written. Call again with confirm:"RESTORE-REMOVED" to restore these to published and recount both streams.',
+        });
+      }
+      const now = new Date().toISOString();
+      let batch = adminDb.batch();
+      let ops = 0;
+      const flush = async () => { await batch.commit(); batch = adminDb.batch(); ops = 0; };
+      for (const d of snap.docs) {
+        if (ops >= 400) await flush();
+        batch.update(d.ref, {
+          status: "published",
+          removedAt: FieldValue.delete(),
+          removedByUid: FieldValue.delete(),
+          updatedAt: now,
+        });
+        ops += 1;
+      }
+      if (ops > 0) await flush();
+      for (const kind of ["practice", "mock"] as const) {
+        const [computed] = await buildCounters(kind);
+        batch = adminDb.batch();
+        ops = 0;
+        batch.set(adminDb.collection("qbCounts").doc(kind), {
+          kind, total: computed.total, byStatus: computed.byStatus,
+          changed: computed.changed, byExamType: computed.byExamType,
+          subjects: Object.fromEntries(computed.subjects.map((s) => [s.key, { total: s.total, label: s.label }])),
+          setup: { backfilled: true, recounted: true, updatedAt: now },
+          updatedAt: now,
+        });
+        ops += 1;
+        for (const s of computed.subjects) {
+          if (ops >= 400) await flush();
+          const ref = adminDb.collection("qbCounts").doc(`${kind}__s__${s.key}`);
+          const byTopic: Record<string, any> = {};
+          for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
+          batch.set(ref, {
+            kind, subjectKey: s.key, label: s.label, total: s.total,
+            byStatus: s.byStatus, byExamType: s.byExamType,
+            byTopic, byYear: s.byYear, updatedAt: now,
+          });
+          ops += 1;
+        }
+        await batch.commit();
+      }
+      console.log(`[fo-db-proxy] qb-restore-removed: restored ${docs.length} question(s), recounted practice+mock`);
+      res.json({ ok: true, restored: docs.length, documents: docs, jambShelf: await jambShelf() });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] qb-restore-removed failed:", err?.message || err);
+      reject(res, 500, "The restore failed on the server.");
+    }
+  });
+
+  // BATCH 143: narrow registry repair door. Renames one subject inside an
+  // exam's stored subject list (examTypes/{examId}.subjects), e.g. JAMB's
+  // English is "Use of English", a different subject from WAEC/NECO's
+  // "English Language". Dry run is the default: without
+  // confirm:"RENAME-SUBJECT" the op only reports what it found and would
+  // change. It matches case-insensitively, refuses a rename onto a name the
+  // list already carries, keeps the entry's position and department, stores
+  // the new name uppercase like the rest of the list, and touches nothing
+  // else in the document.
+  app.post("/api/internal/fs/exam-rename-subject", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const examId = typeof body.examId === "string" ? body.examId.trim() : "";
+    const from = typeof body.from === "string" ? body.from.trim() : "";
+    const to = typeof body.to === "string" ? body.to.trim().toUpperCase() : "";
+    const confirmed = body.confirm === "RENAME-SUBJECT";
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(examId)) return reject(res, 400, "A valid exam id is required.");
+    if (from.length < 1 || from.length > 120) return reject(res, 400, "The subject to rename is required.");
+    if (to.length < 1 || to.length > 120) return reject(res, 400, "The new subject name is required.");
+    try {
+      const snap = await adminDb.collection("examTypes").doc(examId).get();
+      if (!snap.exists) return reject(res, 404, "That exam is not registered.");
+      const raw = (snap.data() as Record<string, unknown> | undefined)?.subjects;
+      const subjects = (Array.isArray(raw) ? raw : []) as Array<Record<string, unknown>>;
+      const idx = subjects.findIndex((s) => String(s?.name || "").trim().toUpperCase() === from.toUpperCase());
+      if (idx < 0) return reject(res, 404, `"${from}" is not on the ${examId} subject list.`);
+      const dup = subjects.some((s, i) => i !== idx && String(s?.name || "").trim().toUpperCase() === to);
+      if (dup) return reject(res, 409, `"${to}" is already on the ${examId} subject list.`);
+      if (!confirmed) {
+        console.log(`[fo-db-proxy] exam-rename-subject preview: ${examId} "${from}" -> "${to}"`);
+        return res.json({
+          ok: true, dryRun: true, examId, from, to,
+          entry: subjects[idx], count: subjects.length,
+          note: 'Dry run: nothing written. Call again with confirm:"RENAME-SUBJECT" to apply the rename.',
+        });
+      }
+      const updated = subjects.slice();
+      updated[idx] = { ...updated[idx], name: to };
+      await adminDb.collection("examTypes").doc(examId).update({
+        subjects: updated,
+        updatedAt: new Date().toISOString(),
+      });
+      console.log(`[fo-db-proxy] exam-rename-subject: ${examId} "${from}" -> "${to}"`);
+      res.json({ ok: true, examId, from, to, count: updated.length, entry: updated[idx] });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] exam-rename-subject failed:", err?.message || err);
+      reject(res, 500, "The rename failed on the server.");
     }
   });
 }

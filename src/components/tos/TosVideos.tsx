@@ -1,17 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  MonitorPlay, Plus, Search, Play, Pencil, Trash2, X,
-  CheckCircle2, Film, GraduationCap, BookOpen, ListPlus, Check, Loader2,
+  MonitorPlay, Plus, Search, Play, Pencil, Trash2, X, CheckCircle2, Film, Check,
+  GraduationCap, BookOpen,
 } from 'lucide-react';
 import { api, fmtDate, inputCls } from './tosShared';
 import type { VideoResource, TosExamType } from '../../types';
 
+
 /**
- * Learning Resources (batch 42): the TOS console where platform staff build
+ * Resources (batch 42): the TOS console where platform staff build
  * the learning library every facility's students read. Two halves behind one
  * toggle: Video resources (the YouTube lesson videos) and Study materials
- * (platform study materials, arriving in the next batch). The Exams button
- * in the corner registers the examinations TOS adds learning resources for -
+ * (platform study materials, arriving in the next batch). The exam registry
+ * (registered examinations, subject caps and the per-exam subject lists)
+ * moved to the console's Settings tab in batch 134; this screen reads it for
+ * the tagging chips. TOS adds learning resources for -
  * JAMB, WAEC, NECO, IJMB, JUPEB out of the box - and every video is tagged
  * with the exams it prepares students for, which is how students see only
  * what matches their own programme. One video = one YouTube link; it
@@ -80,11 +83,6 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   // exam).
   const [examFilter, setExamFilter] = useState<string>('All');
   const [exams, setExams] = useState<TosExamType[]>([]);
-  const [examsOpen, setExamsOpen] = useState(false);
-  const [examName, setExamName] = useState('');
-  const [examBusy, setExamBusy] = useState(false);
-  const [examErr, setExamErr] = useState('');
-  const [examConfirmId, setExamConfirmId] = useState('');
 
   const load = useCallback(() => {
     setLoading(true);
@@ -189,36 +187,6 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
     }
   };
 
-  const addExam = async () => {
-    setExamErr('');
-    const name = examName.trim();
-    if (!name) { setExamErr('Type the exam name to register.'); return; }
-    setExamBusy(true);
-    try {
-      const d: any = await api('/api/tos/exam-types', { method: 'POST', body: { name } });
-      if (d?.exam) setExams((list) => [...list, d.exam].sort((a, b) => String(a.name).localeCompare(String(b.name))));
-      setExamName('');
-    } catch (e: any) {
-      setExamErr(e?.message || 'Registering the exam failed.');
-    } finally {
-      setExamBusy(false);
-    }
-  };
-
-  const removeExam = async (exam: TosExamType) => {
-    setExamErr('');
-    setExamBusy(true);
-    try {
-      await api(`/api/tos/exam-types/${exam.id}`, { method: 'DELETE' });
-      setExams((list) => list.filter((x) => x.id !== exam.id));
-      setExamConfirmId('');
-    } catch (e: any) {
-      setExamErr(e?.message || 'Removing the exam failed.');
-    } finally {
-      setExamBusy(false);
-    }
-  };
-
   return (
     <div className="space-y-5">
       {/* Toolbar: refresh + add on the left, the Exams registry button in the
@@ -233,16 +201,9 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
         <p className="text-xs text-slate-500 ml-auto">
           {loading ? 'Loading…' : `${videos.length} video${videos.length === 1 ? '' : 's'} · ${subjects.length || 0} subject${subjects.length === 1 ? '' : 's'}`}
         </p>
-        <button
-          onClick={() => { setExamErr(''); setExamConfirmId(''); setExamsOpen(true); }}
-          className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-white/10 bg-white/5 text-sm font-bold text-slate-200 hover:bg-white/10 hover:text-white transition-colors"
-          title="Register the examinations learning resources are added for"
-        >
-          <ListPlus className="w-4 h-4 text-orange-400" /> Exams
-        </button>
       </div>
 
-      {/* Learning resources toggle (batch 43): stretched across the full
+      {/* Resources toggle (batch 43): stretched across the full
           width of the section. Platform videos here, platform study
           materials arriving in the next batch. */}
       <div className="grid grid-cols-2 rounded-xl border border-white/10 bg-white/5 p-1">
@@ -357,7 +318,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
               </div>
               <h3 className="text-sm font-bold text-white mb-1">No videos yet</h3>
               <p className="text-xs text-slate-400 mb-5 max-w-sm mx-auto">
-                Add your first YouTube lesson. Students will find it under Learning Resources &gt; Video classes on their portal, organised by subject.
+                Add your first YouTube lesson. Students will find it under Resources &gt; Video classes on their portal, organised by subject.
               </p>
               <button
                 onClick={openAdd}
@@ -638,80 +599,6 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
         </div>
       )}
 
-      {/* Exam registry modal: register the examinations learning resources
-          are added for. JAMB, WAEC, NECO, IJMB and JUPEB are already there;
-          add any other exam, remove one with two taps. */}
-      {examsOpen && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => !examBusy && setExamsOpen(false)}>
-          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-slate-900 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/5">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <GraduationCap className="w-4 h-4 text-orange-400" /> Registered exams
-              </h3>
-              <button onClick={() => !examBusy && setExamsOpen(false)} className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5" aria-label="Close exams">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 space-y-3">
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                These are the examinations learning resources can be tagged with. Students only see videos tagged with the exam on their own programme.
-              </p>
-              <div className="space-y-1.5 max-h-64 overflow-y-auto">
-                {exams.map((ex) => (
-                  <div key={ex.id} className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-                    <span className="text-xs font-bold text-white flex-1 truncate">{ex.name}</span>
-                    {examConfirmId === ex.id ? (
-                      <span className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => removeExam(ex)}
-                          disabled={examBusy}
-                          className="h-7 px-2.5 rounded-lg bg-rose-600 text-[11px] font-bold text-white hover:bg-rose-500 disabled:opacity-50"
-                        >
-                          Remove
-                        </button>
-                        <button
-                          onClick={() => setExamConfirmId('')}
-                          className="h-7 px-2 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white"
-                        >
-                          Keep
-                        </button>
-                      </span>
-                    ) : (
-                      <button
-                        onClick={() => setExamConfirmId(ex.id)}
-                        title={`Remove ${ex.name} from the registry`}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10"
-                        aria-label={`Remove ${ex.name}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-                {!exams.length && <p className="text-xs text-slate-500 py-2">No exams registered yet.</p>}
-              </div>
-              <div className="flex gap-2">
-                <input
-                  value={examName}
-                  onChange={(e) => setExamName(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && !examBusy) addExam(); }}
-                  placeholder="Add an exam, e.g. NABTEB"
-                  className={inputCls}
-                  maxLength={24}
-                />
-                <button
-                  onClick={addExam}
-                  disabled={examBusy || !examName.trim()}
-                  className="shrink-0 inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-orange-500 text-sm font-extrabold text-white hover:bg-orange-400 disabled:opacity-50"
-                >
-                  {examBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Add
-                </button>
-              </div>
-              {examErr && <p className="text-[11px] text-rose-300">{examErr}</p>}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

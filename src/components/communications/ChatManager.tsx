@@ -17,6 +17,7 @@ import {
   Pause,
   Plus,
   Send,
+  Settings,
   ShieldAlert,
   User,
   UserPlus,
@@ -57,8 +58,10 @@ interface ChatGroup {
 interface ChatSettings {
   defaultThresholdPercent: number;
   minAnswers: number;
-  autoSubjectGroups: boolean;
-  photosAllowed: boolean;
+  // Batch 153: facility groups gate on the facility's own assessments.
+  assessmentThresholdPercent: number;
+  assessmentMinSubjects: number;
+  videosAllowed: boolean;
   tutorsCanRemove: boolean;
   paused: boolean;
   muteDayOptions: number[];
@@ -105,7 +108,7 @@ interface Bootstrap {
 function accessLabel(g: ChatGroup): string {
   if (g.kind === 'personal') return 'Private one-to-one chat';
   if (g.access.mode === 'none') return 'Open to everyone';
-  if (g.access.mode === 'custom') return `Opens at ${g.access.thresholdPercent ?? 0}% practice`;
+  if (g.access.mode === 'custom') return `Opens at ${g.access.thresholdPercent ?? 0}% assessment average`;
   return 'Facility default';
 }
 
@@ -192,15 +195,14 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
 
   const pendingReports = data?.reports.filter((r) => r.status === 'pending').length || 0;
 
-  // One row of tabs: the chats (Personal, Groups, Channels) with Settings and
-  // Reports beside them. Settings and Reports stay owner/admin only; the
-  // server enforces it too.
-  const tabs: { id: 'personal' | 'groups' | 'channels' | 'settings' | 'reports'; label: string; icon: React.ElementType; badge?: number }[] = [
+  // One row of tabs for the chats themselves. Settings and Reports sit as
+  // icons beside the heading, so the three chat tabs can use the full width
+  // of a phone screen instead of overflowing it. Both stay owner/admin only;
+  // the server enforces it too.
+  const tabs: { id: 'personal' | 'groups' | 'channels'; label: string; icon: React.ElementType }[] = [
     { id: 'personal', label: 'Personal', icon: User },
     { id: 'groups', label: 'Groups', icon: Users },
     { id: 'channels', label: 'Channels', icon: Megaphone },
-    ...(isAdmin ? [{ id: 'settings' as const, label: 'Settings', icon: Info }] : []),
-    ...(isAdmin ? [{ id: 'reports' as const, label: 'Reports', icon: Flag, badge: pendingReports }] : []),
   ];
 
   if (loading) {
@@ -229,8 +231,35 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-5 pb-10">
-        <div>
+        <div className="flex items-center justify-between gap-2">
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">Chat</h1>
+          {isAdmin && (
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setView('settings')}
+                aria-label="Settings"
+                className={`w-9 h-9 rounded-xl flex items-center justify-center transition ${
+                  view === 'settings' ? 'bg-orange-600 text-white shadow-sm shadow-orange-200' : 'bg-white text-slate-500 border border-slate-200'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setView('reports')}
+                aria-label="Reports"
+                className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition ${
+                  view === 'reports' ? 'bg-orange-600 text-white shadow-sm shadow-orange-200' : 'bg-white text-slate-500 border border-slate-200'
+                }`}
+              >
+                <Flag className="w-4 h-4" />
+                {!!pendingReports && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black flex items-center justify-center bg-rose-500 text-white">
+                    {pendingReports}
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
         </div>
 
         {tabs.length > 1 && (
@@ -239,16 +268,11 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
             <button
               key={t.id}
               onClick={() => setView(t.id)}
-              className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition ${
+              className={`flex-1 justify-center px-2 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition ${
                 view === t.id ? 'bg-orange-600 text-white shadow-sm shadow-orange-200' : 'bg-white text-slate-500 border border-slate-200'
               }`}
             >
               <t.icon className="w-3.5 h-3.5" /> {t.label}
-              {!!t.badge && (
-                <span className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black flex items-center justify-center ${view === t.id ? 'bg-white text-orange-600' : 'bg-rose-500 text-white'}`}>
-                  {t.badge}
-                </span>
-              )}
             </button>
           ))}
         </div>
@@ -371,7 +395,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
           group={openGroup}
           centreId={centreId}
           messageMaxChars={data.platform.messageMaxChars}
-          photosAllowed={data.settings.photosAllowed}
+          videosAllowed={data.settings.videosAllowed}
           forwardOptions={[
             ...data.groups.filter((g) => g.id !== openGroup.id && g.kind !== 'tos_channel'),
             ...personalChats,
@@ -444,7 +468,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                 ) : (
                   <div className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-500 flex items-center">
                     {accessMode === 'centre_default'
-                      ? `Uses the facility default (${data.settings.defaultThresholdPercent}%)`
+                      ? `Uses the facility default (${data.settings.assessmentThresholdPercent}% assessment average)`
                       : 'Every student can read and post'}
                   </div>
                 )}
@@ -476,7 +500,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
         <div className="bg-white rounded-2xl p-8 border border-slate-200 text-center space-y-1.5">
           <User className="w-7 h-7 text-slate-300 mx-auto" />
           <p className="text-sm font-black text-slate-800">No personal chats yet</p>
-          <p className="text-xs text-slate-500 font-medium">Tap New chat to message someone in your facility.</p>
+          <p className="text-[13px] text-slate-700 font-medium">Tap New chat to message someone in your facility.</p>
         </div>
       )}
 
@@ -484,7 +508,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
         <div className="bg-white rounded-2xl p-8 border border-slate-200 text-center space-y-1.5">
           <Megaphone className="w-7 h-7 text-slate-300 mx-auto" />
           <p className="text-sm font-black text-slate-800">No channels for you yet</p>
-          <p className="text-xs text-slate-500 font-medium">Channels are posted by TOS. Yours will appear here.</p>
+          <p className="text-[13px] text-slate-700 font-medium">Channels are posted by TOS. Yours will appear here.</p>
         </div>
       )}
 
@@ -492,7 +516,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
         <div className="bg-white rounded-2xl p-8 border border-slate-200 text-center space-y-1.5">
           <Users className="w-7 h-7 text-slate-300 mx-auto" />
           <p className="text-sm font-black text-slate-800">No groups yet</p>
-          <p className="text-xs text-slate-500 font-medium">
+          <p className="text-[13px] text-slate-700 font-medium">
             {isAdmin ? 'Create your first group above.' : 'Your facility admins have not created any groups yet.'}
           </p>
         </div>
@@ -651,11 +675,13 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
 const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToast, centreId }) => {
   const [s, setS] = useState<ChatSettings>(data.settings);
   const [busy, setBusy] = useState(false);
-  const [threshold, setThreshold] = useState(String(data.settings.defaultThresholdPercent));
+  const [threshold, setThreshold] = useState(String(data.settings.assessmentThresholdPercent));
+  const [minSubjects, setMinSubjects] = useState(String(data.settings.assessmentMinSubjects));
 
   useEffect(() => {
     setS(data.settings);
-    setThreshold(String(data.settings.defaultThresholdPercent));
+    setThreshold(String(data.settings.assessmentThresholdPercent));
+    setMinSubjects(String(data.settings.assessmentMinSubjects));
   }, [data.settings]);
 
   if (!isAdmin) {
@@ -672,7 +698,8 @@ const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToa
     try {
       const next: ChatSettings = {
         ...s,
-        defaultThresholdPercent: Math.max(0, Math.min(100, Number(threshold) || 0)),
+        assessmentThresholdPercent: Math.max(0, Math.min(100, Number(threshold) || 0)),
+        assessmentMinSubjects: Math.max(0, Math.min(10, Number(minSubjects) || 0)),
       };
       const res = await api('/api/centre/chat/settings', {
         method: 'PUT',
@@ -704,24 +731,24 @@ const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToa
             onChange={(e) => setThreshold(e.target.value)}
             className="w-16 bg-transparent text-sm font-black text-slate-800 focus:outline-none"
           />
-          <span className="text-xs font-bold text-slate-500">% practice over 7 days for new groups on facility default</span>
+          <span className="text-xs font-bold text-slate-500">% assessment average for new groups on facility default</span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-bold text-slate-700">Minimum answers before a score counts</span>
+          <span className="text-xs font-bold text-slate-700">Subjects a student must be assessed in</span>
           <select
-            value={s.minAnswers}
-            onChange={(e) => setS({ ...s, minAnswers: Number(e.target.value) })}
+            value={minSubjects}
+            onChange={(e) => setMinSubjects(e.target.value)}
             className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-700 focus:outline-none"
           >
-            {[10, 20, 30].map((n) => <option key={n} value={n}>{n} answers</option>)}
+            <option value="0">Off</option>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n} subject{n === 1 ? '' : 's'}</option>)}
           </select>
         </div>
-        <Toggle on={s.autoSubjectGroups} onChange={(v) => setS({ ...s, autoSubjectGroups: v })} label="Create a group for each subject automatically" />
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-1">
         <p className="text-xs font-black text-slate-800 uppercase tracking-wider mb-1">Safety</p>
-        <Toggle on={s.photosAllowed} onChange={(v) => setS({ ...s, photosAllowed: v })} label="Students can share photos" />
+        <Toggle on={s.videosAllowed} onChange={(v) => setS({ ...s, videosAllowed: v })} label="Students can share videos" />
         <Toggle on={s.studentsCanChatStudents !== false} onChange={(v) => setS({ ...s, studentsCanChatStudents: v })} label="Students can chat each other privately" />
         <Toggle on={s.tutorsCanRemove} onChange={(v) => setS({ ...s, tutorsCanRemove: v })} label="Tutors can remove reported messages" />
         <Toggle on={s.paused} onChange={(v) => setS({ ...s, paused: v })} label="Pause chat for the whole facility" />
@@ -814,7 +841,7 @@ const ReportsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToas
         <div className="bg-white rounded-2xl p-8 border border-slate-200 text-center space-y-1.5">
           <Flag className="w-7 h-7 text-slate-300 mx-auto" />
           <p className="text-sm font-black text-slate-800">{filter === 'pending' ? 'Nothing to review' : 'No reports yet'}</p>
-          <p className="text-xs text-slate-500 font-medium">
+          <p className="text-[13px] text-slate-700 font-medium">
             {filter === 'pending' ? 'All reported messages have been handled.' : 'Reports from your students will appear here.'}
           </p>
         </div>
@@ -977,11 +1004,11 @@ const ThreadPanel: React.FC<{
   group: ChatGroup;
   centreId: string;
   messageMaxChars: number;
-  photosAllowed: boolean;
+  videosAllowed: boolean;
   forwardOptions?: { id: string; name: string; kind: string }[];
   addToast: (msg: string, kind?: string) => void;
   onBack: () => void;
-}> = ({ group, centreId, messageMaxChars, photosAllowed, forwardOptions, addToast, onBack }) => {
+}> = ({ group, centreId, messageMaxChars, videosAllowed, forwardOptions, addToast, onBack }) => {
   const [messages, setMessages] = useState<ThreadMsg[] | null>(() => threadCache.get(group.id) || null);
   const [text, setText] = useState('');
   const [attachPreview, setAttachPreview] = useState('');
@@ -1598,15 +1625,14 @@ const ThreadPanel: React.FC<{
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {photosAllowed && (
-              <button onClick={() => fileRef.current?.click()} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
+            <button onClick={() => fileRef.current?.click()} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
                 <span className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center"><Info className="w-4 h-4" /></span>
                 <span>
                   <span className="block text-sm font-black text-slate-900">Photo</span>
                   <span className="block text-[11px] text-slate-500 font-medium">Take or choose a photo</span>
                 </span>
-              </button>
-            )}
+            </button>
+            {videosAllowed && (
             <button onClick={() => videoRef.current?.click()} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
               <span className="w-10 h-10 rounded-xl bg-violet-50 border border-violet-100 text-violet-600 flex items-center justify-center"><Film className="w-4 h-4" /></span>
               <span>
@@ -1614,6 +1640,7 @@ const ThreadPanel: React.FC<{
                 <span className="block text-[11px] text-slate-500 font-medium">Up to 60 seconds</span>
               </span>
             </button>
+            )}
             <button onClick={() => docRef.current?.click()} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
               <span className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center"><FileText className="w-4 h-4" /></span>
               <span>

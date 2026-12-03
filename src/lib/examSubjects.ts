@@ -1,0 +1,177 @@
+/**
+ * Centralised subject lists per exam programme (batch 133). The TOS admin
+ * maintains one subject list for every exam in the registry (each subject
+ * tagged with its department), the public exam-registry read serves it, and
+ * the facility's Subjects manager picks from it with a checklist instead of
+ * typing subjects one by one. Pure logic, no React, so the test chain can
+ * load it directly.
+ */
+export const SUBJECT_DEPARTMENTS = ['General', 'Science', 'Commercial', 'Arts'] as const;
+export type SubjectDepartment = (typeof SUBJECT_DEPARTMENTS)[number];
+
+export interface ExamSubject {
+  name: string;
+  department: SubjectDepartment;
+}
+
+/** Longest registry lists (WAEC runs past 30 subjects) still fit whole. */
+export const EXAM_SUBJECT_CAP = 60;
+
+/**
+ * Normalise a raw subjects array the same way on the server (writing the
+ * registry) and in the console editor (drafting it). Names are trimmed,
+ * capped at 60 characters, deduped case-insensitively (first spelling wins),
+ * and an unknown or blank department falls back to General.
+ */
+export const normalizeExamSubjects = (raw: unknown): ExamSubject[] => {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: ExamSubject[] = [];
+  for (const item of raw.slice(0, EXAM_SUBJECT_CAP)) {
+    const obj = (item && typeof item === 'object' ? item : { name: item }) as Record<string, unknown>;
+    const name = String(obj.name ?? '').trim().slice(0, 60);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const dept = String(obj.department ?? '').trim();
+    const department: SubjectDepartment =
+      (SUBJECT_DEPARTMENTS as readonly string[]).includes(dept) ? (dept as SubjectDepartment) : 'General';
+    out.push({ name, department });
+  }
+  return out;
+};
+
+/**
+ * Which registry subjects a facility's tick actually adds to their list: the
+ * picked subjects the facility does not already have (matched by name,
+ * case-insensitively), each carrying its registry department. Already-added
+ * names are reported separately so the checklist can show them as Added.
+ */
+export const planSubjectAdds = (
+  registrySubjects: ExamSubject[],
+  existingNames: string[],
+  pickedNames: string[],
+): { toAdd: ExamSubject[]; already: string[] } => {
+  const existingKeys = new Set(existingNames.map((n) => String(n || '').trim().toLowerCase()).filter(Boolean));
+  const toAdd: ExamSubject[] = [];
+  const already: string[] = [];
+  const queued = new Set<string>();
+  // Batch 150: "already" is every registry subject the facility's saved list
+  // holds, whatever was picked this session. Keying it to the picks made the
+  // marks vanish on refresh (the bug the admin's screen recording caught): a
+  // subject sitting on the list looked un-added until it was tapped.
+  for (const subject of registrySubjects) {
+    if (existingKeys.has(String(subject.name || '').trim().toLowerCase())) already.push(subject.name);
+  }
+  for (const picked of pickedNames) {
+    const subject = registrySubjects.find((s) => s.name.toLowerCase() === String(picked || '').trim().toLowerCase());
+    if (!subject) continue;
+    if (existingKeys.has(subject.name.toLowerCase())) continue;
+    // The same subject ticked twice (or picked under two spellings) is still
+    // one add: the facility list must never end up with duplicates.
+    if (queued.has(subject.name.toLowerCase())) continue;
+    queued.add(subject.name.toLowerCase());
+    toAdd.push(subject);
+  }
+  return { toAdd, already };
+};
+
+/** Batch 136: TOS's own default subject list for each launch exam programme:
+ * the popular subjects that programme asks for, uppercased (the registry is
+ * authored in uppercase), each tagged with its department so the console
+ * editor and the facility picker can group them. The auto-fill keeps every
+ * subject the admin already saved and only appends what is missing. */
+const s = (name: string, department: SubjectDepartment): ExamSubject => ({ name, department });
+
+const WAEC_DEFAULTS: ExamSubject[] = [
+  s('ENGLISH LANGUAGE', 'General'), s('MATHEMATICS', 'Science'), s('FURTHER MATHEMATICS', 'Science'),
+  s('PHYSICS', 'Science'), s('CHEMISTRY', 'Science'), s('BIOLOGY', 'Science'),
+  s('AGRICULTURAL SCIENCE', 'Science'), s('GEOGRAPHY', 'Science'), s('TECHNICAL DRAWING', 'Science'),
+  s('FOOD AND NUTRITION', 'Science'), s('ECONOMICS', 'Commercial'), s('COMMERCE', 'Commercial'),
+  s('FINANCIAL ACCOUNTING', 'Commercial'), s('BOOK KEEPING', 'Commercial'), s('MARKETING', 'Commercial'),
+  s('OFFICE PRACTICE', 'Commercial'), s('GOVERNMENT', 'Arts'), s('CIVIC EDUCATION', 'General'),
+  s('LITERATURE IN ENGLISH', 'Arts'), s('CHRISTIAN RELIGIOUS STUDIES', 'Arts'),
+  s('ISLAMIC RELIGIOUS STUDIES', 'Arts'), s('HISTORY', 'Arts'), s('FRENCH', 'General'),
+  s('HAUSA', 'General'), s('IGBO', 'General'), s('YORUBA', 'General'), s('ARABIC', 'General'),
+  s('VISUAL ARTS', 'Arts'), s('MUSIC', 'Arts'), s('HOME MANAGEMENT', 'General'),
+  s('COMPUTER STUDIES', 'General'), s('DATA PROCESSING', 'General'), s('PHYSICAL EDUCATION', 'General'),
+];
+
+export const DEFAULT_SUBJECT_LISTS: Record<string, ExamSubject[]> = {
+  'exam-jamb': [
+    s('USE OF ENGLISH', 'General'), s('MATHEMATICS', 'Science'), s('PHYSICS', 'Science'),
+    s('CHEMISTRY', 'Science'), s('BIOLOGY', 'Science'), s('AGRICULTURAL SCIENCE', 'Science'),
+    s('GEOGRAPHY', 'Science'), s('ECONOMICS', 'Commercial'), s('COMMERCE', 'Commercial'),
+    s('PRINCIPLES OF ACCOUNTS', 'Commercial'), s('GOVERNMENT', 'Arts'), s('LITERATURE IN ENGLISH', 'Arts'),
+    s('CHRISTIAN RELIGIOUS STUDIES', 'Arts'), s('ISLAMIC RELIGIOUS STUDIES', 'Arts'), s('HISTORY', 'Arts'),
+    s('FRENCH', 'General'), s('HAUSA', 'General'), s('IGBO', 'General'), s('YORUBA', 'General'),
+    s('ARABIC', 'General'), s('VISUAL ARTS', 'Arts'), s('MUSIC', 'Arts'), s('HOME ECONOMICS', 'General'),
+    s('COMPUTER STUDIES', 'General'), s('PHYSICAL AND HEALTH EDUCATION', 'General'),
+  ],
+  'exam-waec': WAEC_DEFAULTS,
+  // NECO SSCE offers the same popular subjects as WAEC.
+  'exam-neco': WAEC_DEFAULTS,
+  'exam-ijmb': [
+    s('MATHEMATICS', 'Science'), s('PHYSICS', 'Science'), s('CHEMISTRY', 'Science'),
+    s('BIOLOGY', 'Science'), s('GEOGRAPHY', 'Science'), s('ECONOMICS', 'Commercial'),
+    s('ACCOUNTING', 'Commercial'), s('BUSINESS MANAGEMENT', 'Commercial'), s('GOVERNMENT', 'Arts'),
+    s('LITERATURE IN ENGLISH', 'Arts'), s('CHRISTIAN RELIGIOUS STUDIES', 'Arts'),
+    s('ISLAMIC RELIGIOUS STUDIES', 'Arts'), s('HISTORY', 'Arts'), s('SOCIOLOGY', 'Arts'),
+    s('FRENCH', 'General'), s('ARABIC', 'General'), s('HAUSA', 'General'), s('IGBO', 'General'),
+    s('YORUBA', 'General'),
+  ],
+  'exam-jupeb': [
+    s('MATHEMATICS', 'Science'), s('PHYSICS', 'Science'), s('CHEMISTRY', 'Science'),
+    s('BIOLOGY', 'Science'), s('AGRICULTURAL SCIENCE', 'Science'), s('GEOGRAPHY', 'Science'),
+    s('ECONOMICS', 'Commercial'), s('ACCOUNTING', 'Commercial'), s('BUSINESS STUDIES', 'Commercial'),
+    s('GOVERNMENT', 'Arts'), s('LITERATURE IN ENGLISH', 'Arts'), s('CHRISTIAN RELIGIOUS STUDIES', 'Arts'),
+    s('ISLAMIC RELIGIOUS STUDIES', 'Arts'), s('HISTORY', 'Arts'), s('SOCIOLOGY', 'Arts'),
+    s('FRENCH', 'General'), s('ARABIC', 'General'), s('HAUSA', 'General'), s('IGBO', 'General'),
+    s('YORUBA', 'General'), s('VISUAL ARTS', 'Arts'),
+  ],
+  'exam-bece': [
+    s('ENGLISH LANGUAGE', 'General'), s('MATHEMATICS', 'Science'), s('BASIC SCIENCE', 'Science'),
+    s('BASIC TECHNOLOGY', 'Science'), s('AGRICULTURAL SCIENCE', 'Science'), s('SOCIAL STUDIES', 'General'),
+    s('CIVIC EDUCATION', 'General'), s('BUSINESS STUDIES', 'Commercial'), s('COMPUTER STUDIES', 'General'),
+    s('HOME ECONOMICS', 'General'), s('PHYSICAL AND HEALTH EDUCATION', 'General'),
+    s('CULTURAL AND CREATIVE ARTS', 'Arts'), s('CHRISTIAN RELIGIOUS STUDIES', 'Arts'),
+    s('ISLAMIC RELIGIOUS STUDIES', 'Arts'), s('FRENCH', 'General'), s('HAUSA', 'General'),
+    s('IGBO', 'General'), s('YORUBA', 'General'),
+  ],
+  'exam-common-entrance': [
+    s('ENGLISH LANGUAGE', 'General'), s('MATHEMATICS', 'Science'), s('GENERAL PAPER', 'General'),
+    s('VERBAL REASONING', 'General'), s('QUANTITATIVE REASONING', 'General'),
+  ],
+};
+
+const DEFAULT_NAME_KEYS: Array<[string, string]> = [
+  ['exam-jamb', 'jamb'], ['exam-waec', 'waec'], ['exam-neco', 'neco'], ['exam-ijmb', 'ijmb'],
+  ['exam-jupeb', 'jupeb'], ['exam-bece', 'bece'], ['exam-common-entrance', 'common entrance'],
+];
+
+/** The default list for a registry exam: exact id match first, then the
+ * programme name (a custom-registered "JAMB (UTME)" still matches JAMB).
+ * Unknown exams get nothing, so the auto-fill never invents subjects. */
+export const defaultSubjectsForExam = (examId?: string, examName?: string): ExamSubject[] => {
+  if (examId && DEFAULT_SUBJECT_LISTS[examId]) return DEFAULT_SUBJECT_LISTS[examId];
+  const name = String(examName || '').trim().toLowerCase();
+  if (!name) return [];
+  const hit = DEFAULT_NAME_KEYS.find(([, key]) => name === key || name.includes(key));
+  return hit ? DEFAULT_SUBJECT_LISTS[hit[0]] : [];
+};
+
+/** Batch 136 auto-fill: everything the admin already saved stays first and
+ * untouched; the default subjects they do not have yet (matched
+ * case-insensitively) are appended. `added` is what the dry-run preview
+ * shows, `kept` is what stays, and `merged` is exactly what a confirm PATCHes. */
+export const mergeDefaultSubjects = (
+  existing: unknown,
+  defaults: ExamSubject[],
+): { merged: ExamSubject[]; added: ExamSubject[]; kept: number } => {
+  const current = normalizeExamSubjects(existing);
+  const have = new Set(current.map((s) => s.name.toLowerCase()));
+  const added = defaults.filter((s) => !have.has(s.name.toLowerCase()));
+  const merged = [...current, ...added].slice(0, EXAM_SUBJECT_CAP);
+  return { merged, added, kept: current.length };
+};

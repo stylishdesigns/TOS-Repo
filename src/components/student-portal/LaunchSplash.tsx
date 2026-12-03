@@ -21,14 +21,14 @@ export function readLaunchBranding(): LaunchBranding | null {
     const raw = localStorage.getItem('tos:launch-brand');
     if (!raw) return null;
     const r = JSON.parse(raw);
-    if (r && r.accent && (r.name || r.logo)) return r as LaunchBranding;
+    if (r && r.accent && (r.name || r.logo) && !/^#ea580c$/i.test(String(r.accent))) return r as LaunchBranding;
   } catch { /* private mode */ }
   return null;
 }
 
 const readPersisted = readLaunchBranding;
 
-function persist(b: LaunchBranding) {
+export function persist(b: LaunchBranding) {
   memBranding = b;
   try { localStorage.setItem('tos:launch-brand', JSON.stringify(b)); } catch { /* private mode */ }
 }
@@ -42,13 +42,24 @@ function readableOn(hex: string): boolean {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
 }
 
-export function LaunchSplash({ tos }: { tos?: boolean } = {}) {
-  const { centreName, activeCentre, brandAccent } = useApp() as any;
+export function LaunchSplash({ tos, plain, neutral, persistOff, facility }: { tos?: boolean; plain?: boolean; neutral?: boolean; persistOff?: boolean; facility?: { centreName?: string; accent?: string; logoUrl?: string } | null } = {}) {
+  // Safe context read: the landing pages render this splash outside the
+  // AppProvider, so a missing provider must degrade to prop-driven branding,
+  // never crash the page.
+  let appCtx: any = null;
+  try { appCtx = useApp() as any; } catch { appCtx = null; }
+  const centreName = appCtx?.centreName;
+  const activeCentre = appCtx?.activeCentre;
+  const brandAccent = appCtx?.brandAccent;
 
   const branding = React.useMemo<LaunchBranding>(() => {
     // Start from what the device already knows (survives app cold starts), so
-    // the splash is one steady screen from the first paint.
-    const base: LaunchBranding = readPersisted() || { logo: '', name: '', accent: '' };
+    // the splash is one steady screen from the first paint. The facility prop
+    // (batch 67) wins when the caller already knows the facility: the bound
+    // app paints its own splash from the lookup, first launch included.
+    const base: LaunchBranding = (facility && /^#[0-9a-fA-F]{6}$/.test(String(facility.accent || '')))
+      ? { centreId: '', logo: String(facility.logoUrl || ''), name: String(facility.centreName || ''), accent: String(facility.accent) }
+      : readPersisted() || { logo: '', name: '', accent: '' };
     const next: LaunchBranding = {
       centreId: String(activeCentre?.id || '') || base.centreId,
       logo: String(activeCentre?.logoUrl || activeCentre?.branding?.logo || activeCentre?.branding?.logoUrl || '') || base.logo,
@@ -68,22 +79,48 @@ export function LaunchSplash({ tos }: { tos?: boolean } = {}) {
         }
       } catch { /* private mode */ }
     }
-    if (!next.accent) next.accent = '#EA580C';
+    // TOS orange is the Tutorial OS brand, never a facility's splash colour:
+    // a facility that has not saved its own colour loads on the white
+    // Tutorial OS wordmark splash instead.
+    if (/^#ea580c$/i.test(String(next.accent))) next.accent = '';
     return next;
-  }, [centreName, activeCentre, brandAccent]);
+  }, [centreName, activeCentre, brandAccent, facility]);
 
   React.useEffect(() => {
-    if (tos) return;
-    if (branding.name || branding.logo) persist(branding);
+    if (tos || persistOff) return;
+    // Persist only a real facility colour: the TOS orange must never be
+    // remembered as a facility brand on this device.
+    if ((branding.name || branding.logo) && /^#[0-9a-fA-F]{6}$/.test(branding.accent) && !/^#ea580c$/i.test(branding.accent)) persist(branding);
   }, [branding, tos]);
 
   const dark = readableOn(branding.accent);
+
+  // The facility app's pre-resolution loader (batch 66): on a device that
+  // has not met this facility yet nothing is remembered, and the loader
+  // that shows while the lookup runs must carry no branding at all. A
+  // facility app never loads on the Tutorial OS wordmark.
+  if (neutral || (plain && !branding.accent)) {
+    return (
+      <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-white" role="status" aria-label="Loading">
+        <div className="flex items-center gap-2">
+          {[0, 1, 2].map((i) => (
+            <span
+              key={i}
+              className="w-2.5 h-2.5 rounded-full bg-slate-300"
+              style={{ animation: `tosLaunchDot 1.05s cubic-bezier(.45,0,.55,1) ${i * 0.16}s infinite` }}
+            />
+          ))}
+        </div>
+        <style>{`@keyframes tosLaunchDot{0%,100%{transform:translateY(0) scale(.85);opacity:.35}40%{transform:translateY(-7px) scale(1.15);opacity:1}}`}</style>
+      </div>
+    );
+  }
 
   // TOS mode: Tutorial OS's own surfaces (the TOS console, the landing door)
   // load on TOS's own white style, never on whatever facility this device
   // last visited. The hooks above stay mounted so the component keeps one
   // stable hook order whichever mode it renders.
-  if (tos) {
+  if (tos || !branding.accent) {
     return (
       <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-white" role="status" aria-label="Loading">
         <div className="flex items-center gap-2.5">

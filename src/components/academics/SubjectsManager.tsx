@@ -1,15 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   BookOpen,
   Plus,
   Search,
-  Edit2,
   Trash2,
   X,
-  CheckCircle2,
   Filter,
+  Check,
+  ChevronDown,
 } from 'lucide-react';
+import { planSubjectAdds, type ExamSubject } from '../../lib/examSubjects';
+import { examKeyOf } from '../student-portal/tabs/classes/utils/practice';
 import { ModernSelect } from '../ui/ModernSelect';
 
 export interface SubjectEntry {
@@ -107,7 +109,7 @@ const DEFAULT_SUBJECT_ENTRIES: SubjectEntry[] = [
 ];
 
 export const SubjectsManager: React.FC = () => {
-  const { students, subjects, addSubject, updateSubject, deleteSubject, addToast } = useApp();
+  const { students, subjects, addSubject, updateSubject, deleteSubject, addToast, programmes } = useApp();
 
   const [selectedDept, setSelectedDept] = useState<string>('All');
   const [search, setSearch] = useState<string>('');
@@ -119,6 +121,64 @@ export const SubjectsManager: React.FC = () => {
     department: 'General' as SubjectEntry['department'],
     description: '',
   });
+
+  // BATCH 133: the exam registry's centralised subject lists. The TOS admin
+  // maintains one list per exam; this screen lets the facility tick from the
+  // right list instead of typing subjects one by one. The registry read is
+  // public, so no auth dance: fetch once on mount.
+  const [registry, setRegistry] = useState<Array<{ name: string; subjects: ExamSubject[] }>>([]);
+  const [regLoading, setRegLoading] = useState(false);
+  const [regOpen, setRegOpen] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    setRegLoading(true);
+    fetch('/api/public/exam-registry')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('registry load failed'))))
+      .then((d) => {
+        if (alive && d?.ok && Array.isArray(d.exams)) setRegistry(d.exams);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setRegLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const registrySubjectsFor = (name: string): ExamSubject[] => {
+    const key = examKeyOf(name);
+    const hit = registry.find((e) => examKeyOf(e.name) === key);
+    return hit?.subjects || [];
+  };
+
+  const activeExamProgrammes = (programmes || []).filter((p) => p.status !== 'Archived');
+
+  const addingRef = useRef<Set<string>>(new Set());
+
+  // Batch 148: one tap on a registry subject adds it to the facility's list
+  // right away, so the check mark and Added tag come straight from the saved
+  // list and survive a refresh with no pick-and-confirm step.
+  const addFromRegistry = (progName: string, subjectName: string) => {
+    const up = subjectName.trim().toUpperCase();
+    if (addingRef.current.has(up)) return;
+    if ((subjects || []).some((s) => s.name.trim().toUpperCase() === up)) return;
+    const hit = registrySubjectsFor(progName).find((s) => s.name.trim().toUpperCase() === up);
+    if (!hit) return;
+    addingRef.current.add(up);
+    addSubject({
+      name: hit.name.toUpperCase(),
+      department: hit.department as SubjectEntry['department'],
+      description: '',
+    }, { silent: true });
+    addToast({
+      type: 'success',
+      title: 'Subject Added',
+      description: `${hit.name} is now in your subjects.`,
+    });
+    window.setTimeout(() => addingRef.current.delete(up), 2000);
+  };
 
   // Calculate Most Registered Subject
   const getMostRegistered = () => {
@@ -160,18 +220,21 @@ export const SubjectsManager: React.FC = () => {
     setShowModal(true);
   };
 
-  const handleOpenEdit = (subject: SubjectEntry) => {
-    setEditingSubject(subject);
-    setFormData({
-      name: subject.name,
-      department: subject.department,
-      description: subject.description || '',
-    });
-    setShowModal(true);
-  };
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
 
   const handleDelete = (id: string, name: string) => {
-    deleteSubject(id);
+    setConfirmDelete({ id, name });
+  };
+
+  const handleConfirmDelete = () => {
+    if (!confirmDelete) return;
+    deleteSubject(confirmDelete.id, { silent: true });
+    addToast({
+      type: 'success',
+      title: 'Subject Deleted',
+      description: `${confirmDelete.name} has been removed.`,
+    });
+    setConfirmDelete(null);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -180,13 +243,13 @@ export const SubjectsManager: React.FC = () => {
 
     if (editingSubject) {
       updateSubject(editingSubject.id, {
-        name: formData.name.trim(),
+        name: formData.name.trim().toUpperCase(),
         department: formData.department,
         description: formData.description.trim(),
       });
     } else {
       addSubject({
-        name: formData.name.trim(),
+        name: formData.name.trim().toUpperCase(),
         department: formData.department,
         description: formData.description.trim(),
       });
@@ -244,18 +307,106 @@ export const SubjectsManager: React.FC = () => {
             <p className="text-2xl font-black text-slate-900">{subjects.length}</p>
           </div>
         </div>
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex items-center space-x-4">
-          <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-5 h-5" />
+        {/* No icon beside the name: the check mark used to crowd the subject
+            name out on phones, so the name now gets the whole card width and
+            wraps instead of truncating. */}
+        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Most Registered</p>
+          <p className="text-xl font-black text-slate-900 leading-tight break-words mt-1">
+            {mostRegistered.name}
+          </p>
+          <p className="text-[10px] text-slate-400 font-medium mt-1">By {mostRegistered.count} Candidates</p>
+        </div>
+      </div>
+
+      {/* BATCH 133: pick from the exam registry */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200/90 shadow-xs">
+        <div className="flex items-center space-x-2.5">
+          <div className="w-8 h-8 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+            <Check className="w-4 h-4" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Most Registered</p>
-            <p className="text-2xl font-black text-slate-900 truncate max-w-[120px] sm:max-w-[180px]">
-              {mostRegistered.name}
+            <p className="text-sm font-bold text-slate-900">Pick from the exam registry</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              The subject list set for each exam programme. Tick what you teach, then add them to your list.
             </p>
-            <p className="text-[10px] text-slate-400 font-medium">By {mostRegistered.count} Candidates</p>
           </div>
         </div>
+        {activeExamProgrammes.length === 0 ? (
+          <p className="text-xs text-slate-400 mt-3">No exam programmes yet. Set them up under Programmes, then pick your subjects here.</p>
+        ) : regLoading ? (
+          <p className="text-xs text-slate-400 mt-3">Loading the subject lists…</p>
+        ) : (
+          <div className="mt-3 space-y-2">
+            {activeExamProgrammes.map((prog) => {
+              const examKey = examKeyOf(prog.name);
+              const list = registrySubjectsFor(prog.name);
+              const plan = planSubjectAdds(list, (subjects || []).map((sub) => sub.name), []);
+              return (
+                <div key={prog.id} className="rounded-xl border border-slate-200 overflow-hidden">
+                  <button
+                    onClick={() => setRegOpen((cur) => (cur === examKey ? '' : examKey))}
+                    className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 transition-colors text-left"
+                  >
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">{prog.name}</p>
+                      <p className="text-[10px] text-slate-500 mt-0.5">
+                        {list.length ? `${list.length} subjects on the registry list` : 'No registry subject list yet'}
+                        {list.length > 0 && plan.already.length > 0 && (
+                          <span className="text-emerald-600 font-bold"> · {plan.already.length} already in your subjects</span>
+                        )}
+                      </p>
+                    </div>
+                    <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${regOpen === examKey ? 'rotate-180' : ''}`} />
+                  </button>
+                  {regOpen === examKey && (
+                    <div className="p-3 space-y-2">
+                      {!list.length ? (
+                        <p className="text-xs text-slate-400">
+                          The registry has no subject list for {prog.name} yet, so nothing to tick. Add your subjects with the Add Subject button above.
+                        </p>
+                      ) : (
+                        <>
+                          <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                            {list.map((sub) => {
+                              const isAdded = plan.already.includes(sub.name);
+                              return (
+                                <button
+                                  key={sub.name}
+                                  type="button"
+                                  disabled={isAdded}
+                                  onClick={() => addFromRegistry(prog.name, sub.name)}
+                                  title={isAdded ? 'Already in your subjects' : `Add ${sub.name} to your subjects`}
+                                  className={`flex w-full items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left transition-colors ${isAdded ? 'border-emerald-200 bg-emerald-50/70' : 'border-slate-200 bg-white hover:bg-orange-50/50 active:bg-orange-100/60'}`}
+                                >
+                                  <span className="flex items-center gap-2.5 min-w-0">
+                                    {isAdded && <Check className="w-4 h-4 text-emerald-600 shrink-0" aria-label="Already in your subjects" />}
+                                    <span className="text-xs font-semibold text-slate-900 truncate">{sub.name}</span>
+                                  </span>
+                                  {isAdded ? (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-700 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full shrink-0">
+                                      <Check className="w-3 h-3" /> Added
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full shrink-0">{sub.department}</span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] text-slate-400">{plan.already.length} of {list.length} already in your subjects</span>
+                            <span className="text-[10px] font-semibold text-slate-400">Tap a subject to add it</span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Filter and Search Bar */}
@@ -334,14 +485,6 @@ export const SubjectsManager: React.FC = () => {
                     </td>
                     <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
                       <button
-                        onClick={() => handleOpenEdit(sub)}
-                        className="px-3 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors inline-flex items-center space-x-1"
-                        title="View and Edit Subject"
-                      >
-                        <Edit2 className="w-3 h-3 text-slate-500" />
-                        <span>View</span>
-                      </button>
-                      <button
                         onClick={() => handleDelete(sub.id, sub.name)}
                         className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                         title="Delete Subject"
@@ -356,6 +499,35 @@ export const SubjectsManager: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Delete Subject Confirmation Modal */}
+      {confirmDelete && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 text-center">
+            <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="font-bold text-base text-slate-900">Delete this subject?</h3>
+            <p className="text-xs text-slate-500 mt-1.5 mb-6 leading-relaxed">
+              This will remove <span className="font-bold text-slate-800">{confirmDelete.name}</span> from your subjects. This cannot be undone.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                onClick={() => setConfirmDelete(null)}
+                className="py-3 px-4 rounded-xl border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-50 transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDelete}
+                className="py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-md active:scale-95 transition-all"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Subject Modal */}
       {showModal && (
@@ -384,9 +556,9 @@ export const SubjectsManager: React.FC = () => {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Further Mathematics"
+                  placeholder="e.g. FURTHER MATHEMATICS"
                   value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value.toUpperCase() })}
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
                 />
               </div>

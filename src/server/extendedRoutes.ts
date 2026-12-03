@@ -1,11 +1,14 @@
 import express from 'express';
 import * as crypto from 'crypto';
 import { STARTING_CONFIG } from './platformDefaults';
-import { adminAuth, adminDb } from './firebaseAdmin';
+import { adminAuth, adminDb, projectId } from './firebaseAdmin';
+import { ensureSubjectChannelsForExam } from './chatRoutes';
+import { GoogleAuth } from 'google-auth-library';
 import { runStaffPayReminderSweep } from './staffPayReminders';
 import { provisionSeats, getSeatPool, facilityTier, countPaidSeatsForCentre, addSeatsForCentre, enforceSeatConfigAcrossFacilities } from './seatDays';
 import { runSeatPolicySweep } from './seatSweep';
-import { payAccount, paidSeatStats, createUpgradeRequest, attachReceiptToUpgradeRequest, listUpgradeRequests, decideUpgradeRequest, listSeatPayments } from './seatUpgrades';
+import { payAccount, paidSeatStats, createUpgradeRequest, attachReceiptToUpgradeRequest, listUpgradeRequests, decideUpgradeRequest, listSeatPayments, notifySeatPaymentRegistered } from './seatUpgrades';
+import { fileCustomExamRequests } from './examRequests';
 import {
   Caller,
   countActiveStudents,
@@ -15,27 +18,34 @@ import {
   httpError,
   requireMembership,
   seatCapFor,
+  setSeatSwitchService,
 } from './tenantService';
 import {
   buildStaffInviteEmail,
+  buildStudentInviteEmail,
   buildVerificationEmail,
   emailProviderConfigured,
   sendEmail,
   sendOtpEmail,
 } from './email';
+import { validateStudentInvite, buildStudentInviteDoc, studentInviteFirstLoginClaims } from './studentInvite';
+import { normalizeExamSubjects, defaultSubjectsForExam } from '../lib/examSubjects';
 import {
+  beginStaffFirstLogin,
   completeFirstLogin,
   normalizeEmail,
   provisionCentre,
   regenerateAccessCode,
   resendCredentials,
-  runBillingSweep,
-} from './provisioning';
+  repairTrialLeftovers,
+  runBillingSweep, resendLoginDetails } from './provisioning';
 import { deleteCentreCascade, loadBillingMap, registerTosRoutes2 } from './tosRoutes2';
 import { registerChatRoutes } from './chatRoutes';
 import { registerQuestionBankRoutes } from './questionBankRoutes';
 import { registerProposalRoutes } from './proposalPage';
 import { registerProposalApiRoutes } from './proposalRoutes';
+import { adminRoleOf, requireAdminRole } from './adminRoles';
+import { resolveStudentFee, resolveStudentPaid, studentProgrammeSet } from '../lib/fees';
 
 /**
  * Prompt C routes: public lead capture and verification, the TOS platform
@@ -206,9 +216,81 @@ async function verifyCaptcha(token: any): Promise<boolean> {
 }
 
 export function registerExtendedRoutes(app: express.Express): void {
+/**
+ * Batch 84: Firestore rules publishing from the TOS console. The rules text
+ * goes to Firebase's Rules API, which validates the file first; the live
+ * release only moves to the new ruleset after Firebase accepts it, so a bad
+ * file is refused and the live rules are never touched. TOS staff only.
+ */
+app.post('/api/tos/firestore-rules/publish', async (req, res) => {
+  try { requireTos(req); } catch (e: any) { return res.status(e?.status || 403).json({ error: e?.message || 'TOS staff only.' }); }
+  const rules = typeof req.body?.rules === 'string' ? req.body.rules : '';
+  if (!rules.trim()) return res.status(400).json({ error: 'Paste the rules file to publish.' });
+  if (rules.length > 200000) return res.status(400).json({ error: 'The rules file is too large (over 200,000 characters).' });
+  if (!/service\s+cloud\.firestore/.test(rules)) return res.status(400).json({ error: 'That does not look like a Firestore rules file.' });
+  try {
+    const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] });
+    const client = await auth.getClient();
+    const tokenRes: any = await client.getAccessToken();
+    const token = typeof tokenRes === 'string' ? tokenRes : (tokenRes?.token || null);
+    if (!token) return res.status(500).json({ error: 'The server could not get a Google access token.' });
+    const pid = projectId || (await auth.getProjectId());
+    const base = 'https://firebaserules.googleapis.com/v1';
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } as Record<string, string>;
+    const createRes = await fetch(`${base}/projects/${pid}/rulesets`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ source: { files: [{ name: 'firestore.rules', content: rules }] } }),
+    });
+    const created: any = await createRes.json().catch(() => ({}));
+    if (!createRes.ok) {
+      return res.status(400).json({
+        error: created?.error?.message || `Firebase refused the rules file (HTTP ${createRes.status}). The live rules were not changed.`,
+        details: created?.error?.details ?? undefined,
+      });
+    }
+    const releaseRes = await fetch(`${base}/projects/${pid}/releases/cloud.firestore?update_mask=ruleset_name`, {
+      method: 'PATCH', headers,
+      body: JSON.stringify({ name: `projects/${pid}/releases/cloud.firestore`, rulesetName: created.name }),
+    });
+    const released: any = await releaseRes.json().catch(() => ({}));
+    if (!releaseRes.ok) {
+      return res.status(500).json({
+        error: released?.error?.message || `The ruleset was created but switching the live release failed (HTTP ${releaseRes.status}). Ruleset: ${created.name}`,
+        rulesetName: created.name,
+      });
+    }
+    return res.json({ ok: true, rulesetName: created.name, release: released?.name || `projects/${pid}/releases/cloud.firestore` });
+  } catch (e: any) {
+    return res.status(500).json({ error: e?.message || 'Publishing the rules failed.' });
+  }
+});
+
+
   // ==========================================================================
   // PUBLIC: lead capture (Prompt C Part B)
   // ==========================================================================
+  // Batch 83: the portal asks the server what this admin's role may open.
+  // The answer comes from the staff record itself, so a client cannot widen
+  // its own access. src/lib/roleAccess.ts is the shared source of truth; the
+  // client keeps a copy of the same map as its offline fallback.
+  app.get('/api/admin/permissions', async (req, res) => {
+    const caller = (req as any).caller;
+    if (!caller) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    try {
+      const info = await adminRoleOf(caller.uid, caller.email, !!caller.tos);
+      if (!info.role) {
+        res.status(403).json({ error: 'No staff record found. Ask the facility owner.' });
+        return;
+      }
+      res.json(info);
+    } catch {
+      res.status(500).json({ error: 'Could not read your role.' });
+    }
+  });
+
   app.post('/api/public/leads', async (req, res) => {
     try {
       const ip = clientIp(req);
@@ -298,23 +380,18 @@ export function registerExtendedRoutes(app: express.Express): void {
       const doc = snap.docs.find((d) => slugifyName(String((d.data() as any)?.name || '')) === slug);
       if (!doc) return res.status(404).json({ error: 'Facility not found.' });
       const data = doc.data() as any;
-      // Batch 26: the landing-page gate is the tier, nothing else. A lead
-      // (signed up, never upgraded) has no public landing page; upgrading
-      // by paying for the minimum seats switches it on the same moment.
-      const billingSnap = await adminDb.collection('centreBilling').doc(doc.id).get();
-      const billing = billingSnap.data() || {};
-      if (facilityTier(billing) === 'lead') {
-        return res.json({
-          locked: true,
-          message: 'This facility page is not available right now. Please contact the facility admin directly.',
-        });
-      }
+      // Batch 66: every tier gets the payload. The batch-26 lead-tier lock
+      // on this lookup is gone at the user's direction: a facility's own
+      // page and app open for every facility, paid or not.
       const rawAccent = String(data.accentColor || '').trim();
       res.json({
         centreId: doc.id,
         centreName: String(data.name || '').slice(0, 60),
         accent: /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : '',
         logoUrl: String(data.logoUrl || ''),
+        // Batch 76: the facility's welcome image rides along, so the app's
+        // welcome screen shows the uploaded image instead of the default.
+        welcomeImageUrl: typeof data.welcomeImageUrl === 'string' ? data.welcomeImageUrl : '',
         // Batch 44: a facility that switched its access code off tells the
         // app here, so the gate never shows and sign-in follows the splash.
         accessCodeRequired: data.accessCodeRequired !== false,
@@ -330,7 +407,7 @@ export function registerExtendedRoutes(app: express.Express): void {
   // plan bills every seat the facility creates) and an on-demand run of the
   // seat-policy sweep, for testing and for a "run now" button later.
   // ==========================================================================
-  app.get('/api/centre/seats/plan', async (req, res) => {
+  app.get('/api/centre/seats/plan', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.query.centreId || '').trim().slice(0, 120);
@@ -388,7 +465,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.post('/api/centre/seats/plan', async (req, res) => {
+  app.post('/api/centre/seats/plan', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '').trim().slice(0, 120);
@@ -416,7 +493,7 @@ export function registerExtendedRoutes(app: express.Express): void {
 
   // Batch 23: the facility creates its own paid seat from the control room.
   // One seat per call; the cap and plan rules are the same ones payments use.
-  app.post('/api/centre/seats/add', async (req, res) => {
+  app.post('/api/centre/seats/add', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '').trim().slice(0, 120);
@@ -443,7 +520,7 @@ export function registerExtendedRoutes(app: express.Express): void {
   // its receipt; a TOS admin confirms and the seats auto-populate. The
   // paid-seat minimum and cap are checked here and again on approval.
   // ==========================================================================
-  app.post('/api/centre/seats/upgrade-request', async (req, res) => {
+  app.post('/api/centre/seats/upgrade-request', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '').trim().slice(0, 120);
@@ -491,7 +568,7 @@ export function registerExtendedRoutes(app: express.Express): void {
 
   // The payment receipt: a PNG/JPG/WebP image or a PDF, up to 4 MB. It uploads
   // straight into the request and lands on the TOS admin console.
-  app.post('/api/centre/seats/upgrade-request/receipt', async (req, res) => {
+  app.post('/api/centre/seats/upgrade-request/receipt', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '').trim().slice(0, 120);
@@ -530,7 +607,7 @@ export function registerExtendedRoutes(app: express.Express): void {
 
   // Seat payment history for a facility: every seat payment made, with the
   // receipt, when it was paid and when Tutorial OS confirmed it.
-  app.get('/api/centre/seats/payment-history', async (req, res) => {
+  app.get('/api/centre/seats/payment-history', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.query.centreId || '').trim().slice(0, 120);
@@ -577,7 +654,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.post('/api/centre/seats/sweep', async (req, res) => {
+  app.post('/api/centre/seats/sweep', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '').trim().slice(0, 120);
@@ -825,7 +902,7 @@ export function registerExtendedRoutes(app: express.Express): void {
   // read through the student route below with the Admin SDK, so no Firestore
   // rules release is needed for any of this to work. One video the platform
   // admin adds once; every facility's students see the same library under
-  // Learning Resources > Video classes.
+  // Resources > Video classes.
   app.get('/api/tos/video-resources', async (req, res) => {
     try {
       requireTos(req);
@@ -959,6 +1036,13 @@ export function registerExtendedRoutes(app: express.Express): void {
             const v = String(row?.[key] || '').trim().toUpperCase();
             if (v && !examStrings.includes(v)) examStrings.push(v);
           }
+          // Batch 115: a multi-programme student carries every exam they sit.
+          if (Array.isArray(row.programmes)) {
+            for (const p of row.programmes) {
+              const v = String(p?.programmeName || '').trim().toUpperCase();
+              if (v && !examStrings.includes(v)) examStrings.push(v);
+            }
+          }
         }
       } catch { examStrings = []; }
       // Batch 44: every facility decides whether its students ever see the
@@ -1019,14 +1103,28 @@ export function registerExtendedRoutes(app: express.Express): void {
         const batch = adminDb.batch();
         for (const name of ['JAMB', 'WAEC', 'NECO', 'IJMB', 'JUPEB']) {
           const id = 'exam-' + name.toLowerCase();
-          batch.set(ref.doc(id), { id, name, addedAt: now });
+          // JAMB is objectives only; the essay bodies run both question forms
+          // until an admin narrows them (batch 60).
+          batch.set(ref.doc(id), { id, name, addedAt: now, questionType: id === 'exam-jamb' ? 'mcq' : 'both' });
         }
         await batch.commit();
         snap = await ref.get();
       }
+      // Batch 60: every exam carries a question-type setting (mcq, theory or
+      // both). Older docs predate the field, so backfill it on read: JAMB is
+      // objectives only, every other exam runs both forms until narrowed.
+      const missingType = snap.docs.filter((d) => !['mcq', 'theory', 'both'].includes(String((d.data() as any)?.questionType || '')));
+      if (missingType.length) {
+        const fix = adminDb.batch();
+        for (const d of missingType) {
+          fix.set(d.ref, { questionType: d.id === 'exam-jamb' ? 'mcq' : 'both' }, { merge: true });
+        }
+        await fix.commit();
+      }
       const exams = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+        .map((e: Record<string, any>) => ({ ...e, questionType: ['mcq', 'theory', 'both'].includes(String(e.questionType || '')) ? String(e.questionType) : (String(e.id) === 'exam-jamb' ? 'mcq' : 'both') }))
+        .sort((a: Record<string, any>, b: Record<string, any>) => String(a.name || '').localeCompare(String(b.name || '')));
       res.json({ ok: true, exams });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1043,13 +1141,84 @@ export function registerExtendedRoutes(app: express.Express): void {
       const id = slug ? 'exam-' + slug : 'exam-' + crypto.randomBytes(4).toString('hex');
       const dup = await adminDb.collection('examTypes').doc(id).get();
       if (dup.exists) throw httpError(409, 'That exam is already registered.');
+      const qType = String(req.body?.questionType || 'mcq').trim().toLowerCase();
+      if (!['mcq', 'theory', 'both'].includes(qType)) throw httpError(400, 'Question type must be mcq, theory or both.');
       const now = new Date().toISOString();
-      const payload = { id, name, addedAt: now, addedBy: String(caller.email || caller.uid || '') };
+      // Batch 136: a registered exam that matches a launch programme (JAMB,
+      // WAEC, NECO, IJMB, JUPEB, BECE, common entrance) starts with TOS's
+      // default subject list of the popular subjects that programme asks
+      // for, unless the caller sent their own list.
+      const subjects = Array.isArray(req.body?.subjects)
+        ? normalizeExamSubjects(req.body?.subjects)
+        : defaultSubjectsForExam(id, name);
+      const payload = { id, name, addedAt: now, addedBy: String(caller.email || caller.uid || ''), questionType: qType, subjects };
       await adminDb.collection('examTypes').doc(id).set(payload);
+      // Batch 146: every registry subject gets its TOS subject channel the
+      // moment the list is saved (one channel per unique subject name, this
+      // exam added to its exam list). Best effort: the console's backfill
+      // button recovers anything this misses.
+      try { await ensureSubjectChannelsForExam(id, subjects); } catch { /* best effort */ }
       res.json({ ok: true, exam: payload });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Registering the exam failed.' });
+    }
+  });
+
+  // Batch 60: change an exam's question form. The name is immutable because
+  // question bank and mock documents key their exam tags on the normalised
+  // name; renaming would orphan every tagged question.
+  app.patch('/api/tos/exam-types/:id', async (req, res) => {
+    try {
+      requireTos(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw httpError(400, 'A valid exam id is required.');
+      // BATCH 114: the patch also carries the per-exam subject caps the TOS
+      // admin sets for students. questionType is optional so a caps-only save
+      // works; minSubjects 0 means no minimum requirement, maxSubjects 0
+      // means no limit.
+      const bodyQType = req.body?.questionType;
+      let qType: string | null = null;
+      if (bodyQType !== undefined && bodyQType !== null && String(bodyQType).trim() !== '') {
+        qType = String(bodyQType).trim().toLowerCase();
+        if (!['mcq', 'theory', 'both'].includes(qType)) throw httpError(400, 'Question type must be mcq, theory or both.');
+      }
+      const capOf = (raw: unknown, label: string): number | null => {
+        if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+        const n = Math.floor(Number(raw));
+        if (!Number.isFinite(n) || n < 0 || n > 30) throw httpError(400, `${label} must be between 0 and 30.`);
+        return n;
+      };
+      const minSubjects = capOf(req.body?.minSubjects, 'Minimum subjects');
+      const maxSubjects = capOf(req.body?.maxSubjects, 'Maximum subjects');
+      if (minSubjects !== null && maxSubjects !== null && minSubjects > 0 && maxSubjects > 0 && minSubjects > maxSubjects) {
+        throw httpError(400, 'The minimum cannot exceed the maximum.');
+      }
+      const ref = adminDb.collection('examTypes').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) throw httpError(404, 'That exam is not registered.');
+      const update: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+      if (qType) update.questionType = qType;
+      if (minSubjects !== null) update.minSubjects = minSubjects;
+      if (maxSubjects !== null) update.maxSubjects = maxSubjects;
+      // BATCH 133: the registry's centralised subject list for this exam.
+      // When the key is present the array replaces the whole list (trimmed,
+      // deduped case-insensitively, department falls back to General); when
+      // it is absent the stored list is untouched, so caps-only saves keep
+      // working as before.
+      if (req.body?.subjects !== undefined) {
+        if (!Array.isArray(req.body.subjects)) throw httpError(400, 'The subject list must be a list of subjects.');
+        update.subjects = normalizeExamSubjects(req.body.subjects);
+      }
+      await ref.set(update, { merge: true });
+      // Batch 146: keep the TOS subject channels in step with the saved list.
+      if (update.subjects) {
+        try { await ensureSubjectChannelsForExam(id, update.subjects); } catch { /* best effort */ }
+      }
+      res.json({ ok: true, exam: { id, ...(snap.data() as Record<string, any>), ...update } });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Updating the exam failed.' });
     }
   });
 
@@ -1063,6 +1232,534 @@ export function registerExtendedRoutes(app: express.Express): void {
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Removing the exam failed.' });
+    }
+  });
+
+  // ==========================================================================
+  // Custom exam requests (batch 64): exams facilities typed on the signup
+  // form that are not in the registry. The TOS admin reviews each one:
+  // approving registers it in the examTypes library so it can get its own
+  // questions; discarding closes it as not relevant. The examRequests
+  // collection is server-only (requireTos routes + the public trial route),
+  // so no Firestore rules changes are involved.
+  // ==========================================================================
+  app.get('/api/tos/exam-requests', async (req, res) => {
+    try {
+      requireTos(req);
+      const snap = await adminDb.collection('examRequests').orderBy('requestedAt', 'desc').limit(50).get();
+      const requests = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
+      res.json({ ok: true, requests });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Loading exam requests failed.' });
+    }
+  });
+
+  app.post('/api/tos/exam-requests/:id/decide', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw httpError(400, 'A valid request id is required.');
+      const decision = String(req.body?.decision || '').trim().toLowerCase();
+      if (!['approve', 'discard'].includes(decision)) throw httpError(400, 'Decision must be approve or discard.');
+      const ref = adminDb.collection('examRequests').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) throw httpError(404, 'That request is not on file.');
+      const data = snap.data() as Record<string, any>;
+      if (data.status !== 'pending') throw httpError(409, 'That request has already been reviewed.');
+      const now = new Date().toISOString();
+      let addedExam: Record<string, any> | null = null;
+      if (decision === 'approve') {
+        const name = String(data.examName || '').trim().slice(0, 24);
+        const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+        const examId = slug ? 'exam-' + slug : 'exam-' + crypto.randomBytes(4).toString('hex');
+        const dup = await adminDb.collection('examTypes').doc(examId).get();
+        if (!dup.exists) {
+          // Custom exams run both question forms until an admin narrows them,
+          // mirroring the registry's default for non-JAMB exams.
+          // Batch 136: an approved custom exam whose name matches a launch
+          // programme (someone typed JAMB on signup) still gets that
+          // programme's default subject list; genuinely new exams start empty.
+          const payload = { id: examId, name, addedAt: now, addedBy: String(caller.email || caller.uid || ''), questionType: 'both', subjects: defaultSubjectsForExam(examId, name) };
+          await adminDb.collection('examTypes').doc(examId).set(payload);
+        }
+        addedExam = { id: examId, name, questionType: 'both' };
+      }
+      await ref.set(
+        {
+          status: decision === 'approve' ? 'approved' : 'rejected',
+          decidedAt: now,
+          decidedBy: String(caller.email || caller.uid || ''),
+        },
+        { merge: true },
+      );
+      res.json({ ok: true, status: decision === 'approve' ? 'approved' : 'rejected', exam: addedExam });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Reviewing the exam request failed.' });
+    }
+  });
+
+  // FACILITY TYPE REGISTRY (batch 54): the kinds of education facility TOS
+  // serves and the exam programmes each one prepares students for. Platform
+  // staff manage the list from the console's System tab; the signup flow's
+  // Type-of-facility dropdown and its exam pre-selection read it live through
+  // the public route below, so an edit here changes what new owners see the
+  // next time the form opens. The first read seeds the six launch kinds so
+  // the dropdown is never empty. Server-only collection (facilityTypes); the
+  // public side only reads, so no Firestore rules release is needed.
+  const FACILITY_TYPE_SEEDS: Array<{ name: string; exams: string[] }> = [
+    { name: 'Tutorial centre', exams: ['JAMB', 'WAEC', 'NECO'] },
+    { name: 'School', exams: ['WAEC', 'NECO'] },
+    { name: 'A-level centre', exams: ['IJMB', 'JUPEB'] },
+    { name: 'Adult education centre', exams: ['WAEC', 'NECO'] },
+    { name: 'Bridge programmes', exams: ['JAMB', 'IJMB', 'JUPEB'] },
+    { name: 'Professional exam centre', exams: [] },
+  ];
+
+  const listFacilityTypes = async () => {
+    const ref = adminDb.collection('facilityTypes');
+    let snap = await ref.get();
+    if (snap.empty) {
+      const now = new Date().toISOString();
+      const batch = adminDb.batch();
+      for (const seed of FACILITY_TYPE_SEEDS) {
+        const slug = seed.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+        const id = 'ftype-' + slug;
+        batch.set(ref.doc(id), { id, name: seed.name, exams: seed.exams, addedAt: now });
+      }
+      await batch.commit();
+      snap = await ref.get();
+    }
+    // Order (Nov 30): tutorial centre first, then A-level centres, then
+    // schools; every other kind follows alphabetically. Only the read order
+    // changes: the stored list and the console's editing are untouched.
+    const preferredTypeOrder = ['tutorial centre', 'a-level centre', 'school'];
+    const typeRank = (n: any) => {
+      const i = preferredTypeOrder.indexOf(String(n || '').toLowerCase().trim());
+      return i === -1 ? preferredTypeOrder.length : i;
+    };
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+      .sort((a, b) => typeRank(a.name) - typeRank(b.name) || String(a.name || '').localeCompare(String(b.name || '')));
+  };
+
+  // Exams arrive as an array or a comma-separated string; they are stored
+  // uppercase and deduplicated, capped at 8, because that is what the exam
+  // chips and question-bank tags compare against.
+  const sanitizeFacilityExams = (raw: any): string[] => {
+    const list = Array.isArray(raw) ? raw : String(raw || '').split(',');
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of list) {
+      const name = String(item || '').trim().toUpperCase().slice(0, 24);
+      if (name && !seen.has(name)) { seen.add(name); out.push(name); }
+      if (out.length >= 8) break;
+    }
+    return out;
+  };
+
+  // ==========================================================================
+  // Fee packages (batch 116): a facility-set bundle price for students who
+  // sit an exact set of two or more exam programmes together. The admin
+  // ticks the active programmes, sees their fee total, and sets the price
+  // those students pay instead. Stored as data on the programmePackages
+  // collection; the live read in lib/fees.ts keeps an edit reaching every
+  // portal at once.
+  app.get('/api/centre/programme-packages', requireAdminRole(['Super Admin']), async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.query.centreId || '').trim().slice(0, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const snap = await adminDb.collection('programmePackages').where('centreId', '==', centreId).get();
+      const packages = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+        .sort((a: Record<string, any>, b: Record<string, any>) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      res.json({ ok: true, packages });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Loading the fee packages failed.' });
+    }
+  });
+
+  const validateProgrammePackageBody = async (centreId: string, rawIds: unknown, rawPrice: unknown, excludeId?: string) => {
+    const ids = Array.from(new Set((Array.isArray(rawIds) ? rawIds : []).map((x: any) => String(x || '').trim()).filter(Boolean)));
+    if (ids.length < 2) throw httpError(400, 'A package needs at least two exam programmes.');
+    if (ids.length > 8) throw httpError(400, 'A package can hold at most eight exam programmes.');
+    const price = Math.floor(Number(rawPrice));
+    if (!Number.isFinite(price) || price <= 0) throw httpError(400, 'Type the package price students will pay.');
+    const progSnap = await adminDb.collection('programmes').where('centreId', '==', centreId).get();
+    const picked: Array<{ id: string; name: string; fee: number }> = [];
+    for (const id of ids) {
+      const doc = progSnap.docs.find((d) => d.id === id);
+      const data = (doc?.data() || {}) as Record<string, any>;
+      if (!doc || String(data.status || '') !== 'Active') {
+        throw httpError(400, 'Every ticked programme must be an active exam programme of this facility.');
+      }
+      picked.push({ id, name: String(data.name || ''), fee: Number(data.fee || 0) });
+    }
+    const totalFee = picked.reduce((sum, p) => sum + (Number.isFinite(p.fee) ? p.fee : 0), 0);
+    if (totalFee <= 0) throw httpError(400, 'The ticked programmes have no fees set yet.');
+    if (price >= totalFee) throw httpError(400, 'The package price must be below the total fee of the ticked programmes.');
+    const setKey = (vals: unknown) => ((Array.isArray(vals) ? vals : []) as unknown[]).map((v) => String(v || '').trim().toLowerCase()).sort().join('|');
+    const wanted = setKey(ids);
+    const existing = await adminDb.collection('programmePackages').where('centreId', '==', centreId).get();
+    const dup = existing.docs.find((d) => d.id !== excludeId && setKey((d.data() as any)?.programmeIds) === wanted);
+    if (dup) throw httpError(409, 'A package for that exact set of programmes already exists.');
+    return { ids, picked, totalFee, price };
+  };
+
+  app.post('/api/centre/programme-packages', requireAdminRole(['Super Admin']), async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '').trim().slice(0, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const { ids, picked, totalFee, price } = await validateProgrammePackageBody(centreId, req.body?.programmeIds, req.body?.packagePrice);
+      const now = new Date().toISOString();
+      const payload = {
+        centreId,
+        programmeIds: ids,
+        programmeNames: picked.map((p) => p.name),
+        totalFee,
+        packagePrice: price,
+        createdAt: now,
+        updatedAt: now,
+        updatedBy: String(caller.email || caller.uid || ''),
+      };
+      const ref = await adminDb.collection('programmePackages').add(payload);
+      res.json({ ok: true, package: { id: ref.id, ...payload } });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Saving the fee package failed.' });
+    }
+  });
+
+  app.patch('/api/centre/programme-packages/:id', requireAdminRole(['Super Admin']), async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw httpError(400, 'A valid package id is required.');
+      const ref = adminDb.collection('programmePackages').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) throw httpError(404, 'That package no longer exists.');
+      const centreId = String((snap.data() as any)?.centreId || '').trim();
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const { ids, picked, totalFee, price } = await validateProgrammePackageBody(centreId, req.body?.programmeIds, req.body?.packagePrice, id);
+      const update = {
+        programmeIds: ids,
+        programmeNames: picked.map((p) => p.name),
+        totalFee,
+        packagePrice: price,
+        updatedAt: new Date().toISOString(),
+        updatedBy: String(caller.email || caller.uid || ''),
+      };
+      await ref.set(update, { merge: true });
+      res.json({ ok: true, package: { id, ...(snap.data() as Record<string, any>), ...update } });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Updating the fee package failed.' });
+    }
+  });
+
+  app.delete('/api/centre/programme-packages/:id', requireAdminRole(['Super Admin']), async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw httpError(400, 'A valid package id is required.');
+      const ref = adminDb.collection('programmePackages').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) throw httpError(404, 'That package no longer exists.');
+      const centreId = String((snap.data() as any)?.centreId || '').trim();
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      await ref.delete();
+      res.json({ ok: true });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Removing the fee package failed.' });
+    }
+  });
+
+  // ==========================================================================
+  // Programme deletion (batch 117): a facility deletes an exam programme it
+  // no longer needs. The programme document goes away, every student
+  // enrolled on it loses it (their batch-115 multi-programme picks are
+  // pruned, and the legacy single-programme fields are cleared when they
+  // pointed at it), and any fee package that held the programme is pruned
+  // below two programmes (removed) or re-priced to the programmes left in
+  // it. Nothing hard-coded: every number is re-derived from live documents.
+  app.delete('/api/centre/programmes/:id', requireAdminRole(['Super Admin']), async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw httpError(400, 'A valid programme id is required.');
+      const centreId = String(req.query.centreId || '').trim().slice(0, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const ref = adminDb.collection('programmes').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) throw httpError(404, 'That programme no longer exists.');
+      const prog = (snap.data() || {}) as Record<string, any>;
+      if (String(prog.centreId || '') !== centreId) throw httpError(403, 'That programme belongs to another facility.');
+      const name = String(prog.name || 'this programme');
+
+      const progSnap = await adminDb.collection('programmes').where('centreId', '==', centreId).get();
+      const byId = new Map(progSnap.docs.map((d) => [d.id, d.data() as Record<string, any>]));
+
+      const stuSnap = await adminDb.collection('students').where('centreId', '==', centreId).limit(1000).get();
+      const delNameKey = String(prog.name || '').trim().toLowerCase();
+      const updates: Array<{ ref: FirebaseFirestore.DocumentReference; data: Record<string, unknown>; student: Record<string, any> }> = [];
+      for (const d of stuSnap.docs) {
+        const s = (d.data() || {}) as Record<string, any>;
+        const picks = Array.isArray(s.programmes) ? s.programmes as any[] : null;
+        // BATCH 120: name-only picks leave with the programme too, so no
+        // orphaned pick keeps pointing at a programme that no longer exists.
+        const kept = picks ? picks.filter((p) =>
+          String(p?.programmeId || '') !== id &&
+          !(!String(p?.programmeId || '') && String(p?.programmeName || '').trim().toLowerCase() === delNameKey)
+        ) : null;
+        const arrayPruned = !!picks && kept!.length !== picks.length;
+        // BATCH 121: students registered before the multi-programme flow
+        // carry only the programme's name (no id), so the id check alone
+        // skipped them and a deleted programme's name and stored fee stayed
+        // on their record. Name-only legacy records now leave with it too.
+        const legacyHit =
+          String(s.programmeId || '') === id ||
+          (!String(s.programmeId || '') &&
+            String(s.programmeName || '').trim().toLowerCase() === delNameKey);
+        if (!arrayPruned && !legacyHit) continue;
+        const data: Record<string, unknown> = { programmeId: '', programmeName: '' };
+        if (arrayPruned) data.programmes = kept;
+        updates.push({ ref: d.ref, data, student: { ...s, ...data } as Record<string, any> });
+      }
+
+      let packagesRemoved = 0;
+      let packagesUpdated = 0;
+      const pkgSnap = await adminDb.collection('programmePackages').where('centreId', '==', centreId).get();
+      // BATCH 120: the packages as the fee rules will see them after this
+      // delete, for the student rebase below.
+      const remainingPackages: any[] = [];
+      for (const d of pkgSnap.docs) {
+        const pkg = (d.data() || {}) as Record<string, any>;
+        const ids: string[] = (Array.isArray(pkg.programmeIds) ? pkg.programmeIds : []).map((x: any) => String(x)).filter((x: string) => x !== id);
+        if (ids.length === (Array.isArray(pkg.programmeIds) ? pkg.programmeIds.length : 0)) {
+          remainingPackages.push({ id: d.id, ...pkg });
+          continue;
+        }
+        if (ids.length < 2) {
+          await d.ref.delete();
+          packagesRemoved += 1;
+        } else {
+          const names = ids.map((pid) => String((byId.get(pid) || {}).name || ''));
+          const totalFee = ids.reduce((sum, pid) => sum + (Number((byId.get(pid) || {}).fee) || 0), 0);
+          await d.ref.set({ programmeIds: ids, programmeNames: names, totalFee, updatedAt: new Date().toISOString(), updatedBy: String(caller.email || caller.uid || '') }, { merge: true });
+          remainingPackages.push({ id: d.id, ...pkg, programmeIds: ids, programmeNames: names, totalFee });
+          packagesUpdated += 1;
+        }
+      }
+
+      // BATCH 120: rebase every affected student's stored fee fields from the
+      // live rules. Only ACTIVE programmes count toward the fee, a payment
+      // tied to the deleted programme stops counting with it, and the stored
+      // copies are rewritten to match so no surface keeps showing the deleted
+      // programme's money. A bespoke admin fee (feeOverride) stands untouched.
+      const remainingProgrammes = progSnap.docs
+        .filter((docSnap) => docSnap.id !== id)
+        .map((docSnap) => ({ id: docSnap.id, ...(docSnap.data() || {}) })) as any[];
+      for (const u of updates) {
+        try {
+          const stu = u.student;
+          if (stu.feeOverride) continue;
+          const paySnap = await adminDb.collection('payments').where('studentId', '==', u.ref.id).get();
+          const theirPayments = paySnap.docs.map((docSnap) => docSnap.data());
+          // BATCH 121: when nothing of the student's registrations survives
+          // the delete (no remaining picks and the legacy pointer gone), the
+          // resolver's stored-fee fallback would hand the deleted
+          // programme's money straight back, so the fee and what they paid
+          // toward it both drop to zero and the record shows No fee set.
+          const nothingLeft = studentProgrammeSet(stu as any).length === 0;
+          const newPaid = nothingLeft ? 0 : resolveStudentPaid(stu as any, theirPayments, remainingProgrammes);
+          const newFee = nothingLeft ? 0 : resolveStudentFee(stu as any, remainingProgrammes, remainingPackages);
+          const outstanding = Math.max(newFee - newPaid, 0);
+          const paymentStatus = newFee <= 0 ? 'Pending' : outstanding <= 0 ? 'Paid' : newPaid > 0 ? 'Partial' : 'Pending';
+          u.data.paidAmount = newPaid;
+          u.data.totalFee = newFee;
+          u.data.outstandingBalance = outstanding;
+          u.data.paymentStatus = paymentStatus;
+        } catch (rebaseErr) {
+          console.warn('Programme delete fee rebase failed for a student:', rebaseErr);
+        }
+      }
+
+      for (let i = 0; i < updates.length; i += 400) {
+        const chunk = adminDb.batch();
+        updates.slice(i, i + 400).forEach((u) => chunk.update(u.ref, u.data));
+        await chunk.commit();
+      }
+
+      await ref.delete();
+      res.json({ ok: true, name, studentsUpdated: updates.length, packagesRemoved, packagesUpdated });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Deleting the programme failed.' });
+    }
+  });
+
+  // BATCH 114: the exam-programme allowlist. A facility builds its exam
+  // programmes from the exams it picked at onboarding (centre doc
+  // audienceTypes) plus the exams the TOS registry attaches to its facility
+  // kind (facilityTypes.exams), intersected with the APPROVED exam registry
+  // (examTypes). A custom exam typed at onboarding only joins the list once
+  // the TOS admin approves it (examRequests -> examTypes), so its question
+  // bank can be developed first. Each exam carries its TOS-set min/max
+  // subject caps. A centre that recorded no onboarding exams stays ungated:
+  // the whole approved registry is available, the same fallback the mock
+  // gate uses, so nothing empties out because an old field is missing.
+  app.get('/api/centre/exam-allowlist', requireAdminRole(['Super Admin']), async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.query.centreId || '').trim().slice(0, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const centreSnap = await adminDb.collection('centres').doc(centreId).get();
+      const centre = (centreSnap.data() || {}) as Record<string, any>;
+      const own = (Array.isArray(centre.audienceTypes) ? centre.audienceTypes : [])
+        .map((x: any) => String(x || '').trim().toUpperCase())
+        .filter(Boolean);
+      const typeName = String(centre.facilityType || '').trim().toLowerCase();
+      const types = await listFacilityTypes();
+      const typeExams = ((types.find((t: Record<string, any>) => String(t.name || '').toLowerCase() === typeName)?.exams || []) as unknown[])
+        .map((x) => String(x || '').trim().toUpperCase())
+        .filter(Boolean);
+      const wanted = new Set<string>([...own, ...typeExams]);
+      const snap = await adminDb.collection('examTypes').get();
+      const registry = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>));
+      const pool = wanted.size ? registry.filter((e) => wanted.has(String(e.name || '').trim().toUpperCase())) : registry;
+      const exams = pool
+        .map((e) => ({
+          id: String(e.id),
+          name: String(e.name || '').trim(),
+          minSubjects: Number.isFinite(Number(e.minSubjects)) && Number(e.minSubjects) > 0 ? Math.floor(Number(e.minSubjects)) : 0,
+          maxSubjects: Number.isFinite(Number(e.maxSubjects)) && Number(e.maxSubjects) > 0 ? Math.floor(Number(e.maxSubjects)) : 0,
+        }))
+        .filter((e) => e.name)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      res.json({ ok: true, exams });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Exam allowlist failed.' });
+    }
+  });
+
+  // Public read of the exam registry's subject caps. The enrolment form and
+  // the student's own academic-details editor both cap each programme's
+  // subject picks at the exam's TOS maximum (0 = no cap). Reads nothing
+  // per-facility and writes nothing.
+  app.get('/api/public/exam-registry', async (req, res) => {
+    try {
+      const snap = await adminDb.collection('examTypes').get();
+      const exams = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+        .map((e) => ({
+          id: String(e.id),
+          name: String(e.name || '').trim(),
+          minSubjects: Number.isFinite(Number(e.minSubjects)) && Number(e.minSubjects) > 0 ? Math.floor(Number(e.minSubjects)) : 0,
+          maxSubjects: Number.isFinite(Number(e.maxSubjects)) && Number(e.maxSubjects) > 0 ? Math.floor(Number(e.maxSubjects)) : 0,
+          // BATCH 133: the TOS admin's centralised subject list for this exam,
+          // departments included, so facility screens pick from it instead of typing subjects.
+          subjects: normalizeExamSubjects(e.subjects),
+        }))
+        .filter((e) => e.name)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      res.set('Cache-Control', 'no-store');
+      res.json({ ok: true, exams });
+    } catch {
+      res.status(500).json({ error: 'Could not load the exam registry.' });
+    }
+  });
+
+  // Public read for the signup form: the dropdown lists these kinds and
+  // picking one pre-selects its exams. Rate limited like the other public
+  // routes; it writes nothing except the one-time seed above.
+  app.get('/api/public/facility-types', async (req, res) => {
+    try {
+      const ip = clientIp(req);
+      if (!(await countRateLimit(`ftypes-${ip.replace(/\W/g, '')}`, 60, 60 * 60 * 1000))) {
+        return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+      }
+      const types = await listFacilityTypes();
+      res.set('Cache-Control', 'no-store');
+      res.json({ ok: true, types: types.map((t) => ({ id: t.id, name: t.name, exams: Array.isArray(t.exams) ? t.exams : [] })) });
+    } catch (error: any) {
+      res.status(Number(error?.status || 500)).json({ error: error?.message || 'Facility type list failed.' });
+    }
+  });
+
+  app.get('/api/tos/facility-types', async (req, res) => {
+    try {
+      requireTos(req);
+      const types = await listFacilityTypes();
+      res.json({ ok: true, types });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Facility type list failed.' });
+    }
+  });
+
+  app.post('/api/tos/facility-types', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const name = String(req.body?.name || '').trim().slice(0, 60);
+      if (!name) throw httpError(400, 'Type the facility kind to add.');
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      const id = slug ? 'ftype-' + slug.slice(0, 48) : 'ftype-' + crypto.randomBytes(4).toString('hex');
+      const dup = await adminDb.collection('facilityTypes').doc(id).get();
+      if (dup.exists) throw httpError(409, 'That facility kind is already registered.');
+      const now = new Date().toISOString();
+      const payload = { id, name, exams: sanitizeFacilityExams(req.body?.exams), addedAt: now, addedBy: String(caller.email || caller.uid || '') };
+      await adminDb.collection('facilityTypes').doc(id).set(payload);
+      res.json({ ok: true, type: payload });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Adding the facility kind failed.' });
+    }
+  });
+
+  app.patch('/api/tos/facility-types/:id', async (req, res) => {
+    try {
+      requireTos(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw httpError(400, 'A valid facility kind id is required.');
+      const ref = adminDb.collection('facilityTypes').doc(id);
+      const doc = await ref.get();
+      if (!doc.exists) throw httpError(404, 'That facility kind no longer exists.');
+      const patch: Record<string, any> = {};
+      if (req.body?.name !== undefined) {
+        const name = String(req.body.name || '').trim().slice(0, 60);
+        if (!name) throw httpError(400, 'Type the facility kind name.');
+        patch.name = name;
+      }
+      if (req.body?.exams !== undefined) patch.exams = sanitizeFacilityExams(req.body.exams);
+      if (Object.keys(patch).length) await ref.set(patch, { merge: true });
+      const after = await ref.get();
+      res.json({ ok: true, type: { id, ...(after.data() as Record<string, any>) } });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Saving the facility kind failed.' });
+    }
+  });
+
+  app.delete('/api/tos/facility-types/:id', async (req, res) => {
+    try {
+      requireTos(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw httpError(400, 'A valid facility kind id is required.');
+      await adminDb.collection('facilityTypes').doc(id).delete();
+      res.json({ ok: true });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Removing the facility kind failed.' });
     }
   });
 
@@ -1293,6 +1990,7 @@ export function registerExtendedRoutes(app: express.Express): void {
         logoUrl: typeof req.body.logoUrl === 'string' && /^https:\/\//.test(String(req.body.logoUrl)) ? String(req.body.logoUrl).trim() : '',
         teacherCount: typeof req.body.teacherCount === 'string' ? String(req.body.teacherCount).trim().slice(0, 20) : '',
         examTypes: Array.isArray(checked.examTypes) ? checked.examTypes.filter(Boolean) : [],
+        facilityType: typeof req.body.facilityType === 'string' ? String(req.body.facilityType).trim().slice(0, 60) : '',
         accentColor: checked.accentColor,
         skipTrial: checked.skipTrial === true,
         source: 'lead',
@@ -1315,6 +2013,15 @@ export function registerExtendedRoutes(app: express.Express): void {
           businessName: checked.businessName,
           welcomeDelivered: result.welcomeDelivered,
         },
+      });
+      // Batch 64: exams a facility typed that are not in the registry become
+      // pending requests for the TOS admin to review (approve adds them to
+      // the library; discard closes them). Never blocks the trial.
+      await fileCustomExamRequests({
+        exams: Array.isArray(checked.examTypes) ? checked.examTypes.map(String) : [],
+        centreId: result.centreId,
+        centreName: checked.businessName,
+        requestedBy: checked.email,
       });
       res.json({ success: true, emailDelivered: result.welcomeDelivered });
     } catch (error: any) {
@@ -1566,6 +2273,32 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
+  // Fee packages (batch 116), read by every portal that shows a student's
+  // fee: the student dashboards, the payment views and the admin lists all
+  // price a multi-programme student from this list. Package prices are what
+  // the student already sees on their own dashboard, so the read stays
+  // centre-scoped and public like the programme list above.
+  app.get('/api/public/programme-packages', async (req, res) => {
+    const centreId = String(req.query.centreId || '').trim();
+    if (!centreId) return res.status(400).json({ error: 'centreId is required.' });
+    try {
+      let resolvedCentreId = centreId;
+      const centreDoc = await adminDb.collection('centres').doc(centreId).get().catch(() => null);
+      if (!centreDoc || !centreDoc.exists) {
+        const centresSnap = await adminDb.collection('centres').limit(200).get();
+        const doc = centresSnap.docs.find(
+          (d) => slugifyName(String((d.data() as any)?.name || '')) === slugifyName(centreId)
+        );
+        if (doc) resolvedCentreId = doc.id;
+      }
+      const snap = await adminDb.collection('programmePackages').where('centreId', '==', resolvedCentreId).get();
+      const packages = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>));
+      res.json({ ok: true, packages });
+    } catch {
+      res.status(500).json({ error: 'Could not load the fee packages.' });
+    }
+  });
+
   // The facility's registered subjects, for the student signup step pages:
   // the subject picker lists only what the facility itself registered in the
   // Subjects Manager, each tagged with the department it belongs to.
@@ -1679,6 +2412,24 @@ export function registerExtendedRoutes(app: express.Express): void {
       }
     }
     res.json({ success: true });
+  });
+
+  // Batch 81: one first-login path for everybody. A tutor or centre admin
+  // who has just signed in with their temporary password stamps their OWN
+  // account with the same first-login claim the owner's account carries, so
+  // the app shows them the owner's permanent-password screen. The server
+  // decides: only the caller's own account, and only when their staff record
+  // still shows an unchanged password (see beginStaffFirstLogin).
+  app.post('/api/auth/begin-staff-first-login', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const result = await beginStaffFirstLogin(caller.uid);
+      res.json(result);
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[first-login] begin-staff failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not start the first-login step. Please try again.' });
+    }
   });
 
   app.post('/api/auth/complete-first-login', async (req, res) => {
@@ -1804,7 +2555,7 @@ export function registerExtendedRoutes(app: express.Express): void {
   // The Netlify scheduled function (staff-pay-reminders.mts) does the same
   // sweep every morning in production; this route lets an owner test or run
   // it on demand. Sends are deduplicated per staff member, day and channel.
-  app.post('/api/centre/staff-pay-reminders/run', async (req, res) => {
+  app.post('/api/centre/staff-pay-reminders/run', requireAdminRole(['Super Admin', 'Finance Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '');
@@ -1844,7 +2595,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.post('/api/centre/staff-payments', async (req, res) => {
+  app.post('/api/centre/staff-payments', requireAdminRole(['Super Admin', 'Finance Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '');
@@ -1902,7 +2653,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.get('/api/centre/staff-payments', async (req, res) => {
+  app.get('/api/centre/staff-payments', requireAdminRole(['Super Admin', 'Finance Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.query?.centreId || '');
@@ -1947,7 +2698,7 @@ export function registerExtendedRoutes(app: express.Express): void {
   // CENTRE: staff details edit. Everything about a staff member is editable
   // here except their email, which stays fixed. Bank account details ride
   // along so the facility always has where to pay them.
-  app.patch('/api/centre/staff/details', async (req, res) => {
+  app.patch('/api/centre/staff/details', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '');
@@ -2017,7 +2768,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.patch('/api/centre/staff/pay', async (req, res) => {
+  app.patch('/api/centre/staff/pay', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '');
@@ -2056,7 +2807,7 @@ export function registerExtendedRoutes(app: express.Express): void {
     }
   });
 
-  app.post('/api/centre/staff/invite', async (req, res) => {
+  app.post('/api/centre/staff/invite', requireAdminRole(['Super Admin']), async (req, res) => {
     try {
       const caller = getCaller(req);
       const centreId = String(req.body?.centreId || '');
@@ -2177,7 +2928,7 @@ export function registerExtendedRoutes(app: express.Express): void {
       }, { merge: true });
 
       await audit({ actorUid: caller.uid, centreId, action: 'STAFF_INVITED', after: { email, role, collection: isTutor ? 'tutors' : 'admins' } });
-      res.json({ success: true, emailDelivered: true });
+      res.json({ success: true, emailDelivered: true, tempPassword });
     } catch (error: any) {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       const code = String(error?.code || error?.errorInfo?.code || '');
@@ -2186,6 +2937,237 @@ export function registerExtendedRoutes(app: express.Express): void {
       }
       console.error('[staff invite] failed:', error?.message || error);
       res.status(500).json({ error: 'Could not send the invitation.' });
+    }
+  });
+
+  // Batch 96: the admin enrolment form mints a student login the way staff
+  // invites do: a temporary password, the facility access code, and a welcome
+  // email. The record saves with an active student membership but no seat, so
+  // the student signs in and lands on the ask-your-facility-for-a-seat screen
+  // until the seats panel assigns one.
+  app.post('/api/centre/students/invite', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '');
+      if (!centreId) return res.status(400).json({ error: 'centreId is required.' });
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+
+      const parsed = validateStudentInvite(req.body || {});
+      if (parsed.error || !parsed.value) {
+        return res.status(400).json({ error: parsed.error || 'The enrolment details are incomplete.' });
+      }
+      const v = parsed.value;
+
+      const cDoc = await adminDb.collection('centres').doc(centreId).get();
+      if (!cDoc.exists) return res.status(404).json({ error: 'Facility not found.' });
+      const centreName = String((cDoc.data() as any)?.name || 'your facility');
+      const accessCode = String((cDoc.data() as any)?.accessCode || '');
+
+      const dupEmail = await adminDb.collection('students')
+        .where('centreId', '==', centreId)
+        .where('email', '==', v.email)
+        .limit(1)
+        .get();
+      if (!dupEmail.empty) return res.status(409).json({ error: `${v.email} is already enrolled at this facility.` });
+      const dupUsername = await adminDb.collection('students')
+        .where('centreId', '==', centreId)
+        .where('username', '==', v.username)
+        .limit(1)
+        .get();
+      if (!dupUsername.empty) return res.status(409).json({ error: `The username ${v.username} is already taken at this facility.` });
+      // Batch 107: the register is the global gate. Check it before anything
+      // is created so a taken username costs nothing.
+      const preReg = await adminDb.collection('usernames').doc(v.username).get().catch(() => null);
+      if (preReg && preReg.exists) {
+        return res.status(409).json({ error: `The username ${v.username} is already taken. Choose another one.` });
+      }
+      try {
+        await adminAuth.getUserByEmail(v.email);
+        return res.status(409).json({ error: `The email ${v.email} already has a Tutorial OS account.` });
+      } catch {
+        // No account with that email yet: good, carry on.
+      }
+
+      const tempPassword = crypto.randomBytes(12).toString('base64url');
+      const authUser = await adminAuth.createUser({ email: v.email, password: tempPassword, displayName: v.name });
+      // Batch 97: the invited student's first sign-in lands on the permanent-
+      // password page (the same screen staff invites use), never the email-
+      // code page. The claim drives that screen; the doc flag records it.
+      await adminAuth.setCustomUserClaims(authUser.uid, studentInviteFirstLoginClaims(Date.now()));
+      // Batch 107: the chosen username is claimed in the username register at
+      // enrolment, the same register self-signup reserves from. Profile and
+      // chat read this register, so a manually enrolled student arrives with
+      // their username already set instead of being asked to choose one.
+      try {
+        await adminDb.runTransaction(async (tx) => {
+          const ref = adminDb.collection('usernames').doc(v.username);
+          const snap = await tx.get(ref);
+          if (snap.exists && String((snap.data() as any)?.uid || '') !== authUser.uid) {
+            throw new Error('taken');
+          }
+          const nowIso = new Date().toISOString();
+          tx.set(ref, {
+            username: v.username,
+            usernameLower: v.username,
+            studentId: authUser.uid,
+            uid: authUser.uid,
+            studentName: '',
+            centreId,
+            setBy: caller.uid,
+            setByStudent: false,
+            lastChangedAt: nowIso,
+            updatedAt: nowIso,
+          });
+        });
+      } catch {
+        await adminAuth.deleteUser(authUser.uid).catch(() => undefined);
+        return res.status(409).json({ error: `The username ${v.username} is already taken. Choose another one.` });
+      }
+
+      const studentDoc = buildStudentInviteDoc(
+        v,
+        authUser.uid,
+        centreId,
+        `STU-${Math.floor(1000 + Math.random() * 9000)}`,
+      );
+
+      const emailRes = await sendEmail(buildStudentInviteEmail({
+        to: v.email,
+        fullName: v.name,
+        centreName,
+        loginEmail: v.email,
+        username: v.username,
+        tempPassword,
+        accessCode: accessCode || undefined,
+      }));
+      if (!emailRes.delivered) {
+        // Without the email there is no way in, so undo the account entirely
+        // rather than leave anyone stranded without a password.
+        await adminAuth.deleteUser(authUser.uid).catch(() => undefined);
+        // The username claim belongs to this student alone; release it too.
+        await adminDb.collection('usernames').doc(v.username).delete().catch(() => undefined);
+        return res.status(502).json({ error: 'The welcome email could not be sent, so nobody was enrolled. Please try again.' });
+      }
+      await adminDb.collection('students').doc(authUser.uid).set(studentDoc);
+      const nowIso = new Date().toISOString();
+      await adminDb.collection('memberships').doc(`${authUser.uid}__${centreId}`).set({
+        uid: authUser.uid,
+        centreId,
+        role: 'student',
+        status: 'active',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }, { merge: true });
+
+      await audit({ actorUid: caller.uid, centreId, action: 'STUDENT_INVITED', after: { email: v.email, username: v.username } });
+      res.json({ success: true, tempPassword, accessCode });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      const code = String(error?.code || error?.errorInfo?.code || '');
+      if (code.includes('email-already-exists') || code.includes('email-already-in-use')) {
+        return res.status(409).json({ error: 'That email already has a Tutorial OS account.' });
+      }
+      console.error('[student invite] failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not enrol the student.' });
+    }
+  });
+
+  // Batch 99: permanent student removal (facility owner/admin only). The
+  // student's facility records go, any seat they hold is released back to
+  // the pool banked with its remaining days, their membership goes, and the
+  // login account itself is deleted only when this facility holds their
+  // last membership. Kept: past payment records (real income) and the chat
+  // history the other side of a conversation still sees.
+  app.post('/api/centre/students/delete', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '');
+      const studentUid = String(req.body?.studentUid || '');
+      if (!centreId || !studentUid) return res.status(400).json({ error: 'centreId and studentUid are required.' });
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+
+      const sDoc = await adminDb.collection('students').doc(studentUid).get();
+      if (!sDoc.exists) return res.status(404).json({ error: 'Student not found.' });
+      const sData = (sDoc.data() || {}) as any;
+      if (String(sData.centreId || '') !== centreId) {
+        return res.status(403).json({ error: 'That student does not belong to this facility.' });
+      }
+      const studentName = String(sData.name || 'the student');
+      const studentEmail = String(sData.email || '');
+
+      // Release the student's seats the way the access switch-off does: the
+      // seat banks with its remaining days, it is never destroyed.
+      let seatsReleased = 0;
+      const seatsSnap = await adminDb.collection('centreSeats')
+        .where('centreId', '==', centreId)
+        .where('studentUid', '==', studentUid)
+        .get();
+      for (const seatDoc of seatsSnap.docs) {
+        try {
+          await setSeatSwitchService({
+            actorUid: caller.uid,
+            actorEmail: String(caller.email || ''),
+            centreId,
+            seatId: seatDoc.id,
+            active: false,
+          });
+          seatsReleased++;
+        } catch (seatErr: any) {
+          console.error('[student delete] seat release failed:', seatDoc.id, seatErr?.message || seatErr);
+        }
+      }
+
+      // Remove every membership record for this facility, then delete the
+      // login account only when no other facility still holds them.
+      const memSnap = await adminDb.collection('memberships').where('uid', '==', studentUid).get();
+      let otherMemberships = 0;
+      for (const memDoc of memSnap.docs) {
+        const memData = (memDoc.data() || {}) as any;
+        if (String(memData.centreId || '') === centreId || memDoc.id === `${studentUid}__${centreId}`) {
+          await memDoc.ref.delete();
+        } else {
+          otherMemberships++;
+        }
+      }
+      let accountDeleted = false;
+      if (otherMemberships === 0) {
+        try {
+          await adminAuth.deleteUser(studentUid);
+          accountDeleted = true;
+        } catch (authErr: any) {
+          console.error('[student delete] auth deletion failed:', authErr?.message || authErr);
+        }
+        // Batch 101: the record itself goes too, so the directory stops
+        // listing the student the moment the delete lands. A student still
+        // held by another facility keeps their record for that facility.
+        try {
+          await adminDb.collection('students').doc(studentUid).delete();
+        } catch (docErr: any) {
+          console.error('[student delete] student record deletion failed:', docErr?.message || docErr);
+        }
+        try {
+          await adminDb.collection('pushTokens').doc(studentUid).delete();
+        } catch (ptErr: any) {
+          console.error('[student delete] push token deletion failed:', ptErr?.message || ptErr);
+        }
+      }
+
+      try {
+        await audit({
+          actorUid: caller.uid,
+          centreId,
+          action: 'STUDENT_DELETED',
+          after: { name: studentName, email: studentEmail, seatsReleased, accountDeleted },
+        });
+      } catch (auditErr: any) {
+        console.error('[student delete] audit failed:', auditErr?.message || auditErr);
+      }
+
+      res.json({ success: true, seatsReleased, accountDeleted });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[student delete] failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not delete the student.' });
     }
   });
 
@@ -2573,6 +3555,19 @@ export function registerExtendedRoutes(app: express.Express): void {
         const result = await resendCredentials(req.params.id, caller.uid);
         return res.json({ success: true, delivered: result.delivered, ...(result.tempPassword ? { tempPassword: result.tempPassword } : {}) });
       }
+      // Batch 58: resend the login details WITHOUT resetting the password
+      // while the owner has not signed in yet. Once they have set their own
+      // password the temporary one is gone, so the console is told to use
+      // the reset flow instead.
+      if (type === 'resend-login-details') {
+        const result = await resendLoginDetails(req.params.id, caller.uid);
+        return res.json({
+          success: true,
+          delivered: result.delivered,
+          alreadyActive: result.alreadyActive === true,
+          ...(result.tempPassword ? { tempPassword: result.tempPassword } : {}),
+        });
+      }
       if (type === 'record-payment') {
         const amount = Number(req.body?.amount);
         const periodEnd = String(req.body?.periodEnd || '');
@@ -2583,6 +3578,32 @@ export function registerExtendedRoutes(app: express.Express): void {
         if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Enter a payment amount.' });
         if (!periodEnd || isNaN(new Date(periodEnd).getTime())) return res.status(400).json({ error: 'Enter the period the payment covers.' });
         if (!bDoc.exists) return res.status(400).json({ error: 'This facility has no billing document yet.' });
+        // Batch 60: the console can attach the receipt (same rules as the
+        // facility's own upload: PNG/JPG/WebP image or PDF, up to 4 MB), so
+        // the facility sees the proof in its seat payment history, exactly
+        // like the payments it makes itself.
+        let receiptUrl = '';
+        const receiptData = String(req.body?.receiptData || '');
+        if (receiptData) {
+          const rm = /^data:(image\/(?:png|jpe?g|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(receiptData);
+          if (!rm) return res.status(400).json({ error: 'The receipt must be a PNG, JPG or WebP image, or a PDF.' });
+          const rBytes = Math.floor((rm[2].length * 3) / 4);
+          if (rBytes > 4 * 1024 * 1024) return res.status(413).json({ error: 'The receipt can be up to 4 MB.' });
+          const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
+          const preset = String(process.env.CLOUDINARY_UPLOAD_PRESET || '');
+          if (!cloud || !preset) return res.status(500).json({ error: 'Receipt hosting is not configured on this deployment.' });
+          const endpoint = rm[1] === 'application/pdf' ? 'raw' : 'image';
+          try {
+            const form = new FormData();
+            form.append('upload_preset', preset);
+            form.append('folder', 'tos/receipts');
+            form.append('file', receiptData);
+            const resp = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/${endpoint}/upload`, { method: 'POST', body: form });
+            const cd: any = await resp.json().catch(() => null);
+            receiptUrl = cd && typeof cd.secure_url === 'string' ? cd.secure_url : '';
+            if (!resp.ok || !receiptUrl) return res.status(502).json({ error: 'The receipt could not be uploaded. Please try again.' });
+          } catch { return res.status(502).json({ error: 'The receipt could not be uploaded. Please try again.' }); }
+        }
         await adminDb.collection('billingPayments').add({
           centreId: req.params.id,
           amount,
@@ -2590,6 +3611,7 @@ export function registerExtendedRoutes(app: express.Express): void {
           method,
           reference,
           note,
+          ...(receiptUrl ? { receiptUrl } : {}),
           actorUid: caller.uid,
           at: new Date().toISOString(),
         });
@@ -2622,6 +3644,11 @@ export function registerExtendedRoutes(app: express.Express): void {
           }
         } catch (e) { console.error('[tos/facilities] tier flip failed:', (e as Error).message); }
         await auditChange('PAYMENT_RECORDED', { amount, periodCoveredUntil: new Date(periodEnd).toISOString(), method, reference, seats, seatResult });
+        // Batch 60: the facility hears immediately: in-app + push to the
+        // owner and admins, and one email each.
+        try {
+          await notifySeatPaymentRegistered({ centreId: req.params.id, amount, periodEnd, seats, method, reference, ...(receiptUrl ? { receiptUrl } : {}) });
+        } catch (e) { console.error('[tos/facilities] payment notify failed:', (e as Error).message); }
         return res.json({ success: true, ...(upgraded ? { upgraded: true } : {}), ...(seatResult ? { seats: seatResult } : {}) });
       }
       if (type === 'suspend') {
@@ -2709,6 +3736,40 @@ export function registerExtendedRoutes(app: express.Express): void {
         ['payAccountName', 'payAccountNumber', 'payBank', 'tosWhatsappNumber'].forEach((k) => {
           if (config[k] !== undefined) update[k] = String(config[k]).trim().slice(0, 120);
         });
+        // Batch 89/91: the AI credit numbers are platform settings too. The
+        // per-plan tables use the REAL plan ids (centre_free, centre_standard,
+        // centre_plus); the short names earlier saves wrote are merged onto
+        // their real id. Question generation is never free: a Free-plan
+        // number above zero is refused.
+        ['tutorAiCostMessage', 'tutorAiCostImage', 'tutorAiQgMaxPerRun'].forEach((k) => {
+          if (config[k] !== undefined && config[k] !== '') {
+            const n = Number(config[k]);
+            if (!Number.isFinite(n) || n < 1) throw httpError(400, `${k} must be one or more.`);
+            update[k] = Math.floor(n);
+          }
+        });
+        const LEGACY_PLAN_KEY: Record<string, string> = { standard: 'centre_standard', premium: 'centre_plus', centre_premium: 'centre_plus' };
+        const cleanPlanTable = (table: any, qgen: boolean): Record<string, number> => {
+          const clean: Record<string, number> = {};
+          if (!table || typeof table !== 'object') return clean;
+          Object.keys(table).forEach((rawKey) => {
+            if (table[rawKey] === undefined || table[rawKey] === '') return;
+            const n = Number(table[rawKey]);
+            if (!Number.isFinite(n) || n < 0) throw httpError(400, `AI credits for ${rawKey} must be zero or more.`);
+            const isLegacy = Boolean(LEGACY_PLAN_KEY[rawKey]);
+            const key = isLegacy ? LEGACY_PLAN_KEY[rawKey] : rawKey;
+            const val = Math.floor(n);
+            if (qgen && key === 'centre_free' && val > 0) {
+              throw httpError(400, 'Question generation is not available on the Free plan; its number stays at zero.');
+            }
+            if (!(key in clean) || !isLegacy) clean[key] = val;
+          });
+          return clean;
+        };
+        const chatAllowance = cleanPlanTable(config.tutorAiAllowance, false);
+        if (Object.keys(chatAllowance).length) update.tutorAiAllowance = chatAllowance;
+        const qgAllowance = cleanPlanTable(config.tutorAiQgAllowance, true);
+        if (Object.keys(qgAllowance).length) update.tutorAiQgAllowance = qgAllowance;
         if (Object.keys(update).length) {
           await adminDb.collection('platformConfig').doc('global').update(update);
           // Batch 25: the saved numbers reach every facility NOW. The sweep
@@ -2758,6 +3819,21 @@ export function registerExtendedRoutes(app: express.Express): void {
     } catch (error: any) {
       console.error('[billing-sweep] manual run failed:', error?.message || error);
       res.status(500).json({ error: 'Billing sweep failed.' });
+    }
+  });
+
+  // Batch 92: trial-leftover repair. First call (apply false) is a dry run
+  // that only reports what would change; the console's second click sends
+  // apply true and the repair is written and audited.
+  app.post('/api/tos/trial-leftovers/repair', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const apply = req.body?.apply === true;
+      const result = await repairTrialLeftovers(apply, caller.uid);
+      res.json({ success: true, ...result });
+    } catch (error: any) {
+      console.error('[trial-leftover-repair] failed:', error?.message || error);
+      res.status(500).json({ error: 'The trial-leftover repair failed.' });
     }
   });
 

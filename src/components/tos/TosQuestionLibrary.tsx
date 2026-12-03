@@ -27,6 +27,15 @@ const STATUS_TABS: { id: string; label: string }[] = [
 
 const DIFF_LABELS: Record<string, string> = { easy: 'Easy', hard: 'Hard' };
 
+// BATCH 128: exam keys are the registry's normalised exam names, the same
+// keys the bank tab persists, so both halves of Question Bank follow one
+// programme on this device.
+const examKeyOf = (raw: unknown): string =>
+  String(raw ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
+const qTypeLabel = (t: string): string =>
+  t === 'mcq' ? 'MCQ only' : t === 'theory' ? 'Theory only' : 'MCQ + theory';
+
 type Scope = { type: 'subject' | 'topic' | 'year'; key: string; label: string; subjectKey?: string; subjectLabel?: string } | null;
 
 export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice' | 'mock'; onKindChange?: (k: 'practice' | 'mock') => void }> = ({ refreshKey, kind: kindProp, onKindChange }) => {
@@ -42,6 +51,17 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
     try { localStorage.setItem('TOS_qb_stream', k); } catch { /* storage unavailable */ }
     onKindChange?.(k);
   };
+  // BATCH 128: the exam programme pick, shared with the bank tab via the
+  // same remembered key. Nothing in the library opens until it is set.
+  const [exams, setExams] = useState<{ id: string; name: string; questionType: string }[]>([]);
+  const [examPick, setExamPick] = useState<string>(() => {
+    try { return localStorage.getItem('TOS_qb_exam') || ''; } catch { return ''; }
+  });
+  const pickExam = (key: string) => {
+    setExamPick(key);
+    try { localStorage.setItem('TOS_qb_exam', key); } catch { /* storage unavailable */ }
+  };
+
   const [tree, setTree] = useState<Json | null>(null);
   const [tab, setTab] = useState('all');
   const [scope, setScope] = useState<Scope>(null);
@@ -123,11 +143,20 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
 
   // A stream switch from the shared header clears the tree scope, exactly as
   // the old in-tab toggle did.
-  useEffect(() => { setScope(null); setActiveSubject(null); setDifficulty(''); if (sort === 'year') setSort('updated'); }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setScope(null); setActiveSubject(null); setDifficulty(''); if (sort === 'year') setSort('updated'); }, [kind, examPick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadTree = useCallback(async () => {
-    try { setTree(await api(`/api/tos/questionbank/tree?kind=${kind}`)); } catch { setTree(null); }
-  }, [kind]);
+    const examQ = examPick ? `&exam=${encodeURIComponent(examPick)}` : '';
+    try { setTree(await api(`/api/tos/questionbank/tree?kind=${kind}${examQ}`)); } catch { setTree(null); }
+  }, [kind, examPick]);
+
+  const loadExams = useCallback(async () => {
+    try {
+      const r = await api('/api/tos/exam-types') as any;
+      setExams(((r.exams || []) as any[]).map((e: any) => ({ id: String(e.id), name: String(e.name), questionType: String(e.questionType || 'both') })));
+    } catch { /* the gate lists nothing until the registry answers */ }
+  }, []);
+  useEffect(() => { loadExams(); }, [loadExams, refreshKey]);
 
   const loadList = useCallback(async (mode: 'replace' | 'more') => {
     if (tab === 'imports') return;
@@ -136,6 +165,8 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
     if (mode === 'replace') setListError('');
     try {
       const p = new URLSearchParams({ kind, status: tab, sort, limit: '50' });
+      // BATCH 128: the picked exam programme scopes every page and search.
+      if (examPick) p.set('exam', examPick);
       if (batchFilter) p.set('batchId', batchFilter);
       else if (scope) p.set(scope.type === 'subject' ? 'subject' : scope.type === 'topic' ? 'topic' : 'year', scope.key);
       if (difficulty) p.set('difficulty', difficulty);
@@ -155,7 +186,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [kind, tab, scope, difficulty, qDebounced, sort, nextCursor, batchFilter]);
+  }, [kind, tab, scope, difficulty, qDebounced, sort, nextCursor, batchFilter, examPick]);
 
   useEffect(() => { loadTree(); }, [loadTree, refreshKey]);
   useEffect(() => { loadList('replace'); }, [loadList, refreshKey]); // loadList changes with filters
@@ -265,7 +296,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
         method: 'POST',
         body: { confirm: 'BULK-REMOVE', kind, ids: Array.from(selected) },
       });
-      setBulkMsg(`Removed ${r.softRemoved} published and deleted ${r.hardDeleted} drafts.${r.skipped ? ` Skipped ${r.skipped}.` : ''}`);
+      setBulkMsg(`Moved ${r.softRemoved} to the trash.${r.skipped ? ` Skipped ${r.skipped}.` : ''}`);
       setConfirmBulkRemove(false);
       setSelected(new Set());
       setSelectMode(false);
@@ -578,6 +609,21 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
       ? `Showing ${items.length}`
       : `Showing ${items.length} of ${Number(tabs.total) || 0}`;
 
+  // BATCH 128: the active programme is always visible and switchable.
+  const examChipsRow = (
+    <Card>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 mr-1">Exam programme</span>
+        {exams.map((e) => (
+          <button key={e.id} type="button" onClick={() => pickExam(examKeyOf(e.name))}
+            className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors min-h-[44px] ${examPick === examKeyOf(e.name) ? 'bg-orange-500 text-white border-orange-500' : 'border-slate-700/60 text-slate-300 hover:text-white'}`}>
+            {e.name}
+          </button>
+        ))}
+      </div>
+    </Card>
+  );
+
   const shelfSubjects = (tree?.subjects || []) as any[];
   const activeSubjectData = activeSubject
     ? (shelfSubjects.find((sh: any) => sh.key === activeSubject) || null)
@@ -618,9 +664,33 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   // leads back to the shelf; the rest show the drill-in path. Difficulty and
   // sort moved here from the old top filter stack, beside the Select toggle.
   // Imports tab (L5): every recorded paste, newest first, with undo.
+  // BATCH 128: the exam programme gate. Every subject shelf, question list,
+  // search and import record below is scoped to the picked programme; the
+  // server already accepts the exam param, so the counts are scoped too.
+  if (examPick === '') {
+    return (
+      <Card title="Choose an exam programme">
+        <p className="text-sm text-slate-400 mb-4">
+          The library is split by exam programme, because different exams do not share questions. Pick one below to open its subjects and questions; the pick is remembered with the rest of the Question Bank.
+        </p>
+        <div className="flex flex-wrap gap-2.5">
+          {exams.map((e) => (
+            <button key={e.id} type="button" onClick={() => pickExam(examKeyOf(e.name))}
+              className="min-h-[64px] px-5 py-3 rounded-2xl border border-slate-700/50 bg-slate-900/40 text-left hover:border-orange-500/40 transition-colors">
+              <span className="block text-sm font-extrabold text-slate-100">{e.name}</span>
+              <span className="block text-[11px] font-semibold text-slate-500 mt-0.5">{qTypeLabel(e.questionType)}</span>
+            </button>
+          ))}
+          {exams.length === 0 && <span className="text-xs text-slate-500 py-3">Loading exams...</span>}
+        </div>
+      </Card>
+    );
+  }
+
   if (tab === 'imports') {
     return (
       <div className="space-y-4">
+        {examChipsRow}
         <Card title="Imports">
           <p className="text-xs text-slate-400 mb-3">Every paste imported since this update went live, newest first. Undo a batch to delete the drafts it added; questions you already published stay live.</p>
           <div className="flex flex-wrap gap-2 mb-3">
@@ -681,6 +751,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
 
   return (
     <div className="space-y-4">
+      {examChipsRow}
       {setupNeeded && (
         <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200 space-y-3">
           <p className="font-bold text-amber-100">Setup needed before the library can count your questions</p>
@@ -737,7 +808,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
           <p>{selected.size} selected: {bulkStats.drafts} drafts, {bulkStats.published} published, {bulkStats.other} other.</p>
           {confirmBulkRemove ? (
             <div className="space-y-2">
-              <p className="text-orange-200/90">Drafts are deleted outright; published ones are marked removed and stay in the Removed tab until you empty it. Up to 200 per action.</p>
+              <p className="text-orange-200/90">Everything removed moves to the Trash (drafts included): it waits 30 days there, then is deleted for good. Up to 200 per action.</p>
               <div className="flex flex-wrap gap-2">
                 <button className={btnPrimary} disabled={bulkBusy || selected.size > 200} onClick={runBulkRemove}>{bulkBusy ? 'Working...' : 'Confirm remove'}</button>
                 <button className={btnGhost} disabled={bulkBusy} onClick={() => setConfirmBulkRemove(false)}>Back</button>
@@ -822,7 +893,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
             {confirmTopicDelete && (
               <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-4 space-y-2">
                 <p className="font-bold text-white">Delete all {topicModal.total} questions in {topicModal.tLabel}?</p>
-                <p className="text-sm text-red-200">Drafts are deleted outright; published ones are marked removed and stay in the Removed tab until the bin is emptied. Draft deletion cannot be undone.</p>
+                <p className="text-sm text-red-200">Everything removed moves to the Trash, drafts included, and waits 30 days there before permanent deletion. Restore it any time from the Trash section.</p>
                 <div className="flex flex-wrap gap-2">
                   <button onClick={applyTopicDelete} disabled={topicDeleteBusy}
                     className="px-4 py-2.5 rounded-xl bg-red-600 text-white text-sm font-bold min-h-[44px] disabled:opacity-50">

@@ -15,10 +15,6 @@ import {
   RefreshCw,
   Users,
   CheckCircle2,
-  Bell,
-  MessageSquare,
-  Phone,
-  Mail,
 } from 'lucide-react';
 import { formatPayInfo } from './PaySetupFields';
 import { formatDateLong, todayISO } from '../../lib/paymentDates';
@@ -157,7 +153,7 @@ const RecordPaymentModal: React.FC<{
           {(row.doc.bankName || row.doc.bankAccountName || row.doc.bankAccountNumber) && (
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
               <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Pay Into Account</p>
-              <p className="text-[11px] font-bold text-slate-600">
+              <p className="text-[13px] font-bold text-slate-700">
                 {row.doc.bankName || 'Bank not set'} · {row.doc.bankAccountName || 'Account name not set'}
               </p>
               <p className="text-xs font-black text-slate-900">{row.doc.bankAccountNumber || 'Account number not set'}</p>
@@ -265,12 +261,11 @@ const RecordPaymentModal: React.FC<{
 };
 
 export const StaffPayManager: React.FC = () => {
-  const { tutors, admins, activeCentreId, centreName, addToast, planCaps } = useApp();
+  const { tutors, admins, activeCentreId, centreName, addToast } = useApp();
   const [payments, setPayments] = useState<StaffPayment[]>([]);
   const [loading, setLoading] = useState(true);
   const [recordFor, setRecordFor] = useState<StaffRow | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [remindFor, setRemindFor] = useState<string | null>(null);
 
   const staffRows: StaffRow[] = useMemo(() => {
     const rows: StaffRow[] = [];
@@ -296,36 +291,6 @@ export const StaffPayManager: React.FC = () => {
     }
   };
 
-  // Automatic reminders: the daily server sweep sends these on its own; this
-  // button runs the same sweep for this facility right now (handy for testing).
-  const [remindersRunning, setRemindersRunning] = useState(false);
-  const runReminders = async () => {
-    if (remindersRunning) return;
-    setRemindersRunning(true);
-    try {
-      const token = (await getAuth().currentUser?.getIdToken()) || '';
-      const res = await fetch('/api/centre/staff-pay-reminders/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ centreId: activeCentreId }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || 'Could not run the reminders.');
-      const parts = [`chat ${data.chatted || 0}`, `push ${data.pushed || 0}`, `email ${data.emailed || 0}`];
-      addToast({
-        type: 'success',
-        title: (data.reminded || 0) > 0 ? 'Reminders Sent' : 'Nobody To Remind',
-        description: (data.reminded || 0) > 0
-          ? `${data.reminded} staff member(s) due or overdue were reminded (${parts.join(', ')}).`
-          : 'No staff member is due or overdue for pay right now.',
-      });
-    } catch (err: any) {
-      addToast({ type: 'error', title: 'Reminders Failed', description: err?.message || 'Could not run the reminders.' });
-    } finally {
-      setRemindersRunning(false);
-    }
-  };
-
   useEffect(() => {
     if (activeCentreId) loadPayments();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -336,61 +301,6 @@ export const StaffPayManager: React.FC = () => {
   const nextPayFor = (row: StaffRow): string | null => {
     const list = paymentsFor(row);
     return computeNextPayDate(row.doc.payFrequency, row.doc.payDay, list[0]?.datePaid || row.doc.lastPaidAt || null);
-  };
-
-  const waDigits = (v: string): string => {
-    let digits = (v || '').replace(/[^0-9]/g, '');
-    // Nigerian numbers are usually saved locally (0903...); wa.me needs 234....
-    if (digits.length === 11 && digits.startsWith('0')) digits = '234' + digits.slice(1);
-    return digits;
-  };
-
-  const reminderMessage = (row: StaffRow): string | null => {
-    if (!row.doc.payFrequency) return null;
-    const next = nextPayFor(row);
-    if (!next) return null;
-    const status = payDueStatus(next);
-    let due: string;
-    if (status === 'overdue') {
-      const d = overdueDays(next);
-      due = `Your payment from ${formatDateLong(next)} is now ${d} day${d > 1 ? 's' : ''} overdue.`;
-    } else if (status === 'due') {
-      due = `Your payment is due today, ${formatDateLong(next)}.`;
-    } else {
-      due = `Your next payment is due on ${formatDateLong(next)}.`;
-    }
-    return `Hello ${row.name}, this is a payment reminder from ${centreName}. ${due} Pay details: ${formatPayInfo(row.doc, row.collection === 'tutors')}.`;
-  };
-
-  const sendReminder = async (row: StaffRow, channel: 'chat' | 'whatsapp' | 'email') => {
-    setRemindFor(null);
-    const msg = reminderMessage(row);
-    if (!msg) {
-      addToast({ type: 'error', title: 'No Pay Cycle', description: `${row.name} has no pay cycle set yet.` });
-      return;
-    }
-    if (channel === 'chat') {
-      try {
-        await navigator.clipboard.writeText(msg);
-        addToast({ type: 'success', title: 'Copied', description: 'Reminder message copied. Paste it in chat.' });
-      } catch {
-        addToast({ type: 'error', title: 'Copy Failed', description: 'Could not copy the message. Try again.' });
-      }
-    } else if (channel === 'whatsapp') {
-      const digits = waDigits(row.doc.phone || '');
-      if (!digits) {
-        addToast({ type: 'error', title: 'No Phone Number', description: `${row.name} has no phone number on file.` });
-        return;
-      }
-      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(msg)}`, '_blank');
-    } else {
-      const email = row.doc.email || '';
-      if (!email) {
-        addToast({ type: 'error', title: 'No Email', description: `${row.name} has no email address on file.` });
-        return;
-      }
-      window.location.href = `mailto:${email}?subject=${encodeURIComponent(`Payment reminder from ${centreName}`)}&body=${encodeURIComponent(msg)}`;
-    }
   };
 
   const monthPrefix = todayISO().slice(0, 7);
@@ -412,15 +322,6 @@ export const StaffPayManager: React.FC = () => {
             Pay your tutors and admins, keep the record, and attach the screenshot as evidence.
           </p>
         </div>
-        <button
-          onClick={runReminders}
-          disabled={remindersRunning}
-          className="px-3 py-2 text-[10px] font-black text-slate-600 bg-white border border-slate-200 rounded-lg uppercase tracking-wider inline-flex items-center space-x-1.5 hover:bg-slate-50 disabled:opacity-50"
-        >
-          <Bell className="w-3.5 h-3.5" />
-          <span>{remindersRunning ? 'Sending...' : 'Send Reminders'}</span>
-        </button>
-
         <button
           onClick={loadPayments}
           className="px-3 py-2 text-[10px] font-black text-slate-600 bg-white border border-slate-200 rounded-lg uppercase tracking-wider inline-flex items-center space-x-1.5 hover:bg-slate-50"
@@ -457,7 +358,7 @@ export const StaffPayManager: React.FC = () => {
         <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center">
           <Wallet className="w-8 h-8 text-slate-300 mx-auto" />
           <p className="text-sm font-black text-slate-700 mt-3">No staff yet</p>
-          <p className="text-xs text-slate-400 mt-1">Add tutors and staff members first; they will show up here.</p>
+          <p className="text-[13px] text-slate-700 mt-1">Add tutors and staff members first; they will show up here.</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -479,7 +380,7 @@ export const StaffPayManager: React.FC = () => {
                     <div className="min-w-0">
                       <p className="text-sm font-black text-slate-900 truncate">{row.name}</p>
                       <p className="text-[10px] font-bold text-slate-400">{row.role}</p>
-                      <p className="text-[11px] font-bold text-slate-600 mt-0.5">{formatPayInfo(row.doc, row.collection === 'tutors')}</p>
+                      <p className="text-[13px] font-bold text-slate-700 mt-0.5">{formatPayInfo(row.doc, row.collection === 'tutors')}</p>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
@@ -514,33 +415,6 @@ export const StaffPayManager: React.FC = () => {
                       : `Last paid ${naira(list[0].amount)} on ${formatDateLong(list[0].datePaid)}`}
                   </p>
                   <div className="flex items-center space-x-2">
-                    <div className="relative">
-                      <button
-                        onClick={() => setRemindFor(remindFor === row.id ? null : row.id)}
-                        className="px-3 py-1.5 text-[10px] font-bold rounded-lg border border-slate-200 text-slate-600 uppercase tracking-wider inline-flex items-center space-x-1 hover:bg-slate-50"
-                      >
-                        <Bell className="w-3 h-3" />
-                        <span>Remind</span>
-                      </button>
-                      {remindFor === row.id && (
-                        <div className="absolute right-0 top-full mt-1 z-20 bg-white rounded-xl border border-slate-200 shadow-lg py-1 w-44">
-                          {([
-                            { key: 'chat', label: 'Chat', Icon: MessageSquare },
-                            { key: 'whatsapp', label: 'WhatsApp', Icon: Phone },
-                            { key: 'email', label: 'Email', Icon: Mail },
-                          ] as const).filter((ch) => ch.key !== 'whatsapp' || planCaps?.whatsappNotifications).map(({ key, label, Icon }) => (
-                            <button
-                              key={key}
-                              onClick={() => sendReminder(row, key)}
-                              className="w-full px-3 py-2 text-left text-[11px] font-bold text-slate-700 hover:bg-slate-50 flex items-center space-x-2"
-                            >
-                              <Icon className="w-3.5 h-3.5 text-slate-400" />
-                              <span>{label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
                     <button
                       onClick={() => setExpandedId(expandedId === row.id ? null : row.id)}
                       className="px-3 py-1.5 text-[10px] font-bold rounded-lg border border-slate-200 text-slate-600 uppercase tracking-wider inline-flex items-center space-x-1 hover:bg-slate-50"

@@ -10,12 +10,10 @@ import {
   X,
   ClipboardList,
   BarChart3,
-  Wallet,
-  Award
+  Wallet
 } from 'lucide-react';
-import { formatPayInfo } from '../../staff/PaySetupFields';
 import { formatDateLong } from '../../../lib/paymentDates';
-import { computeNextPayDate, payDueStatus, overdueDays } from '../../../lib/staffPay';
+import { computeNextPayDate, payDueStatus } from '../../../lib/staffPay';
 import { CalendarView } from '../../common/CalendarView';
 import { TutorHistoryView } from './TutorHistoryView';
 import { slotsToActivities } from '../../../lib/planner';
@@ -99,8 +97,32 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
 
   const timeOfDay = now.getHours() < 12 ? 'morning' : now.getHours() < 17 ? 'afternoon' : 'evening';
 
-  // Classes still awaiting the tutor's consent
-  const pendingCount = myClasses.filter(c => c.status === 'pending_tutor_consent').length;
+  // Classes still awaiting the tutor's consent. A slot whose period has
+  // already passed without consent is no longer pending (batch 105): it reads
+  // as not consented, the same rule the Classes tab applies.
+  function consentExpired(c: any): boolean {
+    if (!c || c.status !== 'pending_tutor_consent' || !c.date || !c.time) return false;
+    try {
+      const parts = String(c.time).split(' - ');
+      if (!parts[1]) return false;
+      const cleaned = String(parts[1]).trim().toUpperCase();
+      let end24 = cleaned;
+      if (cleaned.includes('AM') || cleaned.includes('PM')) {
+        const [time, modifier] = cleaned.split(' ');
+        const [hours, minutes] = time.split(':').map(Number);
+        let h = hours;
+        if (modifier === 'PM' && h < 12) h += 12;
+        if (modifier === 'AM' && h === 12) h = 0;
+        end24 = `${String(h).padStart(2, '0')}:${String(minutes || 0).padStart(2, '0')}`;
+      }
+      const [y, mo, d] = String(c.date).split('-').map(Number);
+      const [eh, em] = end24.split(':').map(Number);
+      return new Date().getTime() > new Date(y, (mo || 1) - 1, d || 1, eh || 0, em || 0).getTime();
+    } catch {
+      return false;
+    }
+  }
+  const pendingCount = myClasses.filter(c => c.status === 'pending_tutor_consent' && !consentExpired(c)).length;
 
   const formatTimeAMPM = (time: string) => {
     if (!time) return '';
@@ -146,13 +168,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
               </p>
             </div>
           </div>
-          <button
-            onClick={(e) => { e.stopPropagation(); setShowGreeting(true); }}
-            className="shrink-0 p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 transition-colors"
-            title="Full greetings"
-          >
-            <Award className="w-5 h-5 text-orange-400" />
-          </button>
+          {/* Batch 112: the Award ("tie") icon button is gone, matching the
+              student card; the card tap still opens the full greetings. */}
         </div>
 
         <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between text-xs">
@@ -163,36 +180,32 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
         </div>
       </div>
 
-      {/* 1b. Pay flash: their next pay date, straight from the pay setup */}
+      {/* 1b. Pay flash: next pay date and the amount, nothing else. Batch 112:
+          it no longer opens a details popup and its label no longer swaps —
+          one steady line, simple as ABC. The card still turns red while a pay
+          is overdue, and the More tab's My Pay line keeps its details. */}
       {(() => {
         const t = tutor as any;
         if (!t?.payFrequency) return null;
         const nextPay = computeNextPayDate(t.payFrequency, t.payDay, t.lastPaidAt);
         if (!nextPay) return null;
         const status = payDueStatus(nextPay);
-        const daysLate = status === 'overdue' ? overdueDays(nextPay) : 0;
+        const rate = Number(t.ratePerPeriod);
+        const amount = Number.isFinite(rate) && rate > 0 ? `₦${rate.toLocaleString('en-NG')}` : '';
         return (
           <div
-            className={`w-full rounded-2xl p-3.5 flex items-center justify-between text-left border ${
+            className={`w-full rounded-2xl p-3.5 flex items-center space-x-2.5 border ${
               status === 'overdue'
                 ? 'bg-rose-500 border-rose-400 text-white'
                 : 'bg-[var(--brand,#EA580C)] border-black/10 text-white'
             }`}
           >
-            <div className="flex items-center space-x-2.5 min-w-0">
-              <Wallet className="w-4 h-4 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-widest opacity-90">
-                  {status === 'overdue'
-                    ? `Pay overdue by ${daysLate} day${daysLate > 1 ? 's' : ''}`
-                    : status === 'due'
-                      ? 'Pay due today'
-                      : 'Next Pay'}
-                </p>
-                <p className="text-xs font-bold truncate">
-                  {formatDateLong(nextPay)} · {formatPayInfo(t, true)}
-                </p>
-              </div>
+            <Wallet className="w-4 h-4 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[10px] font-black uppercase tracking-widest opacity-90">Next Pay</p>
+              <p className="text-xs font-bold truncate">
+                {formatDateLong(nextPay)}{amount ? ` · ${amount}` : ''}
+              </p>
             </div>
           </div>
         );

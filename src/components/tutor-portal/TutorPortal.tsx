@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import { fireFirstLook } from '../../lib/welcome';
 import { useFirebase } from '../../context/FirebaseContext';
 import { HomeTab } from './tabs/HomeTab';
 import { ScheduleTab } from './tabs/ScheduleTab';
@@ -36,9 +37,14 @@ import { useScrollLock } from '../../hooks/useScrollLock';
 type TabType = 'home' | 'classes' | 'assessment' | 'chat' | 'more';
 
 export const TutorPortal: React.FC = () => {
-  const { tutors, settings, setViewMode, isAdmin, activeTutor: contextTutor, updateTutor, logout, bgTheme, activeCentre } = useApp();
+  const { tutors, settings, setViewMode, isAdmin, activeTutor: contextTutor, updateTutor, logout, bgTheme, activeCentre, brandAccent } = useApp();
   const centreName = activeCentre?.name || (settings as any)?.centreName || 'Tutor Portal';
   const { updatePassword } = useFirebase();
+  // Batch 58: the welcome trio fires once, on the tutor's first look.
+  useEffect(() => {
+    fireFirstLook(contextTutor?.uid);
+  }, [contextTutor?.uid]);
+
 
   const parseInitialTutorTab = (): TabType => {
     try {
@@ -163,24 +169,37 @@ export const TutorPortal: React.FC = () => {
           userId={activeTutor.id}
           onSuccess={handlePasswordSuccess}
           onLogout={handleLogout}
+          centre={{ name: centreName, accent: String(brandAccent || (activeCentre as any)?.accentColor || ''), logo: String((activeCentre as any)?.logoUrl || (activeCentre as any)?.branding?.logo || '') }}
         />
       )}
 
       {/* 1. Top Desktop Control Bar */}
-      <header className="bg-slate-950 text-white px-4 py-3 z-40 sticky top-0 overflow-hidden shadow-md border-b border-slate-800">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 relative">
-          {/* Facility name, dead centre of the header menu, always shown in full */}
-          <div className="flex-1 min-w-0 text-center">
-            <span className="block w-full break-words leading-tight font-black text-sm uppercase tracking-[0.2em] pointer-events-none">
-              {centreName}
-            </span>
+      {/* Batch 101: while the Tutor AI screen is open the header steps aside, so
+          it can never cover the AI's own top bar (name, back button, sidebar
+          toggle, remaining credits).
+          Batch 104: the header steps aside across the whole chat tab — status,
+          personal/group chat and the AI screen — so it can never block what the
+          chat shows. It returns on every other tab, and the bottom nav stays. */}
+      {activeTab !== 'chat' && (
+      <header className="bg-slate-950 text-white px-4 py-3 z-[55] sticky top-0 overflow-hidden shadow-md border-b border-slate-800">
+        <div className="max-w-7xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 relative">
+          {/* Left side: the retry/refresh button, first thing in the header */}
+          <div className="flex items-center justify-start gap-2 min-w-0">
+            <RetryButton dark />
           </div>
 
-          {/* Right side: notifications + install */}
-          <div className="flex items-center gap-2">
-            <NotificationsBell feed="tutor" onOpenChange={setBellOpen} />
+          {/* Facility name, dead centre of the header menu, always shown in full.
+              The 1fr side columns are equal, so the middle column — the name —
+              sits on the true centre of the header whatever the buttons weigh.
+              A very long name wraps into balanced centred lines (one part up,
+              the rest down) instead of stretching toward the buttons. */}
+          <span className="block text-center break-words text-balance leading-tight font-black text-sm uppercase tracking-[0.2em] pointer-events-none min-w-0 max-w-[24rem]">
+            {centreName}
+          </span>
 
-            <RetryButton dark />
+          {/* Right side: notifications + install */}
+          <div className="flex items-center justify-end gap-2 min-w-0">
+            <NotificationsBell feed="tutor" onOpenChange={setBellOpen} />
 
             <PWAInstallButton
               variant="icon"
@@ -209,6 +228,7 @@ export const TutorPortal: React.FC = () => {
           </div>
         </div>
       </header>
+      )}
 
       {/* 2. Main Body: Shell Container */}
       <main className="flex-1 flex items-center justify-center p-0 sm:py-6 sm:px-4">
@@ -254,7 +274,7 @@ export const TutorPortal: React.FC = () => {
               header covered the AI's own back button and trapped the portal. */}
           {activeTab === 'chat' && chatMode === 'tito' && (
             <div className="fixed inset-0 z-50 bg-white">
-              <TutorAiChat mode="light" onBack={() => setChatMode('chat')} />
+              <TutorAiChat mode="light" portal="tutor" onBack={() => setChatMode('chat')} />
             </div>
           )}
 
@@ -329,25 +349,28 @@ export const TutorPortal: React.FC = () => {
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
           <div className="w-full max-w-sm bg-white rounded-[32px] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300">
             <div className="p-8 text-center">
-              <div className="w-16 h-16 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+              <div
+                className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4"
+                style={{ background: 'color-mix(in srgb, var(--brand, #EA580C) 10%, white)', color: 'var(--brand, #EA580C)' }}
+              >
                 <LogOut className="w-8 h-8" />
               </div>
-              <h3 className="text-xl font-black text-slate-900 mb-2">Sign Out?</h3>
+              <h3 className="text-xl font-black text-slate-900 mb-2">Log out</h3>
               <p className="text-sm text-slate-500 mb-8 leading-relaxed font-medium">
-                Are you sure you want to log out? You will need your credentials to sign back in.
+                Are you sure you want to log out?
               </p>
               <div className="grid grid-cols-2 gap-3">
                 <button
                   onClick={() => setShowLogoutConfirm(false)}
                   className="py-4 rounded-2xl border border-slate-200 text-slate-600 font-black text-[10px] uppercase tracking-widest hover:bg-slate-50 transition-all"
                 >
-                  Cancel
+                  Stay signed in
                 </button>
                 <button
                   onClick={handleLogout}
                   className="py-4 rounded-2xl bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] font-black text-[10px] uppercase tracking-widest hover:bg-black shadow-lg shadow-black/10 transition-all active:scale-95"
                 >
-                  Sign Out
+                  Log out
                 </button>
               </div>
             </div>

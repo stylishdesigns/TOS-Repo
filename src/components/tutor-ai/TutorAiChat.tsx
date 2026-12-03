@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   PanelLeft,
   MessageSquarePlus,
+  Zap,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../tos/tosShared';
@@ -41,6 +42,7 @@ interface TitoMessage {
   role: 'user' | 'ai';
   text: string;
   img?: string | null;
+  imgId?: string | null;
   at: number;
 }
 
@@ -210,6 +212,8 @@ const PALETTES = {
     header: 'bg-white/95 border-slate-200',
     headerTitle: 'text-slate-900',
     headerSub: 'text-slate-500',
+    creditsChip: 'bg-orange-50 text-orange-700 border-orange-100',
+    lowBanner: 'bg-orange-50 text-orange-700 border-b border-orange-100',
     backBtn: 'text-slate-500 hover:text-orange-600 hover:bg-orange-50',
     ghostBtn: 'text-slate-500 hover:text-orange-600 hover:bg-orange-50',
     aiBubble: 'bg-slate-100 text-slate-800',
@@ -243,10 +247,12 @@ const PALETTES = {
     header: 'bg-slate-950/95 border-slate-800',
     headerTitle: 'text-white',
     headerSub: 'text-slate-400',
+    creditsChip: 'bg-slate-800 text-orange-300 border-slate-700',
+    lowBanner: 'bg-orange-500/10 text-orange-300 border-b border-slate-800',
     backBtn: 'text-slate-400 hover:text-orange-400 hover:bg-orange-500/10',
     ghostBtn: 'text-slate-400 hover:text-orange-400 hover:bg-orange-500/10',
     aiBubble: 'bg-slate-800/90 text-white',
-    aiText: 'text-white font-semibold',
+    aiText: 'text-white font-bold',
     aiTime: 'text-slate-500',
     imgBorder: 'border-slate-700/60',
     dayChip: 'text-slate-500 bg-slate-800/60',
@@ -279,7 +285,22 @@ interface Props {
   bottomInset?: number;
   mode?: 'light' | 'dark';
   onBack?: () => void;
+  // Which portal opened the AI: it sets the opening line. The AI's answers are
+  // already scoped to the portal in view server-side.
+  portal?: 'student' | 'tutor' | 'admin';
 }
+
+// The first message speaks to whoever opened the AI: students get study help,
+// tutors get teaching help, admins get centre-administration help.
+const portalGreeting = (portal?: 'student' | 'tutor' | 'admin'): string => {
+  if (portal === 'admin') {
+    return "Hi! I'm Tutor AI, your admin assistant. Ask me about enrolment, fees and payments, attendance, tutors or anything about running your centre.";
+  }
+  if (portal === 'tutor') {
+    return "Hi! I'm Tutor AI, your teaching assistant. Ask me anything about your classes, your students or planning your lessons.";
+  }
+  return "Hi! I'm Tutor AI, your study assistant. Ask me anything about your schoolwork, or send a photo of a question or your work and I'll help you with it.";
+};
 
 const TutorAiChat: React.FC<Props> = ({
   embedded = false,
@@ -287,8 +308,9 @@ const TutorAiChat: React.FC<Props> = ({
   bottomInset = 0,
   mode = 'dark',
   onBack,
+  portal,
 }) => {
-  const { activeCentreId, activeCentre } = useApp();
+  const { activeCentreId } = useApp();
   const th = PALETTES[mode];
   const centreId = centreIdProp ?? activeCentreId ?? '';
   const [msgs, setMsgs] = useState<TitoMessage[]>([]);
@@ -305,6 +327,15 @@ const TutorAiChat: React.FC<Props> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [chipTurn, setChipTurn] = useState(0);
   const [typing, setTyping] = useState<{ tokens: string[]; shown: number } | null>(null);
+  // Batch 88: the member's personal AI credit pool, shown live in the header.
+  // The server is the only accountant: every response carries the remaining
+  // balance, so the number drops the moment a message is answered.
+  const [credits, setCredits] = useState<{ remaining: number; allowance: number; lowAt?: number } | null>(null);
+  // Batch 102: tap a chat photo to open it full size. New photos fetch their
+  // full-size copy from the server; older photos show the stored thumbnail.
+  const [viewer, setViewer] = useState<{ imgId: string | null; thumb: string | null } | null>(null);
+  const [viewerSrc, setViewerSrc] = useState<string | null>(null);
+  const [viewerBusy, setViewerBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -330,6 +361,7 @@ const TutorAiChat: React.FC<Props> = ({
         if (!cancelled) {
           setMsgs(Array.isArray(res?.messages) ? res.messages : []);
           setActiveId(res?.conversationId || null);
+          if (res?.allowance != null) setCredits({ remaining: Number(res.remaining) || 0, allowance: Number(res.allowance), lowAt: Number(res.lowAt) || 10 });
         }
       } catch {
         // History is a nicety: a fresh screen is fine if it will not load.
@@ -341,6 +373,31 @@ const TutorAiChat: React.FC<Props> = ({
       cancelled = true;
     };
   }, [centreId]);
+
+  // Batch 102: load the full-size copy when the viewer opens. A photo without
+  // a stored full copy (sent before this change) shows its thumbnail instead.
+  useEffect(() => {
+    if (!viewer) { setViewerSrc(null); setViewerBusy(false); return; }
+    if (!viewer.imgId) { setViewerSrc(viewer.thumb); setViewerBusy(false); return; }
+    let cancelled = false;
+    setViewerBusy(true);
+    setViewerSrc(viewer.thumb);
+    (async () => {
+      try {
+        const res: any = await api(`/api/tutor-ai/image?id=${encodeURIComponent(viewer.imgId || '')}`);
+        const data = String(res?.data || '');
+        if (!data) throw new Error('empty');
+        if (!cancelled) setViewerSrc(`data:${String(res?.mimeType || 'image/jpeg')};base64,${data}`);
+      } catch {
+        // The thumbnail still shows even when the full copy is unavailable.
+      } finally {
+        if (!cancelled) setViewerBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [viewer]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -383,6 +440,7 @@ const TutorAiChat: React.FC<Props> = ({
       });
       setMsgs(Array.isArray(res?.messages) ? res.messages : []);
       if (res?.conversationId) setActiveId(res.conversationId);
+      if (res?.allowance != null) setCredits({ remaining: Number(res.remaining) || 0, allowance: Number(res.allowance), lowAt: Number(res.lowAt) || 10 });
       const freshAi = (Array.isArray(res?.messages) ? (res.messages as TitoMessage[]) : [])
         .filter((m) => m.role === 'ai')
         .pop();
@@ -418,6 +476,7 @@ const TutorAiChat: React.FC<Props> = ({
         const res: any = await api(`/api/tutor-ai/history?${q}`);
         setMsgs(Array.isArray(res?.messages) ? res.messages : []);
         setActiveId(id);
+        if (res?.allowance != null) setCredits({ remaining: Number(res.remaining) || 0, allowance: Number(res.allowance), lowAt: Number(res.lowAt) || 10 });
         setError('');
         setChipTurn((t) => t + 1);
       } catch {
@@ -454,11 +513,18 @@ const TutorAiChat: React.FC<Props> = ({
         }`}
       >
         {m.img && (
-          <img
-            src={m.img}
-            alt="Attached work"
-            className={`rounded-lg max-w-[180px] w-auto mb-1.5 border ${th.imgBorder}`}
-          />
+          <button
+            type="button"
+            onClick={() => setViewer({ imgId: m.imgId || null, thumb: m.img || null })}
+            aria-label="Open photo full size"
+            className="block mb-1.5 cursor-pointer"
+          >
+            <img
+              src={m.img}
+              alt="Attached work"
+              className={`rounded-lg max-w-[180px] w-auto border ${th.imgBorder}`}
+            />
+          </button>
         )}
         {m.role === 'ai' ? (
           <div className={`text-[15px] leading-relaxed ${th.aiText}`}>{renderRichText(typewriter ?? m.text)}</div>
@@ -602,9 +668,19 @@ const TutorAiChat: React.FC<Props> = ({
         <div className="min-w-0 flex-1">
           <p className={`text-[17px] font-black ${th.headerTitle}`}>Tutor AI</p>
           <p className={`text-[13px] font-semibold truncate ${th.headerSub}`}>
-            {activeCentre?.name || 'Your study assistant'}
+            Your study assistant
           </p>
         </div>
+        {credits && (
+          <div
+            className={`shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full border ${th.creditsChip}`}
+            title="Your AI credits: 1 per message, 5 with a photo attached"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span className="text-[12px] font-black leading-none">{credits.remaining}</span>
+            <span className="text-[10px] font-bold leading-none opacity-70">left</span>
+          </div>
+        )}
         <button
           type="button"
           onClick={() => {
@@ -618,6 +694,14 @@ const TutorAiChat: React.FC<Props> = ({
         </button>
       </div>
 
+      {/* Batch 102: a quiet heads-up while the balance is running low. */}
+      {credits && credits.remaining > 0 && credits.remaining <= (credits.lowAt || 10) && (
+        <div className={`shrink-0 px-4 py-2 flex items-center gap-2 text-[12px] font-bold ${th.lowBanner}`}>
+          <Zap className="w-3.5 h-3.5 shrink-0" />
+          <span>You're running low on AI credits - {credits.remaining} left.</span>
+        </div>
+      )}
+
       {/* Messages */}
       <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
         {all.length === 0 && loaded && (
@@ -627,8 +711,7 @@ const TutorAiChat: React.FC<Props> = ({
             </div>
             <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl rounded-tl-md ${th.aiBubble}`}>
               <p className="text-[15px] leading-relaxed font-medium">
-                Hi! I'm Tutor AI, your study assistant. Ask me anything about your schoolwork, or send a
-                photo of a question or your work and I'll help you with it.
+                {portalGreeting(portal)}
               </p>
               <p className={`text-[10px] font-bold mt-1 ${th.aiTime}`}>Just now</p>
             </div>
@@ -775,6 +858,32 @@ const TutorAiChat: React.FC<Props> = ({
                 Send
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch 102: full-size photo viewer. Tap the backdrop or Close to leave. */}
+      {viewer && (
+        <div className="absolute inset-0 z-[70] bg-black/85 flex flex-col" onClick={() => setViewer(null)}>
+          <div className="shrink-0 px-4 py-3 flex items-center justify-between" onClick={(e) => e.stopPropagation()}>
+            <p className="text-white text-[13px] font-bold">Photo</p>
+            <button
+              type="button"
+              onClick={() => setViewer(null)}
+              aria-label="Close photo"
+              className="p-2 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-auto flex items-center justify-center p-4" onClick={() => setViewer(null)}>
+            {viewerBusy && !viewerSrc ? (
+              <p className="text-white/70 text-[13px] font-semibold">Opening the photo...</p>
+            ) : viewerSrc ? (
+              <img src={viewerSrc} alt="Chat photo, full size" className="max-w-full max-h-full object-contain rounded-lg" />
+            ) : (
+              <p className="text-white/70 text-[13px] font-semibold">That photo could not be opened right now.</p>
+            )}
           </div>
         </div>
       )}

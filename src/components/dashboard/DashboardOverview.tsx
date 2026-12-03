@@ -7,7 +7,6 @@ import {
   AlertCircle,
   BookOpen,
   Calendar,
-  PanelLeft,
   Check,
   X,
   UserCheck,
@@ -26,6 +25,7 @@ import { formatDateLong } from '../../lib/paymentDates';
 import { computeNextPayDate, payDueStatus, overdueDays } from '../../lib/staffPay';
 import { CalendarView } from '../common/CalendarView';
 import { slotsToActivities } from '../../lib/planner';
+import { seatFeeBalance } from '../../lib/fees';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -60,7 +60,6 @@ export const DashboardOverview: React.FC = () => {
   const [showPlanner, setShowPlanner] = React.useState(false);
   // Mobile sections rail: on phones the dashboard's sections open from a
   // collapsible left panel instead of piling at the bottom of the scroll.
-  const [sectionsOpen, setSectionsOpen] = React.useState(false);
   const [secCollapsed, setSecCollapsed] = React.useState<Record<string, boolean>>({});
   const flipSec = (k: string) => setSecCollapsed((sc) => ({ ...sc, [k]: !sc[k] }));
 
@@ -71,7 +70,10 @@ export const DashboardOverview: React.FC = () => {
   const totalRevenue = payments
     .filter((p) => p.status === 'Paid' || p.status === 'Partial')
     .reduce((sum, p) => sum + p.amountPaid, 0);
-  const totalOutstanding = students.reduce((sum, s) => sum + s.outstandingBalance, 0);
+  // Batch 101: outstanding fees count only students holding a running seat;
+  // while the seat pool is still loading, show a dash rather than a total
+  // that would wrongly count seatless students as owing.
+  const totalOutstanding = seatFeeBalance(students, programmes as any, seatsSummary?.seats);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -172,46 +174,6 @@ export const DashboardOverview: React.FC = () => {
 
   return (
     <div id="dashboard-overview-page" className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
-      {/* Mobile sections rail: on phones the dashboard's sections open from a
-          collapsible left panel instead of piling at the bottom of the scroll. */}
-      <button
-        onClick={() => setSectionsOpen(true)}
-        className="lg:hidden fixed left-2 top-1/2 -translate-y-1/2 z-40 w-11 h-11 rounded-full bg-white border border-slate-200 shadow-lg grid place-items-center text-slate-600 active:scale-95 transition-transform"
-        title="Dashboard sections"
-        aria-label="Open dashboard sections"
-      >
-        <PanelLeft className="w-5 h-5" />
-      </button>
-      {sectionsOpen && (
-        <>
-          <div className="lg:hidden fixed inset-0 bg-black/50 z-50" onClick={() => setSectionsOpen(false)} />
-          <div className="lg:hidden fixed left-0 top-0 bottom-0 z-50 w-60 bg-white border-r border-slate-200 shadow-2xl p-4 overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-2">
-              <p className="text-sm font-black text-slate-900">Sections</p>
-              <button onClick={() => setSectionsOpen(false)} className="w-8 h-8 rounded-lg grid place-items-center text-slate-400 hover:bg-slate-100" aria-label="Close sections"><X className="w-4 h-4" /></button>
-            </div>
-            {([
-              { k: 'classes', label: "Today's Classes", icon: CalendarDays },
-              { k: 'activities', label: 'Recent Activities', icon: Inbox },
-              { k: 'performers', label: 'Top Performers', icon: Trophy },
-              { k: 'programmes', label: 'Programme Capacities', icon: BookOpen },
-            ]).map(({ k, label, icon: Icon }) => (
-              <button
-                key={k}
-                onClick={() => {
-                  setSectionsOpen(false);
-                  window.setTimeout(() => document.getElementById(`dash-sec-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
-                }}
-                className="w-full flex items-center space-x-2.5 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-100 transition-colors text-left"
-              >
-                <Icon className="w-4 h-4 text-orange-600" />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
       {/* 1. Greeting card */}
       <div
         id="admin-greeting-card"
@@ -350,9 +312,9 @@ export const DashboardOverview: React.FC = () => {
               <div>
                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Payment History</p>
                 {myPayLoading ? (
-                  <p className="text-xs text-slate-400 font-bold py-4 text-center">Loading...</p>
+                  <p className="text-[13px] text-slate-700 font-bold py-4 text-center">Loading...</p>
                 ) : !myPayHistory || myPayHistory.length === 0 ? (
-                  <p className="text-xs text-slate-400 font-bold py-4 text-center">No payments recorded yet.</p>
+                  <p className="text-[13px] text-slate-700 font-bold py-4 text-center">No payments recorded yet.</p>
                 ) : (
                   <div className="space-y-2">
                     {myPayHistory.map((p) => (
@@ -430,7 +392,7 @@ export const DashboardOverview: React.FC = () => {
             <span className="text-sm font-bold text-amber-700">Outstanding Fees</span>
           </div>
           <div className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mt-3">
-            {money(totalOutstanding)}
+            {Number.isNaN(totalOutstanding) ? '—' : money(totalOutstanding)}
           </div>
         </div>
       </div>
@@ -470,21 +432,19 @@ export const DashboardOverview: React.FC = () => {
           <div>
             <p className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
               <span>Student Seats</span>
-              {seatsSummary?.tier === 'lead' && (
-                <span className="text-[10px] text-amber-600 font-semibold px-1.5 py-0.2 bg-amber-50 rounded">Lead</span>
-              )}
             </p>
             <p className="text-lg font-extrabold text-slate-900 mt-0.5">
-              {seatsSummary ? `${seatsSummary.used} / ${seatsSummary.cap}` : students.length}
+              {seatsSummary
+                ? `${(seatsSummary.seats || []).filter((s) => s.status === 'active' && s.studentUid).length} / ${seatsSummary.cap}`
+                : students.length}
             </p>
           </div>
           <Users className="w-5 h-5 text-orange-500" />
         </div>
       </div>
 
-      {/* Middle Row: Today's Scheduled Classes (left) & Recent Activities (right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Left: Today's Scheduled Classes Panel */}
+      {/* Today's Scheduled Classes: a full-width section since batch 74,
+          when Recent Facility Activities moved to the foot of the page. */}
         <div id="dash-sec-classes" className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 md:p-6 flex flex-col justify-between scroll-mt-24">
           <div>
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
@@ -510,7 +470,7 @@ export const DashboardOverview: React.FC = () => {
                 <div className="p-5 rounded-xl border border-dashed border-slate-200 text-center">
                   <CalendarDays className="w-6 h-6 text-slate-300 mx-auto" />
                   <p className="text-sm font-bold text-slate-700 mt-2">No classes scheduled for today</p>
-                  <p className="text-xs font-semibold text-slate-600 mt-0.5">Slots added to the timetable will appear here.</p>
+                  <p className="text-[13px] font-semibold text-slate-700 mt-0.5">Slots added to the timetable will appear here.</p>
                 </div>
               ) : (
                 todaySlots.slice(0, 5).map((slot) => (
@@ -526,7 +486,7 @@ export const DashboardOverview: React.FC = () => {
                         <p className="text-xs md:text-sm font-bold text-slate-900 truncate">
                           {slot.subject}
                         </p>
-                        <p className="text-xs font-semibold text-slate-600 truncate">
+                        <p className="text-[13px] font-semibold text-slate-700 truncate">
                           {slot.tutorName}{slot.room ? ` • ${slot.room}` : ''}
                         </p>
                       </div>
@@ -550,64 +510,6 @@ export const DashboardOverview: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Recent Activities Panel */}
-        <div id="dash-sec-activities" className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 md:p-6 flex flex-col justify-between scroll-mt-24">
-          <div>
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-                            <button onClick={() => flipSec('activities')} className="lg:hidden w-7 h-7 shrink-0 rounded-lg border border-slate-200 bg-white text-slate-500 grid place-items-center" aria-label="Collapse Recent activities" title="Collapse or expand this section">
-                <ChevronDown className={`w-4 h-4 transition-transform ${secCollapsed.activities ? '-rotate-90' : ''}`} />
-              </button>
-<h3 className="text-base font-bold text-slate-900">Recent Facility Activities</h3>
-            </div>
-
-            <div className={`mt-4 space-y-3 ${secCollapsed.activities ? 'hidden' : ''}`}>
-              {activities.length === 0 ? (
-                <div className="p-5 rounded-xl border border-dashed border-slate-200 text-center">
-                  <Inbox className="w-6 h-6 text-slate-300 mx-auto" />
-                  <p className="text-sm font-bold text-slate-700 mt-2">No activity recorded yet</p>
-                  <p className="text-xs font-semibold text-slate-600 mt-0.5">Approvals, payments and updates will show here.</p>
-                </div>
-              ) : (
-                activities.slice(0, 5).map((act) => {
-                  const isRejected = act.title.toLowerCase().includes('reject') || act.title.toLowerCase().includes('suspend');
-                  return (
-                    <div
-                      key={act.id}
-                      className="p-2.5 rounded-lg hover:bg-slate-50 transition-colors flex items-start space-x-3"
-                    >
-                      <div
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs mt-0.5 ${
-                          isRejected
-                            ? 'bg-rose-50 text-rose-600'
-                            : 'bg-emerald-50 text-emerald-600'
-                        }`}
-                      >
-                        {isRejected ? <X className="w-4 h-4" /> : <Check className="w-4 h-4" />}
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-bold text-slate-900 leading-snug truncate">
-                          {act.title}
-                        </p>
-                        <div className="flex items-center space-x-1.5 mt-0.5">
-                          <span className="text-xs font-semibold text-slate-500">{act.actorName ? `${act.actorName} · ${act.subtitle || 'Facility record'}` : (act.subtitle || 'Facility record')}</span>
-                          <span className="text-[10px] text-slate-300">•</span>
-                          <span className="text-xs font-semibold text-slate-500">{formatActivityTime(act.createdAt) || 'Earlier'}</span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          <div className={`mt-4 pt-3 border-t border-slate-100 text-right ${secCollapsed.activities ? 'hidden' : ''}`}>
-            <span className="text-xs font-semibold text-slate-500">Showing last 5 activity logs</span>
-          </div>
-        </div>
-      </div>
-
       {/* Bottom Row: Top Performers (left) & Programme Capacities (right) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left: Top Performers from recorded results */}
@@ -630,7 +532,7 @@ export const DashboardOverview: React.FC = () => {
               <div className="p-5 rounded-xl border border-dashed border-slate-200 text-center">
                 <Trophy className="w-6 h-6 text-slate-300 mx-auto" />
                 <p className="text-sm font-bold text-slate-700 mt-2">No results recorded yet</p>
-                <p className="text-xs font-semibold text-slate-600 mt-0.5">Top scorers appear once results are uploaded.</p>
+                <p className="text-[13px] font-semibold text-slate-700 mt-0.5">Top scorers appear once results are uploaded.</p>
               </div>
             ) : (
               topPerformers.map((r, idx) => {
@@ -648,7 +550,7 @@ export const DashboardOverview: React.FC = () => {
                         <p className="text-xs font-bold text-slate-900 truncate">
                           {r.studentName}
                         </p>
-                        <p className="text-xs font-semibold text-slate-500 truncate">
+                        <p className="text-[13px] font-semibold text-slate-700 truncate">
                           {r.examTitle || r.programmeName}
                         </p>
                       </div>
@@ -689,7 +591,7 @@ export const DashboardOverview: React.FC = () => {
               <div className="p-5 rounded-xl border border-dashed border-slate-200 text-center">
                 <BookOpen className="w-6 h-6 text-slate-300 mx-auto" />
                 <p className="text-sm font-bold text-slate-700 mt-2">No exam programmes yet</p>
-                <p className="text-xs font-semibold text-slate-600 mt-0.5">Add an exam programme and registrations will count here live.</p>
+                <p className="text-[13px] font-semibold text-slate-700 mt-0.5">Add an exam programme and registrations will count here live.</p>
               </div>
             ) : (
               programmeCapacity.map(({ prog: p, enrolled }) => (
@@ -704,6 +606,66 @@ export const DashboardOverview: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Bottom: Recent Facility Activities sits at the foot of the page
+          (batch 74, user): after Top Performers and Programme Capacities. */}
+      {/* Right: Recent Activities Panel */}
+      <div id="dash-sec-activities" className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 md:p-6 flex flex-col justify-between scroll-mt-24">
+        <div>
+          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+                          <button onClick={() => flipSec('activities')} className="lg:hidden w-7 h-7 shrink-0 rounded-lg border border-slate-200 bg-white text-slate-500 grid place-items-center" aria-label="Collapse Recent activities" title="Collapse or expand this section">
+              <ChevronDown className={`w-4 h-4 transition-transform ${secCollapsed.activities ? '-rotate-90' : ''}`} />
+            </button>
+<h3 className="text-base font-bold text-slate-900">Recent Facility Activities</h3>
+          </div>
+
+          <div className={`mt-4 space-y-3 ${secCollapsed.activities ? 'hidden' : ''}`}>
+            {activities.length === 0 ? (
+              <div className="p-5 rounded-xl border border-dashed border-slate-200 text-center">
+                <Inbox className="w-6 h-6 text-slate-300 mx-auto" />
+                <p className="text-sm font-bold text-slate-700 mt-2">No activity recorded yet</p>
+                <p className="text-[13px] font-semibold text-slate-700 mt-0.5">Approvals, payments and updates will show here.</p>
+              </div>
+            ) : (
+              activities.slice(0, 5).map((act) => {
+                const isRejected = act.title.toLowerCase().includes('reject') || act.title.toLowerCase().includes('suspend');
+                return (
+                  <div
+                    key={act.id}
+                    className="p-2.5 rounded-lg hover:bg-slate-50 transition-colors flex items-start space-x-3"
+                  >
+                    <div
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs mt-0.5 ${
+                        isRejected
+                          ? 'bg-rose-50 text-rose-600'
+                          : 'bg-emerald-50 text-emerald-600'
+                      }`}
+                    >
+                      {isRejected ? <X className="w-4 h-4" /> : <Check className="w-4 h-4" />}
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-slate-900 leading-snug truncate">
+                        {act.title}
+                      </p>
+                      <div className="flex items-center space-x-1.5 mt-0.5">
+                        <span className="text-xs font-semibold text-slate-500">{act.actorName ? `${act.actorName} · ${act.subtitle || 'Facility record'}` : (act.subtitle || 'Facility record')}</span>
+                        <span className="text-[10px] text-slate-300">•</span>
+                        <span className="text-xs font-semibold text-slate-500">{formatActivityTime(act.createdAt) || 'Earlier'}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        <div className={`mt-4 pt-3 border-t border-slate-100 text-right ${secCollapsed.activities ? 'hidden' : ''}`}>
+          <span className="text-xs font-semibold text-slate-500">Showing last 5 activity logs</span>
+        </div>
+      </div>
+
 
       {/* Calendar planner: the facility master timetable plus the admin's own
           day plan, opened from the greeting card button. */}

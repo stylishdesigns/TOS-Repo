@@ -7,6 +7,7 @@
  * See paymentLogic.ts for the trust model.
  */
 import type { Firestore } from 'firebase-admin/firestore';
+import { resolveStudentFee, studentProgrammeSet } from '../lib/fees';
 import {
   PaymentError,
   MAX_PENDING_PER_STUDENT,
@@ -54,6 +55,8 @@ export interface SubmitPaymentInput {
   studentId: string;
   amount: number;
   method: 'Card' | 'Bank Transfer' | 'Cash';
+  /** BATCH 120: the exam programme this payment covers, when known. */
+  programmeId?: unknown;
   note?: unknown;
   evidenceUrl?: unknown;
   evidenceName?: unknown;
@@ -107,19 +110,57 @@ export async function submitPayment(
       pendingCount = pendingSnap.size;
     }
 
-    const totalFee = typeof s.totalFee === 'number' ? s.totalFee : 0;
+    // BATCH 137: the payment math runs on the fee resolved LIVE from the
+    // student's programme picks (the batch 121 display rule), never the stale
+    // stored copy the old save route wrote (first programme's fee only), so
+    // the check here matches the balance the screens show. A student with no
+    // facility on the record keeps the stored copy.
+    let totalFee = typeof s.totalFee === 'number' ? s.totalFee : 0;
+    if (studentCentreId) {
+      const [progSnap, pkgSnap] = await Promise.all([
+        db.collection('programmes').where('centreId', '==', studentCentreId).get(),
+        db.collection('programmePackages').where('centreId', '==', studentCentreId).get(),
+      ]);
+      const centreProgrammes = progSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
+      const centrePackages = pkgSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
+      totalFee = resolveStudentFee(s as any, centreProgrammes as any, centrePackages as any);
+    }
     const paymentId = `pay-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+    // BATCH 120: a payment can carry the exam programme it covers, so a
+    // deleted or archived programme takes its payments out of the balance
+    // with it. The caller may name the programme; a student with exactly one
+    // programme attributes itself; anything else stays unattributed and
+    // counts while the receipt's programme name still matches a live pick.
+    const studentPicks = studentProgrammeSet(s as any);
+    const requestedProgrammeId = typeof input.programmeId === 'string' ? input.programmeId.trim() : '';
+    let attributedProgrammeId = '';
+    let attributedProgrammeName = '';
+    if (requestedProgrammeId) {
+      if (!/^[a-zA-Z0-9_\-]{1,128}$/.test(requestedProgrammeId)) {
+        throw new PaymentError(400, 'Invalid programmeId');
+      }
+      const hit = studentPicks.find((pick) => pick.programmeId === requestedProgrammeId);
+      if (!hit) {
+        throw new PaymentError(400, "That programme is not one of this student's registered exam programmes");
+      }
+      attributedProgrammeId = hit.programmeId;
+      attributedProgrammeName = hit.programmeName;
+    } else if (studentPicks.length === 1) {
+      attributedProgrammeId = studentPicks[0].programmeId;
+      attributedProgrammeName = studentPicks[0].programmeName;
+    }
     const basePayment: Record<string, any> = {
       centreId: studentCentreId,
       studentId,
       studentName: typeof s.name === 'string' ? s.name : '',
-      programmeName: typeof s.programmeName === 'string' ? s.programmeName : '',
+      programmeName: attributedProgrammeName || (typeof s.programmeName === 'string' ? s.programmeName : ''),
       amountPaid: amount,
       totalFee,
       method,
       date: new Date().toISOString().split('T')[0],
       createdAt: Date.now(),
     };
+    if (attributedProgrammeId) basePayment.programmeId = attributedProgrammeId;
     if (typeof note === 'string' && note.trim()) basePayment.note = note.trim().slice(0, 500);
     if (typeof evidenceUrl === 'string' && evidenceUrl) basePayment.evidenceUrl = evidenceUrl;
     if (typeof evidenceName === 'string' && evidenceName) basePayment.evidenceName = evidenceName.slice(0, 200);
@@ -128,7 +169,7 @@ export async function submitPayment(
 
     if (!isAdminCaller) {
       assertPendingCapacity(pendingCount);
-      const outstanding = outstandingOf(s);
+      const outstanding = outstandingOf({ ...s, totalFee });
       if (amount > outstanding) {
         throw new PaymentError(
           400,
@@ -159,7 +200,7 @@ export async function submitPayment(
       return { pending: true as const, payment: { id: paymentId, ...paymentDoc } };
     }
 
-    const fees = applyPayment(s, amount);
+    const fees = applyPayment({ ...s, totalFee }, amount);
     const receipt = receiptNumber();
     const paymentDoc = {
       ...basePayment,
@@ -172,6 +213,9 @@ export async function submitPayment(
     };
     tx.set(db.collection('payments').doc(paymentId), paymentDoc);
     tx.update(studentRef, {
+      // BATCH 137: the resolved fee is written back, so the stored copy the
+      // payment path used to read heals itself with every recorded payment.
+      totalFee,
       paidAmount: fees.paidAmount,
       outstandingBalance: fees.outstandingBalance,
       paymentStatus: fees.paymentStatus,
@@ -413,9 +457,23 @@ export async function decidePayment(
     if (!(amount > 0)) {
       throw new PaymentError(409, 'This payment has no valid amount. Reject it instead.');
     }
+    // BATCH 137: the stored claim amount is applied against the fee resolved
+    // LIVE from the student's programme picks, the same rule the record path
+    // follows, so a claim confirmed after the facility fixes its programmes
+    // lands on the balance the screens show.
+    let liveFee = typeof s.totalFee === 'number' ? s.totalFee : 0;
+    if (studentCentreId) {
+      const [progSnap, pkgSnap] = await Promise.all([
+        db.collection('programmes').where('centreId', '==', studentCentreId).get(),
+        db.collection('programmePackages').where('centreId', '==', studentCentreId).get(),
+      ]);
+      const centreProgrammes = progSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
+      const centrePackages = pkgSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
+      liveFee = resolveStudentFee(s as any, centreProgrammes as any, centrePackages as any);
+    }
     let fees;
     try {
-      fees = applyPayment(s, amount);
+      fees = applyPayment({ ...s, totalFee: liveFee }, amount);
     } catch (e) {
       if (e instanceof PaymentError) {
         throw new PaymentError(409, `${e.message}. Reject this payment and ask the student to resubmit.`);
@@ -434,6 +492,7 @@ export async function decidePayment(
     if (isISODate(expiresAt)) confirmUpdate.expiresAt = expiresAt.trim();
     tx.update(paymentRef, confirmUpdate);
     tx.update(studentRef, {
+      totalFee: liveFee,
       paidAmount: fees.paidAmount,
       outstandingBalance: fees.outstandingBalance,
       paymentStatus: fees.paymentStatus,

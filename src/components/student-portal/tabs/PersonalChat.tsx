@@ -9,12 +9,15 @@ import { api } from '../../tos/tosShared';
 
 interface StudentEntry { uid: string; name: string; username?: string; avatar?: string }
 interface StaffEntry { uid: string; name: string; role?: string; avatar?: string }
+// Batch 155: friends at other facilities, from the friend-request system.
+interface FriendEntry { uid: string; username: string; centreName?: string; chatId?: string }
 
 export const PersonalNewChatSheet: React.FC<{
   onClose: () => void;
   onOpenChat: (chatId: string, name: string) => void;
 }> = ({ onClose, onOpenChat }) => {
   const [directory, setDirectory] = useState<{ students: StudentEntry[]; staff: StaffEntry[] } | null>(null);
+  const [friends, setFriends] = useState<FriendEntry[] | null>(null);
   const [busyUid, setBusyUid] = useState('');
   const [error, setError] = useState('');
 
@@ -24,6 +27,9 @@ export const PersonalNewChatSheet: React.FC<{
       try {
         const res = await api('/api/student/chat/directory');
         if (alive) setDirectory(res as any);
+        // Batch 155: friends the student already made across centres.
+        const fres = await api('/api/student/chat/friends');
+        if (alive) setFriends(((((fres as any) || {}).friends) || []) as FriendEntry[]);
       } catch (e: any) {
         if (alive) setError(String(e?.message || 'Your facility members could not be loaded.'));
       }
@@ -69,6 +75,30 @@ export const PersonalNewChatSheet: React.FC<{
 
           {directory && (
             <>
+              {friends !== null && friends.length > 0 && (
+                <>
+                  <p className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1">Friends at other facilities</p>
+                  {friends.map((f) => (
+                    <div key={f.uid} className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl px-3.5 py-2.5">
+                      <span className="w-9 h-9 rounded-full bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center text-xs font-black shrink-0">
+                        {((f.username || '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '').toUpperCase()).join('')) || <User className="w-4 h-4" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-black text-slate-900 truncate">{f.username}</p>
+                        <p className="text-[10px] text-slate-400 font-medium truncate">{f.centreName || 'Another facility'}</p>
+                      </div>
+                      <button
+                        onClick={() => f.chatId && onOpenChat(f.chatId, f.username)}
+                        disabled={!f.chatId}
+                        className="w-9 h-9 rounded-xl bg-orange-600 text-white flex items-center justify-center active:scale-95 transition disabled:opacity-50 shrink-0"
+                        aria-label={`Chat with ${f.username}`}
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </>
+              )}
               <p className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1">Everyone in your facility</p>
               {empty && (
                 <p className="text-xs text-slate-400 font-medium py-6 text-center">

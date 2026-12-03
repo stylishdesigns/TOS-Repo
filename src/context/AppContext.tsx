@@ -1,6 +1,9 @@
+import { allowedSectionsFor, isSectionInList } from '../lib/roleAccess';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { initialsAvatar } from '../lib/avatar';
 import { api } from '../components/tos/tosShared';
+import { resolveStudentFee, resolveStudentPaid, studentProgrammeSet } from '../lib/fees';
+import { useProgrammePackages } from '../lib/programmePackages';
 import {
   TenantSettings,
   Branch,
@@ -83,11 +86,14 @@ import {
 import { db, auth as firebaseAuth, firebaseConfigValues } from '../firebase';
 import { setThemeColor } from '../lib/brand';
 import { setLastGoodOwner, clearAllLastGood } from '../lib/lastGood';
+import { signOutAndReset } from '../lib/authReset';
 import { deviceKey } from '../lib/sessions';
 
 // -------------------------------------------------------------------------
 // CONSTANTS
 // -------------------------------------------------------------------------
+const toastDedupe = { sig: '', at: 0 };
+
 const ROLE_MAP: Record<string, string> = {
   'Super Administrator': 'Super Admin',
   'Facility Administrator': 'Facility Admin',
@@ -187,6 +193,7 @@ interface AppContextType {
 
   students: Student[];
   addStudent: (student: Omit<Student, 'id' | 'registrationDate'>) => void;
+  inviteStudent: (centreId: string, payload: Record<string, unknown>) => Promise<{ tempPassword: string; accessCode?: string }>;
   updateStudent: (id: string, student: Partial<Student>) => void;
   deleteStudent: (id: string) => void;
   toggleStudentSuspend: (id: string) => void;
@@ -203,9 +210,9 @@ interface AppContextType {
   toggleTutorSuspend: (id: string) => void;
 
   subjects: SubjectEntry[];
-  addSubject: (subject: Omit<SubjectEntry, 'id'>) => void;
-  updateSubject: (id: string, subject: Partial<SubjectEntry>) => void;
-  deleteSubject: (id: string) => void;
+  addSubject: (subject: Omit<SubjectEntry, 'id'>, opts?: { silent?: boolean }) => void;
+  updateSubject: (id: string, subject: Partial<SubjectEntry>, opts?: { silent?: boolean }) => void;
+  deleteSubject: (id: string, opts?: { silent?: boolean }) => void;
 
   classrooms: Classroom[];
   addClassroom: (classroom: Omit<Classroom, 'id'>) => void;
@@ -251,7 +258,7 @@ interface AppContextType {
   addCBTQuestion: (question: Omit<CBTQuestion, 'id'>) => void;
 
   payments: PaymentRecord[];
-  recordPayment: (payment: { studentId: string; amountPaid: number; method?: 'Card' | 'Bank Transfer' | 'Cash'; note?: string; evidenceUrl?: string; evidenceName?: string; effectiveFrom?: string; expiresAt?: string }) => Promise<RecordPaymentResult | void>;
+  recordPayment: (payment: { studentId: string; amountPaid: number; programmeId?: string; method?: 'Card' | 'Bank Transfer' | 'Cash'; note?: string; evidenceUrl?: string; evidenceName?: string; effectiveFrom?: string; expiresAt?: string }) => Promise<RecordPaymentResult | void>;
   setStudentTotalFee: (input: { studentId: string; totalFee: number }) => Promise<{ totalFee: number; outstandingBalance: number; paymentStatus: string } | void>;
   confirmPayment: (paymentId: string, action: 'confirm' | 'reject', reason?: string, dates?: { effectiveFrom?: string; expiresAt?: string }) => Promise<boolean>;
   /** Admin-only: run the automated payment reminder sweep for this facility right now. */
@@ -289,6 +296,7 @@ interface AppContextType {
   setViewMode: (mode: 'portal' | 'website' | 'student' | 'tutor') => void;
   adminSection: AdminSection;
   setAdminSection: (section: AdminSection) => void;
+  adminAllowedSections: string[];
   globalSearch: string;
   setGlobalSearch: (query: string) => void;
 
@@ -333,6 +341,16 @@ interface AppContextType {
   hasCheckedActiveCentre: boolean;
   passwordChangePending: boolean;
   setPasswordChangePending: (v: boolean) => void;
+  // Batch 81: the owner's permanent-password screen takes over for staff too.
+  // Set the moment a tutor or centre admin signs in with their temporary
+  // password and the server stamps their first-login claim.
+  staffFirstLoginPending: boolean;
+  setStaffFirstLoginPending: (v: boolean) => void;
+  // Batch 82: raised at the login click, released once the first-login
+  // check settles, so the app never paints a portal before it knows
+  // whether a permanent password must be set first.
+  loginHandoffPending: boolean;
+  setLoginHandoffPending: (v: boolean) => void;
   enterCentreByCode: (code: string, centreId?: string) => Promise<{ success: boolean; centreId?: string; error?: string }>;
   resumeCentreSession: (centreId: string) => Promise<void>;
   enterSoleCentre: () => Promise<{ entered: boolean; count: number; error?: string; whatsapp?: string }>;
@@ -341,6 +359,7 @@ interface AppContextType {
   switchCentre: (centreId: string) => Promise<void>;
   refreshSeatsSummary: () => Promise<void>;
   toggleStudentAccess: (studentUid: string, active: boolean) => Promise<void>;
+  deleteStudentPermanently: (studentUid: string) => Promise<{ success: boolean; seatsReleased: number; accountDeleted: boolean }>;
   setSeatSwitch: (seatId: string, active: boolean) => Promise<void>;
   assignStudentToSeat: (seatId: string, studentUid: string) => Promise<void>;
   activateStudentMembership: (studentUid: string) => Promise<{ success: boolean; used: number; cap: number }>;
@@ -350,6 +369,15 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const STORAGE_KEY = 'EXCELLENCE_TUTORIAL_DATA_V1';
+
+/** Batch 58: the admin portal's dark-by-default rule keys off this exact
+ *  key: no saved preference means the role default applies. */
+// Batch 76: the display theme follows the person, not the device. Each
+// signed-in account keeps its own choice under its own key, and an account
+// without a choice starts light unless it is a platform admin (admins open
+// dark). The old single device-wide key let an admin's dark choice leak to
+// every student and tutor who signed in on the same device.
+export const bgThemeStorageKey = (uid?: string) => `${STORAGE_KEY}_bgTheme_${uid || 'anon'}`;
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Tenant-scoped cache keys: each centre's cached records live under their
@@ -554,7 +582,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!saved) return [];
       const parsed: StudyMaterial[] = JSON.parse(saved);
       // Drop the old demo placeholder materials (mat-1..mat-6) cached from earlier builds.
-      return parsed.filter((m) => !/^mat-\d{1,6}$/.test(m.id));
+      // Batch 105 (facility isolation): a cached list may only hold the ACTIVE
+      // facility's own documents. Anything stamped for a different centre (or
+      // never stamped) must never render, so a sign-in switch in the same tab
+      // or a suffix that has not settled yet cannot surface another facility's
+      // materials while the real snapshot is on its way.
+      const centre = (() => { try { return sessionStorage.getItem('tos_activeCentreId') || ''; } catch { return ''; } })();
+      if (!centre) return [];
+      return parsed.filter((m) => !/^mat-\d{1,6}$/.test(m.id) && (m as any).centreId === centre);
     } catch {
       return [];
     }
@@ -603,6 +638,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // True while a staff or tutor account is mid-way through its first-login
   // password change: the whole app holds on that one screen until it is done.
   const [passwordChangePending, setPasswordChangePending] = useState(false);
+  // Batch 81: the owner's permanent-password screen takes over for staff too.
+  // Set the moment a tutor or centre admin signs in with their temporary
+  // password and the server stamps their first-login claim.
+  const [staffFirstLoginPending, setStaffFirstLoginPending] = useState(false);
+  // Batch 82: the login hand-off hold (see the interface note above).
+  const [loginHandoffPending, setLoginHandoffPending] = useState(false);
 
 
   const addStudyMaterial = async (materialData: Omit<StudyMaterial, 'id' | 'uploadedAt'>) => {
@@ -949,6 +990,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => { dead = true; };
   }, [activeCentreId]);
   const [adminSection, setAdminSectionState] = useState<AdminSection>(initialNav.adminSection);
+  const [adminAllowedSections, setAdminAllowedSections] = useState<string[]>([]);
 
   const setViewMode = (mode: 'portal' | 'website' | 'student' | 'tutor') => {
     setViewModeState(mode);
@@ -975,6 +1017,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (section === 'tutor-portal') {
       setViewMode('tutor');
+      return;
+    }
+    // Batch 83: a role may only open the sections the server listed for it.
+    // The list comes from the staff record on the server; the role map fills
+    // it at sign-in, so no legitimate admin is ever locked out.
+    if (viewMode === 'portal' && !isSectionInList(adminAllowedSections, section)) {
+      addToast({
+        type: 'error',
+        title: 'No access',
+        description: `Your role doesn't include that section.`,
+      });
       return;
     }
     setAdminSectionState(section);
@@ -1104,6 +1157,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Auth State Listener & Admin Verification
   useEffect(() => {
+    // Batch 94: every identity read below is bounded, so a slow or stalled
+    // connection can never hold the login loading screen forever. A timed-out
+    // read falls into the same offline path the listener already handles.
+    const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+      Promise.race([
+        p,
+        new Promise<T>((_, reject) => setTimeout(() => reject(new Error('auth-read-timeout')), ms)),
+      ]);
+
     const unsub = onAuthStateChanged(firebaseAuth, async (u) => {
       setUser(u);
       // Prompt PF2: the last-good copies live on this device per person.
@@ -1119,14 +1181,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // Centre-admin access comes from the admins/{uid} document only
           // (Prompt D): the old hard-coded platform-email shortcut is gone.
           // Platform (TOS) access is the server-stamped `tos` claim instead.
-          const adminDoc = await getDoc(doc(db, 'admins', u.uid));
+          const adminDoc = await withTimeout(getDoc(doc(db, 'admins', u.uid)), 12000);
           let isAdminUser = adminDoc.exists();
           
           let adminData = adminDoc.exists() ? adminDoc.data() : null;
 
           if (!isAdminUser && u.email) {
             const qAdmin = query(collection(db, 'admins'), where('email', '==', u.email));
-            const adminSnap = await getDocs(qAdmin);
+            const adminSnap = await withTimeout(getDocs(qAdmin), 12000);
             if (!adminSnap.empty) {
               isAdminUser = true;
               adminData = adminSnap.docs[0].data();
@@ -1150,17 +1212,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
             setActiveUser(adminProfile);
             
+            // Batch 83: the server decides what this role may open, reading
+            // the staff record itself. The role map is the offline fallback,
+            // so the portal still opens if the server is unreachable; the
+            // Firestore rules and the API routes carry the hard enforcement.
+            setAdminAllowedSections(allowedSectionsFor(adminProfile.role));
+            try {
+              const idToken = await u.getIdToken();
+              const res = await withTimeout(fetch('/api/admin/permissions', {
+                headers: { Authorization: `Bearer ${idToken}` },
+              }), 8000);
+              if (res.ok) {
+                const perms = await res.json();
+                if (Array.isArray(perms.allowedSections) && perms.allowedSections.length > 0) {
+                  setAdminAllowedSections(perms.allowedSections);
+                }
+              }
+            } catch {
+              /* server unreachable: the role map stands */
+            }
+
             // Determine initial view mode based on role and status
             let targetViewMode: 'portal' | 'tutor' | 'student' = 'portal';
             
             // Check if they are a tutor
             const qTutor = query(collection(db, 'tutors'), where('email', '==', u.email));
-            const tutorSnap = await getDocs(qTutor);
+            const tutorSnap = await withTimeout(getDocs(qTutor), 12000);
             let foundTutor = null;
             if (!tutorSnap.empty) {
               foundTutor = { ...tutorSnap.docs[0].data(), id: tutorSnap.docs[0].id } as Tutor;
             } else {
-              const tutorDoc = await getDoc(doc(db, 'tutors', u.uid));
+              const tutorDoc = await withTimeout(getDoc(doc(db, 'tutors', u.uid)), 12000);
               if (tutorDoc.exists()) {
                 foundTutor = { ...tutorDoc.data(), id: tutorDoc.id } as Tutor;
               }
@@ -1220,7 +1302,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } else {
             // Not an admin, check tutor or student
             const qTutor = query(collection(db, 'tutors'), where('email', '==', u.email));
-            const tutorSnap = await getDocs(qTutor);
+            const tutorSnap = await withTimeout(getDocs(qTutor), 12000);
             let foundTutor = null;
             if (!tutorSnap.empty) {
               foundTutor = { ...tutorSnap.docs[0].data(), id: tutorSnap.docs[0].id } as Tutor;
@@ -1653,6 +1735,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // Batch 99: permanent student removal. The server deletes the student's
+  // facility records, releases their seat(s) banked, removes the membership,
+  // and deletes the login account when this facility holds their last one.
+  const deleteStudentPermanently = async (studentUid: string) => {
+    if (!user) throw new Error('You must be signed in.');
+    if (!activeCentreId) throw new Error('Select your facility first.');
+    const token = await user.getIdToken();
+    const res = await fetch('/api/centre/students/delete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ studentUid, centreId: activeCentreId }),
+    });
+    const data = await res.json().catch(() => ({}) as any);
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not delete the student.');
+    refreshSeatsSummary(activeCentreId);
+    return data as { success: boolean; seatsReleased: number; accountDeleted: boolean };
+  };
+
   const toggleStudentAccess = async (studentUid: string, active: boolean) => {
     if (!user) throw new Error('You must be signed in.');
     const token = await user.getIdToken();
@@ -1753,19 +1856,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
 
   // Background Theme for the application canvas alone
-  const [bgTheme, setBgThemeState] = useState<'light' | 'dark'>(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_bgTheme`);
-      return saved === 'dark' ? 'dark' : 'light';
-    } catch {
-      return 'light';
-    }
-  });
+  const [bgTheme, setBgThemeState] = useState<'light' | 'dark'>('light');
 
   const setBgTheme = (theme: 'light' | 'dark') => {
     setBgThemeState(theme);
     try {
-      localStorage.setItem(`${STORAGE_KEY}_bgTheme`, theme);
+      localStorage.setItem(bgThemeStorageKey(firebaseAuth.currentUser?.uid), theme);
     } catch (e) {
       console.error(e);
     }
@@ -1774,6 +1870,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toggleBgTheme = () => {
     setBgTheme(bgTheme === 'light' ? 'dark' : 'light');
   };
+
+  // Batch 76: when an account signs in it gets its own saved choice, or the
+  // role default (admins open dark, students and tutors light) when it has
+  // none. The guard reads the same key the setter writes, so an in-session
+  // switch survives the role landing a moment later.
+  const themedForRef = React.useRef<string>('');
+  useEffect(() => {
+    const uid = user?.uid || '';
+    if (!uid) return;
+    const stamp = `${uid}:${isAdmin ? 'admin' : 'member'}`;
+    if (themedForRef.current === stamp) return;
+    themedForRef.current = stamp;
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(bgThemeStorageKey(uid)); } catch { /* storage unavailable */ }
+    setBgThemeState(saved === 'dark' ? 'dark' : saved === 'light' ? 'light' : isAdmin ? 'dark' : 'light');
+  }, [user?.uid, isAdmin]);
 
   // The dashboard brand follows the active centre, never a shared default.
   const centreName = activeCentre?.name || '';
@@ -1821,6 +1933,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ]);
 
   const addToast = (toast: Omit<ToastMessage, 'id'>) => {
+    // Batch 83: the same pop-up never repeats. One identical toast within
+    // ten seconds is shown once; the rest are dropped, so a denied read can
+    // never spam the admin.
+    const sig = `${toast.type}|${toast.title}|${toast.description || ''}`;
+    const now = Date.now();
+    if (toastDedupe.sig === sig && now - toastDedupe.at < 10000) return;
+    toastDedupe.sig = sig;
+    toastDedupe.at = now;
     const id = `toast-${Date.now()}-${Math.random()}`;
     setToasts((prev) => [...prev, { ...toast, id }]);
     const dwell = toast.type === 'error' ? 6000 : 4200;
@@ -2091,9 +2211,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSettingsState(INITIAL_SETTINGS);
       setAttendanceSettings(INITIAL_ATTENDANCE_SETTINGS);
       setCmsState(INITIAL_CMS);
+      setStudyMaterials([]);
       setTestimonials(INITIAL_CMS.testimonials);
       try {
-        ['settings', 'cms', 'testimonials', 'attendanceSettings'].forEach((name) => {
+        ['settings', 'cms', 'testimonials', 'attendanceSettings', 'studyMaterials'].forEach((name) => {
           localStorage.removeItem(`${STORAGE_KEY}_${name}`);
           const suffix = centreScopeSuffix();
           if (suffix !== 'none') localStorage.removeItem(`${STORAGE_KEY}_${suffix}_${name}`);
@@ -2116,6 +2237,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activeCentreId
         ? query(collection(db, coll), where('centreId', '==', activeCentreId))
         : query(collection(db, coll));
+
+    // Batch 105 (facility isolation): the moment this effect re-runs for a new
+    // active centre, the previous centre's materials must not linger — drop
+    // every document not stamped for the active centre. Locally-added uploads
+    // carry the centre stamp they were written with, so the active centre's
+    // own offline uploads survive while another centre's never do.
+    setStudyMaterials((prev) => prev.filter((m: any) => (m as any).centreId === activeCentreId));
 
     // Students listener
     let qStudents = query(collection(db, 'students'));
@@ -2148,7 +2276,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Tutors listener
     const unsubTutors = onSnapshot(centreQuery('tutors'), (snapshot) => {
-      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Tutor)));
+      // Batch 86: a staff record whose password was already settled shows as
+      // Active in the directory, even when its stored status still reads
+      // Invited (older records never had the status flipped at first login).
+      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Tutor)))
+        .map((t: any) => (t.status === 'Invited' && t.hasChangedPassword === true ? { ...t, status: 'Active' } : t));
       setTutors(data);
       
       // Keep activeTutor in sync with real-time data
@@ -2171,7 +2303,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } as AdminUser;
       });
       // Tenant scope: only the active centre's admin records render.
-      const scopedAdmins = activeCentreId ? data.filter((a: any) => a.centreId === activeCentreId) : [];
+      const scopedAdmins = (activeCentreId ? data.filter((a: any) => a.centreId === activeCentreId) : [])
+        .map((a: any) => (a.status === 'Invited' && a.hasChangedPassword === true ? { ...a, status: 'Active' } : a));
       setAdmins(scopedAdmins);
       
       // Update activeUser if applicable
@@ -2337,7 +2470,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // with the copy hydrated from localStorage. Merge the server view with
     // locally-added entries (mat- ids) until the server stream carries them;
     // once rules allow the write, the doc arrives in the stream and dedupes.
-    const unsubStudyMaterials = onSnapshot(centreQuery('studyMaterials'), (snapshot) => {
+    const unsubStudyMaterials = !activeCentreId ? null : onSnapshot(centreQuery('studyMaterials'), (snapshot) => {
       const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudyMaterial)));
       setStudyMaterials((prev) => {
         const serverIds = new Set(data.map(d => d.id));
@@ -2359,7 +2492,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
             return d;
           });
-        const localOnly = prev.filter(m => !serverIds.has(m.id) && typeof m.id === 'string' && m.id.startsWith('mat-'));
+        const localOnly = prev.filter(m => !serverIds.has(m.id) && typeof m.id === 'string' && m.id.startsWith('mat-') && (m as any).centreId === activeCentreId);
         return [...localOnly, ...guarded];
       });
     }, (error) => console.warn('studyMaterials snapshot error:', error));
@@ -2385,7 +2518,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubCBTExams();
       unsubActivities();
       unsubClassRatings();
-      unsubStudyMaterials();
+      unsubStudyMaterials?.();
     };
   }, [user, isAdmin, activeTutor, activeCentreId]); // Re-subscribes per active centre so reads stay scoped to it
 
@@ -2413,14 +2546,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!activeCentreId) throw new Error('Select your facility first.');
       const cId = activeCentreId;
 
-      // SERVER SEAT ENFORCEMENT: Verify cap in transaction and activate membership
-      await activateStudentMembership(id);
-
+      // Batch 94: the record saves FIRST. A manually enrolled student has no
+      // seat membership yet (no login exists to hold one), and the old
+      // pre-activation call failed for exactly that reason, so the record was
+      // silently never written while the screen said success. Seat access is
+      // assigned in the seats panel, the way the seat design already works.
       const newStudent = {
         ...studentData,
         id,
         centreId: cId,
         registrationDate: new Date().toISOString().split('T')[0],
+        // Batch 96: the exact enrolment moment, so the notification feed can
+        // start this member from fresh notifications only.
+        createdAt: new Date().toISOString(),
       };
       await setDoc(doc(db, 'students', id), tenantWrite(newStudent));
       
@@ -2443,8 +2581,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         title: 'Enrollment Blocked', 
         description: e.message || 'Seat limit reached or server rejected request.' 
       });
-      throw e;
-    }
+      throw e;    }
+  };
+
+  // Batch 96: the admin enrolment form mints a student login like a staff
+  // invite (temporary password + access code, emailed to the student).
+  // Throws on failure so the form stays open; resolves with the credentials
+  // the admin sees once.
+  const inviteStudent = async (centreId: string, payload: Record<string, unknown>): Promise<{ tempPassword: string; accessCode?: string }> => {
+    const idToken = await firebaseAuth.currentUser?.getIdToken();
+    if (!idToken) throw new Error('Sign in again to enrol the student.');
+    const res = await fetch('/api/centre/students/invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ centreId, ...payload }),
+    });
+    const data = await res.json().catch(() => ({}) as any);
+    if (!res.ok) throw new Error(data.error || 'Could not enrol the student.');
+    refreshSeatsSummary(centreId);
+    logActivity({
+      title: `Student Enrolled: ${(payload as any).name || 'New student'}`,
+      subtitle: `${(payload as any).programmeName || 'Programme'} • Registered by ${activeUser?.name || 'Admin'} • Login created`,
+      category: 'Students',
+      type: 'success',
+    });
+    return { tempPassword: String(data.tempPassword || ''), accessCode: data.accessCode ? String(data.accessCode) : undefined };
   };
 
   const updateStudent = async (id: string, studentData: Partial<Student>, opts?: { silent?: boolean }) => {
@@ -2588,6 +2749,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         subjects: app.subjects.length > 0 ? app.subjects : (prog?.subjects || []),
         notes: app.notes,
         registrationDate: new Date().toISOString().split('T')[0],
+        createdAt: new Date().toISOString(),
         status: 'Active',
         attendancePercent: 100,
         totalFee: prog.fee,
@@ -2649,6 +2811,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const newTutor: Tutor = {
         ...tutorData,
         id: authUid,
+        // Batch 96: the tutor's join moment anchors their notification feed.
+        createdAt: new Date().toISOString(),
       };
 
       await setDoc(doc(db, 'tutors', authUid), tenantWrite(newTutor));
@@ -2739,7 +2903,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  const addSubject = async (subjectData: Omit<SubjectEntry, 'id'>) => {
+  const addSubject = async (subjectData: Omit<SubjectEntry, 'id'>, opts?: { silent?: boolean }) => {
     try {
       const id = `sub-${Date.now()}`;
       const newSubject: SubjectEntry = {
@@ -2747,7 +2911,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id,
       };
       await setDoc(doc(db, 'subjects', id), tenantWrite(newSubject));
-      addToast({
+      // Batch 145: callers that show their own single summary pop-up pass
+      // silent, so one action confirms once and never stacks toasts.
+      if (!opts?.silent) addToast({
         type: 'success',
         title: 'Subject Added',
         description: `${subjectData.name} has been added to the master catalog.`,
@@ -2757,10 +2923,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateSubject = async (id: string, subjectData: Partial<SubjectEntry>) => {
+  const updateSubject = async (id: string, subjectData: Partial<SubjectEntry>, opts?: { silent?: boolean }) => {
     try {
       await updateDoc(doc(db, 'subjects', id), subjectData);
-      addToast({
+      if (!opts?.silent) addToast({
         type: 'success',
         title: 'Subject Updated',
         description: 'Subject details saved.',
@@ -2770,10 +2936,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const deleteSubject = async (id: string) => {
+  const deleteSubject = async (id: string, opts?: { silent?: boolean }) => {
     try {
       await deleteDoc(doc(db, 'subjects', id));
-      addToast({
+      if (!opts?.silent) addToast({
         type: 'info',
         title: 'Subject Removed',
       });
@@ -2848,6 +3014,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // BATCH 120: the facility's fee packages in provider scope, so the
+  // archive/restore fee rebase prices a student the same way every display does.
+  const packages = useProgrammePackages(activeCentreId);
+
   const updateProgramme = async (id: string, progData: Partial<Programme>) => {
     try {
       await updateDoc(doc(db, 'programmes', id), progData);
@@ -2866,6 +3036,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               description: 'The fee was saved, but student balances could not be updated. Open the exam programme and save the fee again.',
             });
           }
+        }
+      }
+      // BATCH 120: archiving or restoring an exam programme changes what the
+      // student owes. The programme's fee and its payments leave the balance
+      // while it is archived and come straight back on restore, so rebase
+      // every affected student's stored fee fields from the live rules and
+      // nothing keeps counting a programme the facility paused.
+      const prevProgramme = programmes.find((p) => p.id === id);
+      const nextStatus = typeof progData.status === 'string' ? progData.status : '';
+      const prevStatus = prevProgramme ? String((prevProgramme as any).status || '') : '';
+      if (nextStatus && nextStatus !== prevStatus && (nextStatus === 'Archived' || prevStatus === 'Archived')) {
+        try {
+          const progAfter = { ...(prevProgramme || {}), ...progData, id } as Programme;
+          const programmesForRebase = programmes.map((p) => (p.id === id ? progAfter : p));
+          const progNameKey = String(progAfter.name || '').trim().toLowerCase();
+          const affected = students.filter((st) =>
+            studentProgrammeSet(st).some(
+              (pick) =>
+                (pick.programmeId && pick.programmeId === id) ||
+                (!pick.programmeId && String(pick.programmeName || '').trim().toLowerCase() === progNameKey)
+            )
+          );
+          for (const st of affected) {
+            // A fee the admin set for this one student stands: no fee change,
+            // so its payments must not be rebased either, or the balance
+            // would move without the fee moving.
+            if ((st as any).feeOverride) continue;
+            const newPaid = resolveStudentPaid(st, payments, programmesForRebase);
+            const newFee = (st as any).feeOverride
+              ? Number(st.totalFee || 0)
+              : resolveStudentFee(st, programmesForRebase, packages);
+            const outstanding = Math.max(newFee - newPaid, 0);
+            const paymentStatus = newFee <= 0 ? 'Pending' : outstanding <= 0 ? 'Paid' : newPaid > 0 ? 'Partial' : 'Pending';
+            await updateStudent(
+              st.id,
+              { paidAmount: newPaid, totalFee: newFee, outstandingBalance: outstanding, paymentStatus } as any,
+              { silent: true }
+            );
+          }
+        } catch (rebaseErr) {
+          console.warn('Programme archive/restore fee rebase failed:', rebaseErr);
         }
       }
       // No toast here: callers show exactly one tailored toast per action.
@@ -3379,7 +3590,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try { sessionStorage.removeItem('tos_activeCentreId'); } catch { /* ignore */ }
     try { sessionStorage.removeItem('tos_activeCentreOwner'); } catch { /* ignore */ }
     setPasswordChangePending(false);
-    await signOut(firebaseAuth);
+    setStaffFirstLoginPending(false);
+    // Batch 114: the sign-out ends with a page reload, so the NEXT sign-in
+    // starts on a fresh auth initialisation. On some Android devices Firebase
+    // Auth's persistence wedges once a session has lived on the page
+    // (firebase-js-sdk#10339): the next sign-in's promise never settles even
+    // though the server signed the account in, so the login button spun
+    // forever until the app was killed and reopened. The reload is that fresh
+    // start, automatic; the cap keeps a wedged sign-out from delaying it.
+    await signOutAndReset(() => signOut(firebaseAuth), () => { try { window.location.reload(); } catch { /* ignore */ } });
   };
 
 
@@ -3636,6 +3855,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateCMS,
         students,
         addStudent,
+        inviteStudent,
         updateStudent,
         deleteStudent,
         toggleStudentSuspend,
@@ -3712,6 +3932,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         viewMode,
         setViewMode,
         adminSection,
+        adminAllowedSections,
         setAdminSection,
         globalSearch,
         setGlobalSearch,
@@ -3747,6 +3968,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         hasCheckedActiveCentre,
         passwordChangePending,
         setPasswordChangePending,
+        staffFirstLoginPending,
+        setStaffFirstLoginPending,
+        loginHandoffPending,
+        setLoginHandoffPending,
         enterCentreByCode,
         enterSoleCentre,
         resumeCentreSession,
@@ -3755,6 +3980,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         switchCentre,
         refreshSeatsSummary,
         toggleStudentAccess,
+        deleteStudentPermanently,
         setSeatSwitch,
         assignStudentToSeat,
         activateStudentMembership

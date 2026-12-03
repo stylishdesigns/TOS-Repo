@@ -55,10 +55,10 @@ export const WebsiteLanding: React.FC = () => {
               role="tab"
               aria-selected={tab === id}
               onClick={() => setTab(id)}
-              className={`flex items-center gap-2 px-4 h-11 rounded-xl text-sm font-bold border transition-colors ${
+              className={`flex flex-1 min-w-0 items-center justify-center gap-2 px-3 sm:px-4 h-11 rounded-xl text-[13px] sm:text-sm font-bold border transition-colors sm:flex-none ${
                 tab === id
                   ? 'bg-orange-600 text-white border-orange-600'
-                  : 'bg-[#0F1B2E] text-slate-300 border-slate-800 hover:bg-[#15233C]'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -83,12 +83,12 @@ export const WebsiteLanding: React.FC = () => {
                 readOnly
                 value={publicUrl}
                 onFocus={(e) => e.currentTarget.select()}
-                className="h-11 w-full min-w-0 rounded-xl border border-slate-800 bg-[#0F1B2E] px-3 text-xs text-slate-300 font-mono truncate"
+                className="h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 font-mono truncate"
                 aria-label="Your public app address"
               />
               <button
                 onClick={copyLink}
-                className="flex items-center gap-1.5 px-3 h-11 rounded-xl text-xs font-bold border border-slate-700 text-slate-200 bg-[#0F1B2E] hover:bg-[#15233C] transition-colors shrink-0"
+                className="flex items-center gap-1.5 px-3 h-11 rounded-xl text-xs font-bold border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 transition-colors shrink-0"
                 title="Copy your public app link to send to students"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
@@ -101,7 +101,7 @@ export const WebsiteLanding: React.FC = () => {
 
       {tab === 'design' ? (
         <div className="p-4 sm:p-6 max-w-5xl mx-auto w-full">
-          <LandingEditor apiPath="/api/centre/landing" showViewButton={false} />
+          <LandingEditor apiPath="/api/centre/landing" showViewButton={false} light logoUrl={String((activeCentre as any)?.logoUrl || '')} />
         </div>
       ) : (
         <LandingEnquiries />

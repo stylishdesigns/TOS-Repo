@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { Student } from '../../../types';
 import { api } from '../../tos/tosShared';
+import { channelPhotoOrTile } from '../../../lib/subjectTile';
 import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
 import { splitGroupsAndChannels, totalUnread } from './chatNav';
 import { PersonalNewChatSheet } from './PersonalChat';
@@ -58,12 +59,13 @@ interface ChatGroupSummary {
   peerAvatar?: string;
   peerRole?: string;
   subject: string | null;
+  photoUrl?: string | null;
   unread: number;
   locked: boolean;
   thresholdPercent: number;
+  minSubjects: number;
   myPercent: number;
-  myAnswers: number;
-  minAnswers: number;
+  mySubjects: number;
   lastMessage: { text: string; at: number; removed: boolean; role: string; fileKind?: string | null } | null;
   canPost: boolean;
 }
@@ -71,12 +73,12 @@ interface ChatGroupSummary {
 interface ChatOverview {
   ok?: boolean;
   username: string;
-  photosAllowed: boolean;
+  videosAllowed: boolean;
   paused: boolean;
   messageMaxChars: number;
   myPercent: number;
-  myAnswers: number;
-  minAnswers: number;
+  mySubjects: number;
+  minSubjects: number;
   groups: ChatGroupSummary[];
 }
 
@@ -137,8 +139,9 @@ interface MessagesResp {
   groupName?: string;
   myPercent?: number;
   thresholdPercent?: number;
-  myAnswers?: number;
-  minAnswers?: number;
+  minSubjects?: number;
+  mySubjects?: number;
+  useGate?: boolean;
   kind?: string;
   canPost?: boolean;
   messageMaxChars?: number;
@@ -222,12 +225,25 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
   });
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [starredOpen, setStarredOpen] = useState(false);
+  // Batch 155: the friend-request inbox (badge + screen) and the profile card
+  // a tapped name opens.
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const refreshFriendRequests = useCallback(async () => {
+    try {
+      const d: any = await api('/api/student/chat/friends');
+      setPendingCount(Array.isArray(d?.incoming) ? d.incoming.length : 0);
+    } catch { /* the badge waits for the next refresh */ }
+  }, []);
+  useEffect(() => { refreshFriendRequests(); }, [refreshFriendRequests]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chatFilter, setChatFilter] = useState<'groups' | 'personal' | 'channels'>('personal');
   const [pickerOpen, setPickerOpen] = useState(false);
-  // Channel follows: channelId -> followedAt. Fetched with the overview and
-  // flipped locally when the student taps Follow; the server keeps the truth.
-  const [follows, setFollows] = useState<Record<string, number>>({});
+  // Batch 146: the Channels screen splits into two toggles. "Subjects" lists
+  // the TOS subject channels for the subjects this student is enrolled in;
+  // "General" lists the TOS-curated channels (Mock Practice, JAMB Latest
+  // News and anything else TOS creates).
+  const [channelFilter, setChannelFilter] = useState<'general' | 'subjects'>('general');
 
   const load = useCallback(async () => {
     try {
@@ -245,9 +261,6 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
 
   useEffect(() => {
     load();
-    api('/api/student/chat/channel-follows')
-      .then((res) => setFollows((res as any)?.follows || {}))
-      .catch(() => undefined);
     const t = setInterval(load, 45000);
     return () => clearInterval(t);
   }, [load]);
@@ -277,8 +290,8 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         locked: false,
         thresholdPercent: 0,
         myPercent: 0,
-        myAnswers: 0,
-        minAnswers: 0,
+        mySubjects: 0,
+        minSubjects: 0,
         lastMessage: null,
         canPost: true,
       };
@@ -297,47 +310,28 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
   // TOS-owned Channels as three filters, so the fan no longer needs its own
   // Channels entry.
   const isChannelsView = view === 'channels' || chatFilter === 'channels';
+  const subjectChannels = splitLists.channels.filter((g) => Boolean(g.subject));
+  const generalChannels = splitLists.channels.filter((g) => !g.subject);
+  const channelList = channelFilter === 'subjects' ? subjectChannels : generalChannels;
   const listForView = isChannelsView
-    // Followed channels rise to the top, newest follow first; channels the
-    // student has not followed sit at the bottom in their original order.
-    ? [...splitLists.channels].sort((a, b) => {
-        const fa = follows[a.id] || 0;
-        const fb = follows[b.id] || 0;
-        if ((fa > 0) !== (fb > 0)) return fb > 0 ? 1 : -1;
-        return fb - fa;
-      })
+    ? channelList
     : chatFilter === 'personal'
       ? splitLists.groups.filter((g) => g.kind === 'personal')
       : splitLists.groups.filter((g) => g.kind !== 'personal');
-
-  const toggleFollow = useCallback(async (channelId: string) => {
-    const next = !follows[channelId];
-    setFollows((prev) => {
-      const copy = { ...prev };
-      if (next) copy[channelId] = Date.now();
-      else delete copy[channelId];
-      return copy;
-    });
-    try {
-      const res = await api('/api/student/chat/channel-follows', { method: 'POST', body: { channelId, follow: next } });
-      setFollows((res as any)?.follows || {});
-    } catch {
-      // The server keeps the truth; leave the row as it was and let the next
-      // overview refresh settle it.
-    }
-  }, [follows]);
 
   if (activeGroupId) {
     return (
       <GroupRoom
         groupId={activeGroupId}
         group={activeGroup}
+        videosAllowed={overview?.videosAllowed ?? false}
         onBack={() => {
           setActiveGroupId(null);
           refreshOverview();
         }}
         onGoToPractice={onGoToPractice}
         onHideBottomNav={onHideBottomNav}
+        onOpenChat={openPersonalChat}
         postableGroups={(overview?.groups || [])
           .filter((g) => g.id !== activeGroupId && g.canPost && !g.locked && g.kind !== 'announcements' && g.kind !== 'tos_channel')
           .map((g) => ({ id: g.id, name: g.name }))}
@@ -347,6 +341,18 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
 
   if (starredOpen) {
     return <StarredScreen onBack={() => setStarredOpen(false)} />;
+  }
+
+  if (requestsOpen) {
+    return (
+      <FriendRequestsScreen
+        onBack={() => {
+          setRequestsOpen(false);
+          refreshFriendRequests();
+        }}
+        onCount={setPendingCount}
+      />
+    );
   }
 
   if (showRules) {
@@ -399,6 +405,18 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         </div>
         <div className="flex gap-2">
           <button
+            onClick={() => setRequestsOpen(true)}
+            className="relative w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 active:scale-95 transition"
+            aria-label="Friend requests"
+          >
+            <UserPlus className="w-4 h-4" />
+            {pendingCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-orange-600 text-white text-[9px] font-black flex items-center justify-center">
+                {pendingCount}
+              </span>
+            )}
+          </button>
+          <button
             onClick={() => setStarredOpen(true)}
             className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 active:scale-95 transition"
             aria-label="Favourites"
@@ -445,6 +463,27 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         </div>
       )}
 
+      {isChannelsView && (
+        <div className="flex gap-2 w-full" aria-label="Channels filter">
+          <button
+            type="button"
+            aria-pressed={channelFilter === 'general'}
+            onClick={() => setChannelFilter('general')}
+            className={`flex-1 py-2 rounded-full text-xs font-black shadow-sm transition ${channelFilter === 'general' ? 'bg-orange-600 text-white' : 'bg-white border border-slate-200 text-slate-500'}`}
+          >
+            General
+          </button>
+          <button
+            type="button"
+            aria-pressed={channelFilter === 'subjects'}
+            onClick={() => setChannelFilter('subjects')}
+            className={`flex-1 py-2 rounded-full text-xs font-black shadow-sm transition ${channelFilter === 'subjects' ? 'bg-orange-600 text-white' : 'bg-white border border-slate-200 text-slate-500'}`}
+          >
+            Subjects
+          </button>
+        </div>
+      )}
+
       {error && (
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-2">
           <div className="flex items-center gap-2 text-rose-600">
@@ -467,9 +506,9 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
           <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center mx-auto">
             <Zap className="w-7 h-7" />
           </div>
-          <h3 className="text-base font-black text-slate-900 tracking-tight">No channels yet</h3>
+          <h3 className="text-base font-black text-slate-900 tracking-tight">{channelFilter === 'subjects' ? 'No subject channels yet' : 'No channels yet'}</h3>
           <p className="text-xs text-slate-500 leading-relaxed font-medium max-w-xs mx-auto">
-            Channels run by Tutorial OS will appear here.
+            {channelFilter === 'subjects' ? 'Subject channels for the subjects you offer will appear here.' : 'Channels will appear here.'}
           </p>
         </div>
       )}
@@ -493,19 +532,16 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
             tabIndex={0}
             onClick={() => setActiveGroupId(g.id)}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveGroupId(g.id); } }}
-            className={`w-full text-left rounded-2xl p-3.5 shadow-sm flex items-center gap-3 active:scale-[0.99] transition cursor-pointer ${
-              follows[g.id]
-                ? 'bg-white border border-slate-200/90'
-                : 'bg-orange-50/50 border border-dashed border-orange-300'
-            }`}
+            className="w-full text-left rounded-2xl p-3.5 shadow-sm flex items-center gap-3 active:scale-[0.99] transition cursor-pointer bg-white border border-slate-200/90"
           >
-            <div className="w-11 h-11 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center shrink-0">
-              {groupIcon(g.kind, 'w-5 h-5')}
+            <div className="w-11 h-11 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center shrink-0 overflow-hidden">
+              {g.subject
+                ? <img src={channelPhotoOrTile(g.subject, g.photoUrl) || ''} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                : g.photoUrl ? <img src={g.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon(g.kind, 'w-5 h-5')}
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5">
                 <p className="text-sm font-black text-slate-900 truncate">{g.name}</p>
-                <span className="text-[9px] font-black uppercase tracking-wider text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded-full shrink-0">Channel</span>
               </div>
               <p className="text-[11px] text-slate-500 font-medium truncate">
                 {lastLineFor(g)}
@@ -513,17 +549,6 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
             </div>
             <div className="flex flex-col items-end gap-1 shrink-0">
               <span className="text-[10px] text-slate-400 font-bold">{g.lastMessage ? fmtListTime(g.lastMessage.at) : ''}</span>
-              <button
-                onClick={(e) => { e.stopPropagation(); toggleFollow(g.id); }}
-                className={`px-3 py-1.5 rounded-full text-[10px] font-black transition active:scale-95 ${
-                  follows[g.id]
-                    ? 'bg-orange-50 text-orange-700 border border-orange-200'
-                    : 'bg-orange-600 text-white hover:bg-orange-700'
-                }`}
-                aria-label={follows[g.id] ? `Unfollow ${g.name}` : `Follow ${g.name}`}
-              >
-                {follows[g.id] ? 'Following' : 'Follow'}
-              </button>
               {g.unread > 0 && (
                 <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-orange-600 text-white text-[10px] font-black flex items-center justify-center">
                   {g.unread > 99 ? '99+' : g.unread}
@@ -637,13 +662,15 @@ const initialsOf = (name: string): string => {
 interface GroupRoomProps {
   groupId: string;
   group: ChatGroupSummary | null;
+  videosAllowed: boolean;
   onBack: () => void;
   onGoToPractice?: () => void;
   onHideBottomNav?: (hide: boolean) => void;
+  onOpenChat: (chatId: string, name: string) => void;
   postableGroups: { id: string; name: string }[];
 }
 
-const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPractice, onHideBottomNav, postableGroups }) => {
+const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, onBack, onGoToPractice, onHideBottomNav, onOpenChat, postableGroups }) => {
   const [resp, setResp] = useState<MessagesResp | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(() => roomCacheGet(groupId));
   const [loading, setLoading] = useState(() => !roomCacheHas(groupId));
@@ -653,6 +680,11 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  // Batch 155: the profile card a tapped name or comment opens, inside the
+  // room so it overlays the conversation.
+  const [profileCardUid, setProfileCardUid] = useState<string | null>(null);
+  // Batch 153: the lock splash a locked student opens from the comment button.
+  const [lockSplash, setLockSplash] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [attachFile, setAttachFile] = useState<File | null>(null);
   const [attachProgress, setAttachProgress] = useState(0);
@@ -725,7 +757,13 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
   const mergeMessages = useCallback((page: ChatMessage[]) => {
     setMessages((prev) => {
       if (page.length === 0) return prev;
-      const byId = new Map<string, ChatMessage>(prev.map((m): [string, ChatMessage] => [m.id, m]));
+      // Batch 109: an optimistic copy whose real message never confirmed is
+      // swept after two minutes, so a lost response can never leave a message
+      // shown twice.
+      const now = Date.now();
+      const byId = new Map<string, ChatMessage>(
+        prev.filter((m) => !m.pending || now - (m.at || 0) < 120000).map((m): [string, ChatMessage] => [m.id, m])
+      );
       page.forEach((m) => byId.set(m.id, m));
       const merged = Array.from(byId.values()).sort((a, b) => a.at - b.at);
       roomCache.set(groupId, merged.slice(-200));
@@ -797,9 +835,9 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
   }, []);
 
   useEffect(() => {
-    if (!loading && !resp?.locked) scrollToBottom();
+    if (!loading) scrollToBottom();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, resp?.locked]);
+  }, [loading]);
 
   // A photo is compressed on the device first, then hosted when the message
   // goes out. The centre's own photo setting decides the size cap.
@@ -943,6 +981,10 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
         });
         scrollToBottom();
       } else {
+        // Batch 109: the write landed but the saved copy did not ride back,
+        // so drop the optimistic one before the reload. Re-merging with the
+        // copy still in the list is what made sent messages look duplicated.
+        setMessages((prev) => prev.filter((x) => x.id !== penId));
         await loadLatest();
         scrollToBottom();
       }
@@ -1038,6 +1080,9 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
   }, [groupId, loadLatest, showToast]);
 
   const openComments = useCallback(async (m: ChatMessage) => {
+    // Batch 153: a locked student sees every post and comment; tapping the
+    // comment button opens the lock splash instead of the comment field.
+    if (resp?.locked) { setLockSplash(true); return; }
     setCommentsFor(m);
     setComments(null);
     setCommentText('');
@@ -1048,7 +1093,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
       showToast(String(e?.message || 'Comments could not load.'));
       setComments([]);
     }
-  }, [groupId, showToast]);
+  }, [groupId, showToast, resp]);
 
   const postComment = useCallback(async () => {
     if (!commentsFor || postingComment) return;
@@ -1087,59 +1132,40 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
     );
   }
 
-  const kindLabel = resp?.kind === 'personal' ? 'Personal' : resp?.kind === 'announcements' ? 'Announcements' : resp?.kind === 'tos_channel' ? 'TOS channel' : resp?.kind === 'subject' ? 'Subject group' : 'Group';
+  const kindLabel = resp?.kind === 'personal' ? 'Personal' : resp?.kind === 'announcements' ? 'Announcements' : resp?.kind === 'tos_channel' ? ((group as any)?.subject ? 'Subject channel' : 'Channel') : resp?.kind === 'subject' ? 'Subject group' : 'Group';
   const isPersonal = resp?.kind === 'personal' || group?.kind === 'personal';
-
-  if (resp?.locked) {
-    return (
-      <div className="p-4 sm:p-5 max-w-lg mx-auto animate-in fade-in duration-300">
-        <button onClick={onBack} className="flex items-center gap-1 text-slate-500 text-xs font-bold mb-4">
-          <ChevronLeft className="w-4 h-4" /> Back
-        </button>
-        <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-sm space-y-4 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
-            <Lock className="w-7 h-7" />
-          </div>
-          <h3 className="text-lg font-black text-slate-900 tracking-tight">{resp.groupName || group?.name || 'Group'} is locked</h3>
-          <p className="text-xs text-slate-500 leading-relaxed font-medium max-w-xs mx-auto">
-            This group opens at {resp.thresholdPercent}% practice over your last 7 days. Keep the streak going and it unlocks on its own.
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-2xl bg-orange-50 border border-orange-100 p-3">
-              <p className="text-[10px] font-black uppercase tracking-wider text-orange-700">Your score</p>
-              <p className="text-2xl font-black text-[#0F172A]">{resp.myPercent}%</p>
-            </div>
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3">
-              <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Needed</p>
-              <p className="text-2xl font-black text-[#0F172A]">{resp.thresholdPercent}%</p>
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-400 font-medium">
-            From {resp.myAnswers || 0} answered questions in the last 7 days{typeof resp.minAnswers === 'number' ? ` (a score counts from ${resp.minAnswers})` : ''}.
-          </p>
-          {onGoToPractice && (
-            <button
-              onClick={onGoToPractice}
-              className="w-full py-3 rounded-2xl bg-orange-600 text-white text-sm font-black tracking-wide shadow-sm shadow-orange-200 active:scale-[0.99] transition"
-            >
-              Practise to unlock
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
+  // Batch 152: the channel's own picture in the header, drawn locally when the
+  // channel has no stored photo yet (subject tiles, same scheme as the console).
+  const channelPhoto: string | null = (group as any)?.subject ? channelPhotoOrTile(String((group as any).subject), (group as any)?.photoUrl) : (((group as any)?.photoUrl as string | null) || null);
 
   const canPost = resp?.canPost !== false;
-  const readOnlyBanner =
-    resp?.kind === 'announcements'
-      ? 'Only your facility can post in Announcements.'
-      : resp?.kind === 'tos_channel' && resp.commentsEnabled === true
-        ? 'Only TOS can post here. Tap Comment under any post to join in.'
-        : 'Only TOS can post in this group.';
+
+  // Batch 153: the requirement itself, in the student's words. Channels speak
+  // of practice; facility groups of the facility's own assessments.
+  const gateLine = (() => {
+    const t = typeof resp?.thresholdPercent === 'number' ? resp.thresholdPercent : 0;
+    const m = typeof resp?.minSubjects === 'number' ? resp.minSubjects : 0;
+    const subs = `${m} subject${m === 1 ? '' : 's'}`;
+    if (m > 0 && t > 0) {
+      return resp?.kind === 'tos_channel'
+        ? `Practice at least ${subs} with an average of ${t}% to post or comment here.`
+        : `Be assessed in at least ${subs} with an average of ${t}% to post here.`;
+    }
+    if (t > 0) {
+      return resp?.kind === 'tos_channel'
+        ? `Post and comment once your practice average reaches ${t}%.`
+        : `Post once your assessment average reaches ${t}%.`;
+    }
+    if (m > 0) {
+      return resp?.kind === 'tos_channel'
+        ? `Practice at least ${subs} to post or comment here.`
+        : `Be assessed in at least ${subs} to post here.`;
+    }
+    return '';
+  })();
 
   const roleChip = (m: ChatMessage) =>
-    m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'tos' ? 'TOS' : '';
+    m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'tos' ? 'Admin' : '';
 
   const chipStyle = (m: ChatMessage) =>
     m.role === 'tutor'
@@ -1209,7 +1235,17 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
           )}
           {!m.mine && (m.username || chip) && (
             <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
-              {m.username && <span className="text-[10px] font-black text-slate-500">{m.username}</span>}
+              {m.username && (m.role === 'tos' ? (
+                <span className="text-[10px] font-black text-slate-500">{m.username}</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setProfileCardUid(m.uid)}
+                  className="text-[10px] font-black text-slate-500 hover:underline"
+                >
+                  {m.username}
+                </button>
+              ))}
               {chip && (
                 <span className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full ${chipStyle(m)}`}>
                   {chip}
@@ -1315,14 +1351,18 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <div className="flex-1 min-w-0 flex items-center gap-2.5">
-          {isPersonal && (
+        <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
+          {isPersonal ? (
             <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
               {(resp as any)?.peerAvatar || group?.peerAvatar ? <img src={((resp as any)?.peerAvatar || group?.peerAvatar) as string} alt="" className="w-full h-full object-cover" /> : initialsOf(resp?.groupName || group?.name || '')}
             </span>
+          ) : (
+            <span className="w-9 h-9 rounded-xl bg-white/20 text-white flex items-center justify-center overflow-hidden shrink-0">
+              {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon(resp?.kind || 'custom', 'w-5 h-5')}
+            </span>
           )}
           <p className="text-base font-black text-white truncate">{resp?.groupName || group?.name}</p>
-          {!isPersonal && <p className="text-[10px] font-bold uppercase tracking-wider text-orange-100">{kindLabel}</p>}
+          {!isPersonal && resp?.kind !== 'tos_channel' && <p className="text-[10px] font-bold uppercase tracking-wider text-orange-100">{kindLabel}</p>}
         </div>
         <button
           onClick={() => setShowInfo(true)}
@@ -1380,7 +1420,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
       </div>
 
       <div className="relative shrink-0 bg-white border-t border-slate-200 px-3 sm:px-4 pt-2 pb-2">
-        {canPost ? (
+        {canPost && !resp?.locked ? (
           <div className="flex items-end gap-2">
             {replyTo && (
               <div className="absolute bottom-full left-4 right-4 mb-1 flex items-start gap-2 rounded-xl bg-orange-50 border border-orange-100 px-3 py-2">
@@ -1424,9 +1464,18 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
               <Send className="w-4 h-4" />
             </button>
           </div>
-        ) : (
-          <div className="bg-amber-50 border border-amber-100 rounded-2xl p-3 text-center">
-            <p className="text-[11px] font-bold text-amber-800">{readOnlyBanner}</p>
+        ) : !canPost ? null : (
+          // Batch 152: a practice-locked student still sees the same composer,
+          // blocked with no caption explaining why. Batch 155: a channel whose
+          // switch keeps posting off shows no composer at all.
+          <div className="flex items-end gap-2 opacity-60">
+            <button disabled className="w-11 h-11 rounded-2xl bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center shrink-0" aria-label="Attach a file">
+              <Plus className="w-5 h-5" />
+            </button>
+            <input value="" disabled placeholder="Type a message" className="flex-1 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400" />
+            <button disabled className="w-11 h-11 rounded-2xl bg-orange-600 text-white flex items-center justify-center shrink-0" aria-label="Send">
+              <Send className="w-4 h-4" />
+            </button>
           </div>
         )}
       </div>
@@ -1481,7 +1530,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-slate-800">
                 <Info className="w-4 h-4 text-orange-600" />
-                <span className="text-sm font-black">{isPersonal ? 'Contact info' : 'About this group'}</span>
+                <span className="text-sm font-black">{isPersonal ? 'Contact info' : 'About this channel'}</span>
               </div>
               <button onClick={() => setShowInfo(false)} className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close">
                 <X className="w-4 h-4" />
@@ -1513,15 +1562,72 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
               </div>
             )}
             <div className="space-y-1.5 text-[11px] text-slate-600 font-medium">
-              <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? 'Only TOS can post here. Everyone can read.' : 'Everyone in this group can post.'}</p>
-              {group && !group.locked && typeof group.thresholdPercent === 'number' && (
-                <p>• Opens at {group.thresholdPercent}% practice over your last 7 days. You are at {group.myPercent}%.</p>
+              <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? (resp?.canPost ? 'Everyone can post here.' : 'Posting is closed in this channel. Everyone can read.') : 'Everyone in this group can post.'}</p>
+              {gateLine && (
+                <p>• {gateLine}</p>
               )}
-              {group && typeof group.minAnswers === 'number' && group.minAnswers > 0 && (
-                <p>• A score starts counting from {group.minAnswers} answered questions in the last 7 days.</p>
+              {gateLine && resp?.locked && (
+                <p>• Right now: {resp.mySubjects || 0} subject{(resp.mySubjects || 0) === 1 ? '' : 's'} at {resp.myPercent || 0}%.</p>
               )}
-              <p>• Your facility can remove messages and mute accounts that break the house rules.</p>
+              {resp?.kind !== 'tos_channel' && (
+                <p>• Your facility can remove messages and mute accounts that break the house rules.</p>
+              )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {lockSplash && resp?.locked && (
+        <div className="fixed inset-0 z-[60] bg-black/55 flex items-center justify-center p-4" role="dialog" aria-label="Locked">
+          <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-sm space-y-4 text-center max-w-sm w-full">
+            <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
+              <Lock className="w-7 h-7" />
+            </div>
+            <h3 className="text-lg font-black text-slate-900 tracking-tight">{resp.groupName || group?.name || 'Group'} is locked</h3>
+            <p className="text-xs text-slate-500 leading-relaxed font-medium max-w-xs mx-auto">{gateLine}</p>
+            <div className="grid grid-cols-2 gap-2">
+              {(resp.minSubjects || 0) > 0 && (
+                <>
+                  <div className="rounded-2xl bg-orange-50 border border-orange-100 p-3">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-orange-700">Your subjects</p>
+                    <p className="text-2xl font-black text-[#0F172A]">{resp.mySubjects || 0}</p>
+                  </div>
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Needed</p>
+                    <p className="text-2xl font-black text-[#0F172A]">{resp.minSubjects}</p>
+                  </div>
+                </>
+              )}
+              {(resp.thresholdPercent || 0) > 0 && (
+                <>
+                  <div className="rounded-2xl bg-orange-50 border border-orange-100 p-3">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-orange-700">Your average</p>
+                    <p className="text-2xl font-black text-[#0F172A]">{resp.myPercent || 0}%</p>
+                  </div>
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Needed</p>
+                    <p className="text-2xl font-black text-[#0F172A]">{resp.thresholdPercent}%</p>
+                  </div>
+                </>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-400 font-medium">
+              {resp.kind === 'tos_channel' ? 'From your practice in the last 7 days.' : 'From the assessments your facility has recorded.'}
+            </p>
+            {resp.kind === 'tos_channel' && onGoToPractice && (
+              <button
+                onClick={() => { setLockSplash(false); onGoToPractice(); }}
+                className="w-full py-3 rounded-2xl bg-orange-600 text-white text-sm font-black tracking-wide shadow-sm shadow-orange-200 active:scale-[0.99] transition"
+              >
+                Practise to unlock
+              </button>
+            )}
+            <button
+              onClick={() => setLockSplash(false)}
+              className="w-full py-2.5 rounded-2xl bg-slate-100 border border-slate-200 text-slate-600 text-xs font-black"
+            >
+              Close
+            </button>
           </div>
         </div>
       )}
@@ -1583,10 +1689,12 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
               <span className="w-9 h-9 rounded-xl bg-orange-50 flex items-center justify-center text-orange-700"><ImageIcon className="w-4 h-4" /></span>
               <span className="text-sm font-bold text-slate-800">Photo</span>
             </button>
+            {videosAllowed && (
             <button onClick={() => videoRef.current?.click()} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
               <span className="w-9 h-9 rounded-xl bg-orange-50 flex items-center justify-center text-orange-700"><Play className="w-4 h-4" /></span>
               <span className="text-sm font-bold text-slate-800">Video</span>
             </button>
+            )}
             <button onClick={() => docRef.current?.click()} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
               <span className="w-9 h-9 rounded-xl bg-orange-50 flex items-center justify-center text-orange-700"><Plus className="w-4 h-4" /></span>
               <span className="text-sm font-bold text-slate-800">Document</span>
@@ -1650,6 +1758,10 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
         </div>
       )}
 
+      {profileCardUid && (
+        <MemberProfileCard uid={profileCardUid} onClose={() => setProfileCardUid(null)} onOpenChat={onOpenChat} />
+      )}
+
       {commentsFor && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={() => setCommentsFor(null)}>
           <div className="w-full max-w-lg bg-white rounded-t-3xl flex flex-col max-h-[80vh]" onClick={(e) => e.stopPropagation()}>
@@ -1669,10 +1781,16 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, onBack, onGoToPra
               {comments !== null && comments.map((c) => (
                 <div key={c.id} className="flex items-start gap-2">
                   <span className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full shrink-0 mt-0.5 ${c.role === 'tutor' ? 'bg-amber-100 text-amber-700' : c.role === 'centre_admin' ? 'bg-sky-100 text-sky-700' : 'bg-slate-100 text-slate-500'}`}>
-                    {c.role === 'tutor' ? 'Tutor' : c.role === 'centre_admin' ? 'Admin' : c.role === 'tos' ? 'TOS' : c.mine ? 'You' : ''}
+                    {c.role === 'tutor' ? 'Tutor' : c.role === 'centre_admin' ? 'Admin' : c.role === 'tos' ? 'Admin' : c.mine ? 'You' : ''}
                   </span>
                   <div className="flex-1 min-w-0">
-                    <p className="text-[10px] font-black text-slate-500">{c.name}</p>
+                    <p className="text-[10px] font-black text-slate-500">
+                      {c.role === 'tos' || c.mine ? (
+                        c.name
+                      ) : (
+                        <button type="button" onClick={() => setProfileCardUid(c.uid)} className="hover:underline">{c.name}</button>
+                      )}
+                    </p>
                     <p className="text-xs text-slate-800 font-medium whitespace-pre-wrap break-words">{c.text}</p>
                   </div>
                 </div>
@@ -1831,6 +1949,345 @@ const StarredScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 };
 
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Batch 155: the friend system. The requests inbox (every friend request sent
+// to this student, with Accept and Reject) and the profile card behind a
+// tapped name in a channel or group. The server enforces every rule; these
+// screens only show what it returns.
+// ---------------------------------------------------------------------------
+
+interface FriendRequestItem {
+  id: string;
+  uid: string;
+  username: string;
+  centreName?: string;
+  at?: string;
+  chatId?: string;
+}
+
+const FriendRequestsScreen: React.FC<{ onBack: () => void; onCount: (n: number) => void }> = ({ onBack, onCount }) => {
+  const [incoming, setIncoming] = useState<FriendRequestItem[] | null>(null);
+  const [outgoing, setOutgoing] = useState<FriendRequestItem[]>([]);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const d: any = await api('/api/student/chat/friends');
+      const inc = (d.incoming || []) as FriendRequestItem[];
+      setIncoming(inc);
+      setOutgoing((d.outgoing || []) as FriendRequestItem[]);
+      onCount(inc.length);
+      setError('');
+    } catch (e: any) {
+      setError(String(e?.message || 'Requests could not be loaded. Try again.'));
+    }
+  }, [onCount]);
+  useEffect(() => { load(); }, [load]);
+
+  const respond = async (it: FriendRequestItem, action: 'accept' | 'decline') => {
+    setBusyId(it.id + action);
+    setError('');
+    try {
+      await api('/api/student/chat/friends/respond', { method: 'POST', body: { requestId: it.id, action } });
+      setIncoming((prev) => {
+        const rest = (prev || []).filter((x) => x.id !== it.id);
+        onCount(rest.length);
+        return rest;
+      });
+    } catch (e: any) {
+      setError(String(e?.message || 'That did not go through. Try again.'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const whenSent = (at?: string) => {
+    const t = Date.parse(String(at || ''));
+    return Number.isFinite(t)
+      ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+      : '';
+  };
+
+  const initials = (name: string) => (name || '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '').toUpperCase()).join('');
+
+  return (
+    <div className="p-4 sm:p-5 max-w-lg mx-auto space-y-4 animate-in fade-in duration-300">
+      <div className="pt-1 flex items-center gap-2">
+        <button
+          onClick={onBack}
+          className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-600 active:scale-95 transition shrink-0"
+          aria-label="Back"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <div>
+          <h2 className="text-xl font-black text-[#0F172A] tracking-tight">Friend requests</h2>
+          <p className="text-[11px] text-slate-400 font-medium">Students at other facilities who want to chat with you.</p>
+        </div>
+      </div>
+
+      {error && <p className="text-[11px] font-bold text-rose-600 bg-rose-50 rounded-xl px-3 py-2">{error}</p>}
+
+      {incoming === null && (
+        <div className="flex items-center justify-center py-10 text-slate-400">
+          <Loader2 className="w-5 h-5 animate-spin" />
+        </div>
+      )}
+
+      {incoming !== null && incoming.length === 0 && (
+        <div className="bg-white border border-slate-200 rounded-2xl px-4 py-8 text-center">
+          <UserPlus className="w-6 h-6 text-slate-300 mx-auto mb-2" />
+          <p className="text-xs text-slate-400 font-medium">No friend requests yet.</p>
+          <p className="text-[11px] text-slate-400 font-medium mt-1">When a student at another facility sends you one, it arrives here.</p>
+        </div>
+      )}
+
+      {incoming !== null && incoming.map((it) => (
+        <div key={it.id} className="bg-white border border-slate-200 rounded-2xl px-3.5 py-3 flex items-center gap-3">
+          <span className="w-10 h-10 rounded-full bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center text-xs font-black shrink-0 overflow-hidden">
+            {initials(it.username) || <User className="w-5 h-5" />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-black text-slate-900 truncate">{it.username}</p>
+            <p className="text-[10px] text-slate-400 font-medium truncate">
+              {it.centreName || 'Another facility'}{whenSent(it.at) ? ` · sent ${whenSent(it.at)}` : ''}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => respond(it, 'accept')}
+              disabled={busyId === it.id + 'accept' || busyId === it.id + 'decline'}
+              className="px-3 py-2 rounded-xl bg-orange-600 text-white text-[11px] font-black active:scale-95 transition disabled:opacity-50"
+              aria-label={`Accept ${it.username}`}
+            >
+              {busyId === it.id + 'accept' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Accept'}
+            </button>
+            <button
+              onClick={() => respond(it, 'decline')}
+              disabled={busyId === it.id + 'accept' || busyId === it.id + 'decline'}
+              className="px-3 py-2 rounded-xl bg-white text-slate-600 border border-slate-200 text-[11px] font-black active:scale-95 transition disabled:opacity-50"
+              aria-label={`Reject ${it.username}`}
+            >
+              Reject
+            </button>
+          </div>
+        </div>
+      ))}
+
+      {outgoing.length > 0 && (
+        <>
+          <p className="text-[11px] font-black uppercase tracking-wider text-slate-400 pt-1">Requests you sent</p>
+          {outgoing.map((it) => (
+            <div key={it.id} className="bg-white border border-slate-200 rounded-2xl px-3.5 py-2.5 flex items-center gap-3">
+              <span className="w-9 h-9 rounded-full bg-slate-50 border border-slate-100 text-slate-400 flex items-center justify-center text-xs font-black shrink-0">
+                {initials(it.username) || <User className="w-4 h-4" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-black text-slate-900 truncate">{it.username}</p>
+                <p className="text-[10px] text-slate-400 font-medium truncate">{it.centreName || 'Another facility'}</p>
+              </div>
+              <span className="shrink-0 text-[10px] font-black text-slate-400 bg-slate-50 border border-slate-100 px-2 py-1 rounded-full">Waiting</span>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+};
+
+interface MemberProfile {
+  uid: string;
+  role: string;
+  displayName: string;
+  username: string;
+  centreName: string;
+  photoUrl: string;
+  bestMockPercent: number | null;
+  relation: string;
+  requestId: string | null;
+  acceptsRequests: boolean;
+  canChat: boolean;
+}
+
+const MemberProfileCard: React.FC<{ uid: string; onClose: () => void; onOpenChat: (chatId: string, name: string) => void }> = ({ uid, onClose, onOpenChat }) => {
+  const [p, setP] = useState<MemberProfile | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const [note, setNote] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const d: any = await api(`/api/student/chat/member-profile?uid=${encodeURIComponent(uid)}`);
+      setP(d as MemberProfile);
+      setError('');
+    } catch (e: any) {
+      setError(String(e?.message || 'This profile could not be loaded.'));
+    }
+  }, [uid]);
+  useEffect(() => { load(); }, [load]);
+
+  const respond = async (action: 'accept' | 'decline') => {
+    if (!p?.requestId) return;
+    setBusy(action);
+    setNote('');
+    try {
+      await api('/api/student/chat/friends/respond', { method: 'POST', body: { requestId: p.requestId, action } });
+      await load();
+    } catch (e: any) {
+      setNote(String(e?.message || 'That did not go through. Try again.'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const sendRequest = async () => {
+    if (!p) return;
+    setBusy('request');
+    setNote('');
+    try {
+      const r: any = await api('/api/student/chat/friends/request', { method: 'POST', body: { username: p.username } });
+      setNote(r?.status === 'accepted' ? 'You are friends now.' : 'Request sent.');
+      await load();
+    } catch (e: any) {
+      setNote(String(e?.message || 'The request could not be sent.'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const openChat = async () => {
+    if (!p) return;
+    setBusy('chat');
+    setNote('');
+    try {
+      const r: any = await api('/api/student/chat/personal', { method: 'POST', body: { uid: p.uid } });
+      onOpenChat(r.chatId, r.name || p.displayName);
+    } catch (e: any) {
+      setNote(String(e?.message || 'That chat could not be opened.'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const roleLabel = p?.role === 'tutor' ? 'Tutor' : p?.role === 'admin' ? 'Admin' : 'Student';
+  const initials = (p?.displayName || '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '').toUpperCase()).join('');
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={onClose}>
+      <div className="w-full max-w-lg bg-white rounded-t-3xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between px-5 pt-4 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-14 h-14 rounded-full bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center text-base font-black shrink-0 overflow-hidden">
+              {p?.photoUrl
+                ? <img src={p.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                : (initials || <User className="w-6 h-6" />)}
+            </span>
+            <div className="min-w-0">
+              <p className="text-base font-black text-slate-900 truncate">{p ? p.displayName : (error ? '' : '...')}</p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">{roleLabel}</span>
+                {p?.centreName && <span className="text-[10px] text-slate-400 font-medium truncate">{p.centreName}</span>}
+              </div>
+            </div>
+          </div>
+          <button onClick={onClose} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 shrink-0" aria-label="Close profile">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="px-5 pb-5 space-y-3">
+          {error && <p className="text-[11px] font-bold text-rose-600 bg-rose-50 rounded-xl px-3 py-2">{error}</p>}
+          {p && p.bestMockPercent !== null && p.relation !== 'self' && (
+            <div className="bg-orange-50/70 border border-orange-100 rounded-2xl px-3.5 py-2.5 flex items-center justify-between">
+              <p className="text-[11px] font-black text-slate-600">Best mock score</p>
+              <p className="text-sm font-black text-orange-700">{p.bestMockPercent}%</p>
+            </div>
+          )}
+          {note && <p className="text-[11px] font-bold text-slate-600 bg-slate-50 border border-slate-100 rounded-xl px-3 py-2">{note}</p>}
+
+          {p && p.relation === 'self' && (
+            <p className="text-[11px] font-bold text-slate-400 text-center py-1">This is you.</p>
+          )}
+
+          {p && p.relation !== 'self' && (
+            <div className="flex items-center gap-2">
+              {p.canChat ? (
+                <button
+                  onClick={openChat}
+                  disabled={busy === 'chat'}
+                  className="flex-1 px-4 py-3 rounded-2xl bg-orange-600 text-white text-xs font-black flex items-center justify-center gap-2 active:scale-95 transition disabled:opacity-60"
+                >
+                  {busy === 'chat' ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                  Chat
+                </button>
+              ) : p.role === 'student' ? (
+                <button
+                  disabled
+                  className="flex-1 px-4 py-3 rounded-2xl bg-white text-slate-400 border border-slate-200 text-xs font-black cursor-not-allowed"
+                  title="You become friends first"
+                >
+                  Chat
+                </button>
+              ) : null}
+
+              {p.role === 'student' && p.relation === 'request_received' && (
+                <>
+                  <button
+                    onClick={() => respond('accept')}
+                    disabled={busy === 'accept' || busy === 'decline'}
+                    className="flex-1 px-4 py-3 rounded-2xl bg-orange-600 text-white text-xs font-black active:scale-95 transition disabled:opacity-60"
+                  >
+                    {busy === 'accept' ? <Loader2 className="w-4 h-4 animate-spin inline" /> : 'Accept request'}
+                  </button>
+                  <button
+                    onClick={() => respond('decline')}
+                    disabled={busy === 'accept' || busy === 'decline'}
+                    className="px-4 py-3 rounded-2xl bg-white text-slate-600 border border-slate-200 text-xs font-black active:scale-95 transition disabled:opacity-60"
+                  >
+                    Reject
+                  </button>
+                </>
+              )}
+
+              {p.role === 'student' && p.relation === 'none' && (
+                p.acceptsRequests ? (
+                  <button
+                    onClick={sendRequest}
+                    disabled={busy === 'request'}
+                    className="flex-1 px-4 py-3 rounded-2xl bg-white text-orange-700 border border-orange-200 text-xs font-black active:scale-95 transition disabled:opacity-60"
+                  >
+                    {busy === 'request' ? <Loader2 className="w-4 h-4 animate-spin inline" /> : 'Send friend request'}
+                  </button>
+                ) : (
+                  <button
+                    disabled
+                    className="flex-1 px-4 py-3 rounded-2xl bg-white text-slate-400 border border-slate-200 text-xs font-black cursor-not-allowed"
+                    title="They are not accepting friend requests right now"
+                  >
+                    Send friend request
+                  </button>
+                )
+              )}
+
+              {p.role === 'student' && p.relation === 'request_sent' && (
+                <span className="flex-1 text-center px-4 py-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs font-black text-slate-400">Request sent</span>
+              )}
+            </div>
+          )}
+
+          {p && p.relation === 'friends' && (
+            <p className="text-[11px] font-bold text-emerald-600 text-center">You are friends.</p>
+          )}
+          {p && p.relation === 'same_centre' && p.role === 'student' && (
+            <p className="text-[11px] font-bold text-slate-400 text-center">You are in the same facility.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // Chat settings (Friends and privacy). One screen, three choices, stored per
 // student on the server; the server checks them wherever a friend request is
 // sent or a cross-centre chat is opened, so these are real rules, not

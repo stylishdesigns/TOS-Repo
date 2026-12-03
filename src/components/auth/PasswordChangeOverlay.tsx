@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { Shield, Eye, EyeOff, LogOut, GraduationCap } from 'lucide-react';
 import { useFirebase } from '../../context/FirebaseContext';
+import { friendlyAuthError } from './AuthPortal';
+import { brandVars } from '../../lib/brand';
+
+export interface PasswordCentreBranding { name?: string; accent?: string; logo?: string }
 
 interface PasswordChangeOverlayProps {
   userName: string;
@@ -8,15 +12,22 @@ interface PasswordChangeOverlayProps {
   userId: string;
   onSuccess: () => Promise<void>;
   onLogout: () => Promise<void>;
+  // Batch 68: the facility's own branding. The screen that sets a new
+  // password is a facility surface: it carries the facility's logo, name and
+  // picked colour, and falls back to the TOS style only when no facility
+  // context (or colour) is known.
+  centre?: PasswordCentreBranding | null;
 }
 
 export const PasswordChangeOverlay: React.FC<PasswordChangeOverlayProps> = ({ 
   userName, 
   userType, 
   onSuccess, 
-  onLogout 
+  onLogout,
+  centre
 }) => {
   const { updatePassword } = useFirebase();
+  const accent = /^#[0-9a-fA-F]{6}$/.test(String(centre?.accent || '')) ? String(centre?.accent) : '#EA580C';
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isChangingPassword, setIsChangingPassword] = useState(false);
@@ -59,24 +70,31 @@ export const PasswordChangeOverlay: React.FC<PasswordChangeOverlayProps> = ({
       await updatePassword(newPassword);
       await onSuccess();
     } catch (err: any) {
-      setPasswordError(err.message || "Failed to update account. Ensure you are signed in.");
+      setPasswordError(friendlyAuthError(err, "Could not update the password. Ensure you are signed in and try again."));
     } finally {
       setIsChangingPassword(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[100] bg-slate-950/98 backdrop-blur-2xl overflow-y-auto selection:bg-orange-500 selection:text-white">
+    <div className="fixed inset-0 z-[100] bg-slate-950/98 backdrop-blur-2xl overflow-y-auto selection:bg-[var(--brand,#EA580C)] selection:text-white" style={brandVars(accent)}>
       <div className="min-h-full w-full flex flex-col items-center justify-center py-12 px-4">
         <div className="w-full max-w-md bg-white rounded-[40px] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-500 relative">
-          <div className="bg-[#EA580C] p-8 text-white text-center relative overflow-hidden">
+          <div className="p-8 text-white text-center relative overflow-hidden" style={{ backgroundColor: accent }}>
             <div className="absolute top-0 right-0 -mr-8 -mt-8 w-32 h-32 bg-white/10 rounded-full blur-3xl" />
-            <div className="absolute bottom-0 left-0 -ml-8 -mb-8 w-32 h-32 bg-orange-400/20 rounded-full blur-2xl" />
+            <div className="absolute bottom-0 left-0 -ml-8 -mb-8 w-32 h-32 bg-white/20 rounded-full blur-2xl" />
             
             <div className="relative z-10">
-              <div className="w-16 h-16 bg-white/20 rounded-2xl backdrop-blur-md flex items-center justify-center mx-auto mb-4 border border-white/30">
-                <GraduationCap className="w-8 h-8 text-white" />
-              </div>
+              {centre?.logo ? (
+                <img src={centre.logo} alt="Facility logo" className="w-16 h-16 rounded-2xl object-contain bg-white p-1.5 mx-auto mb-4 shadow-lg border border-black/5" />
+              ) : (
+                <div className="w-16 h-16 bg-white/20 rounded-2xl backdrop-blur-md flex items-center justify-center mx-auto mb-4 border border-white/30">
+                  <GraduationCap className="w-8 h-8 text-white" />
+                </div>
+              )}
+              {centre?.name ? (
+                <p className="text-[11px] font-black uppercase tracking-widest text-white/85 mb-1">{centre.name}</p>
+              ) : null}
               <h3 className="text-2xl font-black mb-2">Welcome, {userName}!</h3>
               <p className="text-orange-50 text-sm opacity-90 leading-relaxed">
                 To secure your {userType.toLowerCase()} account and access the portal, please set your permanent password.
@@ -103,7 +121,7 @@ export const PasswordChangeOverlay: React.FC<PasswordChangeOverlayProps> = ({
                   autoFocus
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full pl-4 pr-12 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-orange-500/10 focus:border-[#EA580C] transition-all outline-none text-slate-900 font-bold placeholder:text-slate-400"
+                  className="w-full pl-4 pr-12 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-slate-900/10 focus:border-[var(--brand,#EA580C)] transition-all outline-none text-slate-900 font-bold placeholder:text-slate-400"
                   placeholder="Min 8 chars, A-z, 0-9, symbol"
                 />
                 <button
@@ -126,7 +144,7 @@ export const PasswordChangeOverlay: React.FC<PasswordChangeOverlayProps> = ({
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full pl-4 pr-12 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-orange-500/10 focus:border-[#EA580C] transition-all outline-none text-slate-900 font-bold placeholder:text-slate-400"
+                  className="w-full pl-4 pr-12 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-slate-900/10 focus:border-[var(--brand,#EA580C)] transition-all outline-none text-slate-900 font-bold placeholder:text-slate-400"
                   placeholder="Repeat new password"
                 />
                 <button
@@ -143,7 +161,8 @@ export const PasswordChangeOverlay: React.FC<PasswordChangeOverlayProps> = ({
               <button
                 type="submit"
                 disabled={isChangingPassword}
-                className="w-full py-4 bg-[#EA580C] hover:bg-[#C2410C] text-white rounded-2xl font-black shadow-lg shadow-orange-200/50 transition-all active:scale-95 flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                style={{ backgroundColor: accent }}
+                className="w-full py-4 hover:brightness-95 text-white rounded-2xl font-black shadow-lg shadow-black/20 transition-all active:scale-95 flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isChangingPassword ? (
                   <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />

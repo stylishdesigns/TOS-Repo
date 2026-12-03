@@ -19,11 +19,14 @@
 // small thumbnails only, never the full upload. The legacy single-chat
 // collection `tutorAiChats` is no longer written and stays untouched.
 //
-// Monthly usage moves to its own counter document `tutorAiUsage/${centreId}__${uid}`
-// so the per-centre monthly cap counts across every conversation of a member.
-//
-// Caps (both overridable via platformConfig): a monthly per-centre message
-// cap and an hourly per-user burst cap, enforced server-side.
+// Personal credits (Batch 88): every member spends from their OWN pool, sized
+// by the facility plan's aiCreditsPerSeat (Free 50, Standard 200, Premium 500).
+// A student's pool rides their seat: fresh when the seat reopens, gone with an
+// expired seat. Tutors and admins get their own free monthly pool. A plain
+// message costs 1 credit and a message with a photo attached costs 5 (both
+// overridable via platformConfig), and every response carries the member's
+// remaining balance so the chat header can show it live. The hourly
+// per-user burst cap stays, also overridable via platformConfig.
 // ============================================================================
 
 import express from 'express';
@@ -31,8 +34,8 @@ import { FieldPath } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
 import {
   requireMembership,
-  getCentreSubscriptionStatus,
   getPlatformConfig,
+  getPlatformPlan,
   httpError,
   listActiveMembershipsForUser,
   type Caller,
@@ -42,12 +45,29 @@ const TUTOR_AI_MODEL = 'gemini-3.8-flash';
 const MESSAGES_KEPT = 60; // newest messages kept per conversation
 const CONTEXT_MESSAGES = 24; // newest messages sent to the model as context
 const CONVERSATIONS_LISTED = 50; // newest conversations shown in the sidebar
-const DEFAULT_MONTHLY_CAP = 300; // messages per centre per month
+// Personal credit pools (Batch 88): cost per message and the fallback pool
+// sizes when a facility's plan document cannot be read. The real pool size
+// comes from the facility plan's aiCreditsPerSeat.
+const DEFAULT_COST_MESSAGE = 1; // credits per plain message
+const DEFAULT_COST_IMAGE = 5; // credits per message with a photo attached
+const FALLBACK_ALLOWANCE: Record<string, number> = { centre_free: 50, standard: 200, premium: 500 };
 const DEFAULT_HOURLY_CAP = 30; // messages per user per hour
 const MAX_TEXT_CHARS = 4000;
 const MAX_IMAGE_BASE64_CHARS = 4_600_000; // ~3.4 MB binary
 const MAX_THUMB_BASE64_CHARS = 260_000; // ~190 KB binary
 const ID_RE = /^[a-zA-Z0-9_\-]+$/;
+// Batch 102: the full-size copy of a photo sent in chat lives in its own
+// documents (tutorAiImages), chunked when large; the message keeps the small
+// thumbnail plus an imgId reference so the photo can be opened full view.
+const AI_IMAGE_PART_MAX_CHARS = 700_000;
+// Batch 102: a student's AI credit balance survives sign-out and sign-in.
+// The pool is seeded once per seat opening and reset ONLY by the seat
+// reopening flows themselves (switch-on, re-assignment, renewal), never by
+// seat field churn or a fresh sign-in.
+const AI_CREDITS_SEED_TOKEN = 'seeded';
+// Batch 102: how low the balance may get before the chat shows the
+// running-low banner. The TOS console can override (tutorAiLowCreditsThreshold).
+const DEFAULT_LOW_CREDITS_AT = 10;
 // Photos sent to the AI are stored as small thumbnails inside the
 // conversation document (the full upload is never stored). Any thumbnail
 // older than this is dropped the next time the conversation is written, so
@@ -101,12 +121,33 @@ async function resolveCentreId(caller: Caller, centreId: string): Promise<string
     return centreId;
   }
   const memberships = await listActiveMembershipsForUser(caller.uid);
-  if (!memberships.length) throw httpError(403, 'You do not have access to this feature.');
-  const first = memberships[0] as any;
-  const cid = first.centreId || '';
-  if (!cid) throw httpError(403, 'You do not have access to this feature.');
-  await requireMembership(caller, cid);
-  return cid;
+  if (memberships.length) {
+    const first = memberships[0] as any;
+    const cid = first.centreId || '';
+    if (cid) {
+      await requireMembership(caller, cid);
+      return cid;
+    }
+  }
+  // Students activated through the seats panel carry doc-id-keyed membership
+  // rows with no uid field, which the query above cannot see (chat routes hit
+  // the same rows fine because they read the document directly). Their own
+  // students record names the centre, so read it before giving up, then let
+  // requireMembership validate it through that direct document read.
+  try {
+    const stu = await adminDb.collection('students').doc(caller.uid).get();
+    if (stu.exists) {
+      const cid = String((stu.data() as any)?.centreId || '').trim();
+      if (cid) {
+        await requireMembership(caller, cid);
+        return cid;
+      }
+    }
+  } catch (err: any) {
+    if (err?.status) throw err;
+    /* fall through to the access error below */
+  }
+  throw httpError(403, 'You do not have access to this feature.');
 }
 
 // A conversation id only counts when it belongs to this caller in this centre,
@@ -118,6 +159,181 @@ function validateConversationId(raw: string, centreId: string, uid: string): str
     throw httpError(400, 'That conversation could not be opened.');
   }
   return id;
+}
+
+// ---------------------------------------------------------------------------
+// Batch 88: personal AI credit pools. Every member spends from their own
+// pool: a student from the pool riding their seat (fresh when the seat
+// reopens, gone with an expired seat), tutors and admins from their own free
+// monthly pool. The pool size is the facility plan's aiCreditsPerSeat.
+// ---------------------------------------------------------------------------
+
+async function lowCreditsAt(): Promise<number> {
+  try {
+    const config = await getPlatformConfig();
+    const n = Number((config as any)?.tutorAiLowCreditsThreshold);
+    if (Number.isFinite(n) && n > 0) return Math.floor(n);
+  } catch { /* the default covers a missing config */ }
+  return DEFAULT_LOW_CREDITS_AT;
+}
+
+// Batch 102: store the full-size photo the member sent, chunked across
+// documents when the base64 is too large for one document. Best effort: a
+// failed store keeps the thumbnail only, and the viewer falls back to it.
+async function storeTutorAiImage(
+  centreId: string,
+  uid: string,
+  conversationId: string,
+  at: number,
+  mimeType: string,
+  data: string
+): Promise<string | null> {
+  try {
+    const imgId = `${conversationId}__${at}`;
+    const parts = Math.max(1, Math.ceil(data.length / AI_IMAGE_PART_MAX_CHARS));
+    await adminDb.collection('tutorAiImages').doc(imgId).set(
+      { centreId, uid, conversationId, at, mimeType, parts, chars: data.length, createdAt: at },
+      { merge: false }
+    );
+    const writes: Promise<unknown>[] = [];
+    for (let i = 0; i < parts; i++) {
+      writes.push(
+        adminDb.collection('tutorAiImages').doc(`${imgId}__p${i}`).set(
+          { centreId, uid, imgId, idx: i, data: data.slice(i * AI_IMAGE_PART_MAX_CHARS, (i + 1) * AI_IMAGE_PART_MAX_CHARS) },
+          { merge: false }
+        )
+      );
+    }
+    await Promise.all(writes);
+    return imgId;
+  } catch (err: any) {
+    console.log(`[tutorAi] image store failed: ${err?.message || err}`);
+    return null;
+  }
+}
+
+// Batch 102: remove a photo's full-size copy (parent plus parts), best effort,
+// once its message has been pruned out of the conversation.
+async function deleteTutorAiImage(imgId: string): Promise<void> {
+  try {
+    const parent = await adminDb.collection('tutorAiImages').doc(imgId).get();
+    const parts = Math.max(1, Math.min(20, Number((parent.data() as any)?.parts || 1)));
+    const batch = adminDb.batch();
+    batch.delete(adminDb.collection('tutorAiImages').doc(imgId));
+    for (let i = 0; i < parts; i++) batch.delete(adminDb.collection('tutorAiImages').doc(`${imgId}__p${i}`));
+    await batch.commit();
+  } catch { /* best effort cleanup */ }
+}
+
+async function planAllowanceFor(centreId: string): Promise<number> {
+  let planId = 'centre_free';
+  try {
+    const billing = await adminDb.collection('centreBilling').doc(centreId).get();
+    planId = String((billing.data() as any)?.planId || '').trim() || 'centre_free';
+  } catch { /* the fallback allowance covers a missing billing doc */ }
+  // The TOS console's AI credits settings win when they name this plan.
+  try {
+    const config = await getPlatformConfig();
+    const table = (config as any)?.tutorAiAllowance;
+    // Real plan ids first (centre_free, centre_standard, centre_plus); the
+    // short names some earlier console saves wrote stay readable (batch 91).
+    const alias: Record<string, string> = { centre_standard: "standard", centre_plus: "premium", centre_premium: "premium" };
+    for (const key of [planId, alias[planId]].filter(Boolean) as string[]) {
+      const n = Number(table?.[key]);
+      if (Number.isFinite(n) && n > 0) return Math.floor(n);
+    }
+  } catch { /* the plan document covers a missing config */ }
+  try {
+    const plan = await getPlatformPlan(planId);
+    const n = Number((plan as any)?.aiCreditsPerSeat);
+    if (Number.isFinite(n) && n > 0) return Math.floor(n);
+  } catch { /* the fallback allowance covers a missing plan doc */ }
+  return FALLBACK_ALLOWANCE[planId] ?? FALLBACK_ALLOWANCE.centre_free;
+}
+
+// Students spend from their seat; every other member from their own monthly
+// pool. A student whose seat cannot be found falls back to the monthly pool
+// rather than being locked out of the assistant.
+async function memberRoleFor(centreId: string, caller: Caller): Promise<'student' | 'staff'> {
+  try {
+    const stu = await adminDb.collection('students').doc(caller.uid).get();
+    if (stu.exists) return 'student';
+  } catch { /* fall through */ }
+  try {
+    const mem = await adminDb.collection('memberships').doc(`${caller.uid}__${centreId}`).get();
+    if (mem.exists && String((mem.data() as any)?.role || '') === 'student') return 'student';
+  } catch { /* fall through */ }
+  return 'staff';
+}
+
+// Shared seat-credit math for the read path and both spend transactions.
+// Seats seeded before batch 102 carry the old freshness token but never
+// aiCreditsSeedAllowance; Number(undefined) is NaN, which poisoned the
+// balance and made the charge write reject the whole transaction - the
+// "could not be reached" error students saw. A missing or unreadable
+// value falls back to the plan allowance and the seat's stored balance,
+// so a legacy seat keeps its real remaining credits and nothing refills.
+function seatCreditNumbers(
+  seat: any,
+  allowance: number
+): { seedAllowance: number; left: number; remaining: number } {
+  const fresh = !seat || !String(seat.aiCreditsSeedToken || '');
+  const rawSeed = Number(seat?.aiCreditsSeedAllowance);
+  const rawLeft = Number(seat?.aiCreditsLeft);
+  const seedAllowance = fresh ? allowance : Number.isFinite(rawSeed) && rawSeed >= 1 ? rawSeed : allowance;
+  const left = fresh ? allowance : Number.isFinite(rawLeft) ? Math.max(0, rawLeft) : allowance;
+  const used = Math.max(0, seedAllowance - left);
+  const remaining = Math.max(0, Math.min(allowance - used, allowance));
+  return { seedAllowance, left, remaining };
+}
+
+interface CreditState {
+  kind: 'seat' | 'monthly';
+  allowance: number;
+  remaining: number;
+  lowAt: number;
+  seatRef?: import('firebase-admin/firestore').DocumentReference;
+}
+
+// The member's own pool, read-only: how many credits they have left right now.
+async function creditBalance(centreId: string, caller: Caller): Promise<CreditState> {
+  const allowance = await planAllowanceFor(centreId);
+  const lowAt = await lowCreditsAt();
+  const role = await memberRoleFor(centreId, caller);
+  const monthKey = new Date().toISOString().slice(0, 7);
+  if (role === 'student') {
+    try {
+      const q = await adminDb
+        .collection('centreSeats')
+        .where('centreId', '==', centreId)
+        .where('studentUid', '==', caller.uid)
+        .limit(1)
+        .get();
+      if (!q.empty) {
+        const seat = q.docs[0].data() as any;
+        // Batch 102: fresh only when the seat has never carried AI credits
+        // (or a seat reopening cleared the marker). A fresh sign-in, a
+        // re-stamped startedAt or field churn can never refill the pool.
+        // Batch 110: the math is NaN-safe (see seatCreditNumbers).
+        const m = seatCreditNumbers(seat, allowance);
+        return {
+          kind: 'seat',
+          allowance,
+          lowAt,
+          remaining: m.remaining,
+          seatRef: q.docs[0].ref,
+        };
+      }
+    } catch { /* fall back to the monthly pool below */ }
+  }
+  try {
+    const usage = await adminDb.collection('tutorAiUsage').doc(`${centreId}__${caller.uid}`).get();
+    const u = (usage.exists ? usage.data() : null) as any;
+    const used = u && u.monthKey === monthKey ? Number(u.monthCount || 0) : 0;
+    return { kind: 'monthly', allowance, lowAt, remaining: Math.max(0, allowance - used) };
+  } catch (err) {
+    return tutorAiFailure('creditBalance', err);
+  }
 }
 
 // Who the AI is talking to: their portal role (student, tutor or centre
@@ -797,6 +1013,18 @@ async function consumeBurstLimit(caller: Caller, config: any): Promise<void> {
 export function registerTutorAiRoutes(app: express.Express) {
   // Send a message (and optionally a photo) to the Tutor AI. The first message
   // of a new chat creates the conversation; later messages carry its id.
+  // Batch 101: the stored chat photo is the base64 body only (the mime prefix
+  // is stripped on the way in). Serving it raw broke the <img> in the chat, so
+  // every message that leaves the server carries a proper data URL again.
+  const titoImgSrc = (img: unknown): string | null => {
+    if (typeof img !== 'string' || !img) return null;
+    return img.startsWith('data:') ? img : `data:image/jpeg;base64,${img}`;
+  };
+  const titoMsgsForClient = (messages: unknown): any[] =>
+    Array.isArray(messages)
+      ? messages.map((m: any) => (m && m.img ? { ...m, img: titoImgSrc(m.img) } : m))
+      : [];
+
   app.post('/api/tutor-ai/chat', async (req, res) => {
     try {
       const caller = getCallerOr401(req);
@@ -810,13 +1038,10 @@ export function registerTutorAiRoutes(app: express.Express) {
 
       const centreId = await resolveCentreId(caller, String(body.centreId || '').slice(0, 128));
 
-      const status = await getCentreSubscriptionStatus(centreId) as string;
-      if (status !== 'active' && status !== 'lead') {
-        throw httpError(403, 'Tutor AI is unavailable while the facility\'s subscription is not active.');
-      }
-
       const config = await getPlatformConfig();
-      const monthlyCap = Number((config as any)?.tutorAiMonthlyCap) || DEFAULT_MONTHLY_CAP;
+      const msgCost = Math.max(1, Number((config as any)?.tutorAiCostMessage) || DEFAULT_COST_MESSAGE);
+      const imgCost = Math.max(1, Number((config as any)?.tutorAiCostImage) || DEFAULT_COST_IMAGE);
+      const cost = image ? imgCost : msgCost;
       await consumeBurstLimit(caller, config);
 
       const requestedId = validateConversationId(String(body.conversationId || ''), centreId, caller.uid);
@@ -824,30 +1049,69 @@ export function registerTutorAiRoutes(app: express.Express) {
       const conversationId = requestedId || `${centreId}__${caller.uid}__${now}`;
       const convRef = adminDb.collection('tutorAiConversations').doc(conversationId);
 
-      // One transaction: enforce the monthly cap across all conversations,
-      // create the conversation when it is new, and store the user's message
-      // (thumbnail only, never the full upload). Firestore requires every
-      // read inside a transaction to run before any write, so both documents
-      // are read first and only then written.
+      // Batch 102: keep the photo viewable full size. The full upload is
+      // stored in its own documents; the message carries the thumbnail and
+      // the imgId reference.
+      const imgId = thumb && image ? await storeTutorAiImage(centreId, caller.uid, conversationId, now, image.mimeType, image.data) : null;
+
+      // One transaction: enforce the member's personal AI credit pool across
+      // all conversations, create the conversation when it is new, and store
+      // the user's message (thumbnail only, never the full upload). Firestore
+      // requires every read inside a transaction to run before any write, so
+      // the documents are read first and only then written.
       let history: Array<{ role: 'user' | 'ai'; text: string }> = [];
       let remaining = 0;
+      let expiredImgIds: string[] = [];
+      let creditsKind: 'seat' | 'monthly' = 'monthly';
+      let allowance = 0;
+      let seatRef: import('firebase-admin/firestore').DocumentReference | null = null;
+      const credits = await creditBalance(centreId, caller);
+      allowance = credits.allowance;
+      creditsKind = credits.kind;
+      seatRef = credits.seatRef || null;
       await adminDb.runTransaction(async (tx) => {
         const usageRef = adminDb.collection('tutorAiUsage').doc(`${centreId}__${caller.uid}`);
         const usageSnap = await tx.get(usageRef);
         const convSnap = await tx.get(convRef);
         const u = (usageSnap.exists ? usageSnap.data() : null) as any;
         const monthKey = new Date().toISOString().slice(0, 7);
-        const monthCount = u && u.monthKey === monthKey ? (u.monthCount || 0) + 1 : 1;
-        if (monthCount > monthlyCap) {
-          throw httpError(429, 'Tutor AI has reached its message limit for this facility this month. Ask the facility admin for help.');
+        if (creditsKind === 'seat' && seatRef) {
+          // A student spends from their seat's pool, re-read inside the
+          // transaction so two open tabs cannot both spend the same credit.
+          const seatSnap = await tx.get(seatRef);
+          const seat = (seatSnap.exists ? seatSnap.data() : null) as any;
+          const m = seatCreditNumbers(seat, allowance);
+          if (m.remaining < cost) {
+            throw httpError(429, 'Your AI credits are used up for this period. They come back fresh when your seat renews.');
+          }
+          remaining = m.remaining - cost;
+        } else {
+          const monthCount = u && u.monthKey === monthKey ? (u.monthCount || 0) + cost : cost;
+          if (monthCount > allowance) {
+            throw httpError(429, 'Your AI credits for this month are used up. They refresh at the start of next month.');
+          }
+          remaining = Math.max(0, allowance - monthCount);
         }
-        remaining = Math.max(0, monthlyCap - monthCount);
         const data = (convSnap.exists ? convSnap.data() : null) as any;
         const previous: any[] = Array.isArray(data?.messages) ? data.messages : [];
         history = previous.slice(-CONTEXT_MESSAGES).map((m: any) => ({ role: m.role === 'ai' ? 'ai' : 'user', text: String(m.text || '') }));
-        const userMsg = { role: 'user', text: rawText, img: thumb ? thumb.data : null, at: now };
+        const userMsg = { role: 'user', text: rawText, img: thumb ? thumb.data : null, imgId: imgId || null, at: now };
         const messages = pruneOldImages([...previous, userMsg].slice(-MESSAGES_KEPT), now);
-        tx.set(usageRef, { centreId, uid: caller.uid, monthKey, monthCount, updatedAt: now }, { merge: false });
+        // Batch 102: photos pruned out of the kept window (or past 30 days)
+        // lose their full-size copy too, best effort.
+        const keptImgIds = new Set<string>(
+          messages.filter((m: any) => m && m.img && m.imgId).map((m: any) => String(m.imgId))
+        );
+        expiredImgIds = Array.from(
+          new Set<string>(
+            [...previous, userMsg]
+              .map((m: any) => (m && m.imgId ? String(m.imgId) : ''))
+              .filter((v) => v && !keptImgIds.has(v))
+          )
+        );
+        if (creditsKind !== 'seat') {
+          tx.set(usageRef, { centreId, uid: caller.uid, monthKey, monthCount: u && u.monthKey === monthKey ? (u.monthCount || 0) + cost : cost, updatedAt: now }, { merge: false });
+        }
         tx.set(convRef, {
           centreId,
           uid: caller.uid,
@@ -858,6 +1122,8 @@ export function registerTutorAiRoutes(app: express.Express) {
           messages,
         }, { merge: false });
       });
+
+      if (expiredImgIds.length) void Promise.allSettled(expiredImgIds.map((id) => deleteTutorAiImage(id)));
 
       // Ask the model. The image rides only on this request; history is text.
       const persona = await personaFor(centreId, caller);
@@ -891,19 +1157,75 @@ export function registerTutorAiRoutes(app: express.Express) {
         const data = (snap.exists ? snap.data() : null) as any;
         const previous: any[] = Array.isArray(data?.messages) ? data.messages : [];
         const messages = pruneOldImages([...previous, { role: 'ai', text: reply, img: null, at: Date.now() }].slice(-MESSAGES_KEPT));
+        // Batch 88: a student's spend is recorded only once the model answered,
+        // so a question that fails never eats a credit.
+        // Batch 113: Firestore requires every read inside a transaction to run
+        // before the first write. The seat read used to sit after the
+        // conversation write, so every seat-based student's reply store threw
+        // "Firestore transactions require all reads to be executed before all
+        // writes" and the student saw "could not be reached" while tutors and
+        // admins (monthly pool, no seat read) kept working. Read the seat
+        // first, then write both documents.
+        let seat: any = null;
+        if (creditsKind === 'seat' && seatRef) {
+          const seatSnap = await tx.get(seatRef);
+          seat = (seatSnap.exists ? seatSnap.data() : null) as any;
+        }
         tx.set(convRef, { ...(data || { centreId, uid: caller.uid }), messages, updatedAt: Date.now() }, { merge: false });
+        if (creditsKind === 'seat' && seatRef) {
+          const m = seatCreditNumbers(seat, allowance);
+          tx.set(seatRef, {
+            aiCreditsLeft: Math.max(0, m.remaining - cost),
+            aiCreditsSeedAllowance: m.seedAllowance,
+            aiCreditsSeedToken: AI_CREDITS_SEED_TOKEN,
+            aiCreditsUpdatedAt: Date.now(),
+          }, { merge: true });
+        }
       }).catch((err) => tutorAiFailure('storeReply', err));
 
       const after = await convRef.get();
       res.json({
         reply,
         conversationId,
-        messages: (after.data() as any)?.messages || [],
+        messages: titoMsgsForClient((after.data() as any)?.messages),
         remaining,
-        cap: monthlyCap,
+        cap: allowance,
+        allowance,
+        kind: creditsKind,
+        lowAt: credits.lowAt,
+        cost,
       });
     } catch (error: any) {
       res.status(error.status || 500).json({ error: error.message || 'Tutor AI could not answer just now. Please try again.' });
+    }
+  });
+
+  // Batch 102: the full-size copy of a photo sent in chat. Only the sender
+  // can read it back, and a photo whose message was pruned is gone with it.
+  app.get('/api/tutor-ai/image', async (req, res) => {
+    try {
+      const caller = getCallerOr401(req);
+      const id = String((req.query.id as string) || '').trim();
+      if (!ID_RE.test(id)) throw httpError(400, 'That photo link is not valid.');
+      const snap = await adminDb.collection('tutorAiImages').doc(id).get();
+      if (!snap.exists) throw httpError(404, 'That photo is no longer available.');
+      const doc = (snap.data() || {}) as any;
+      if (String(doc.uid || '') !== caller.uid) throw httpError(403, 'That photo is not yours to open.');
+      const parts = Math.max(1, Math.min(20, Number(doc.parts || 1)));
+      let data = '';
+      if (parts === 1) {
+        const single = await adminDb.collection('tutorAiImages').doc(`${id}__p0`).get();
+        data = String((single.data() as any)?.data || '') || String(doc.data || '');
+      } else {
+        const partSnaps = await Promise.all(
+          Array.from({ length: parts }, (_, i) => adminDb.collection('tutorAiImages').doc(`${id}__p${i}`).get())
+        );
+        data = partSnaps.map((s) => String((s.data() as any)?.data || '')).join('');
+      }
+      if (!data) throw httpError(404, 'That photo is no longer available.');
+      res.json({ mimeType: String(doc.mimeType || 'image/jpeg'), data });
+    } catch (error: any) {
+      res.status(error.status || 500).json({ error: error.message || 'That photo could not be opened.' });
     }
   });
 
@@ -936,7 +1258,8 @@ export function registerTutorAiRoutes(app: express.Express) {
       const caller = getCallerOr401(req);
       const centreId = await resolveCentreId(caller, String((req.query.centreId as string) || '').slice(0, 128));
       const config = await getPlatformConfig();
-      const monthlyCap = Number((config as any)?.tutorAiMonthlyCap) || DEFAULT_MONTHLY_CAP;
+      const msgCost = Math.max(1, Number((config as any)?.tutorAiCostMessage) || DEFAULT_COST_MESSAGE);
+      const imgCost = Math.max(1, Number((config as any)?.tutorAiCostImage) || DEFAULT_COST_IMAGE);
       let conversationId = validateConversationId(String((req.query.conversationId as string) || ''), centreId, caller.uid);
       if (!conversationId) {
         const latest = await adminDb
@@ -949,21 +1272,23 @@ export function registerTutorAiRoutes(app: express.Express) {
           .catch((err: any) => tutorAiFailure('latestConversation', err));
         conversationId = latest.empty ? '' : latest.docs[0].id;
       }
-      let messages: any[] = [];
+      let messages: any[] = []; // served through titoMsgsForClient below
       if (conversationId) {
         const snap = await adminDb.collection('tutorAiConversations').doc(conversationId).get();
         const data = (snap.exists ? snap.data() : null) as any;
         messages = Array.isArray(data?.messages) ? data.messages : [];
       }
-      const usage = await adminDb.collection('tutorAiUsage').doc(`${centreId}__${caller.uid}`).get();
-      const u = (usage.exists ? usage.data() : null) as any;
-      const monthKey = new Date().toISOString().slice(0, 7);
-      const used = u && u.monthKey === monthKey ? u.monthCount || 0 : 0;
+      const credits = await creditBalance(centreId, caller);
       res.json({
         conversationId: conversationId || null,
-        messages,
-        remaining: Math.max(0, monthlyCap - used),
-        cap: monthlyCap,
+        messages: titoMsgsForClient(messages),
+        remaining: credits.remaining,
+        cap: credits.allowance,
+        allowance: credits.allowance,
+        kind: credits.kind,
+        lowAt: credits.lowAt,
+        messageCost: msgCost,
+        imageCost: imgCost,
       });
     } catch (error: any) {
       res.status(error.status || 500).json({ error: error.message || 'Could not load the conversation.' });

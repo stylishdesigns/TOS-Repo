@@ -2,8 +2,11 @@ import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { parseEssayBlock } from "./src/utils/essay";
+import { resolveLiveProgrammePicks } from "./src/lib/programmeGate";
+import { resolveStudentFee } from "./src/lib/fees";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminAuth, adminDb, adminCredentialSource, projectId, databaseId } from "./src/server/firebaseAdmin";
+import { requireAdminRole } from "./src/server/adminRoles";
 import {
   enterCentreService,
   validateActiveCentreService,
@@ -38,6 +41,7 @@ import { runFeeReminderSweep } from "./src/server/feeReminders";
 import { runPushSweep } from "./src/server/pushSender";
 import { registerStudentMockRoutes } from "./src/server/studentMockRoutes";
 import { registerNotificationRoutes } from "./src/server/notificationRoutes";
+import { registerWelcomeRoutes } from "./src/server/welcomeTrio";
 import { registerTutorAiRoutes } from "./src/server/tutorAiRoutes";
 import { registerAnnouncementRoutes } from "./src/server/announcementRoutes";
 
@@ -677,7 +681,7 @@ async function startServer() {
   //     - the signed-in student's own memberships and statuses, for the
   //       contact-admin banner on the login screen. Server-side enforcement
   //       itself stays in requireMembership on every student endpoint.
-  app.post("/api/centre/seats/seat-switch", async (req, res) => {
+  app.post("/api/centre/seats/seat-switch", requireAdminRole(["Super Admin"]), async (req, res) => {
     try {
       const caller = await getCaller(req);
       const { centreId, seatId, active } = req.body;
@@ -699,7 +703,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/centre/seats/assign", async (req, res) => {
+  app.post("/api/centre/seats/assign", requireAdminRole(["Super Admin"]), async (req, res) => {
     try {
       const caller = await getCaller(req);
       const { centreId, seatId, studentUid } = req.body;
@@ -729,7 +733,7 @@ async function startServer() {
         .where("uid", "==", caller.uid)
         .where("role", "==", "student")
         .get();
-      const memberships: Array<{ centreId: string; status: string; centreName: string }> = [];
+      const memberships: Array<{ centreId: string; status: string; centreName: string; hasSeat?: boolean }> = [];
       const centreIds = new Set<string>();
       mSnap.forEach((d) => {
         const v = d.data() as any;
@@ -750,6 +754,22 @@ async function startServer() {
           }
         })
       );
+      // Batch 96: which of these centres hold a running seat for the caller.
+      // The login screen and the portal use this to hold a student without a
+      // seat on the ask-your-facility screen instead of the dashboard.
+      let seatCentreIds = new Set<string>();
+      try {
+        const seatSnap = await adminDb.collection("centreSeats").where("studentUid", "==", caller.uid).get();
+        seatSnap.forEach((d) => {
+          const v = d.data() as any;
+          if (String(v.status || "") === "active" && v.centreId) seatCentreIds.add(String(v.centreId));
+        });
+      } catch {
+        /* an unreadable seat pool falls back to seat-less only when memberships exist */
+      }
+      memberships.forEach((m) => {
+        m.hasSeat = seatCentreIds.has(m.centreId);
+      });
       res.json({ memberships });
     } catch (error: any) {
       console.warn("my-access error:", error.message || error);
@@ -839,7 +859,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/centre/payments/confirm", async (req, res) => {
+  app.post("/api/centre/payments/confirm", requireAdminRole(["Super Admin", "Finance Admin", "Admin Secretary"]), async (req, res) => {
     try {
       const caller = await getCaller(req);
       const { paymentId, action, reason, effectiveFrom, expiresAt } = req.body || {};
@@ -920,28 +940,128 @@ async function startServer() {
         throw new PaymentError(400, "Your facility could not be resolved");
       }
 
-      let programme: Record<string, any> | null = null;
-      if (programmeName) {
+      // Batch 115: a student can sit several exam programmes. The body may
+      // carry a programmes array, each entry with its own subject picks; the
+      // FIRST entry is the primary programme and still drives the fee. Every
+      // name must be one of the facility's own programmes, and subjects are
+      // clamped to the exam's registry cap (0 = no cap). A body without the
+      // array keeps the old single-programme behaviour.
+      const rawProgrammes = Array.isArray(req.body?.programmes) ? req.body.programmes : [];
+      // BATCH 123: the request carrying the array is the signal that the
+      // client is sending its full pick list, so a pick left behind by a
+      // deleted programme can be recognised and cleaned here.
+      const carriedProgrammes = Array.isArray(req.body?.programmes);
+      const programmesInput = rawProgrammes
+        .slice(0, 8)
+        .map((p: any) => ({
+          programmeId: String(p?.programmeId || "").slice(0, 80),
+          programmeName: String(p?.programmeName || "").trim().slice(0, 120),
+          subjects: Array.isArray(p?.subjects)
+            ? Array.from(new Set(p.subjects.map((x: any) => String(x).trim()).filter(Boolean))).slice(0, 20)
+            : [],
+        }))
+        .filter((p: any) => p.programmeName);
+
+      const wantsProgramme = programmesInput.length > 0 || !!programmeName;
+      let centreProgrammes: Record<string, any>[] = [];
+      let resolvedProgrammes: Array<{ programmeId: string; programmeName: string; subjects: string[] }> = [];
+      let primaryFee = 0;
+      if (wantsProgramme) {
         const progSnap = await adminDb.collection("programmes").where("centreId", "==", centreId).get();
-        programme =
-          progSnap.docs
-            .map((d) => d.data() as Record<string, any>)
-            .find((p) => String(p.name || "").trim().toLowerCase() === programmeName.toLowerCase()) || null;
-        if (!programme) {
-          throw new PaymentError(400, "That programme is not one of your facility's programmes");
+        centreProgrammes = progSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
+        const examSnap = await adminDb.collection("examTypes").get();
+        const examCaps = new Map<string, number>();
+        for (const d of examSnap.docs) {
+          const e = d.data() as Record<string, any>;
+          const n = String(e.name || "").trim().toUpperCase();
+          const mx = Number(e.maxSubjects);
+          if (n && Number.isFinite(mx) && mx > 0) examCaps.set(n, Math.floor(mx));
+        }
+        const findProgramme = (name: string) =>
+          centreProgrammes.find((p) => String(p.name || "").trim().toLowerCase() === name.toLowerCase()) || null;
+        if (programmesInput.length > 0) {
+          // BATCH 123: forgiving resolution. A pick that no longer matches a
+          // live facility programme (by id or name) is a ghost left behind by
+          // a deleted programme; it drops out here instead of failing the
+          // whole save, so the student can still change their details.
+          const { resolved } = resolveLiveProgrammePicks(programmesInput, centreProgrammes as any);
+          for (const entry of resolved) {
+            const cap = examCaps.get(String(entry.programmeName).trim().toUpperCase()) || 0;
+            resolvedProgrammes.push({
+              programmeId: entry.programmeId,
+              programmeName: entry.programmeName,
+              subjects: cap > 0 ? entry.subjects.slice(0, cap) : entry.subjects,
+            });
+            if (resolvedProgrammes.length === 1) {
+              const match = findProgramme(entry.programmeName);
+              primaryFee = Number(match?.fee || 0);
+            }
+          }
+        } else {
+          const match = findProgramme(programmeName);
+          if (!match) {
+            throw new PaymentError(400, "That programme is not one of your facility's programmes");
+          }
+          const canonical = String(match.name || "").trim();
+          const cap = examCaps.get(canonical.toUpperCase()) || 0;
+          const own = Array.isArray(s.subjects) ? s.subjects.map(String) : [];
+          resolvedProgrammes = [
+            {
+              programmeId: String(match.id || ""),
+              programmeName: canonical,
+              subjects: cap > 0 ? own.slice(0, cap) : own,
+            },
+          ];
+          primaryFee = Number(match.fee);
         }
       }
+      const programme = resolvedProgrammes[0] || null;
 
       const updates: Record<string, any> = {};
       if (department && department !== String(s.department || "")) {
         updates.department = department;
       }
-      const canonicalName = programme ? String(programme.name || "").trim() : programmeName;
-      if (canonicalName !== String(s.programmeName || "")) {
-        updates.programmeName = canonicalName;
+      // BATCH 123: only a save that actually resolved a programme may move
+      // the stored track; a department-only save used to blank programmeName
+      // here because the fallback was the empty body value.
+      if (programme) {
+        const canonicalName = programme.programmeName;
+        if (canonicalName !== String(s.programmeName || "")) {
+          updates.programmeName = canonicalName;
+          updates.examToRegister = canonicalName;
+        }
+        if (programme.programmeId) updates.programmeId = programme.programmeId;
+        updates.programmes = resolvedProgrammes;
+        const unionSubjects = Array.from(new Set(resolvedProgrammes.flatMap((p) => p.subjects || []))).slice(0, 40);
+        if (unionSubjects.length > 0) updates.subjects = unionSubjects;
+      } else if (
+        carriedProgrammes &&
+        (programmesInput.length > 0 ||
+          (Array.isArray(s.programmes) && (s.programmes as any[]).length > 0))
+      ) {
+        // BATCH 123: every pick pointed at a programme that no longer exists.
+        // Clean the stored array so the ghost leaves the record; the stored
+        // fee and legacy track name stand until a live programme is picked.
+        updates.programmes = [];
       }
 
-      const rawFee = programme ? Number(programme.fee) : 0;
+      // BATCH 137: the stored fee now carries the fee resolved LIVE from the
+      // student's full pick set (the facility's package price for an exact
+      // match, else the sum of each programme's fee), never the first
+      // programme's fee alone, so the copy the payment path reads cannot go
+      // stale the moment a second programme is added.
+      let liveProgrammeFee = primaryFee;
+      if (resolvedProgrammes.length > 0) {
+        const pkgSnap = await adminDb.collection("programmePackages").where("centreId", "==", centreId).get();
+        const centrePackages = pkgSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
+        const liveFee = resolveStudentFee(
+          { programmes: resolvedProgrammes.map((pp) => ({ programmeId: pp.programmeId, programmeName: pp.programmeName })) } as any,
+          centreProgrammes as any,
+          centrePackages as any
+        );
+        if (liveFee > 0) liveProgrammeFee = liveFee;
+      }
+      const rawFee = liveProgrammeFee;
       const fee = Number.isFinite(rawFee) && rawFee > 0 ? Math.round(rawFee) : 0;
       let fees: ReturnType<typeof feeState> | null = null;
       if (fee > 0 && fee !== Number(s.totalFee || 0)) {
@@ -975,6 +1095,7 @@ async function startServer() {
         success: true,
         department: updates.department !== undefined ? updates.department : String(s.department || ""),
         programmeName: updates.programmeName !== undefined ? updates.programmeName : String(s.programmeName || ""),
+        programmes: updates.programmes !== undefined ? updates.programmes : (Array.isArray(s.programmes) ? s.programmes : []),
         feeApplied: !!fees,
         totalFee: fees ? fees.totalFee : Number(s.totalFee || 0),
         outstandingBalance: fees ? fees.outstandingBalance : Number(s.outstandingBalance || 0),
@@ -1098,6 +1219,10 @@ async function startServer() {
         await requireMembership(caller, candidate, ["owner", "admin", "tutor"]);
         centreId = candidate;
       }
+      // Batch 91: stash the resolved centre and caller for the handler, which
+      // reads and spends the question-generation credits.
+      (req as any).aiCentreId = centreId;
+      (req as any).aiCallerUid = caller.uid;
       const status = await getCentreSubscriptionStatus(centreId);
       if (status !== "trial" && status !== "active") {
         throw httpError(
@@ -1126,6 +1251,98 @@ async function startServer() {
       res.status(error.status || 500).json({ error: error.message || "Unauthorized" });
     }
   };
+
+
+  // ---------------------------------------------------------------------------
+  // Batch 91: AI question generation has its OWN credit pool, completely
+  // separate from the Tutor AI chat credits. Tutors and admins spend from
+  // their own monthly allowance: one credit per generated question, theory
+  // or objective alike. The Free plan has none, so question generation is a
+  // Standard and Premium feature. The TOS console sets each plan's monthly
+  // allowance and the most questions one generation may ask for.
+  // ---------------------------------------------------------------------------
+  const QGEN_FALLBACK_ALLOWANCE: Record<string, number> = {
+    centre_free: 0,
+    centre_standard: 300,
+    centre_plus: 1000,
+    // Older billing docs may still carry these plan names; they stay priced.
+    standard: 300,
+    premium: 1000,
+    centre_premium: 1000,
+  };
+  const QGEN_PLAN_ALIAS: Record<string, string> = {
+    centre_standard: "standard",
+    centre_plus: "premium",
+    centre_premium: "premium",
+  };
+  const DEFAULT_QGEN_MAX_PER_RUN = 30;
+
+  const qgenMonthKey = () => new Date().toISOString().slice(0, 7);
+  const qgenResetIso = () => {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
+  };
+
+  const qgenAllowanceFor = async (centreId: string): Promise<number> => {
+    let planId = "centre_free";
+    try {
+      const billing = await adminDb.collection("centreBilling").doc(centreId).get();
+      planId = String((billing.data() as any)?.planId || "").trim() || "centre_free";
+    } catch { /* the fallback allowance covers a missing billing doc */ }
+    const keys = [planId, QGEN_PLAN_ALIAS[planId]].filter(Boolean) as string[];
+    try {
+      const config = await getPlatformConfig();
+      const table = (config as any)?.tutorAiQgAllowance;
+      for (const key of keys) {
+        const n = Number(table?.[key]);
+        if (Number.isFinite(n) && n > 0) return Math.floor(n);
+      }
+    } catch { /* the fallback allowance covers a missing config */ }
+    for (const key of keys) {
+      const fallback = QGEN_FALLBACK_ALLOWANCE[key];
+      if (typeof fallback === "number" && fallback > 0) return fallback;
+    }
+    return 0;
+  };
+
+  const qgenState = async (centreId: string, uid: string) => {
+    const allowance = await qgenAllowanceFor(centreId);
+    const config = await getPlatformConfig();
+    const maxPerRun = Math.max(1, Math.floor(Number((config as any)?.tutorAiQgMaxPerRun) || DEFAULT_QGEN_MAX_PER_RUN));
+    const monthKey = qgenMonthKey();
+    let used = 0;
+    try {
+      const snap = await adminDb.collection("aiQgenUsage").doc(`${centreId}__${uid}`).get();
+      const u = (snap.exists ? snap.data() : null) as any;
+      used = u && u.monthKey === monthKey ? Math.max(0, Number(u.used || 0)) : 0;
+    } catch { /* a missing usage doc means nothing spent yet */ }
+    return { allowance, used, remaining: Math.max(0, allowance - used), resetAt: qgenResetIso(), maxPerRun };
+  };
+
+  // Batch 91: the balance a tutor or admin sees on the question-generation
+  // screen before generating. Same access rule as generation, but a read
+  // never burns the AI rate limit.
+  app.get("/api/ai-question-credits", async (req, res) => {
+    try {
+      const caller = await getCaller(req);
+      const headerCentre = String((req.headers["x-centre-id"] as string) || "").slice(0, 128);
+      let centreId = "";
+      if (headerCentre) {
+        const m = await requireMembership(caller, headerCentre, ["owner", "admin", "tutor"]);
+        centreId = m.centreId;
+      } else {
+        const m = caller.claims?.m || {};
+        const candidate = Object.keys(m).find((cid) => ["owner", "admin", "tutor"].includes(ROLE_CODES[m[cid]]));
+        if (!candidate) throw httpError(403, "You do not have access to this feature.");
+        await requireMembership(caller, candidate, ["owner", "admin", "tutor"]);
+        centreId = candidate;
+      }
+      const state = await qgenState(centreId, caller.uid);
+      res.json({ available: state.allowance > 0, ...state });
+    } catch (error: any) {
+      res.status(error.status || 500).json({ error: error.message || "Unauthorized" });
+    }
+  });
 
   const aiEssayGate = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     try {
@@ -1194,6 +1411,22 @@ async function startServer() {
   app.post("/api/generate-questions", aiQuestionsGate, async (req, res) => {
     try {
       const { subject, programme, count, type, prompt: userPrompt, topic } = req.body;
+      // Batch 91: question-generation credits. The caller spends from their
+      // own monthly pool, completely separate from the chat credits; a
+      // generation that fails never reaches the charge below.
+      const centreId = String((req as any).aiCentreId || "");
+      const callerUid = String((req as any).aiCallerUid || "");
+      const qg = await qgenState(centreId, callerUid);
+      if (qg.allowance <= 0) {
+        return res.status(403).json({ error: "Not available on your plan", detail: "AI question generation is available on the Standard and Premium plans only." });
+      }
+      const askCount = Math.max(1, Math.floor(Number(count) || 10));
+      if (askCount > qg.maxPerRun) {
+        return res.status(400).json({ error: "Too many questions for one generation", detail: `One generation can ask for at most ${qg.maxPerRun} questions. Lower the question count and generate again.` });
+      }
+      if (askCount > qg.remaining) {
+        return res.status(429).json({ error: "Not enough question credits", detail: `This generation needs ${askCount} credits and you have ${qg.remaining} left this month. Fresh credits arrive on the 1st of next month.`, remaining: qg.remaining, allowance: qg.allowance, resetAt: qg.resetAt });
+      }
       const { Type } = await import("@google/genai");
       const ai = await getAiClient();
 
@@ -1375,10 +1608,31 @@ RULES:
         }
       }
 
+      // Batch 91: the charge is the number of questions actually generated,
+      // objective and theory alike, one credit each, written in a transaction
+      // so two open tabs cannot spend the same credit twice.
+      let creditsState: { allowance: number; remaining: number; used: number; resetAt: string } | null = null;
+      const generatedCount = mcqQuestions.length + validEssayBlocks.length;
+      if (generatedCount > 0 && centreId && callerUid) {
+        const charge = Math.min(generatedCount, askCount, qg.remaining);
+        if (charge > 0) {
+          const usageRef = adminDb.collection("aiQgenUsage").doc(`${centreId}__${callerUid}`);
+          const monthKey = qgenMonthKey();
+          creditsState = await adminDb.runTransaction(async (tx) => {
+            const snap = await tx.get(usageRef);
+            const u = (snap.exists ? snap.data() : null) as any;
+            const base = u && u.monthKey === monthKey ? Math.max(0, Number(u.used || 0)) : 0;
+            const newUsed = base + charge;
+            tx.set(usageRef, { monthKey, used: newUsed, allowance: qg.allowance, centreId, uid: callerUid, updatedAt: new Date().toISOString() }, { merge: true });
+            return { allowance: qg.allowance, remaining: Math.max(0, qg.allowance - newUsed), used: newUsed, resetAt: qg.resetAt };
+          });
+        }
+      }
       res.json({
         questions: mcqQuestions,
         essays: validEssayBlocks,
-        warnings
+        warnings,
+        credits: creditsState
       });
     } catch (error: any) {
       console.error("Question Generation Error:", error);
@@ -1523,6 +1777,7 @@ RULES:
   registerLandingAdminRoutes(app);
   registerMockRoutes(app);
   registerNotificationRoutes(app);
+  registerWelcomeRoutes(app);
   registerAnnouncementRoutes(app);
   registerStudentMockRoutes(app);
 

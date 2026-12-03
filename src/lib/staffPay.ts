@@ -22,9 +22,15 @@ const nextAnchorFrom = (fromISO: string, frequency: string, day: number): string
     return isoOf(d);
   }
   if (frequency === 'monthly') {
-    const target = Math.min(Math.max(Math.floor(day) || 1, 1), 28);
-    let d = new Date(from.getFullYear(), from.getMonth(), target);
-    if (isoOf(d) < fromISO) d = new Date(from.getFullYear(), from.getMonth() + 1, target);
+    const target = Math.min(Math.max(Math.floor(day) || 1, 1), 31);
+    // Batch 80: pay days go up to 31. In a shorter month the date falls on
+    // that month's last day (31st of February is the 28th or 29th), so it
+    // never spills into the next month and never skips a month.
+    const y = from.getFullYear();
+    const m = from.getMonth();
+    const daysIn = (month: number) => new Date(y, month + 1, 0).getDate();
+    let d = new Date(y, m, Math.min(target, daysIn(m)));
+    if (isoOf(d) < fromISO) d = new Date(y, m + 1, Math.min(target, daysIn(m + 1)));
     return isoOf(d);
   }
   return fromISO;

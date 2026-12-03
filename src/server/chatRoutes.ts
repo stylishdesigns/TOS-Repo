@@ -1,6 +1,6 @@
 import express from 'express';
 import { ServerValue } from 'firebase-admin/database';
-import { DocumentData, QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { DocumentData, FieldValue, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { adminDb, adminRtdb } from './firebaseAdmin';
 import {
   Caller,
@@ -41,10 +41,12 @@ const START_TOS_CHAT: TosChatSettings = {
   defaultGroupSubjects: [],
   mockPracticeChannelName: 'Mock and Practice',
   mockPracticeThresholdPercent: 0,
+  mockPracticeMinSubjects: 0,
   photoMaxKb: 500,
   retentionDays: 30,
   messageMaxChars: 2000,
   postRateLimitPerDay: 30,
+  globalPullOffMinutes: 0,
   autoPosts: { mockOpen: true, resultsOut: true, practicePublished: true },
   status: {
     enabled: true,
@@ -67,8 +69,10 @@ const START_TOS_CHAT: TosChatSettings = {
 const START_CENTRE_CHAT: CentreChatSettings = {
   defaultThresholdPercent: 0,
   minAnswers: 10,
-  autoSubjectGroups: false,
-  photosAllowed: false,
+  // Facility groups gate on the facility's own assessments, not practice.
+  assessmentThresholdPercent: 0,
+  assessmentMinSubjects: 0,
+  videosAllowed: false,
   tutorsCanRemove: true,
   paused: false,
   muteDayOptions: [1, 3, 7],
@@ -91,10 +95,23 @@ interface GroupDoc {
   id: string;
   centreId: string | null;
   commentsEnabled?: boolean;
+  // Batch 151: a channel can open posting to its members (posts in the
+  // stream with comments underneath, Telegram-style) and set a pull-off:
+  // the minimum gap a member must leave between their own posts, judged
+  // on the server from the channel's message store, never the screen.
+  allowStudentPosts?: boolean;
+  pullOffMinutes?: number;
   name: string;
   kind: 'subject' | 'announcements' | 'custom' | 'tos_channel' | 'personal';
   audience?: ChannelAudience;
   subject: string | null;
+  // Batch 146: a TOS subject channel (kind 'tos_channel' with a subject set)
+  // carries the exams whose registry lists the subject, so the TOS admin can
+  // browse them per exam and students only meet their own subjects' channels.
+  examTypes?: string[];
+  // Batch 148: the channel's profile picture. Subject channels get their
+  // icon automatically; custom channels upload theirs in the console.
+  photoUrl?: string | null;
   access: ChatAccessRule;
   createdBy: string;
   createdByRole: string;
@@ -108,6 +125,9 @@ interface ChatStats {
   answered: number;
   correct: number;
   percent: number;
+  /** Distinct subjects behind the numbers: subjects practiced in the window,
+   *  or subjects the facility's own assessments covered. */
+  subjects: number;
 }
 
 function getCaller(req: express.Request): Caller {
@@ -143,10 +163,12 @@ function mergeTosChat(raw: any): TosChatSettings {
     s.mockPracticeChannelName = cleanStr(raw.mockPracticeChannelName, MAX_NAME_CHARS);
   }
   s.mockPracticeThresholdPercent = clampInt(raw.mockPracticeThresholdPercent, 0, 100, s.mockPracticeThresholdPercent);
+  s.mockPracticeMinSubjects = clampInt(raw.mockPracticeMinSubjects, 0, 10, s.mockPracticeMinSubjects);
   s.photoMaxKb = clampInt(raw.photoMaxKb, 10, 10240, s.photoMaxKb);
   s.retentionDays = clampInt(raw.retentionDays, 1, 365, s.retentionDays);
   s.messageMaxChars = clampInt(raw.messageMaxChars, 100, 8000, s.messageMaxChars);
   s.postRateLimitPerDay = clampInt(raw.postRateLimitPerDay, 1, 1000, s.postRateLimitPerDay);
+  s.globalPullOffMinutes = clampInt(raw.globalPullOffMinutes, 0, 1440, s.globalPullOffMinutes ?? 0);
   if (raw.autoPosts && typeof raw.autoPosts === 'object') {
     s.autoPosts = {
       mockOpen: raw.autoPosts.mockOpen !== false,
@@ -184,8 +206,9 @@ function mergeCentreChat(raw: any): CentreChatSettings {
   if (!raw || typeof raw !== 'object') return s;
   s.defaultThresholdPercent = clampInt(raw.defaultThresholdPercent, 0, 100, s.defaultThresholdPercent);
   s.minAnswers = clampInt(raw.minAnswers, 1, 1000, s.minAnswers);
-  s.autoSubjectGroups = raw.autoSubjectGroups === true;
-  s.photosAllowed = raw.photosAllowed === true;
+  s.assessmentThresholdPercent = clampInt(raw.assessmentThresholdPercent, 0, 100, s.assessmentThresholdPercent);
+  s.assessmentMinSubjects = clampInt(raw.assessmentMinSubjects, 0, 10, s.assessmentMinSubjects);
+  s.videosAllowed = raw.videosAllowed === true;
   s.tutorsCanRemove = raw.tutorsCanRemove !== false;
   s.paused = raw.paused === true;
   s.filesMaxMb = clampInt(raw.filesMaxMb, 1, 200, s.filesMaxMb);
@@ -211,7 +234,21 @@ export async function getTosChat(): Promise<TosChatSettings> {
 async function getCentreChat(centreId: string): Promise<CentreChatSettings> {
   try {
     const doc = await adminDb.collection('centres').doc(centreId).get();
-    return mergeCentreChat(doc.exists ? (doc.data() as any)?.chat : null);
+    const raw = doc.exists ? (doc.data() as any)?.chat : null;
+    // One-time migration (Dec 2026): photos stopped being a setting (every
+    // facility can share photos now), the stored slot became the video toggle
+    // (off by default), and subject groups turned on for every facility. A
+    // stored photosAllowed field marks a pre-migration document; the first
+    // read migrates it, so no facility is left behind.
+    if (raw && typeof raw === 'object' && 'photosAllowed' in raw) {
+      await adminDb.collection('centres').doc(centreId).set(
+        { chat: { videosAllowed: false, photosAllowed: FieldValue.delete() } },
+        { merge: true },
+      );
+      raw.videosAllowed = false;
+      delete raw.photosAllowed;
+    }
+    return mergeCentreChat(raw);
   } catch (err: any) {
     if (err?.status) throw err;
     console.error('[chat] facility settings read failed:', err?.message || err);
@@ -230,8 +267,11 @@ async function loadGroup(groupId: string): Promise<GroupDoc> {
     name: cleanStr(d.name, MAX_NAME_CHARS),
     kind: d.kind,
     subject: d.subject ? cleanStr(d.subject, MAX_SUBJECT_CHARS) : null,
+    photoUrl: typeof d.photoUrl === 'string' && d.photoUrl ? d.photoUrl.slice(0, 2000) : null,
     access: d.access && typeof d.access === 'object' ? d.access : { mode: 'centre_default' },
     commentsEnabled: d.commentsEnabled === true,
+    allowStudentPosts: d.allowStudentPosts === true,
+    pullOffMinutes: channelPullOff(d.pullOffMinutes),
     audience: channelAudienceOf(d.audience),
     createdBy: cleanStr(d.createdBy, 64),
     createdByRole: cleanStr(d.createdByRole, 20),
@@ -242,27 +282,46 @@ async function loadGroup(groupId: string): Promise<GroupDoc> {
   };
 }
 
-function gateFor(group: GroupDoc, centreChat: CentreChatSettings, tosChat: TosChatSettings): { useGate: boolean; thresholdPercent: number } {
-  if (group.kind === 'personal') return { useGate: false, thresholdPercent: 0 };
+interface ChatGate {
+  useGate: boolean;
+  thresholdPercent: number;
+  minSubjects: number;
+  /** 'practice' gates on TOS practice stats; 'assessment' on the facility's
+   *  own assessment results; 'none' never locks. */
+  source: 'practice' | 'assessment' | 'none';
+}
+
+function gateFor(group: GroupDoc, centreChat: CentreChatSettings, tosChat: TosChatSettings): ChatGate {
+  if (group.kind === 'personal') return { useGate: false, thresholdPercent: 0, minSubjects: 0, source: 'none' };
   if (group.kind === 'tos_channel') {
+    // Batch 153: TOS channels gate on practice, now with a minimum number of
+    // distinct subjects alongside the average. New students are locked too.
     const t = clampInt(tosChat.mockPracticeThresholdPercent, 0, 100, 0);
-    return { useGate: t > 0, thresholdPercent: t };
+    const m = clampInt(tosChat.mockPracticeMinSubjects, 0, 10, 0);
+    return { useGate: t > 0 || m > 0, thresholdPercent: t, minSubjects: m, source: 'practice' };
   }
+  // Facility groups gate on the facility's own assessments (the results the
+  // tutor CBT writes), never on TOS practice.
   const mode = group.access?.mode || 'centre_default';
-  if (mode === 'none') return { useGate: false, thresholdPercent: 0 };
+  if (mode === 'none') return { useGate: false, thresholdPercent: 0, minSubjects: 0, source: 'none' };
+  const m = clampInt(centreChat.assessmentMinSubjects, 0, 10, 0);
   if (mode === 'custom') {
     const t = clampInt(group.access?.thresholdPercent, 0, 100, 0);
-    return { useGate: true, thresholdPercent: t };
+    return { useGate: t > 0 || m > 0, thresholdPercent: t, minSubjects: m, source: 'assessment' };
   }
-  return { useGate: true, thresholdPercent: clampInt(centreChat.defaultThresholdPercent, 0, 100, 0) };
+  const t = clampInt(centreChat.assessmentThresholdPercent, 0, 100, 0);
+  return { useGate: t > 0 || m > 0, thresholdPercent: t, minSubjects: m, source: 'assessment' };
 }
 
 /** Rolling 7-day answered/correct from the practice stats document's `daily`
- *  map, which the summary write maintains in the same transaction. */
+ *  map, which the summary write maintains in the same transaction. The
+ *  `dailySubjects` map (same transaction, batch 153) counts the distinct
+ *  subjects practiced inside the same window. */
 async function sevenDayStats(uid: string, centreId: string): Promise<ChatStats> {
   try {
     const doc = await adminDb.collection('practiceStats').doc(`${uid}__${centreId}`).get();
     const daily = (doc.data() as any)?.daily;
+    const dailySubjects = (doc.data() as any)?.dailySubjects;
     const keys = new Set<string>();
     const now = new Date();
     for (let i = 0; i < SEVEN_DAYS; i++) {
@@ -271,6 +330,7 @@ async function sevenDayStats(uid: string, centreId: string): Promise<ChatStats> 
     }
     let answered = 0;
     let correct = 0;
+    const practicedSubjects = new Set<string>();
     if (daily && typeof daily === 'object') {
       keys.forEach((k) => {
         const e = (daily as any)[k];
@@ -280,10 +340,53 @@ async function sevenDayStats(uid: string, centreId: string): Promise<ChatStats> 
         }
       });
     }
-    return { answered, correct, percent: answered > 0 ? Math.round((correct * 100) / answered) : 0 };
+    if (dailySubjects && typeof dailySubjects === 'object') {
+      keys.forEach((k) => {
+        const row = (dailySubjects as any)[k];
+        if (row && typeof row === 'object') {
+          Object.keys(row).forEach((sk) => {
+            const e = row[sk];
+            if (e && (Number(e.answered) || 0) > 0) practicedSubjects.add(sk);
+          });
+        }
+      });
+    }
+    return { answered, correct, percent: answered > 0 ? Math.round((correct * 100) / answered) : 0, subjects: practicedSubjects.size };
   } catch (err: any) {
     if (err?.status) throw err;
     console.error('[chat] practice stats read failed:', err?.message || err);
+    throw httpError(500, 'A server error occurred. Please try again.');
+  }
+}
+
+/** The facility's own assessments decide who may post in a facility group:
+ *  the distinct subjects a student has been assessed in (the results the
+ *  tutor CBT writes) and their average percentage across those results.
+ *  Practice stats never feed this. Results are keyed by the student's auth
+ *  uid, so a single-field query finds them all; a result carrying another
+ *  centre's id is skipped, and the read is capped at 200 results. */
+async function assessmentStats(uid: string, centreId: string): Promise<ChatStats> {
+  try {
+    const snap = await adminDb.collection('results').where('studentId', '==', uid).limit(200).get();
+    const percents: number[] = [];
+    const subjects = new Set<string>();
+    snap.forEach((d) => {
+      const v = d.data() as any;
+      if (v?.centreId && typeof v.centreId === 'string' && v.centreId && v.centreId !== centreId) return;
+      const p = Number(v?.averagePercent);
+      if (Number.isFinite(p) && p >= 0 && p <= 100) percents.push(p);
+      if (Array.isArray(v?.subjects)) {
+        (v.subjects as unknown[]).forEach((s) => {
+          const n = String(s ?? '').trim().toLowerCase();
+          if (n) subjects.add(n);
+        });
+      }
+    });
+    const percent = percents.length > 0 ? Math.round(percents.reduce((a: number, b: number) => a + b, 0) / percents.length) : 0;
+    return { answered: percents.length, correct: 0, percent, subjects: subjects.size };
+  } catch (err: any) {
+    if (err?.status) throw err;
+    console.error('[chat] assessment stats read failed:', err?.message || err);
     throw httpError(500, 'A server error occurred. Please try again.');
   }
 }
@@ -292,33 +395,45 @@ interface LockState {
   locked: boolean;
   useGate: boolean;
   thresholdPercent: number;
+  minSubjects: number;
   myPercent: number;
-  myAnswers: number;
-  minAnswers: number;
+  mySubjects: number;
 }
 
-function lockState(group: GroupDoc, gate: { useGate: boolean; thresholdPercent: number }, stats: ChatStats, centreChat: CentreChatSettings): LockState {
-  const minAnswers = centreChat.minAnswers;
+function lockState(gate: ChatGate, stats: ChatStats): LockState {
   const base: LockState = {
     locked: false,
     useGate: gate.useGate,
     thresholdPercent: gate.thresholdPercent,
+    minSubjects: gate.minSubjects,
     myPercent: stats.percent,
-    myAnswers: stats.answered,
-    minAnswers,
+    mySubjects: stats.subjects,
   };
   if (!gate.useGate) return base;
-  // A student who has not answered enough yet is treated as not locked, and
-  // their score does not count until they do.
-  if (stats.answered < minAnswers) return base;
-  return { ...base, locked: stats.percent < gate.thresholdPercent };
+  // Batch 153: a student stays locked until they have practiced (or been
+  // assessed in) at least the required number of subjects AND their average
+  // reaches the threshold. New students with no record are locked too; the
+  // old minimum-answers floor that treated them as open is gone.
+  const subjectShort = gate.minSubjects > 0 && stats.subjects < gate.minSubjects;
+  const percentShort = gate.thresholdPercent > 0 && stats.percent < gate.thresholdPercent;
+  return { ...base, locked: subjectShort || percentShort };
 }
 
 /** The student's own record answers everything membership needs: subject
  *  groups match on the subjects array, everything else is centre-wide, and
  *  the TOS channel is platform-wide for entitled students. */
 function studentInGroup(studentSubjects: unknown, group: GroupDoc): boolean {
-  if (group.kind === 'tos_channel') return true;
+  if (group.kind === 'tos_channel') {
+    // Batch 146: a TOS subject channel shows only to students enrolled in
+    // that subject (case-insensitive); plain TOS channels stay visible to
+    // every student. A facility with no exam programmes therefore shows its
+    // students no subject channels at all.
+    if (group.subject) {
+      const wanted = group.subject.trim().toUpperCase();
+      return Array.isArray(studentSubjects) && (studentSubjects as unknown[]).some((s) => String(s ?? '').trim().toUpperCase() === wanted);
+    }
+    return true;
+  }
   if (group.subject) return Array.isArray(studentSubjects) && (studentSubjects as string[]).includes(group.subject);
   return true;
 }
@@ -578,6 +693,86 @@ async function friendsListFor(caller: Caller): Promise<Record<string, unknown>> 
   return { ok: true, incoming: incoming.map(withCentre), outgoing: outgoing.map(withCentre), friends: friends.map(withCentre) };
 }
 
+/** Batch 155: the small profile card the student app opens when a name is
+ *  tapped in a channel or group. Info only: the chat name, the facility, the
+ *  best mock percentage when the facility runs mocks, and how the caller
+ *  relates to this person so the card can offer the right buttons. Every
+ *  rule is enforced again by the request and personal-chat routes when a
+ *  button is pressed; this card only previews them, so a facility that never
+ *  runs mocks or rates tutors simply shows no extra row and nothing breaks. */
+async function memberProfileFor(caller: Caller, rawUid: string): Promise<Record<string, unknown>> {
+  const { centreId } = await studentChatBase(caller);
+  const id = cleanStr(rawUid, 64);
+  if (!id) throw httpError(400, 'Which member?');
+  const target = await chatTargetInfo(id);
+  if (!target) throw httpError(404, 'That member is not on the platform.');
+  const sameCentre = target.centres.includes(centreId);
+  let role = 'student';
+  try {
+    const adm = await adminDb.collection('admins').doc(id).get();
+    if (adm.exists) role = 'admin';
+  } catch { /* the student role stands */ }
+  if (role === 'student') {
+    try {
+      const tut = await adminDb.collection('tutors').where('uid', '==', id).limit(1).get();
+      if (!tut.empty) role = 'tutor';
+    } catch { /* the student role stands */ }
+  }
+  const centreName = (await centreNamesFor([target.centres[0] || ''])).get(target.centres[0] || '') || '';
+  // The deterministic pair document settles friendship. Pending from me:
+  // I asked first. Pending from them: they asked, so the card offers the
+  // answer straight from here.
+  let relation = 'none';
+  let requestId: string | null = null;
+  if (id === caller.uid) relation = 'self';
+  else if (sameCentre) relation = 'same_centre';
+  else {
+    const fr = await adminDb.collection('chatFriendRequests').doc(pairId('fr', caller.uid, id)).get();
+    requestId = fr.exists ? fr.id : null;
+    const fd = fr.exists ? (fr.data() as any) : null;
+    if (fd?.status === 'accepted') relation = 'friends';
+    else if (fd?.status === 'pending' && cleanStr(fd.fromUid, 64) === caller.uid) relation = 'request_sent';
+    else if (fd?.status === 'pending') relation = 'request_received';
+  }
+  // The student's photo lives on their students record; staff keep the
+  // initials tile in the card.
+  let photoUrl = '';
+  if (role === 'student') {
+    try {
+      const stu = await adminDb.collection('students').doc(id).get();
+      if (stu.exists) {
+        const v = stu.data() as any;
+        photoUrl = cleanStr(v?.avatar, 2000) || cleanStr(v?.photoUrl, 2000) || '';
+      }
+    } catch { /* the initials tile stands */ }
+  }
+  // Best mock percentage: the highest scaled score across this student's
+  // submitted mock attempts. A facility that never runs mocks returns null
+  // and the card shows no row.
+  let bestMockPercent: number | null = null;
+  if (role === 'student') {
+    try {
+      const atts = await adminDb.collection('mockAttempts')
+        .where('uid', '==', id).where('status', '==', 'submitted').limit(50).get();
+      for (const d of atts.docs) {
+        const v = Number((d.data() as any)?.scoreScaled);
+        if (Number.isFinite(v) && (bestMockPercent === null || v > bestMockPercent)) bestMockPercent = Math.round(v * 10) / 10;
+      }
+    } catch { /* no row when the facility never runs mocks */ }
+  }
+  const targetSettings = await chatSettingsFor(id);
+  // Requests only ever run across centres, so only "everyone" accepts one.
+  const acceptsRequests = role === 'student' && !sameCentre && targetSettings.friendRequests === 'everyone';
+  const canChat = id === caller.uid ? false
+    : sameCentre ? true
+    : relation === 'friends' && target.isStudent && targetSettings.messages !== 'nobody';
+  return {
+    ok: true, uid: id, role, displayName: personDisplayName(target),
+    username: target.username || '', centreName, photoUrl, bestMockPercent,
+    relation, requestId, acceptsRequests, canChat,
+  };
+}
+
 async function readMeta(groupId: string): Promise<{ msgCount: number; pruned: number }> {
   const snap = await adminRtdb.ref(`chat/groups/${groupId}/meta`).get();
   const v = snap.val() || {};
@@ -617,29 +812,25 @@ async function mutedUntil(uid: string, centreId: string): Promise<number | null>
 }
 
 async function usernameFor(uid: string): Promise<string> {
-  const snap = await adminDb.collection('usernames').where('studentId', '==', uid).limit(1).get();
-  if (snap.empty) return '';
-  return cleanStr(snap.docs[0].data().username, 16);
+  // Batch 107: the register is read by the account's uid, the one field every
+  // writer sets (self-signup reservations, profile claims, enrolment claims).
+  // The old studentId-only query missed self-signup reservations, which carry
+  // no studentId field, and manually enrolled students had no register doc at
+  // all. The student record is the last fallback: every enrolment path saves
+  // the chosen username on it.
+  const reg = await adminDb.collection('usernames').where('uid', '==', uid).limit(1).get();
+  if (!reg.empty) return cleanStr(reg.docs[0].data().username, 16);
+  const stu = await adminDb.collection('students').where('uid', '==', uid).limit(1).get().catch(() => null);
+  if (stu && !stu.empty) return cleanStr((stu.docs[0].data() as any).username, 16);
+  return '';
 }
 
-async function consumePostRateLimit(uid: string, maxPerDay: number): Promise<void> {
-  await adminDb.runTransaction(async (tx) => {
-    const ref = adminDb.collection('rateLimits').doc(`chat:${uid}`);
-    const doc = await tx.get(ref);
-    const now = Date.now();
-    const DAY = 24 * 60 * 60 * 1000;
-    let count = 1;
-    let windowStart = now;
-    if (doc.exists && now - ((doc.data() as any)?.windowStart || 0) <= DAY) {
-      count = ((doc.data() as any)?.count || 0) + 1;
-      windowStart = (doc.data() as any).windowStart;
-    }
-    if (count > maxPerDay) {
-      const waitHours = Math.max(1, Math.ceil((windowStart + DAY - now) / 3600000));
-      throw httpError(429, `You have reached your posting limit for today. Try again in about ${waitHours} hour${waitHours === 1 ? '' : 's'}.`);
-    }
-    tx.set(ref, { count, windowStart, expiresAt: new Date(windowStart + 2 * DAY) }, { merge: true });
-  });
+// Batch 155: a channel's pull-off can also be -1 ("no pull-off in this
+// channel", an explicit exemption from the TOS-wide setting) or 0 ("follow
+// the TOS-wide setting"). Every other value clamps to 0..1440 minutes.
+function channelPullOff(value: unknown): number {
+  const n = Math.round(Number(value) || 0);
+  return n === -1 ? -1 : Math.max(0, Math.min(1440, n));
 }
 
 async function writeMessage(group: GroupDoc, sender: { uid: string; username: string; role: string }, text: string, photoUrl: string | null, extras?: Record<string, unknown>): Promise<{ id: string; at: number }> {
@@ -816,12 +1007,12 @@ async function studentGroupContext(caller: Caller, groupId: string, forPost: boo
   if (!isTosChannel && centreChat.paused) {
     throw httpError(503, 'Chat is paused for your facility right now.');
   }
-  const stats = await sevenDayStats(caller.uid, centreId);
   const gate = gateFor(group, centreChat, await getTosChat());
-  const lock = lockState(group, gate, stats, centreChat);
+  const stats = gate.source === 'assessment' ? await assessmentStats(caller.uid, centreId) : await sevenDayStats(caller.uid, centreId);
+  const lock = lockState(gate, stats);
   if (lock.locked) {
     if (forPost) {
-      throw httpError(403, JSON.stringify({ locked: true, myPercent: lock.myPercent, thresholdPercent: lock.thresholdPercent, myAnswers: lock.myAnswers, minAnswers: lock.minAnswers }));
+      throw httpError(403, JSON.stringify({ locked: true, myPercent: lock.myPercent, thresholdPercent: lock.thresholdPercent, mySubjects: lock.mySubjects, minSubjects: lock.minSubjects }));
     }
   }
   if (!isPersonal && !studentInGroup(student.subjects, group)) throw httpError(403, 'You are not a member of this group.');
@@ -894,6 +1085,158 @@ async function uploadStatusMedia(kind: 'photo' | 'video' | 'music', dataUrl: str
 // Student routes
 // ============================================================================
 
+// ---------------------------------------------------------------------------
+// Batch 148: subject channels get a picture automatically so they never sit
+// blank. A small icon tile per subject: a colour block with the subject's
+// emoji, drawn as a tiny inline SVG so no hosting or upload is involved.
+// ---------------------------------------------------------------------------
+const SUBJECT_EMOJI: [RegExp, string][] = [
+  [/christian|crs\b/i, '\u271d\ufe0f'],
+  [/islamic|irs\b|arabic/i, '\ud83d\udd4c'],
+  [/math|further|additional/i, '\ud83e\uddee'],
+  [/english|language/i, '\ud83d\udcd6'],
+  [/physic/i, '\u269b\ufe0f'],
+  [/chemis/i, '\ud83e\uddea'],
+  [/biolog/i, '\ud83e\uddec'],
+  [/econom/i, '\ud83d\udcca'],
+  [/government|civic|political|law/i, '\ud83c\udfdb\ufe0f'],
+  [/geograph/i, '\ud83c\udf0d'],
+  [/literat/i, '\ud83d\udcda'],
+  [/commerce|business|market|entrepreneur|office/i, '\ud83d\udcbc'],
+  [/account|finance|bookkeep|commerce/i, '\ud83e\uddfe'],
+  [/computer|data process|ict|informat/i, '\ud83d\udcbb'],
+  [/french|yoruba|hausa|igbo/i, '\ud83d\udde3\ufe0f'],
+  [/histor/i, '\ud83c\udffa'],
+  [/home econ|food|cater|nutrition|hospital/i, '\ud83c\udf73'],
+  [/agric|plant|crop|fisher|animal/i, '\ud83c\udf31'],
+  [/music/i, '\ud83c\udfb5'],
+  [/art|design|paint|draft/i, '\ud83c\udfa8'],
+  [/technical|wood|metal|machine/i, '\ud83d\ude9c'],
+  [/physical|health|sport|pest/i, '\ud83c\udfc3'],
+  [/pharmac/i, '\ud83d\udc8a'],
+];
+/** The subject channel's profile picture: a WHITE tile with the subject's
+ *  icon (batch 154: one uniform white background for every subject icon), as
+ *  an inline SVG data URI. Deterministic per subject name; the emoji keeps its
+ *  own colours so it stays visible on the white. */
+export function subjectPhotoFor(name: string): string {
+  const subject = String(name || '');
+  const emoji = SUBJECT_EMOJI.find(([re]) => re.test(subject))?.[1] || '\ud83c\udf93';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="2" y="2" width="92" height="92" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="4"/><text x="48" y="63" font-size="44" text-anchor="middle">${emoji}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Batch 146: TOS-owned subject channels. ONE channel per unique subject name
+// across every exam programme; the channel carries the list of exams whose
+// registry lists the subject, so adding a subject to a second exam extends
+// the existing channel instead of creating a duplicate. Students meet only
+// the channels for the subjects they are enrolled in, which also keeps
+// programmes without the common subjects (A-level, distance learning,
+// professional centres) free of irrelevant channels.
+// ---------------------------------------------------------------------------
+
+/** One channel per unique subject name across the registry. Names match
+ *  case-insensitively; the exam key joins the channel's exam list. */
+export async function ensureSubjectChannelsForExam(examId: string, names: unknown): Promise<{ created: number; extended: number }> {
+  const examKey = String(examId || '').replace(/^exam-/, '').trim().slice(0, 40);
+  if (!examKey) return { created: 0, extended: 0 };
+  const wanted = Array.isArray(names)
+    ? Array.from(new Set(names.map((n: unknown) => cleanStr(typeof n === 'object' && n ? (n as Record<string, unknown>).name : n, 60)).filter(Boolean)))
+    : [];
+  if (wanted.length === 0) return { created: 0, extended: 0 };
+  const snap = await adminDb.collection('chatGroups').where('kind', '==', 'tos_channel').limit(300).get();
+  const bySubject = new Map<string, { id: string; examTypes: string[]; hasPhoto: boolean }>();
+  snap.forEach((d) => {
+    const v = d.data() as Record<string, unknown>;
+    const subj = cleanStr(v?.subject, 60);
+    if (!subj) return;
+    bySubject.set(subj.toUpperCase(), {
+      id: d.id,
+      examTypes: Array.isArray(v.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [],
+      hasPhoto: typeof v.photoUrl === 'string' && v.photoUrl.length > 0,
+    });
+  });
+  const now = new Date().toISOString();
+  let created = 0;
+  let extended = 0;
+  for (const name of wanted) {
+    const hit = bySubject.get(name.toUpperCase());
+    if (hit) {
+      const patch: Record<string, unknown> = {};
+      if (!hit.examTypes.includes(examKey)) {
+        patch.examTypes = [...hit.examTypes, examKey];
+        hit.examTypes.push(examKey);
+        extended++;
+      }
+      // Batch 148: subject channels created before channel photos existed
+      // pick up their subject icon the next time the registry touches them.
+      if (!hit.hasPhoto) patch.photoUrl = subjectPhotoFor(name);
+      if (Object.keys(patch).length > 0) {
+        patch.updatedAt = now;
+        await adminDb.collection('chatGroups').doc(hit.id).update(patch);
+      }
+    } else {
+      const ref = await adminDb.collection('chatGroups').add({
+        centreId: null,
+        name,
+        kind: 'tos_channel',
+        audience: 'students' as ChannelAudience,
+        commentsEnabled: true,
+        subject: name,
+        photoUrl: subjectPhotoFor(name),
+        examTypes: [examKey],
+        access: { mode: 'centre_default', thresholdPercent: null },
+        createdBy: 'system',
+        createdByRole: 'tos',
+        createdAt: now,
+        updatedAt: now,
+        active: true,
+      });
+      bySubject.set(name.toUpperCase(), { id: ref.id, examTypes: [examKey], hasPhoto: true });
+      created++;
+    }
+  }
+  return { created, extended };
+}
+
+/** What creating subject channels from the TOS registry would do right now.
+ *  Shared by the console preview (dry run) and the backfill, so the console
+ *  button always shows exactly what will happen before anything is written. */
+async function subjectChannelPlan(): Promise<{ toCreate: { subject: string; exams: string[] }[]; toExtend: { id: string; subject: string; exams: string[] }[] }> {
+  const examsSnap = await adminDb.collection('examTypes').get();
+  const channelsSnap = await adminDb.collection('chatGroups').where('kind', '==', 'tos_channel').limit(300).get();
+  const existing = new Map<string, { id: string; exams: Set<string> }>();
+  channelsSnap.forEach((d) => {
+    const v = d.data() as Record<string, unknown>;
+    const subj = cleanStr(v?.subject, 60);
+    if (!subj) return;
+    existing.set(subj.toUpperCase(), { id: d.id, exams: new Set(Array.isArray(v.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : []) });
+  });
+  const toCreate: { subject: string; exams: string[] }[] = [];
+  const toExtend: { id: string; subject: string; exams: string[] }[] = [];
+  examsSnap.forEach((d) => {
+    const examKey = d.id.replace(/^exam-/, '');
+    const raw = (d.data() as Record<string, unknown>)?.subjects;
+    if (!Array.isArray(raw)) return;
+    const names = Array.from(new Set(raw.map((s: unknown) => cleanStr(typeof s === 'object' && s ? (s as Record<string, unknown>).name : s, 60)).filter(Boolean)));
+    for (const name of names) {
+      const hit = existing.get(name.toUpperCase());
+      if (!hit) {
+        const entry = toCreate.find((c) => c.subject.toUpperCase() === name.toUpperCase());
+        if (entry) entry.exams.push(examKey);
+        else toCreate.push({ subject: name, exams: [examKey] });
+      } else if (!hit.exams.has(examKey)) {
+        hit.exams.add(examKey);
+        const entry = toExtend.find((c) => c.id === hit.id);
+        if (entry) entry.exams.push(examKey);
+        else toExtend.push({ id: hit.id, subject: name, exams: [examKey] });
+      }
+    }
+  });
+  return { toCreate, toExtend };
+}
+
 export function registerChatRoutes(app: express.Express): void {
   // The chat home: the student's groups with unread counts and lock states.
   app.get('/api/student/chat/overview', async (req, res) => {
@@ -911,10 +1254,11 @@ export function registerChatRoutes(app: express.Express): void {
       }
       const [centreChat, tosChat] = await Promise.all([getCentreChat(centreId), getTosChat()]);
       const stats = await sevenDayStats(caller.uid, centreId);
+      let assess: ChatStats | null = null;
       const username = await usernameFor(caller.uid);
 
       const centreGroupsSnap = await adminDb.collection('chatGroups').where('centreId', '==', centreId).limit(50).get();
-      const tosChannelSnap = await adminDb.collection('chatGroups').where('kind', '==', 'tos_channel').limit(25).get();
+      const tosChannelSnap = await adminDb.collection('chatGroups').where('kind', '==', 'tos_channel').limit(300).get();
       const docs = [...centreGroupsSnap.docs, ...tosChannelSnap.docs];
 
       const groups: any[] = [];
@@ -928,27 +1272,32 @@ export function registerChatRoutes(app: express.Express): void {
         if (group.kind === 'personal') continue;
         if (!studentInGroup(student.subjects, group)) continue;
         const gate = gateFor(group, centreChat, tosChat);
-        const lock = lockState(group, gate, stats, centreChat);
-        const unread = lock.locked ? 0 : await unreadFor(group.id, caller.uid, { seedIfNew: true });
+        // Batch 153: locked students still see their rooms, so unread and the
+        // last message load the same way for everyone. Facility groups read
+        // their one assessment-stats document lazily, shared across groups.
+        const statsForGroup = gate.source === 'assessment'
+          ? (assess || (assess = await assessmentStats(caller.uid, centreId)))
+          : stats;
+        const lock = lockState(gate, statsForGroup);
+        const unread = await unreadFor(group.id, caller.uid, { seedIfNew: true });
         let last: any = null;
-        if (!lock.locked) {
-          const snap = await adminRtdb.ref(`chat/groups/${group.id}/messages`).limitToLast(1).get();
-          snap.forEach((c) => {
-            const v = c.val() || {};
-            last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) };
-          });
-        }
+        const snap = await adminRtdb.ref(`chat/groups/${group.id}/messages`).limitToLast(1).get();
+        snap.forEach((c) => {
+          const v = c.val() || {};
+          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) };
+        });
         groups.push({
           id: group.id,
           name: group.name,
           kind: group.kind,
           subject: group.subject,
+          photoUrl: group.photoUrl || null,
           unread,
           locked: lock.locked,
           thresholdPercent: lock.thresholdPercent,
+          minSubjects: lock.minSubjects,
           myPercent: lock.myPercent,
-          myAnswers: lock.myAnswers,
-          minAnswers: lock.minAnswers,
+          mySubjects: lock.mySubjects,
           lastMessage: last,
           canPost: group.kind !== 'announcements' && group.kind !== 'tos_channel',
         });
@@ -988,9 +1337,9 @@ export function registerChatRoutes(app: express.Express): void {
           unread,
           locked: false,
           thresholdPercent: 0,
+          minSubjects: 0,
           myPercent: stats.percent,
-          myAnswers: stats.answered,
-          minAnswers: centreChat.minAnswers,
+          mySubjects: stats.subjects,
           lastMessage: last,
           canPost: true,
           peerUid: p.other,
@@ -1020,12 +1369,12 @@ export function registerChatRoutes(app: express.Express): void {
       res.json({
         ok: true,
         username,
-        photosAllowed: centreChat.photosAllowed,
+        videosAllowed: centreChat.videosAllowed,
         paused: centreChat.paused,
         messageMaxChars: tosChat.messageMaxChars,
         myPercent: stats.percent,
-        myAnswers: stats.answered,
-        minAnswers: centreChat.minAnswers,
+        mySubjects: stats.subjects,
+        minSubjects: tosChat.mockPracticeMinSubjects,
         groups,
       });
     } catch (error: any) {
@@ -1470,8 +1819,9 @@ export function registerChatRoutes(app: express.Express): void {
     }
   });
 
-  // Paged history for one group. A locked student gets the lock state back
-  // with their real numbers (the S4 screen), never the messages.
+  // Paged history for one group. Batch 153: a locked student still reads the
+  // room; the lock rides in the response and the client locks the composer
+  // and opens the lock splash from the comment button.
   // ---------------------------------------------------------------------------
   // Personal chats and friend requests. Opening a one-to-one chat enforces the
   // platform rules: inside one centre everyone can chat with everyone, with no
@@ -1640,6 +1990,16 @@ export function registerChatRoutes(app: express.Express): void {
     }
   });
 
+  // Batch 155: the profile card behind a tapped name in a channel or group.
+  app.get('/api/student/chat/member-profile', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      res.json(await memberProfileFor(caller, String((req.query || {}).uid || '')));
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] member profile failed');
+    }
+  });
+
   app.get('/api/student/chat/directory', async (req, res) => {
     try {
       const caller = getCaller(req);
@@ -1652,45 +2012,6 @@ export function registerChatRoutes(app: express.Express): void {
       res.json(dir);
     } catch (error: any) {
       handleRouteError(res, error, '[chat] student directory failed');
-    }
-  });
-
-  // Channel follows: which platform channels this student follows. One doc
-  // per student, map of channelId -> followedAt; only the server touches it.
-  app.get('/api/student/chat/channel-follows', async (req, res) => {
-    try {
-      const caller = getCaller(req);
-      await studentChatBase(caller);
-      const doc = await adminDb.collection('chatFollows').doc(caller.uid).get();
-      const channels = (doc.exists && (doc.data() as any)?.channels && typeof (doc.data() as any).channels === 'object')
-        ? (doc.data() as any).channels
-        : {};
-      res.json({ ok: true, follows: channels });
-    } catch (error: any) {
-      handleRouteError(res, error, '[chat] channel follows read failed');
-    }
-  });
-
-  app.post('/api/student/chat/channel-follows', async (req, res) => {
-    try {
-      const caller = getCaller(req);
-      await studentChatBase(caller);
-      const channelId = cleanStr(String(req.body?.channelId ?? ''), 64);
-      if (!channelId) throw httpError(400, 'Which channel?');
-      const doc = await adminDb.collection('chatGroups').doc(channelId).get();
-      if (!doc.exists || (doc.data() as any)?.kind !== 'tos_channel') throw httpError(404, 'Channel not found.');
-      const follow = req.body?.follow !== false;
-      const ref = adminDb.collection('chatFollows').doc(caller.uid);
-      const cur = await ref.get();
-      const channels = (cur.exists && (cur.data() as any)?.channels && typeof (cur.data() as any).channels === 'object')
-        ? { ...(cur.data() as any).channels }
-        : {};
-      if (follow) channels[channelId] = Date.now();
-      else delete channels[channelId];
-      await ref.set({ channels, updatedAt: new Date().toISOString() }, { merge: true });
-      res.json({ ok: true, follows: channels });
-    } catch (error: any) {
-      handleRouteError(res, error, '[chat] channel follow failed');
     }
   });
 
@@ -1735,18 +2056,6 @@ export function registerChatRoutes(app: express.Express): void {
     try {
       const caller = getCaller(req);
       const ctx = await studentGroupContext(caller, String(req.params.id || ''), false);
-      if (ctx.lock.locked) {
-        return res.json({
-          ok: true,
-          locked: true,
-          groupName: ctx.group.name,
-          myPercent: ctx.lock.myPercent,
-          thresholdPercent: ctx.lock.thresholdPercent,
-          myAnswers: ctx.lock.myAnswers,
-          minAnswers: ctx.lock.minAnswers,
-          messages: [],
-        });
-      }
       const tosChat = await getTosChat();
       const limit = clampInt(req.query.limit, 1, MAX_PAGE, DEFAULT_PAGE);
       const before = Math.floor(Number(req.query.before) || 0);
@@ -1801,11 +2110,16 @@ export function registerChatRoutes(app: express.Express): void {
       const read = await lastReadCount(ctx.group.id, caller.uid);
       res.json({
         ok: true,
-        locked: false,
+        locked: ctx.lock.locked,
+        useGate: ctx.lock.useGate,
+        thresholdPercent: ctx.lock.thresholdPercent,
+        minSubjects: ctx.lock.minSubjects,
+        myPercent: ctx.lock.myPercent,
+        mySubjects: ctx.lock.mySubjects,
         groupName: ctx.group.name,
         kind: ctx.group.kind,
-        canPost: ctx.group.kind !== 'announcements' && ctx.group.kind !== 'tos_channel',
-        photosAllowed: ctx.isTosChannel ? false : ctx.centreChat.photosAllowed,
+        canPost: ctx.group.kind !== 'announcements' && (ctx.group.kind !== 'tos_channel' || ctx.group.allowStudentPosts === true),
+        videosAllowed: ctx.isTosChannel ? false : ctx.centreChat.videosAllowed,
         photoMaxKb: tosChat.photoMaxKb,
         filesMaxMb: ctx.isTosChannel ? 0 : ctx.centreChat.filesMaxMb,
         commentsEnabled: ctx.isTosChannel ? (ctx.group as any).commentsEnabled === true : false,
@@ -1827,9 +2141,11 @@ export function registerChatRoutes(app: express.Express): void {
       const caller = getCaller(req);
       const ctx = await studentGroupContext(caller, String(req.params.id || ''), true);
       if (ctx.group.kind === 'announcements') throw httpError(403, 'Only your facility can post in Announcements.');
-      if (ctx.group.kind === 'tos_channel') throw httpError(403, 'Only TOS can post in this channel.');
+      // Batch 151: a channel opens posting to its members only when TOS
+      // turned the switch on; announcement-only channels stay shut.
+      if (ctx.group.kind === 'tos_channel' && ctx.group.allowStudentPosts !== true) throw httpError(403, 'You cannot post in this channel.');
       if (ctx.lock.locked) {
-        throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, myAnswers: ctx.lock.myAnswers, minAnswers: ctx.lock.minAnswers }));
+        throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, mySubjects: ctx.lock.mySubjects, minSubjects: ctx.lock.minSubjects }));
       }
       if (ctx.centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
       const mute = await mutedUntil(caller.uid, ctx.centreId);
@@ -1842,7 +2158,7 @@ export function registerChatRoutes(app: express.Express): void {
       const tosChat = await getTosChat();
       const body = req.body || {};
       const text = String(body.text ?? '').replace(/\s+$/g, '');
-      const photoUrl = ctx.centreChat.photosAllowed && typeof body.photoUrl === 'string' && body.photoUrl.trim()
+      const photoUrl = typeof body.photoUrl === 'string' && body.photoUrl.trim()
         ? body.photoUrl.trim().slice(0, MAX_PHOTO_URL_CHARS)
         : null;
       // A generic attachment (video, PDF, anything a photo is not). It is
@@ -1862,15 +2178,59 @@ export function registerChatRoutes(app: express.Express): void {
         fileKind = cleanStr(String(body.fileKind ?? ''), 20) || 'file';
         fileSize = Math.max(0, Math.round(Number(body.fileSize) || 0)) || null;
       }
+      // Video is the one media a facility gates: off until they turn it on.
+      if (fileUrl && (fileKind === 'video' || VIDEO_URL_RE.test(fileUrl)) && !ctx.centreChat.videosAllowed) {
+        throw httpError(403, 'Your facility has turned video sharing off.');
+      }
       if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
-      await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
+      // Batch 151: pull-off. On a channel with a pull-off window, a member
+      // must leave that gap between their own posts. The clock reads this
+      // channel's message store right here, so no screen setting can dodge it.
+      // Batch 155: the pull-off that governs is the channel's own when it set
+      // one, the TOS-wide one when the channel follows the global setting, and
+      // none at all when the channel is explicitly exempt.
+      const rawPull = channelPullOff(ctx.group.pullOffMinutes);
+      const effectivePull = rawPull === -1 ? 0 : (rawPull > 0 ? rawPull : Math.max(0, Math.round(Number(tosChat.globalPullOffMinutes) || 0)));
+      if (ctx.group.kind === 'tos_channel' && effectivePull > 0) {
+        const lastSnap = await adminRtdb.ref(`chat/groups/${ctx.group.id}/messages`).orderByChild('uid').equalTo(caller.uid).limitToLast(1).get();
+        let lastAt = 0;
+        lastSnap.forEach((c) => { lastAt = Math.max(lastAt, Number((c.val() || {}).at) || 0); });
+        const waitMs = effectivePull * 60000 - (Date.now() - lastAt);
+        if (lastAt > 0 && waitMs > 0) {
+          const mins = Math.ceil(waitMs / 60000);
+          const wait = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} minute${mins === 1 ? '' : 's'}`;
+          throw httpError(429, `Pull-off is on in this channel: wait ${wait} before posting here again.`);
+        }
+      }
       const replyTo = await buildReplyTo(ctx.group.id, body.replyTo);
       const extras = replyTo ? { replyTo } : undefined;
       const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
-      await writeMessage(ctx.group, { uid: caller.uid, username, role: 'student' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(extras || {}), ...fileExtras });
+      const saved = await writeMessage(ctx.group, { uid: caller.uid, username, role: 'student' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(extras || {}), ...fileExtras });
       const meta = await readMeta(ctx.group.id);
-      res.json({ ok: true, meta });
+      // Batch 109: the saved message rides back with the response, so the
+      // composer swaps its optimistic copy for the real one instead of
+      // re-merging the page with the optimistic copy still in the list
+      // (that re-merge is what made sent messages read as duplicated).
+      res.json({
+        ok: true,
+        meta,
+        message: {
+          id: saved.id,
+          uid: caller.uid,
+          username,
+          role: 'student',
+          text: text.slice(0, tosChat.messageMaxChars),
+          photoUrl: photoUrl || null,
+          fileUrl: fileUrl || null,
+          fileName: fileName || null,
+          fileKind: fileKind || null,
+          fileSize: fileSize || null,
+          at: saved.at,
+          removed: false,
+          mine: true,
+        },
+      });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] post failed');
     }
@@ -1898,7 +2258,7 @@ export function registerChatRoutes(app: express.Express): void {
     try {
       const caller = getCaller(req);
       const ctx = await studentGroupContext(caller, String(req.params.id || ''), false);
-      if (ctx.lock.locked) throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, myAnswers: ctx.lock.myAnswers, minAnswers: ctx.lock.minAnswers }));
+      if (ctx.lock.locked) throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, mySubjects: ctx.lock.mySubjects, minSubjects: ctx.lock.minSubjects }));
       const emoji = sanitizeEmoji(req.body?.emoji);
       if (!emoji) throw httpError(400, 'Pick a reaction from the list.');
       await toggleReaction(ctx.group.id, String(req.params.msgId || ''), caller.uid, emoji);
@@ -1995,7 +2355,7 @@ export function registerChatRoutes(app: express.Express): void {
       if (v.removed) throw httpError(404, 'That message is no longer available.');
       const toCtx = await studentGroupContext(caller, toId, true);
       if (toCtx.group.kind === 'announcements') throw httpError(403, 'Only your facility can post in Announcements.');
-      if (toCtx.group.kind === 'tos_channel') throw httpError(403, 'Only TOS can post in this channel.');
+      if (toCtx.group.kind === 'tos_channel') throw httpError(403, 'You cannot post in this channel.');
       if (toCtx.centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
       const mute = await mutedUntil(caller.uid, toCtx.centreId);
       if (mute) {
@@ -2005,9 +2365,8 @@ export function registerChatRoutes(app: express.Express): void {
       const username = await usernameFor(caller.uid);
       if (!username) throw httpError(403, 'Set your username in your profile before using chat.');
       const tosChat = await getTosChat();
-      await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       const text = String(v.text ?? '').slice(0, tosChat.messageMaxChars);
-      const photoUrl = toCtx.centreChat.photosAllowed && typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null;
+      const photoUrl = typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null;
       if (!text && !photoUrl) throw httpError(400, 'Nothing to forward.');
       await writeMessage(toCtx.group, { uid: caller.uid, username, role: 'student' }, text, photoUrl, {
         forwardedFrom: cleanStr(fromCtx.group.name, 80),
@@ -2164,6 +2523,9 @@ function emailPrefixOf(email: unknown): string {
 async function statusNamesFor(uids: string[]): Promise<Map<string, { name: string; username: string; emailPrefix: string; avatar?: string; role?: string }>> {
   const out = new Map<string, { name: string; username: string; emailPrefix: string; avatar?: string; role?: string }>();
   const unresolved = new Set<string>(uids.map((u) => cleanStr(u, 64)).filter(Boolean));
+  // Batch 109: the students record's own username is the last fallback when
+  // the username register has no doc for an account.
+  const stuUsername = new Map<string, string>();
   const chunks: string[][] = [];
   const all = [...unresolved];
   for (let i = 0; i < all.length; i += 10) chunks.push(all.slice(i, i + 10));
@@ -2172,7 +2534,21 @@ async function statusNamesFor(uids: string[]): Promise<Map<string, { name: strin
     stuList.forEach((d) => {
       const v = d.data() as any;
       const uid = cleanStr(v.uid, 64);
-      if (uid) { out.set(uid, { name: cleanStr(v.name, MAX_NAME_CHARS), username: '', emailPrefix: '', avatar: cleanStr(v.avatar, 400), role: 'student' }); unresolved.delete(uid); }
+      if (uid) {
+        out.set(uid, { name: cleanStr(v.name, MAX_NAME_CHARS), username: '', emailPrefix: '', avatar: cleanStr(v.avatar, 400), role: 'student' });
+        unresolved.delete(uid);
+        const su = cleanStr(v.username, 16);
+        if (su) stuUsername.set(uid, su);
+      }
+    });
+    // Batch 109: the register is read by the account's uid too, the field
+    // every writer sets; the studentId field only exists on some register docs.
+    const byUid = await adminDb.collection('usernames').where('uid', 'in', part).get();
+    byUid.forEach((d) => {
+      const v = d.data() as any;
+      const ru = cleanStr(v.uid, 64);
+      const cur = out.get(ru);
+      if (cur && !cur.username) cur.username = cleanStr(v.username, 16);
     });
     const userList = await adminDb.collection('usernames').where('studentId', 'in', part).get();
     userList.forEach((d) => {
@@ -2182,6 +2558,8 @@ async function statusNamesFor(uids: string[]): Promise<Map<string, { name: strin
       if (cur && !cur.username) cur.username = cleanStr(v.username, 16);
     });
   }
+  // Batch 109: a register miss falls back to the students record's username.
+  out.forEach((v, uid) => { if (!v.username) v.username = stuUsername.get(uid) || ''; });
   const staffChunks: string[][] = [];
   const rest = [...unresolved];
   for (let i = 0; i < rest.length; i += 10) staffChunks.push(rest.slice(i, i + 10));
@@ -2255,7 +2633,9 @@ async function chatDirectoryFor(centreId: string, excludeUid: string): Promise<R
   });
   const studentMap = await statusNamesFor(uids);
   const students = uids
-    .filter((u) => u !== excludeUid && (studentMap.get(u)?.username || '') !== '')
+    // Batch 109: every student of the facility shows in the new-chat picker,
+    // username or not; the name comes from the students record either way.
+    .filter((u) => u !== excludeUid)
     .map((u) => {
       const info = studentMap.get(u) as { name: string; username: string; avatar?: string };
       const real = cleanStr(info.name, MAX_NAME_CHARS);
@@ -2283,6 +2663,16 @@ async function chatDirectoryFor(centreId: string, excludeUid: string): Promise<R
     if (u && u !== excludeUid && !staffUids.includes(u)) {
       staffUids.push(u);
       staffRoles.set(u, 'tutor');
+    }
+  });
+  // Batch 109: admins also live in the admins collection; union it in so
+  // every admin of this centre is reachable even without a membership doc.
+  const admSnap = await adminDb.collection('admins').where('centreId', '==', centreId).limit(200).get();
+  admSnap.forEach((d) => {
+    const u = cleanStr((d.data() as any)?.uid, 64);
+    if (u && u !== excludeUid && !staffUids.includes(u)) {
+      staffUids.push(u);
+      staffRoles.set(u, 'admin');
     }
   });
   const staffMap = await statusNamesFor(staffUids);
@@ -2784,8 +3174,6 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
   if (text.length > tosChat.messageMaxChars) {
     throw httpError(400, `Replies can be up to ${tosChat.messageMaxChars} characters.`);
   }
-  await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
-
   const now = Date.now();
   const statusSnap = await adminRtdb.ref(`chat/status/${centreId}/${ownerUid}/${statusId}`).get();
   const sv = statusSnap.val() || {};
@@ -2981,7 +3369,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         kind: ctx.group.kind,
         role: ctx.membership.role,
         canPost: !isChannel,
-        photosAllowed: isChannel ? false : ctx.centreChat.photosAllowed,
+        videosAllowed: isChannel ? false : ctx.centreChat.videosAllowed,
         photoMaxKb: tosChat.photoMaxKb,
         filesMaxMb: isChannel ? 0 : ctx.centreChat.filesMaxMb,
         messageMaxChars: tosChat.messageMaxChars,
@@ -2999,7 +3387,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const caller = getCaller(req);
       const centreId = cleanStr(String(req.query.centreId || ''), 120);
       const ctx = await staffGroupContext(caller, centreId, String(req.params.id || ''));
-      if (ctx.group.kind === 'tos_channel') throw httpError(403, 'Only TOS can post in this channel.');
+      if (ctx.group.kind === 'tos_channel') throw httpError(403, 'You cannot post in this channel.');
       if (ctx.centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
       const mute = await mutedUntil(caller.uid, centreId);
       if (mute) {
@@ -3009,7 +3397,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const tosChat = await getTosChat();
       const body = req.body || {};
       const text = String(body.text ?? '').replace(/\s+$/g, '');
-      const photoUrl = ctx.centreChat.photosAllowed && typeof body.photoUrl === 'string' && body.photoUrl.trim()
+      const photoUrl = typeof body.photoUrl === 'string' && body.photoUrl.trim()
         ? body.photoUrl.trim().slice(0, MAX_PHOTO_URL_CHARS)
         : null;
       // A generic attachment (video, document, anything a photo is not), the
@@ -3028,9 +3416,12 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         fileKind = cleanStr(String(body.fileKind ?? ''), 20) || 'file';
         fileSize = Math.max(0, Math.round(Number(body.fileSize) || 0)) || null;
       }
+      // Video is the one media a facility gates: off until they turn it on.
+      if (fileUrl && (fileKind === 'video' || VIDEO_URL_RE.test(fileUrl)) && !ctx.centreChat.videosAllowed) {
+        throw httpError(403, 'Your facility has turned video sharing off.');
+      }
       if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
-      await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       const username = (await staffDisplayName(caller)).slice(0, 16);
       const role = ctx.membership.role === 'tutor' ? 'tutor' : 'admin';
       const replyTo = await buildReplyTo(ctx.group.id, body.replyTo);
@@ -3063,7 +3454,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const caller = getCaller(req);
       const centreId = cleanStr(String(req.query.centreId || ''), 120);
       const ctx = await staffGroupContext(caller, centreId, String(req.params.id || ''));
-      if (ctx.group.kind === 'tos_channel') throw httpError(403, 'Only TOS can manage this channel.');
+      if (ctx.group.kind === 'tos_channel') throw httpError(403, 'You cannot manage this channel.');
       const msgRef = adminRtdb.ref(`chat/groups/${ctx.group.id}/messages/${cleanStr(String(req.params.msgId || ''), 128)}`);
       const snap = await msgRef.get();
       const v = snap.val();
@@ -3097,7 +3488,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (v.removed) throw httpError(404, 'That message is no longer available.');
       const toCtx = await staffGroupContext(caller, centreId, toId);
       if (toCtx.group.kind === 'announcements') throw httpError(403, 'Only your facility can post in Announcements.');
-      if (toCtx.group.kind === 'tos_channel') throw httpError(403, 'Only TOS can post in this channel.');
+      if (toCtx.group.kind === 'tos_channel') throw httpError(403, 'You cannot post in this channel.');
       if (toCtx.centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
       const mute = await mutedUntil(caller.uid, centreId);
       if (mute) {
@@ -3105,9 +3496,8 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         throw httpError(403, `You have been muted from this facility's chats for ${days} more day${days === 1 ? '' : 's'}.`);
       }
       const tosChat = await getTosChat();
-      await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       const text = String(v.text ?? '').slice(0, tosChat.messageMaxChars);
-      const photoUrl = toCtx.centreChat.photosAllowed && typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null;
+      const photoUrl = typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null;
       if (!text && !photoUrl) throw httpError(400, 'Nothing to forward.');
       const username = (await staffDisplayName(caller)).slice(0, 16);
       const role = toCtx.membership.role === 'tutor' ? 'tutor' : 'admin';
@@ -3162,11 +3552,15 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const ctx = await studentGroupContext(caller, groupId, false);
       if (ctx.group.kind !== 'tos_channel') throw httpError(403, 'Comments live on channels only.');
       if (ctx.group.commentsEnabled !== true) throw httpError(403, 'Comments are turned off in this channel.');
+      // Batch 152: the practice gate decides who may comment too, not just
+      // who may post; the same locked payload the posting route returns.
+      if (ctx.lock.locked) {
+        throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, mySubjects: ctx.lock.mySubjects, minSubjects: ctx.lock.minSubjects }));
+      }
       const tosChat = await getTosChat();
       const text = String(req.body?.text ?? '').replace(/\s+$/g, '');
       if (!text) throw httpError(400, 'Type a comment first.');
       if (text.length > 500) throw httpError(400, 'Comments can be up to 500 characters.');
-      await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       // Who is talking: students by their chat handle, staff by their name.
       let name = await usernameFor(caller.uid);
       let role = 'student';
@@ -3219,7 +3613,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (entitlements.chat !== true) throw httpError(403, 'Chat is not part of your facility\u2019s plan yet.');
       const centreChat = await getCentreChat(centreId);
       if (centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
-      if (!centreChat.photosAllowed) throw httpError(403, 'Your facility has turned photo sharing off.');
       const url = await uploadChatPhoto(String(req.body?.dataUrl || ''), (await getTosChat()).photoMaxKb);
       res.json({ ok: true, url });
     } catch (error: any) {
@@ -3236,7 +3629,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (entitlements.chat !== true) throw httpError(403, 'Chat is not part of your facility\u2019s plan yet.');
       const centreChat = await getCentreChat(centreId);
       if (centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
-      if (!centreChat.photosAllowed) throw httpError(403, 'Your facility has turned photo sharing off.');
       const url = await uploadChatPhoto(String(req.body?.dataUrl || ''), (await getTosChat()).photoMaxKb);
       res.json({ ok: true, url });
     } catch (error: any) {
@@ -3265,7 +3657,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       tosChannelSnap.docs
         .map((g) => loadGroupFromDoc(g))
         .filter((g) => g.active && g.audience === wantedAudience)
-        .forEach((g) => groups.push({ id: g.id, name: g.name, kind: 'tos_channel', subject: null, access: g.access, createdAt: g.createdAt, audience: g.audience } as any));
+        .forEach((g) => groups.push({ id: g.id, name: g.name, kind: 'tos_channel', subject: null, photoUrl: g.photoUrl || null, access: g.access, createdAt: g.createdAt, audience: g.audience } as any));
       // One-to-one chats this staff member is part of, same-centre only by
       // the rules that guard opening one.
       const staffPersonalSnap = await adminDb.collection('chatGroups')
@@ -3512,9 +3904,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
     try {
       const caller = getCaller(req);
       if (!caller.tos) throw httpError(403, 'Not allowed.');
-      if (String(req.body?.confirm || '') !== 'APPLY') {
-        throw httpError(400, 'Type APPLY to confirm the change.');
-      }
       const merged = mergeTosChat(req.body?.settings);
       await adminDb.collection('platformConfig').doc('global').set(
         { chat: { ...merged, updatedAt: new Date().toISOString() } },
@@ -3523,6 +3912,98 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       res.json({ ok: true, settings: await getTosChat() });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] tos settings save failed');
+    }
+  });
+
+  // Batch 146: the TOS console's subject-channel tools. The preview is a dry
+  // run; the backfill only runs when the console sends it after showing the
+  // plan, and the old per-facility subject groups are removed only behind a
+  // typed DELETE confirm after the same dry run.
+  app.get('/api/tos/chat/subject-channels/preview', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      const plan = await subjectChannelPlan();
+      res.json({ ok: true, toCreate: plan.toCreate, toExtend: plan.toExtend });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] subject channel preview failed');
+    }
+  });
+
+  app.post('/api/tos/chat/subject-channels/backfill', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      const examsSnap = await adminDb.collection('examTypes').get();
+      let created = 0;
+      let extended = 0;
+      for (const d of examsSnap.docs) {
+        const raw = (d.data() as Record<string, unknown>)?.subjects;
+        if (!Array.isArray(raw) || raw.length === 0) continue;
+        const r = await ensureSubjectChannelsForExam(d.id, raw);
+        created += r.created;
+        extended += r.extended;
+      }
+      res.json({ ok: true, created, extended });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] subject channel backfill failed');
+    }
+  });
+
+  app.get('/api/tos/chat/subject-groups/preview', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      const snap = await adminDb.collection('chatGroups').where('kind', '==', 'subject').limit(300).get();
+      const centreIds = Array.from(new Set(snap.docs.map((d) => cleanStr((d.data() as Record<string, unknown>)?.centreId, 120)).filter(Boolean)));
+      const centreNames = new Map<string, string>();
+      await Promise.all(centreIds.map(async (cid) => {
+        try {
+          const cd = await adminDb.collection('centres').doc(cid).get();
+          if (cd.exists) centreNames.set(cid, cleanStr((cd.data() as Record<string, unknown>)?.name, 120) || cid);
+        } catch { /* the facility name is display only */ }
+      }));
+      const groups: { id: string; name: string; centreName: string; createdAt: string }[] = [];
+      snap.forEach((d) => {
+        const v = d.data() as Record<string, unknown>;
+        const cid = cleanStr(v?.centreId, 120);
+        groups.push({ id: d.id, name: cleanStr(v?.name, 60), centreName: centreNames.get(cid) || cid || 'Unknown facility', createdAt: cleanStr(v?.createdAt, 40) });
+      });
+      res.json({ ok: true, count: groups.length, groups });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] subject group preview failed');
+    }
+  });
+
+  app.post('/api/tos/chat/subject-groups/delete', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      if (String(req.body?.confirm || '') !== 'DELETE') throw httpError(400, 'Type DELETE to confirm the removal.');
+      const snap = await adminDb.collection('chatGroups').where('kind', '==', 'subject').limit(300).get();
+      let deleted = 0;
+      for (const d of snap.docs) {
+        try { await adminRtdb.ref(`chat/groups/${d.id}`).remove(); } catch { /* already gone */ }
+        await adminDb.collection('chatGroups').doc(d.id).delete();
+        deleted++;
+      }
+      res.json({ ok: true, deleted });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] subject group removal failed');
+    }
+  });
+
+  // Batch 148: the console uploads a channel's profile picture through
+  // here (same unsigned Cloudinary preset and size cap as chat photos), so
+  // the create and update routes only ever store a hosted https URL.
+  app.post('/api/tos/chat/channel-photo', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      const url = await uploadChatPhoto(String(req.body?.dataUrl || ''), (await getTosChat()).photoMaxKb);
+      res.json({ ok: true, url });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] channel photo upload failed');
     }
   });
 
@@ -3535,6 +4016,17 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const name = cleanStr(String(req.body?.name ?? ''), 60);
       if (!name) throw httpError(400, 'Name the channel first.');
       const commentsEnabled = req.body?.commentsEnabled === true;
+      // Batch 151: posting can be opened to members, with a server-enforced
+      // pull-off gap between their posts (0 = off).
+      const allowStudentPosts = req.body?.allowStudentPosts === true;
+      const pullOffMinutes = channelPullOff(req.body?.pullOffMinutes);
+      // Batch 148: an optional profile picture (uploaded through the
+      // channel-photo route first, so only a hosted https URL is stored) and
+      // the exam programmes the channel belongs to.
+      const photoUrl = typeof req.body?.photoUrl === 'string' && req.body.photoUrl.startsWith('https://') ? req.body.photoUrl.trim().slice(0, 2000) : '';
+      const examTypes = Array.isArray(req.body?.examTypes)
+        ? Array.from(new Set((req.body.examTypes as unknown[]).map((k) => cleanStr(k, 40)).filter((k) => /^[a-z0-9-]+$/.test(k)))).slice(0, 12)
+        : [];
       const now = new Date().toISOString();
       const ref = await adminDb.collection('chatGroups').add({
         centreId: null,
@@ -3544,7 +4036,11 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         audience: channelAudienceOf(req.body?.audience),
         // Announcement-only by default; TOS opts a channel into comments.
         commentsEnabled,
+        allowStudentPosts,
+        pullOffMinutes,
         subject: null,
+        photoUrl: photoUrl || null,
+        examTypes,
         access: { mode: 'centre_default', thresholdPercent: null },
         createdBy: caller.uid,
         createdByRole: 'tos',
@@ -3572,7 +4068,16 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const patch: Record<string, unknown> = { updatedAt: new Date().toISOString() };
       if (typeof req.body?.name === 'string' && cleanStr(req.body.name, 60)) patch.name = cleanStr(req.body.name, 60);
       if (req.body?.commentsEnabled !== undefined) patch.commentsEnabled = req.body.commentsEnabled === true;
+      if (req.body?.allowStudentPosts !== undefined) patch.allowStudentPosts = req.body.allowStudentPosts === true;
+      if (req.body?.pullOffMinutes !== undefined) patch.pullOffMinutes = channelPullOff(req.body.pullOffMinutes);
       if (req.body?.audience !== undefined) patch.audience = channelAudienceOf(req.body.audience);
+      // Batch 148: the profile picture (an empty string clears it) and the
+      // exam programmes. A subject channel's exam list belongs to the
+      // registry, so the exam picker only applies to custom channels.
+      if (typeof req.body?.photoUrl === 'string') patch.photoUrl = req.body.photoUrl.startsWith('https://') ? req.body.photoUrl.trim().slice(0, 2000) : null;
+      if (Array.isArray(req.body?.examTypes) && (doc.data() as Record<string, unknown>)?.subject == null) {
+        patch.examTypes = Array.from(new Set((req.body.examTypes as unknown[]).map((k) => cleanStr(k, 40)).filter((k) => /^[a-z0-9-]+$/.test(k)))).slice(0, 12);
+      }
       await ref.set(patch, { merge: true });
       res.json({ ok: true });
     } catch (error: any) {
@@ -3588,7 +4093,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const channels: Record<string, unknown>[] = [];
       snap.forEach((d) => {
         const v = d.data() as any;
-        channels.push({ id: d.id, name: cleanStr(v?.name, 60), createdAt: cleanStr(v?.createdAt, 40), commentsEnabled: v?.commentsEnabled === true, audience: channelAudienceOf(v?.audience) });
+        channels.push({ id: d.id, name: cleanStr(v?.name, 60), createdAt: cleanStr(v?.createdAt, 40), commentsEnabled: v?.commentsEnabled === true, allowStudentPosts: v?.allowStudentPosts === true, pullOffMinutes: channelPullOff(v?.pullOffMinutes), audience: channelAudienceOf(v?.audience), subject: v?.subject ? cleanStr(v.subject, 60) : null, photoUrl: typeof v?.photoUrl === 'string' && v.photoUrl ? v.photoUrl.slice(0, 2000) : null, examTypes: Array.isArray(v?.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [] });
       });
       res.json({ ok: true, channels });
     } catch (error: any) {

@@ -12,14 +12,20 @@ export function isBrandHex(v?: string | null): boolean {
 
 // Phone-browser and installed-app top-bar colour. Chrome paints the strip
 // above the page (and the installed app's status bar) from this meta tag.
-// The strip above the page sits directly over the facility's dark header
-// menu, so it is permanently dark (#020617, the slate-950 header colour) on
-// every facility surface: the top of the screen and the menu blend as one.
-export function setThemeColor(_accent?: string | null): void {
+// Batch 92: the strip follows the facility's own colour on every facility
+// surface, so the top of the screen and the page read as one. A valid accent
+// paints once; an empty or unknown accent paints NOTHING, because the boot
+// already painted the strip (the remembered accent, or neutral white on a
+// first-ever facility visit) and the old forced dark colour was the bug that
+// made the strip flash orange, then settle near-black.
+export function setThemeColor(accent?: string | null): void {
   try {
+    if (!isBrandHex(accent)) return; // nothing known yet: keep what the boot painted
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (!meta) return;
-    meta.content = '#020617';
+    const next = String(accent).trim();
+    if (meta.content.toLowerCase() === next.toLowerCase()) return; // already right: no switch
+    meta.content = next;
   } catch { /* progressive: the default stays */ }
 }
 

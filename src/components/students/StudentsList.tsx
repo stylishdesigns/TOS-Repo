@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { resolveStudentFee } from '../../lib/fees';
+import {  resolveStudentFee, resolveStudentBalance, isFeeCleared, seatFeeBalance, studentMatchesProgramme, resolveStudentProgrammeNames } from '../../lib/fees';
+import { useProgrammePackages } from '../../lib/programmePackages';
 import { Student } from '../../types';
 import { ModernSelect } from '../ui/ModernSelect';
+import { BrandDatePicker } from '../ui/BrandDatePicker';
 import { COURSES, NIGERIAN_STATES, UNIVERSITIES } from '../../data/academicLists';
 import {
   Users,
@@ -26,8 +28,15 @@ import { SeatsManagementPanel } from './SeatsManagementPanel';
 import { SeatPaymentsHistoryPanel } from './SeatPaymentsHistoryPanel';
 
 export const StudentsList: React.FC = () => {
-  const { students, programmes, branches, subjects, addStudent, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast } = useApp();
-
+  const { students, programmes, branches, subjects, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast, activeUser, brandAccent, inviteStudent } = useApp();
+  // BATCH 116: the facility's fee packages price a multi-programme student.
+  const packages = useProgrammePackages(activeCentreId);
+  // Batch 94: the enrolment form matches the sign-up flow's branded controls,
+  // so the admin picks the date of birth on the same calendar they see at the door.
+  const todayIso = new Date().toISOString().slice(0, 10);
+  // Batch 83: the seat control room is the owner's area. Any other role sees
+  // a blank space here, and the server refuses them anyway.
+  const seatAreaAllowed = activeUser?.role === 'Super Admin';
 
   const [activeViewTab, setActiveViewTab] = useState<'directory' | 'seats' | 'payments'>('directory');
   const [programmeFilter, setProgrammeFilter] = useState('All Programmes');
@@ -36,11 +45,21 @@ export const StudentsList: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(7);
   const [showAddModal, setShowAddModal] = useState(false);
-
+  // Batch 99: the Enroll Student button shows a busy state so the admin
+  // sees the enrolment working instead of a dead click.
+  const [enrolling, setEnrolling] = useState(false);
 
   // Form states for new student. The fields mirror the facility's public
   // sign-up form one for one, so an admin-enrolled record carries exactly
   // what a self-enrolled record carries (same field names, same rules).
+  // Batch 97: after a successful enrolment the modal confirms the enrolment
+  // by name only. The login details are private to the student and arrive in
+  // their email, so the admin never sees the email, password or access code.
+  const [minted, setMinted] = useState<{ name: string } | null>(null);
+  const closeMintedPanel = () => {
+    setMinted(null);
+    setShowAddModal(false);
+  };
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -60,6 +79,52 @@ export const StudentsList: React.FC = () => {
     courseOfStudy: '',
     universityChoice: '',
   });
+
+  // Batch 115: a student can sit more than one exam programme. Each ticked
+  // programme carries its own subject picks; the first tick is the primary
+  // programme and drives the fee. The legacy single-programme fields in
+  // formData stay in sync from these picks.
+  const [programmePicks, setProgrammePicks] = useState<Array<{ programmeId: string; programmeName: string; subjects: string[] }>>([]);
+  const [examCaps, setExamCaps] = useState<Record<string, { minSubjects: number; maxSubjects: number }>>({});
+  useEffect(() => {
+    let dead = false;
+    fetch('/api/public/exam-registry')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('no'))))
+      .then((d: any) => {
+        if (dead || !Array.isArray(d.exams)) return;
+        const map: Record<string, { minSubjects: number; maxSubjects: number }> = {};
+        for (const e of d.exams) map[String(e.name || '').trim().toUpperCase()] = { minSubjects: Number(e.minSubjects) || 0, maxSubjects: Number(e.maxSubjects) || 0 };
+        setExamCaps(map);
+      })
+      .catch(() => {});
+    return () => { dead = true; };
+  }, []);
+  const capForProgramme = (name: string) => examCaps[String(name || '').trim().toUpperCase()]?.maxSubjects || 0;
+  const toggleProgramme = (p: any) => {
+    setProgrammePicks((prev) => {
+      if (prev.some((x) => x.programmeId === p.id)) return prev.filter((x) => x.programmeId !== p.id);
+      return [...prev, { programmeId: String(p.id || ''), programmeName: String(p.name || ''), subjects: [] }];
+    });
+  };
+  // Extra ticks past the exam's cap are ignored (0 = no cap).
+  const togglePickSubject = (programmeId: string, sub: string, cap: number) => {
+    setProgrammePicks((prev) => prev.map((x) => {
+      if (x.programmeId !== programmeId) return x;
+      if (x.subjects.includes(sub)) return { ...x, subjects: x.subjects.filter((sm) => sm !== sub) };
+      if (cap > 0 && x.subjects.length >= cap) return x;
+      return { ...x, subjects: [...x.subjects, sub] };
+    }));
+  };
+  // Keep the legacy single-programme fields aligned with the first tick and
+  // the subject union with every tick, so validation and save read one shape.
+  useEffect(() => {
+    setFormData((f) => ({
+      ...f,
+      programmeId: programmePicks[0]?.programmeId || '',
+      subjects: Array.from(new Set(programmePicks.flatMap((pk) => pk.subjects))),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [programmePicks]);
 
   // Username mirrors the sign-up form: suggested from the student's name,
   // editable, and checked live against the same availability endpoint.
@@ -90,7 +155,13 @@ export const StudentsList: React.FC = () => {
   }, [activeCentreId]);
 
   const filteredStudents = (students || []).filter((s) => {
-    const matchesProgramme = programmeFilter === 'All Programmes' || s.programmeName === programmeFilter;
+    // BATCH 121: the filter matches however the registration was recorded
+    // (multi-programme array picks included), and the row shows every
+    // programme the student belongs to that still exists, so a deleted
+    // programme's name never keeps showing in a student's row.
+    const matchesProgramme =
+      programmeFilter === 'All Programmes' ||
+      studentMatchesProgramme(s, programmes.find((p) => p.name === programmeFilter));
     const matchesStatus = statusFilter === 'All Status' || s.status === statusFilter;
     const matchesSearch =
       !search ||
@@ -98,6 +169,12 @@ export const StudentsList: React.FC = () => {
     return matchesProgramme && matchesStatus && matchesSearch;
   });
 
+  // Batch 99: the facility's fee balance counts only students holding a
+  // seat; while the seat pool is still loading, show a dash, not a total
+  // that would wrongly count seatless students as owing.
+  const feeBalanceValue = seatsSummary
+    ? seatFeeBalance(students, programmes as any, seatsSummary.seats)
+    : NaN;
   const avgAttendance = (students || []).length
     ? Math.round((students || []).reduce((sum, s) => sum + (s.attendancePercent || 0), 0) / (students || []).length)
     : 0;
@@ -114,11 +191,6 @@ export const StudentsList: React.FC = () => {
   const subjectOptions = selectableSubjects.length > 0
     ? selectableSubjects
     : Array.from(new Set((programmes || []).flatMap((p: any) => p.subjects || []).map(String))).sort();
-  const toggleSubject = (sub: string) =>
-    setFormData((f) => ({
-      ...f,
-      subjects: f.subjects.includes(sub) ? f.subjects.filter((x) => x !== sub) : [...f.subjects, sub],
-    }));
   const totalPages = Math.ceil(filteredStudents.length / itemsPerPage) || 1;
   const paginatedStudents = filteredStudents.slice(
     (currentPage - 1) * itemsPerPage,
@@ -133,51 +205,73 @@ export const StudentsList: React.FC = () => {
     return accessData ? accessData.status === 'active' : st.status !== 'Suspended';
   };
 
-  const handleAddStudentSubmit = (e: React.FormEvent) => {
+  const handleAddStudentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const fail = (description: string) => addToast({ type: 'error', title: 'Missing details', description });
     if (!formData.firstName.trim() || !formData.lastName.trim()) { fail("Enter the student's first and last name."); return; }
     if (usernameStatus === 'taken') { fail('That username is already taken. Choose another one.'); return; }
     if (usernameStatus === 'checking') { fail('Still checking that username. Try again in a second.'); return; }
+    if (!formData.email.trim() || !formData.email.includes('@')) { fail('Enter a valid email address. The student signs in with it.'); return; }
     if (!formData.dob) { fail("Enter the student's date of birth."); return; }
     if (!formData.state) { fail("Choose the student's state."); return; }
     if (formData.phone.replace(/\D/g, '').length !== 11) { fail('The phone number must be exactly 11 digits.'); return; }
     if (!formData.parentName.trim()) { fail('Enter the parent or guardian name.'); return; }
     if (formData.parentWhatsApp.replace(/\D/g, '').length !== 11) { fail("The parent's WhatsApp number must be exactly 11 digits."); return; }
-    if (!formData.programmeId) { fail('Choose the exam programme.'); return; }
-    if (formData.subjects.length === 0) { fail('Pick at least one subject to register.'); return; }
+    // Batch 115: at least one programme ticked, and every ticked programme
+    // needs at least one of its subjects picked.
+    if (programmePicks.length === 0) { fail('Tick at least one exam programme.'); return; }
+    if (programmePicks.some((pk) => pk.subjects.length === 0)) { fail('Pick at least one subject for every ticked programme.'); return; }
     if (!formData.courseOfStudy) { fail('Choose the intended course.'); return; }
+    if (enrolling) return;
+    setEnrolling(true);
 
     const prog = programmes.find((p) => p.id === formData.programmeId) || programmes[0];
     const branch = branches.find((b) => b.id === formData.branchId) || branches[0];
 
     // Same field names the sign-up flow's saveRecord writes, so the two
     // enrollment paths produce identical records in the students collection.
-    addStudent({
-      ...formData,
-      name: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim(),
-      firstName: formData.firstName.trim(),
-      lastName: formData.lastName.trim(),
-      username: formData.username.trim().toLowerCase(),
-      dob: formData.dob,
-      state: formData.state,
-      email: formData.email.trim(),
-      parentEmail: formData.email.trim(),
-      programmeName: prog?.name || 'JAMB Intensive',
-      examToRegister: prog?.name || '',
-      branchName: branch?.name || 'Main Campus',
-      studentId: `STU-${Math.floor(1000 + Math.random() * 9000)}`,
-      emailVerified: false,
-      avatar: '',
-      attendancePercent: 0,
-      totalFee: prog?.fee || 50000,
-      amountPaid: 0,
-      outstandingBalance: prog?.fee || 50000,
-      paymentStatus: 'Pending',
-      status: 'Active',
-    });
+    try {
+      // Batch 96: enrolling mints the student's login the way staff invites
+      // do. The server creates the account with a temporary password, emails
+      // the credentials, and leaves the student seat-less until the seats
+      // panel assigns one.
+      await inviteStudent(activeCentreId, {
+        ...formData,
+        name: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim(),
+        firstName: formData.firstName.trim(),
+        lastName: formData.lastName.trim(),
+        username: formData.username.trim().toLowerCase(),
+        dob: formData.dob,
+        state: formData.state,
+        email: formData.email.trim(),
+        parentEmail: formData.email.trim(),
+        programmeId: formData.programmeId,
+        programmeName: prog?.name || 'JAMB Intensive',
+        examToRegister: prog?.name || '',
+        programmes: programmePicks,
+        subjects: Array.from(new Set(programmePicks.flatMap((pk) => pk.subjects))),
+        branchName: branch?.name || 'Main Campus',
+        emailVerified: false,
+        avatar: '',
+        attendancePercent: 0,
+        totalFee: prog?.fee || 50000,
+        paidAmount: 0,
+        outstandingBalance: prog?.fee || 50000,
+        paymentStatus: 'Pending',
+        status: 'Invited',
+      });
+      setMinted({
+        name: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim(),
+      });
+    } catch {
+      // The server's real reason was already shown as a toast. Keep the form
+      // open so everything the admin typed is still there to correct.
+      setEnrolling(false);
+      return;
+    }
 
-    setShowAddModal(false);
+    // Reset the form behind the confirmation panel so the next enrolment
+    // starts clean; the modal stays open showing the confirmation.
     setFormData({
       firstName: '',
       lastName: '',
@@ -197,14 +291,10 @@ export const StudentsList: React.FC = () => {
       courseOfStudy: '',
       universityChoice: '',
     });
+    setProgrammePicks([]);
     setUsernameTouched(false);
     setUsernameStatus('idle');
-
-    addToast({
-      type: 'success',
-      title: 'Student Enrolled',
-      description: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim() + ' successfully registered.',
-    });
+    setEnrolling(false);
   };
 
   return (
@@ -257,7 +347,7 @@ export const StudentsList: React.FC = () => {
             <span className="text-[11px] sm:text-xs font-semibold text-emerald-600">Fees Cleared</span>
           </div>
           <p className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1 sm:mt-2">
-            {(students || []).filter((s) => s.outstandingBalance === 0).length}
+            {(students || []).filter((s) => isFeeCleared(s, programmes)).length}
           </p>
         </div>
 
@@ -267,7 +357,7 @@ export const StudentsList: React.FC = () => {
             <span className="text-[11px] sm:text-xs font-semibold text-amber-600">Fee Balance</span>
           </div>
           <p className="text-base sm:text-2xl font-extrabold text-slate-900 tracking-tight mt-1 sm:mt-2 truncate">
-            ₦{(students || []).reduce((sum, s) => sum + (s.outstandingBalance || 0), 0).toLocaleString()}
+            {Number.isNaN(feeBalanceValue) ? '—' : `₦${feeBalanceValue.toLocaleString()}`}
           </p>
         </div>
       </div>
@@ -317,6 +407,7 @@ export const StudentsList: React.FC = () => {
             options={[
               { value: 'All Status', label: 'All Status' },
               { value: 'Active', label: 'Active' },
+              { value: 'Invited', label: 'Invited' },
               { value: 'Suspended', label: 'Inactive' },
               { value: 'Idle', label: 'Idle' },
               { value: 'Graduated', label: 'Graduated' }
@@ -355,7 +446,7 @@ export const StudentsList: React.FC = () => {
         >
           Students Directory
         </button>
-        <button
+        {seatAreaAllowed && (<><button
           type="button"
           role="tab"
           aria-selected={activeViewTab === 'seats'}
@@ -381,13 +472,15 @@ export const StudentsList: React.FC = () => {
           }`}
         >
           Seat Payment History
-        </button>
+        </button></>)}
       </div>
 
-      {activeViewTab === 'seats' ? (
+      {seatAreaAllowed && activeViewTab === 'seats' ? (
         <SeatsManagementPanel students={students || []} />
-      ) : activeViewTab === 'payments' ? (
+      ) : seatAreaAllowed && activeViewTab === 'payments' ? (
         <SeatPaymentsHistoryPanel />
+      ) : !seatAreaAllowed ? (
+        null
       ) : (
         <>
       {/* Students Data Table (matches video 00:23 - 00:26) */}
@@ -433,7 +526,7 @@ export const StudentsList: React.FC = () => {
 
                     {/* Programme */}
                     <td className="py-3.5 px-5 font-medium text-slate-700">
-                      {st.programmeName}
+                      {resolveStudentProgrammeNames(st, programmes).join(' · ') || '—'}
                     </td>
 
                     {/* Department (replaces Attendance) */}
@@ -454,9 +547,7 @@ export const StudentsList: React.FC = () => {
                     {/* Fee Status */}
                     <td className="py-3.5 px-5">
                       {(() => {
-                        const fee = resolveStudentFee(st, programmes);
-                        const paid = st.paidAmount || 0;
-                        const bal = st.outstandingBalance || 0;
+                        const { fee, paid, balance } = resolveStudentBalance(st, programmes, packages);
                         if (fee <= 0) {
                           return (
                             <span className="inline-flex items-center space-x-1 text-slate-600 font-semibold bg-slate-100 px-2 py-0.5 rounded-full text-[11px]">
@@ -464,7 +555,7 @@ export const StudentsList: React.FC = () => {
                             </span>
                           );
                         }
-                        if (bal === 0) {
+                        if (balance === 0) {
                           return (
                             <span className="inline-flex items-center space-x-1 text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full text-[11px]">
                               <span>Paid Full</span>
@@ -474,7 +565,7 @@ export const StudentsList: React.FC = () => {
                         return (
                           <div>
                             <span className="text-amber-700 font-bold">
-                              ₦{bal.toLocaleString()}
+                              ₦{balance.toLocaleString()}
                             </span>
                             <span className="text-slate-400 text-[10px] block">
                               {paid > 0
@@ -597,6 +688,29 @@ export const StudentsList: React.FC = () => {
               </button>
             </div>
 
+            {minted && (
+              <div className="mt-4 space-y-3 text-xs">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                  <p className="font-black text-emerald-800">{minted.name} is enrolled</p>
+                  <p className="text-emerald-700 mt-1">
+                    Their sign-in details go to their email, the same way a staff invite works.
+                  </p>
+                </div>
+                <p className="text-slate-500 leading-relaxed">
+                  The student signs in, sets their own password, and sees a screen asking {`their facility`} for a seat until
+                  you add them to one in the Seats panel.
+                </p>
+                <div className="flex justify-end pt-1">
+                  <button
+                    onClick={closeMintedPanel}
+                    className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
+            {!minted && (
             <form onSubmit={handleAddStudentSubmit} className="mt-4 space-y-3.5 text-xs">
               {/* Field-for-field match of the facility sign-up form, so the two
                   enrollment paths collect and save exactly the same details. */}
@@ -636,48 +750,45 @@ export const StudentsList: React.FC = () => {
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
                 />
                 {usernameStatus === 'checking' && <p className="text-[10px] text-slate-400 mt-1">Checking that username.</p>}
-                {usernameStatus === 'ok' && <p className="text-[10px] text-emerald-600 font-semibold mt-1">That username is free.</p>}
+                {usernameStatus === 'ok' && <p className="text-[10px] text-emerald-600 font-semibold mt-1">That username is available.</p>}
                 {usernameStatus === 'taken' && <p className="text-[10px] text-rose-600 font-semibold mt-1">That username is taken. Choose another.</p>}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Date of Birth *</label>
-                  <input
-                    type="date"
-                    required
+                  <BrandDatePicker
                     value={formData.dob}
-                    onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
+                    onChange={(v: string) => setFormData({ ...formData, dob: v })}
+                    accent={brandAccent || '#ea580c'}
+                    maxDate={todayIso}
+                    placeholder="Pick date of birth"
+                    ariaLabel="Date of birth"
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Gender *</label>
-                  <select
-                    required
+                  <ModernSelect
                     value={formData.gender}
-                    onChange={(e) => setFormData({ ...formData, gender: e.target.value as 'Male' | 'Female' })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
-                  >
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                  </select>
+                    onChange={(val) => setFormData({ ...formData, gender: val as 'Male' | 'Female' })}
+                    options={[
+                      { value: 'Male', label: 'Male' },
+                      { value: 'Female', label: 'Female' },
+                    ]}
+                  />
                 </div>
               </div>
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">State *</label>
-                <select
-                  required
+                <ModernSelect
                   value={formData.state}
-                  onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
-                >
-                  <option value="">Select state</option>
-                  {NIGERIAN_STATES.map((st) => (
-                    <option key={st} value={st}>{st}</option>
-                  ))}
-                </select>
+                  onChange={(val) => setFormData({ ...formData, state: val })}
+                  options={[
+                    { value: '', label: 'Select state' },
+                    ...NIGERIAN_STATES.map((st) => ({ value: st, label: st })),
+                  ]}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -741,15 +852,58 @@ export const StudentsList: React.FC = () => {
                 </div>
               </div>
 
-              <ModernSelect
-                label="Target Exam Programme *"
-                value={formData.programmeId}
-                onChange={(val) => setFormData((f) => ({ ...f, programmeId: val }))}
-                options={programmes.map(p => ({
-                  value: p.id,
-                  label: `${p.name} (\u20A6${(p.fee || 0).toLocaleString()})`
-                }))}
-              />
+              {/* Batch 115: a student can sit more than one exam programme. Tick every
+                  programme the student is sitting; each ticked programme shows
+                  its own subject list to pick from. The first tick is the
+                  primary programme and drives the fee. */}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Exam Programmes *</label>
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 max-h-44 overflow-y-auto space-y-2">
+                  {/* Batch 117: archived programs stay away from new students. */}
+                  {programmes.filter((p: any) => p.status !== 'Archived').map((p: any) => {
+                    const ticked = programmePicks.some((x) => x.programmeId === p.id);
+                    const cap = capForProgramme(p.name);
+                    const pool = (Array.isArray(p.subjects) && p.subjects.length ? p.subjects : subjectOptions).map(String);
+                    const pick = programmePicks.find((x) => x.programmeId === p.id);
+                    return (
+                      <div key={p.id}>
+                        <label className="flex items-center space-x-2 cursor-pointer group">
+                          <input
+                            type="checkbox"
+                            checked={ticked}
+                            onChange={() => toggleProgramme(p)}
+                            className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                          />
+                          <span className="text-xs font-semibold text-slate-700 group-hover:text-slate-900">
+                            {`${p.name} (\u20A6${(p.fee || 0).toLocaleString()})${cap > 0 ? ` \u00B7 up to ${cap} subjects` : ''}`}
+                          </span>
+                        </label>
+                        {ticked && (
+                          <div className="mt-1 ml-6 bg-white border border-slate-200 rounded-lg p-2 max-h-32 overflow-y-auto space-y-1.5">
+                            {pool.map((sub: string) => (
+                              <label key={sub} className="flex items-center space-x-2 cursor-pointer group">
+                                <input
+                                  type="checkbox"
+                                  checked={!!pick?.subjects.includes(sub)}
+                                  onChange={() => togglePickSubject(String(p.id), sub, cap)}
+                                  className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                                />
+                                <span className="text-xs text-slate-700 group-hover:text-slate-900">{sub}</span>
+                              </label>
+                            ))}
+                            {pool.length === 0 && (
+                              <p className="text-[10px] text-slate-400 italic">No exam subjects registered yet. Add them in the Subjects section first.</p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {(programmes || []).length === 0 && (
+                    <p className="text-[10px] text-slate-400 italic">No exam programmes yet. Add them in Programmes first.</p>
+                  )}
+                </div>
+              </div>
 
               <ModernSelect
                 label="Department *"
@@ -762,25 +916,7 @@ export const StudentsList: React.FC = () => {
                 ]}
               />
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Subjects to Register *</label>
-                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 max-h-40 overflow-y-auto space-y-2">
-                  {subjectOptions.map((sub) => (
-                    <label key={sub} className="flex items-center space-x-2 cursor-pointer group">
-                      <input
-                        type="checkbox"
-                        checked={formData.subjects.includes(sub)}
-                        onChange={() => toggleSubject(sub)}
-                        className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                      />
-                      <span className="text-xs text-slate-700 group-hover:text-slate-900">{sub}</span>
-                    </label>
-                  ))}
-                  {subjectOptions.length === 0 && (
-                    <p className="text-[10px] text-slate-400 italic">No exam subjects registered yet. Add them in the Subjects section first.</p>
-                  )}
-                </div>
-              </div>
+              
 
               <div className="grid grid-cols-2 gap-3">
                 <ModernSelect
@@ -797,16 +933,6 @@ export const StudentsList: React.FC = () => {
                 />
               </div>
 
-              <ModernSelect
-                label="Preferred Campus / Branch *"
-                value={formData.branchId}
-                onChange={(val) => setFormData((f) => ({ ...f, branchId: val }))}
-                options={branches.map(b => ({
-                  value: b.id,
-                  label: `${b.name} (${b.city})`
-                }))}
-              />
-
               <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
@@ -817,12 +943,21 @@ export const StudentsList: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm"
+                  disabled={enrolling}
+                  className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm inline-flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  Enroll Student
+                  {enrolling ? (
+                    <>
+                      <span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                      <span>Enrolling...</span>
+                    </>
+                  ) : (
+                    'Enroll Student'
+                  )}
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}

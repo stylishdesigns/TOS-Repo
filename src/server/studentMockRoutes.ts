@@ -2,6 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
+import { centreMockGate } from './examProgrammeGate';
 import { postMockOpenOnce } from './chatAutoPosts';
 import { Caller, effectiveStatus, getBillingDoc, getPlatformConfig, httpError, listActiveMembershipsForUser } from './tenantService';
 import {
@@ -139,6 +140,9 @@ interface StudentContext {
   caller: Caller;
   centreId: string;
   studentId: string;
+  /** Batch 56: the centre's exam-programme gate for platform mocks, or null
+   *  when the centre records no programmes (older facilities see all). */
+  mockGate: ((examType: string) => boolean) | null;
 }
 
 async function requireStudent(req: express.Request): Promise<StudentContext> {
@@ -161,7 +165,7 @@ async function requireStudent(req: express.Request): Promise<StudentContext> {
   const stuSnap = await adminDb.collection('students').where('uid', '==', caller.uid).limit(1).get();
   const stuDoc = stuSnap.docs[0];
   if (!stuDoc) throw httpError(403, 'No student record found for your sign-in.');
-  return { caller, centreId: student.centreId, studentId: stuDoc.id };
+  return { caller, centreId: student.centreId, studentId: stuDoc.id, mockGate: centreMockGate(centre.audienceTypes) };
 }
 
 /** One read: the student's current username claim, by uid. */
@@ -176,7 +180,42 @@ type UsernameCtx = { caller: { uid: string }; centreId: string; studentId: strin
 /** The caller's own claim, for the Profile screen (CH1 Step 1). Returns the
  * current username, when it may change again, and whose record it is. */
 async function usernameStatusFor(ctx: UsernameCtx) {
-  const doc = await findUsernameByUid(ctx.caller.uid);
+  let doc = await findUsernameByUid(ctx.caller.uid);
+  // Batch 107 self-heal: students enrolled from the admin dashboard before
+  // enrolment started claiming the register carry their username only on the
+  // student record. When Profile opens, claim that same name if it is still
+  // free, so the record and the register agree without anyone doing anything.
+  if (!doc) {
+    const stuSnap = await adminDb.collection('students').doc(ctx.studentId).get().catch(() => null);
+    const saved = String((stuSnap && stuSnap.exists ? (stuSnap.data() as any)?.username : '') || '').trim();
+    if (saved && /^[a-z0-9_]{3,40}$/.test(saved) && !USERNAME_BLOCKED.some((w) => saved.includes(w))) {
+      const lower = saved.toLowerCase();
+      try {
+        await adminDb.runTransaction(async (tx) => {
+          const target = await tx.get(adminDb.collection(USERNAMES).doc(lower));
+          if (!target.exists || String((target.data() as any)?.studentId || '') === ctx.studentId) {
+            const nowIso = new Date().toISOString();
+            tx.set(adminDb.collection(USERNAMES).doc(lower), {
+              username: saved,
+              usernameLower: lower,
+              studentId: ctx.studentId,
+              uid: ctx.caller.uid,
+              studentName: '',
+              centreId: ctx.centreId,
+              setBy: ctx.caller.uid,
+              setByStudent: false,
+              lastChangedAt: nowIso,
+              updatedAt: nowIso,
+            });
+          }
+        });
+        doc = await findUsernameByUid(ctx.caller.uid);
+      } catch {
+        // Taken by someone else or a transient failure: Profile keeps
+        // offering the normal claim flow, nothing is broken.
+      }
+    }
+  }
   const username = doc ? String((doc.data() as any).username || '') : '';
   const lastChangedAt = doc ? String((doc.data() as any).lastChangedAt || (doc.data() as any).updatedAt || '') : '';
   // Usernames are changeable at any time: no cooldown, nothing to wait for.
@@ -300,7 +339,11 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
     const aSnap = await adminDb.collection(MOCK_ATTEMPTS).doc(`mock-${date}__${ctx.caller.uid}`).get();
     const a = aSnap.exists ? (aSnap.data() as any) : null;
 
-    const mock = usable ? {
+    // Batch 56: a day's mock only shows as upcoming when the facility's exam
+    // programmes include this mock's exam. Past days keep attempt-based state,
+    // so results a student already sat stay visible.
+    const allowed = usable && (!ctx.mockGate || ctx.mockGate(String(m.examType || '')));
+    const mock = usable && allowed ? {
       id: `mock-${date}`,
       title: String(m.title || ''),
       examType: String(m.examType || ''),
@@ -311,7 +354,7 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
     } : null;
 
     let state = 'no_mock';
-    if (diff > 0 && usable) state = 'upcoming';
+    if (diff > 0 && allowed) state = 'upcoming';
     else if (diff < 0 && usable) state = a && String(a.status) === 'submitted' ? 'submitted' : 'missed';
 
     const released = state === 'submitted' && Boolean(
@@ -381,7 +424,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         .where('date', '>=', today)
         .where('date', '<=', weekEnd)
         .get();
-      const week = weekSnap.docs
+      const weekAll = weekSnap.docs
         .map((d) => d.data() as any)
         .filter((m) => !['cancelled', 'void', 'draft', 'archived'].includes(String(m.status)))
         .sort((a, b) => String(a.date).localeCompare(String(b.date)))
@@ -389,6 +432,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
           id: m.id, date: m.date, title: m.title, examType: m.examType, status: m.status,
           durationMinutes: m.durationMinutes, subjects: m.subjects, questionCount: m.questionCount,
         }));
+      // Batch 56: the facility's exam programmes decide which mocks its
+      // students see. A centre with none recorded sees everything.
+      const week = ctx.mockGate ? weekAll.filter((m) => ctx.mockGate!(String(m.examType || ''))) : weekAll;
       const todayMock = week.find((m) => m.date === today) || null;
       const nextMock = week.find((m) => m.date !== today && ['scheduled', 'live'].includes(String(m.status))) || null;
 
@@ -669,6 +715,12 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const mock = mockSnap.data() as any;
       if (!['scheduled', 'live'].includes(String(mock.status))) {
         throw httpError(409, `Today's mock is not open (${mock.status}).`);
+      }
+      // Batch 56: the server, not the phone, owns the exam-programme gate. A
+      // facility that does not prepare students for this mock's exam cannot
+      // start it, however the request arrives.
+      if (ctx.mockGate && !ctx.mockGate(String(mock.examType || ''))) {
+        throw httpError(404, 'There is no mock today for your facility.');
       }
       // A mockId in the body is ignored on purpose: the route can only ever
       // open today's mock, so no future or past paper is reachable at all.

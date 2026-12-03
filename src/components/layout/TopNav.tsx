@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { isSectionInList } from '../../lib/roleAccess';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { RetryButton } from '../common/RetryButton';
@@ -40,6 +41,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
     admissions,
     payments,
     admins,
+    adminAllowedSections,
     activeCentreId,
     activeUser,
     viewMode,
@@ -171,8 +173,8 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
         section: 'chat',
       }));
 
-    return list;
-  }, [pendingAdmissions, payments, admins, channelGroups, channelSeenAt]);
+    return list.filter((n) => isSectionInList(adminAllowedSections, n.section));
+  }, [pendingAdmissions, payments, admins, channelGroups, channelSeenAt, adminAllowedSections]);
 
   const handleLogout = async () => {
     setShowLogoutConfirm(false);
@@ -309,7 +311,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
                   <div className="p-6 text-center">
                     <CheckCircle2 className="w-8 h-8 text-slate-200 mx-auto mb-2" />
                     <p className="text-xs font-bold text-slate-700">You're all caught up</p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">New requests, payments, salary dates and channel messages will land here.</p>
+                    <p className="text-[13px] text-slate-700 mt-0.5">New requests, payments, salary dates and channel messages will land here.</p>
                   </div>
                 )}
                 {notifications.map((n) => {
@@ -386,12 +388,16 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
                 </div>
               </div>
 
-              {/* Appearance: App Background (Light / Dark) */}
+              {/* Appearance: App Background (Light / Dark). Batch 58: the
+                  control sits on the left of the row under its own caption,
+                  lining up with the rest of the menu instead of hugging the
+                  right edge. */}
               <div
                 id="bg-theme-toggle-container"
-                className="px-4 py-3.5 border-b border-slate-100 bg-slate-50/70"
+                className="px-4 py-3 border-b border-slate-100 bg-slate-50/70"
               >
-                <div className="flex items-center justify-end gap-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Appearance</p>
+                <div className="flex items-center gap-3">
 
                   <div className="flex items-center rounded-xl bg-white border border-slate-200 p-0.5 shadow-sm shrink-0">
                     {([
@@ -459,25 +465,28 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300">
             <div className="p-8 text-center">
-              <div className="w-16 h-16 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+              <div
+                className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4"
+                style={{ background: 'color-mix(in srgb, var(--brand, #0F172A) 10%, white)', color: 'var(--brand, #0F172A)' }}
+              >
                 <LogOut className="w-8 h-8" />
               </div>
-              <h3 className="text-xl font-bold text-slate-900 mb-2">Sign Out?</h3>
+              <h3 className="text-xl font-bold text-slate-900 mb-2">Log out</h3>
               <p className="text-sm text-slate-500 mb-8 leading-relaxed">
-                Are you sure you want to log out? You will need your credentials to sign back in.
+                Are you sure you want to log out?
               </p>
               <div className="grid grid-cols-2 gap-3">
                 <button
                   onClick={() => setShowLogoutConfirm(false)}
                   className="py-3 px-4 rounded-xl border border-slate-200 text-slate-600 font-bold text-sm hover:bg-slate-50 transition-all"
                 >
-                  Cancel
+                  Stay signed in
                 </button>
                 <button
                   onClick={handleLogout}
                   className="py-3 px-4 rounded-xl bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] font-bold text-sm hover:bg-black shadow-lg shadow-black/10 transition-all active:scale-95"
                 >
-                  Sign Out
+                  Log out
                 </button>
               </div>
             </div>

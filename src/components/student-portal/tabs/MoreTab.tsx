@@ -1,9 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { initialsAvatar } from '../../../lib/avatar';
 import { nextPaymentDue, formatDateLong } from '../../../lib/paymentDates';
 import { useApp } from '../../../context/AppContext';
-import { resolveStudentFee } from '../../../lib/fees';
+import { resolveStudentFee, studentProgrammeCount, studentProgrammeSet } from '../../../lib/fees';
+import { programmePicksOf, liveProgrammePicks } from '../../../lib/programmeGate';
+import { DEFAULT_FACILITY_POLICY, policyBlocks } from '../../../lib/facilityPolicy';
+import { useProgrammePackages } from '../../../lib/programmePackages';
 import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
 import { api, Json } from '../../tos/tosShared';
 import { Student } from '../../../types';
@@ -87,29 +90,6 @@ async function shrinkImage(file: File, maxEdge: number): Promise<string> {
   });
 }
 
-/** Small deterministic hash of a string, for the card's barcode and logo
- *  mark: the same student always renders the same card. */
-function cardSeed(seed: string): () => number {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
-  return () => {
-    h = (h * 1103515245 + 12345) | 0;
-    return ((h >>> 16) & 0x7fff) / 0x7fff;
-  };
-}
-
-function cardBars(seed: string): { x: number; w: number }[] {
-  const rand = cardSeed(seed);
-  const bars: { x: number; w: number }[] = [];
-  let x = 0;
-  while (x < 150) {
-    const w = 2 + Math.floor(rand() * 4);
-    bars.push({ x, w });
-    x += w + 2 + Math.floor(rand() * 2);
-  }
-  return bars;
-}
-
 function cardEsc(value: string): string {
   return String(value || '')
     .replace(/&/g, '&amp;')
@@ -117,104 +97,158 @@ function cardEsc(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-/** The ID card, drawn as an SVG. The same design is shown in the popup and
- *  downloaded as a picture, so the saved copy always matches what the
- *  student sees. Every word comes from the student's own record. */
+/** The ID card, drawn as an SVG: a simple portrait card, the photo centred at
+ *  the top and every word in white and gold on the deep navy, with no student
+ *  number and no barcode. The same design is shown in the popup and downloaded
+ *  as a picture, so the saved copy always matches what the student sees. Every
+ *  word comes from the student's own record. */
 function buildCardSvg(opts: {
   centreName: string;
   name: string;
   programme: string;
   department: string;
   session: string;
-  studentId: string;
   subjects: string[];
   avatarDataUrl: string | null;
   initials: string;
   status: string;
 }): string {
-  const { centreName, name, programme, department, session, studentId, subjects, avatarDataUrl, initials, status } = opts;
-  const markWords = centreName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'TC';
-  const centreShort = centreName.toUpperCase();
-  const centreSize = centreShort.length > 26 ? 12 : 15;
-  const nameSize = name.length > 16 ? 17 : name.length > 12 ? 20 : 24;
-  const active = String(status).toLowerCase() === 'active';
-  const chipWord = `${String(status).toUpperCase()}${session ? ` \u00b7 ${session}` : ''}`;
-  const chipW = Math.max(150, chipWord.length * 7 + 44);
-  const rand = cardSeed(studentId);
-  const bars: string[] = [];
-  let bx = 0;
-  while (bx < 150) {
-    const w = 2 + Math.floor(rand() * 4);
-    bars.push(`<rect x="${(390 + bx).toFixed(1)}" y="356" width="${w}" height="34" rx="1" fill="#E2E8F0"/>`);
-    bx += w + 2 + Math.floor(rand() * 2);
-  }
-  const dots: string[] = [];
-  for (let cx = 30; cx < 690; cx += 44) {
-    for (let cy = 30; cy < 430; cy += 44) {
-      dots.push(`<circle cx="${cx}" cy="${cy}" r="1.3" fill="#FFFFFF" opacity="0.045"/>`);
+  const { centreName, name, programme, department, session, subjects, avatarDataUrl, initials, status } = opts;
+  const GOLD = '#EAB308';
+  const GOLD_SOFT = '#FDE68A';
+  // Batch 108 (thickened batch 113): the facility name wraps into two balanced centred lines when
+  // it is long (the same rule the rest of the app uses), so it reads big and
+  // white instead of shrinking into a thin, washed-out line.
+  const centreUpper = centreName.toUpperCase();
+  const centreLines: string[] = [];
+  if (centreUpper.length > 22) {
+    const words = centreUpper.split(/\s+/).filter(Boolean);
+    if (words.length > 1) {
+      let best = 1;
+      let bestDiff = Infinity;
+      for (let i = 1; i < words.length; i++) {
+        const a = words.slice(0, i).join(' ');
+        const b = words.slice(i).join(' ');
+        if (Math.abs(a.length - b.length) < bestDiff) { bestDiff = Math.abs(a.length - b.length); best = i; }
+      }
+      centreLines.push(words.slice(0, best).join(' '), words.slice(best).join(' '));
+    } else {
+      centreLines.push(centreUpper);
     }
+  } else {
+    centreLines.push(centreUpper);
   }
+  const centreLineLen = Math.max(...centreLines.map((l) => l.length), 1);
+  const centreSize = centreLines.length > 1 ? (centreLineLen > 18 ? 14 : 16) : 17;
+  const centreSubtitleY = centreLines.length > 1 ? 96 : 84;
+  const nameSize = name.length > 22 ? 15 : name.length > 16 ? 18 : 21;
+  const statusWord = `${String(status).toUpperCase()}${session ? ` \u00b7 ${session}` : ''}`;
   const photo = avatarDataUrl
-    ? `<image x="34" y="112" width="132" height="164" preserveAspectRatio="xMidYMid slice" clip-path="url(#photoRound)" href="${avatarDataUrl}"/>`
-    : `<circle cx="100" cy="172" r="34" fill="#334155"/><circle cx="100" cy="164" r="20" fill="#94A3B8"/><path d="M 62 240 Q 100 196 138 240 L 138 250 Q 100 262 62 250 Z" fill="#94A3B8"/>`;
+    ? `<image x="132" y="122" width="176" height="176" preserveAspectRatio="xMidYMid slice" clip-path="url(#photoRound)" href="${avatarDataUrl}"/>`
+    : `<circle cx="220" cy="210" r="88" fill="#263449"/><text x="220" y="222" font-family="Arial, sans-serif" font-size="34" font-weight="bold" fill="#CBD5E1" text-anchor="middle">${cardEsc(initials)}</text>`;
+  // Subject chips, centred as one row: three or four shown, then a "+n more"
+  // chip. Long names trim so the row always fits the card.
+  const GAP = 8;
+  const availW = 392;
+  const raw = subjects.slice(0, subjects.length > 4 ? 3 : 4).map((t) => ({ text: t }));
+  if (subjects.length > 4) raw.push({ text: `+${subjects.length - 4} more` });
+  const per = raw.length > 0 ? (availW - (raw.length - 1) * GAP) / raw.length : 0;
+  const fitted = raw.map((it) => {
+    const natural = Math.min(150, it.text.length * 6.2 + 26);
+    const w = Math.max(30, Math.min(natural, per));
+    const maxChars = Math.floor((w - 26) / 6.2);
+    const text = it.text.length > maxChars ? `${it.text.slice(0, Math.max(1, maxChars - 1))}\u2026` : it.text;
+    return { w, text };
+  });
+  const totalW = fitted.reduce((a, f) => a + f.w, 0) + Math.max(0, fitted.length - 1) * GAP;
+  let chipX = (440 - totalW) / 2;
   const chips: string[] = [];
-  let chipX = 196;
-  const shown = subjects.slice(0, 4);
-  for (const sub of shown) {
-    const w = Math.min(150, sub.length * 6.4 + 26);
-    chips.push(`<rect x="${chipX}" y="318" width="${w.toFixed(0)}" height="22" rx="11" fill="#FFFFFF" fill-opacity="0.08"/>`);
-    chips.push(`<text x="${(chipX + w / 2).toFixed(0)}" y="333" font-family="Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#E2E8F0" text-anchor="middle">${cardEsc(sub)}</text>`);
-    chipX += w + 8;
-  }
-  if (subjects.length > 4) {
-    chips.push(`<text x="${chipX + 2}" y="333" font-family="Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#94A3B8">+${subjects.length - 4} more</text>`);
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="700" height="440" viewBox="0 0 700 440">
+  fitted.forEach((f) => {
+    chips.push(`<rect x="${chipX.toFixed(1)}" y="612" width="${f.w.toFixed(0)}" height="24" rx="12" fill="${GOLD}" fill-opacity="0.13"/>`);
+    chips.push(`<text x="${(chipX + f.w / 2).toFixed(0)}" y="628" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="${GOLD_SOFT}" text-anchor="middle">${cardEsc(f.text)}</text>`);
+    chipX += f.w + GAP;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="440" height="700" viewBox="0 0 440 700">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0A1020"/><stop offset="0.55" stop-color="#111C33"/><stop offset="1" stop-color="#1B2540"/>
     </linearGradient>
-    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#F97316"/><stop offset="1" stop-color="#EA580C"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.85" cy="0.05" r="0.9">
-      <stop offset="0" stop-color="#EA580C" stop-opacity="0.28"/><stop offset="0.55" stop-color="#EA580C" stop-opacity="0.06"/><stop offset="1" stop-color="#EA580C" stop-opacity="0"/>
+    <radialGradient id="glow" cx="0.5" cy="0" r="0.8">
+      <stop offset="0" stop-color="${GOLD}" stop-opacity="0.18"/><stop offset="0.55" stop-color="${GOLD}" stop-opacity="0.05"/><stop offset="1" stop-color="${GOLD}" stop-opacity="0"/>
     </radialGradient>
-    <clipPath id="round"><rect x="10" y="10" width="680" height="420" rx="30"/></clipPath>
-    <clipPath id="photoRound"><rect x="34" y="112" width="132" height="164" rx="16"/></clipPath>
+    <clipPath id="round"><rect x="8" y="8" width="424" height="684" rx="28"/></clipPath>
+    <clipPath id="photoRound"><circle cx="220" cy="210" r="86"/></clipPath>
   </defs>
   <g clip-path="url(#round)">
-    <rect x="0" y="0" width="700" height="440" fill="url(#bg)"/>
-    <rect x="0" y="0" width="700" height="440" fill="url(#glow)"/>
-    ${dots.join('')}
-    <rect x="34" y="34" width="46" height="46" rx="13" fill="url(#mark)"/>
-    <text x="57" y="64" font-family="Arial, sans-serif" font-size="19" font-weight="bold" fill="#FFFFFF" text-anchor="middle">${cardEsc(markWords)}</text>
-    <text x="94" y="53" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="bold" fill="#F8FAFC" letter-spacing="1.2">${cardEsc(centreShort)}</text>
-    <text x="94" y="71" font-family="Arial, sans-serif" font-size="10.5" fill="#94A3B8" letter-spacing="2.5">STUDENT IDENTITY CARD</text>
-    <rect x="${(666 - chipW).toFixed(0)}" y="42" width="${chipW.toFixed(0)}" height="30" rx="15" fill="none" stroke="#EA580C" stroke-opacity="0.55" stroke-width="1.4"/>
-    <circle cx="${(666 - chipW + 20).toFixed(0)}" cy="57" r="4.5" fill="${active ? '#22C55E' : '#F59E0B'}"/>
-    <text x="${(666 - chipW + 32).toFixed(0)}" y="61" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="#FDBA74" letter-spacing="1">${cardEsc(chipWord)}</text>
-    <rect x="34" y="112" width="132" height="164" rx="16" fill="#1B2540"/>
+    <rect x="0" y="0" width="440" height="700" fill="url(#bg)"/>
+    <rect x="0" y="0" width="440" height="700" fill="url(#glow)"/>
+    ${centreLines.length > 1
+      ? `<text x="220" y="52" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text><text x="220" y="74" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[1])}</text>`
+      : `<text x="220" y="62" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text>`}
+    <text x="220" y="${centreSubtitleY}" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD_SOFT}" letter-spacing="3" text-anchor="middle">STUDENT IDENTITY CARD</text>
     ${photo}
-    <rect x="34" y="112" width="132" height="164" rx="16" fill="none" stroke="#EA580C" stroke-opacity="0.7" stroke-width="2"/>
-    <text x="196" y="152" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">CANDIDATE NAME</text>
-    <text x="196" y="176" font-family="Arial, sans-serif" font-size="${nameSize}" font-weight="bold" fill="#F8FAFC">${cardEsc(name)}</text>
-    <text x="196" y="206" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">PROGRAMME</text>
-    <text x="196" y="226" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#E2E8F0">${cardEsc(programme || '\u2014')}</text>
-    <text x="196" y="254" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">DEPARTMENT</text>
-    <text x="196" y="274" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#E2E8F0">${cardEsc(department || '\u2014')}</text>
-    <text x="470" y="152" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">SESSION</text>
-    <text x="470" y="176" font-family="Arial, sans-serif" font-size="17" font-weight="bold" fill="#E2E8F0">${cardEsc(session || '\u2014')}</text>
-    <text x="470" y="206" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">STUDENT ID</text>
-    <text x="470" y="230" font-family="Courier New, monospace" font-size="${studentId.length > 14 ? 12 : 16}" font-weight="bold" fill="#FDBA74">${cardEsc(studentId)}</text>
-    <text x="196" y="308" font-family="Arial, sans-serif" font-size="10" fill="#94A3B8" letter-spacing="2">REGISTERED SUBJECTS</text>
-    ${subjects.length === 0 ? '<text x="196" y="333" font-family="Arial, sans-serif" font-size="11" fill="#94A3B8">None registered yet</text>' : chips.join('')}
-    <rect x="34" y="368" width="632" height="1" fill="#FFFFFF" fill-opacity="0.08"/>
-    ${bars.join('')}
-    <text x="390" y="408" font-family="Courier New, monospace" font-size="10" fill="#94A3B8" letter-spacing="3">${cardEsc(studentId)}</text>
-    <text x="34" y="404" font-family="Arial, sans-serif" font-size="10" fill="#64748B">Issued by the facility · Verify with the facility office</text>
+    <circle cx="220" cy="210" r="88" fill="none" stroke="${GOLD}" stroke-width="3.5"/>
+    <text x="220" y="338" font-family="Arial, sans-serif" font-size="${nameSize}" font-weight="bold" fill="#FFFFFF" text-anchor="middle">${cardEsc(name)}</text>
+    <text x="220" y="364" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="${GOLD_SOFT}" letter-spacing="1.5" text-anchor="middle">${cardEsc(statusWord)}</text>
+    <rect x="40" y="390" width="360" height="1" fill="${GOLD}" fill-opacity="0.35"/>
+    <text x="40" y="422" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">PROGRAMME</text>
+    <text x="40" y="444" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF">${cardEsc(programme || '\u2014')}</text>
+    <text x="40" y="480" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">DEPARTMENT</text>
+    <text x="40" y="502" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF">${cardEsc(department || '\u2014')}</text>
+    <text x="40" y="538" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">SESSION</text>
+    <text x="40" y="560" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF">${cardEsc(session || '\u2014')}</text>
+    <text x="40" y="600" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">REGISTERED SUBJECTS</text>
+    ${subjects.length === 0 ? `<text x="40" y="628" font-family="Arial, sans-serif" font-size="11" fill="#94A3B8">None registered yet</text>` : chips.join('')}
+    <rect x="40" y="662" width="360" height="1" fill="#FFFFFF" fill-opacity="0.08"/>
+    <text x="220" y="684" font-family="Arial, sans-serif" font-size="10" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.5" paint-order="stroke" text-anchor="middle">Issued by the facility</text>
   </g>
+  <rect x="8" y="8" width="424" height="684" rx="28" fill="none" stroke="${GOLD}" stroke-opacity="0.55" stroke-width="2"/>
 </svg>`;
+}
+
+// Batch 128: the ID card mirrors the student's live registration. Academic
+// picks are saved on the student as programmes ({programmeId, programmeName,
+// subjects}); the legacy single programmeName/subjects fields stay as the
+// fallback so old records keep their card. Picks naming a programme the
+// facility has since deleted are filtered out against the live list when
+// that list is loaded.
+function cardProgrammeOf(student: any, liveNames: string[]): { programme: string; subjects: string[] } {
+  const names = (liveNames || []).map((n) => String(n || '').trim().toLowerCase()).filter(Boolean);
+  const picks = (Array.isArray(student?.programmes) ? student.programmes : []).filter((p: any) =>
+    names.length === 0 || names.includes(String(p?.programmeName || '').trim().toLowerCase())
+  );
+  const programme = picks
+    .map((p: any) => String(p?.programmeName || '').trim())
+    .filter(Boolean)
+    .join(' · ');
+  const subjects: string[] = [];
+  picks.forEach((p: any) =>
+    (Array.isArray(p?.subjects) ? p.subjects : []).forEach((s: any) => {
+      const v = String(s).trim();
+      if (v && !subjects.includes(v)) subjects.push(v);
+    })
+  );
+  return {
+    programme: programme || String(student?.programmeName || '').trim(),
+    subjects: subjects.length > 0 ? subjects : (Array.isArray(student?.subjects) ? student.subjects : []),
+  };
+}
+
+/** A read-only details row: the label and the saved value, nothing to edit. */
+function ReadOnlyRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
+      <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">{label}</span>
+      <span className="font-bold text-slate-900 block leading-tight break-words">{value || '\u2014'}</span>
+    </div>
+  );
+}
+
+/** Dates saved as YYYY-MM-DD, shown the way people read them. */
+function fmtDob(v: string): string {
+  if (!v) return '';
+  const d = new Date(`${v}T00:00:00`);
+  return isNaN(d.getTime()) ? v : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 interface MoreTabProps {
@@ -233,8 +267,32 @@ type ModalType =
   | 'logout'
   | null;
 
+// Batch 126: evidence photos come in big from phone cameras. Downscale in the
+// browser (long edge capped at 2000px, JPEG) so a 15MB camera snap still
+// previews crisply and submits as a light data URL. PDFs pass through raw.
+const downscaleEvidenceImage = (dataUrl: string): Promise<string> =>
+  new Promise((resolve) => {
+    if (!/^data:image\//.test(dataUrl)) { resolve(dataUrl); return; }
+    const img = new Image();
+    img.onload = () => {
+      const longEdge = Math.max(img.width || 1, img.height || 1);
+      if (dataUrl.length < 1_500_000 && longEdge <= 2000) { resolve(dataUrl); return; }
+      const scale = Math.min(1, 2000 / longEdge);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round((img.width || 1) * scale));
+      canvas.height = Math.max(1, Math.round((img.height || 1) * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) { resolve(dataUrl); return; }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+
 export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const {
+    activeCentre,
     settings,
     payments,
     recordPayment,
@@ -254,18 +312,29 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const dark = bgTheme === 'dark';
 
   // Fee read live from the student's programme, so an admin fee change lands here at once.
-  const liveFee = resolveStudentFee(student, programmes);
+  // BATCH 116: the facility's fee packages price a multi-programme student.
+  const packages = useProgrammePackages(student.centreId);
+  const programmeCount = studentProgrammeCount(student);
+  const liveFee = resolveStudentFee(student, programmes, packages);
   const liveBalance = Math.max(0, liveFee - Number(student.paidAmount || 0));
 
   // Active bottom splash-up modal
   const [activeModal, setActiveModal] = useState<ModalType>(null);
 
   // My subjects: view and edit the student's registered subjects from the centre's own list
+  // Batch 117: the "finish your subjects" nudges on practice and mocks land
+  // on the academic details editor itself, where subjects are picked on the
+  // Registered Subjects card. The legacy subjects popup stays only for
+  // facilities that never set up exam programmes.
   const [showSubjectsEditor, setShowSubjectsEditor] = useState<boolean>(() => {
     try {
-      if (sessionStorage.getItem('EXCELLENCE_open_subject_editor') === '1') {
+      if (
+        sessionStorage.getItem('EXCELLENCE_open_subject_editor') === '1' ||
+        sessionStorage.getItem('EXCELLENCE_open_academic_details') === '1'
+      ) {
         sessionStorage.removeItem('EXCELLENCE_open_subject_editor');
-        return true;
+        sessionStorage.removeItem('EXCELLENCE_open_academic_details');
+        setTimeout(() => { setActiveModal('academic_details'); setAcadEditing(true); }, 0);
       }
     } catch {}
     return false;
@@ -295,6 +364,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     });
     return acc;
   }, [registeredNames, centreSubjects]);
+
+  // Batch 120: the view side of the Registered Subjects card. Each programme
+  // the student sits is a toggle chip; the one tapped shows that programme's
+  // own registered subjects beneath it, before any editing.
+  const viewProgrammes = useMemo(
+    () => studentProgrammeSet(student).map((p) => p.programmeName).filter(Boolean),
+    [student]
+  );
+  const [viewTrack, setViewTrack] = useState<string>('');
   // When adding subjects the student sees General subjects plus the ones for
   // their own department; everything comes from the facility's registered
   // subjects, never a hardcoded list.
@@ -467,15 +545,44 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       .then((d: any) => {
         if (alive && Array.isArray(d.programmes)) {
           setCentreProgrammeNames(d.programmes.map((p: any) => String(p?.name || '')).filter(Boolean));
+          setCentreProgrammeObjs(
+            d.programmes
+              .map((p: any) => ({ name: String(p?.name || ''), subjects: Array.isArray(p?.subjects) ? p.subjects.map(String) : [] }))
+              .filter((p: any) => p.name),
+          );
         }
       })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
+  // Batch 115: the exam registry's subject caps, so each programme's subject
+  // picker stops at the exam's TOS maximum (0 = no cap).
+  const [centreProgrammeObjs, setCentreProgrammeObjs] = useState<Array<{ name: string; subjects: string[] }>>([]);
+  const [examCaps, setExamCaps] = useState<Record<string, { minSubjects: number; maxSubjects: number }>>({});
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/public/exam-registry')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('no'))))
+      .then((d: any) => {
+        if (!alive || !Array.isArray(d.exams)) return;
+        const map: Record<string, { minSubjects: number; maxSubjects: number }> = {};
+        for (const e of d.exams) map[String(e.name || '').trim().toUpperCase()] = { minSubjects: Number(e.minSubjects) || 0, maxSubjects: Number(e.maxSubjects) || 0 };
+        setExamCaps(map);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const capForExam = (name: string) => examCaps[String(name || '').trim().toUpperCase()]?.maxSubjects || 0;
+
   const programmeTrackLabel = useMemo(() => {
     const wanted = (student.programmeName || '').trim().toLowerCase();
     if (!wanted) return '';
-    return centreProgrammeNames.find((n) => n.trim().toLowerCase() === wanted) || student.programmeName || '';
+    // BATCH 123: in a facility with exam programmes, a stored track name that
+    // no longer matches a live programme was deleted, so stop showing it.
+    if (centreProgrammeNames.length > 0) {
+      return centreProgrammeNames.find((n) => String(n || '').trim().toLowerCase() === wanted) || '';
+    }
+    return student.programmeName || '';
   }, [student.programmeName, centreProgrammeNames]);
   // Academic details holds a draft of the department and the programme track
   // until the student saves. Saving both together is what switches the fee:
@@ -484,27 +591,119 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // balance and status stay consistent.
   const [acadDeptDraft, setAcadDeptDraft] = useState<string>(student.department || '');
   const [acadTrackDraft, setAcadTrackDraft] = useState<string>(programmeTrackLabel || '');
+  // Batch 115: the multi-programme picks. Seeded from the student's own
+  // programmes when present, else from the legacy single programme track.
+  const [acadPicks, setAcadPicks] = useState<Array<{ programmeId: string; programmeName: string; subjects: string[] }>>([]);
+  const [acadPicksBase, setAcadPicksBase] = useState<string>('[]');
+  const acadPicksJson = JSON.stringify(acadPicks);
+  const toggleAcadProgramme = (name: string) => {
+    setAcadPicks((prev) => {
+      const k = name.toLowerCase();
+      if (prev.some((x) => x.programmeName.toLowerCase() === k)) {
+        return prev.filter((x) => x.programmeName.toLowerCase() !== k);
+      }
+      return [...prev, { programmeId: '', programmeName: name, subjects: [] }];
+    });
+  };
+  // Extra ticks past the exam's cap are ignored (0 = no cap).
+  const toggleAcadSubject = (name: string, sub: string, cap: number) => {
+    setAcadPicks((prev) => prev.map((x) => {
+      if (x.programmeName.toLowerCase() !== name.toLowerCase()) return x;
+      if (x.subjects.includes(sub)) return { ...x, subjects: x.subjects.filter((sm) => sm !== sub) };
+      if (cap > 0 && x.subjects.length >= cap) return x;
+      return { ...x, subjects: [...x.subjects, sub] };
+    }));
+  };
   const [savingAcad, setSavingAcad] = useState(false);
+  // Batch 107: academic details are read-only until Edit, the same pattern as
+  // personal details.
+  const [acadEditing, setAcadEditing] = useState(false);
+  // Batch 125: which ticked programme's subject dropdown is open (edit mode).
+  const [acadOpenProgramme, setAcadOpenProgramme] = useState<string>('');
+  // Batch 120: the first programme track is selected by default when the
+  // academic details modal opens, so the view always shows a subject list.
+  useEffect(() => {
+    if (activeModal === 'academic_details' && !acadEditing && viewProgrammes.length > 0) {
+      setViewTrack((cur) =>
+        cur && viewProgrammes.some((n) => n.trim().toLowerCase() === cur.trim().toLowerCase())
+          ? cur
+          : viewProgrammes[0]
+      );
+    }
+  }, [activeModal, acadEditing, viewProgrammes]);
+  // The editor's seed: the stored record, with ghost picks pruned (BATCH 123).
+  const baseAcadPicks = () => {
+    const multi = Array.isArray(student.programmes) && student.programmes.length
+      ? (student.programmes as any[])
+          .map((p: any) => ({
+            programmeId: String(p?.programmeId || ''),
+            programmeName: String(p?.programmeName || ''),
+            subjects: Array.isArray(p?.subjects) ? p.subjects.map(String) : [],
+          }))
+          .filter((p: any) => p.programmeName)
+      : [];
+    // BATCH 123: a programme deleted after the student registered leaves a
+    // ghost pick in the stored array; the editor seeds only picks that still
+    // match a live facility programme, so the deleted name never shows here.
+    const pruned = centreProgrammeNames.length > 0 ? liveProgrammePicks(multi, centreProgrammeNames) : multi;
+    return pruned.length > 0
+      ? pruned
+      : programmeTrackLabel
+        ? [{ programmeId: '', programmeName: programmeTrackLabel, subjects: (student.subjects || []).map(String) }]
+        : [];
+  };
   useEffect(() => {
     setAcadDeptDraft(student.department || '');
     setAcadTrackDraft(programmeTrackLabel || '');
+    const picks = baseAcadPicks();
+    setAcadPicks(picks);
+    setAcadPicksBase(JSON.stringify(picks));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [student.id, student.department, student.programmeName, centreProgrammeNames]);
+  }, [student.id, student.department, student.programmeName, student.programmes, student.subjects, centreProgrammeNames]);
+  // BATCH 127: leaving the academic details modal without saving discards the
+  // whole edit session: edit mode closes, the open programme dropdown closes
+  // and every draft resets to the stored record, so reopening always shows
+  // the read-only view exactly as it was before the edit began.
+  const prevAcadModalRef = useRef(activeModal);
+  useEffect(() => {
+    if (prevAcadModalRef.current === 'academic_details' && activeModal !== 'academic_details') {
+      setAcadEditing(false);
+      setAcadOpenProgramme('');
+      setAcadDeptDraft(student.department || '');
+      setAcadTrackDraft(programmeTrackLabel || '');
+      const picks = baseAcadPicks();
+      setAcadPicks(picks);
+      setAcadPicksBase(JSON.stringify(picks));
+    }
+    prevAcadModalRef.current = activeModal;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeModal]);
   const academicDirty =
     (acadDeptDraft || '') !== (student.department || '') ||
-    (acadTrackDraft || '') !== (programmeTrackLabel || '');
+    (acadTrackDraft || '') !== (programmeTrackLabel || '') ||
+    acadPicksJson !== acadPicksBase;
   const handleSaveAcademic = async () => {
     if (savingAcad || !academicDirty) return;
     setSavingAcad(true);
     try {
       const d: any = await api('/api/student/programme-fee', {
         method: 'POST',
-        body: { department: acadDeptDraft, programmeName: acadTrackDraft },
+        body: { department: acadDeptDraft, programmes: acadPicks },
       });
       const patch: any = {
         department: (d.department || acadDeptDraft) as any,
         programmeName: d.programmeName || acadTrackDraft,
       };
+      // Batch 115: carry the multi-programme picks and the legacy fields the
+      // server kept in sync (primary programme id/name/exam, subject union).
+      if (Array.isArray(d.programmes)) {
+        patch.programmes = d.programmes;
+        const primary: any = d.programmes[0] || null;
+        if (primary && primary.programmeId) patch.programmeId = primary.programmeId;
+        if (primary && primary.programmeName) patch.examToRegister = primary.programmeName;
+        const union = Array.from(new Set(d.programmes.flatMap((p: any) => p.subjects || [])));
+        if (union.length > 0) patch.subjects = union;
+      }
       if (d.feeApplied) {
         patch.totalFee = d.totalFee;
         patch.outstandingBalance = d.outstandingBalance;
@@ -587,14 +786,21 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const [firstName, setFirstName] = useState(student.name.split(' ')[0] || 'John');
   const [lastName, setLastName] = useState(student.name.split(' ').slice(1).join(' ') || 'Ade');
   const [phone, setPhone] = useState(student.phone || '+234 812 345 6789');
-  const [email, setEmail] = useState(student.email || '');
-  const [gender, setGender] = useState(student.gender || 'Male');
-  const [dob, setDob] = useState(student.dob || '2008-04-12');
+  // Batch 109: email, sex and date of birth are read-only everywhere, so
+  // they no longer carry change handlers.
+  const [email] = useState(student.email || '');
+  const [gender] = useState(student.gender || 'Male');
+  const [dob] = useState(student.dob || '2008-04-12');
   const [address, setAddress] = useState(student.address || '12 Admiralty Way, Lekki Phase 1, Lagos');
   // Guardian details live under personal details, not academic details.
   const [parentName, setParentName] = useState(student.parentName || '');
   const [parentWhatsapp, setParentWhatsapp] = useState(student.parentWhatsApp || '');
 
+  // Batch 108: personal details are read-only until Edit, and Edit never
+  // unlocks the email address, sex or date of birth. The email is the sign-in
+  // itself, so nobody changes it here; sex and date of birth belong to the
+  // record the facility enrols with.
+  const [personalEditing, setPersonalEditing] = useState(false);
 
   // Password fields state
   const [savingPw, setSavingPw] = useState(false);
@@ -605,9 +811,9 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
 
   // Tuition Payment state
   // Keep the raw text so the field clears fully; the number is read on submit.
-  const [payAmount, setPayAmount] = useState<string>(
-    student.outstandingBalance > 0 ? String(student.outstandingBalance) : ''
-  );
+  // Batch 126: the amount starts empty; the student enters what they are
+  // paying, part or full. The Pay Full Balance chip fills it on tap.
+  const [payAmount, setPayAmount] = useState<string>('');
   const payNum = Number(payAmount) || 0;
   const [paymentMode, setPaymentMode] = useState<'Bank Transfer' | 'Cash'>('Bank Transfer');
   const [paymentNote, setPaymentNote] = useState('');
@@ -683,14 +889,14 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       }
       const initials =
         student.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || '?';
+      const cardInfo = cardProgrammeOf(student, centreProgrammeObjs.map((p) => p.name));
       const svg = buildCardSvg({
         centreName: centreName || 'Education facility',
         name: student.name,
-        programme: student.programmeName || '',
+        programme: cardInfo.programme,
         department: student.department || '',
         session: settings.academicSession || '',
-        studentId: student.id.toUpperCase(),
-        subjects: student.subjects || [],
+        subjects: cardInfo.subjects,
         avatarDataUrl: photo,
         initials,
         status: student.status || 'Active',
@@ -704,11 +910,11 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         img.src = url;
       });
       const canvas = document.createElement('canvas');
-      canvas.width = 1400;
-      canvas.height = 880;
+      canvas.width = 880;
+      canvas.height = 1400;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Your browser could not render the card. Try again.');
-      ctx.drawImage(img, 0, 0, 1400, 880);
+      ctx.drawImage(img, 0, 0, 880, 1400);
       URL.revokeObjectURL(url);
       const a = document.createElement('a');
       a.href = canvas.toDataURL('image/png');
@@ -744,9 +950,6 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       {
         name: updatedFullName,
         phone,
-        email,
-        gender,
-        dob,
         address,
         parentName,
         parentWhatsApp: parentWhatsapp,
@@ -755,9 +958,6 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     );
     student.name = updatedFullName;
     student.phone = phone;
-    student.email = email;
-    student.gender = gender;
-    student.dob = dob;
     student.address = address;
     student.parentName = parentName;
     student.parentWhatsApp = parentWhatsapp;
@@ -767,6 +967,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       title: 'Profile Updated',
       description: 'Candidate personal details have been updated successfully.',
     });
+    setPersonalEditing(false);
     setActiveModal(null);
   };
 
@@ -825,19 +1026,25 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
+    // Batch 126: receipts snapped on a phone camera arrive big. Batch 138
+    // (the user's rule): images of ANY size are accepted, no restriction.
+    // The downscaler below shrinks every image in the browser before it is
+    // saved, so even a 30MB camera snap submits as a light data URL. PDFs
+    // are stored as-is, so only they keep a size cap.
+    if (!file.type.startsWith('image/') && file.size > 15 * 1024 * 1024) {
       addToast({
         type: 'error',
         title: 'File Too Large',
-        description: 'Please upload an image receipt under 5MB.',
+        description: 'Please upload a PDF receipt up to 15MB.',
       });
       return;
     }
 
     setEvidenceFileName(file.name);
     const reader = new FileReader();
-    reader.onload = (event) => {
-      setEvidenceDataUrl(event.target?.result as string);
+    reader.onload = async (event) => {
+      const raw = event.target?.result as string;
+      setEvidenceDataUrl(await downscaleEvidenceImage(raw));
     };
     reader.readAsDataURL(file);
   };
@@ -850,6 +1057,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         type: 'error',
         title: 'Invalid Amount',
         description: 'Please enter a valid tuition payment amount.',
+      });
+      return;
+    }
+
+    if (payNum < 1000) {
+      addToast({
+        type: 'error',
+        title: 'Amount Too Small',
+        description: `The smallest amount you can pay is ${settings.currencySymbol}1,000.`,
       });
       return;
     }
@@ -1005,12 +1221,12 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             <div className="flex items-center space-x-2">
               <span
                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                  student.outstandingBalance > 0
+                  liveBalance > 0
                     ? 'bg-amber-100 text-amber-800 border border-amber-200'
                     : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                 }`}
               >
-                {student.outstandingBalance > 0
+                {liveBalance > 0
                   ? `${settings.currencySymbol}${liveBalance.toLocaleString()}`
                   : 'Cleared'}
               </span>
@@ -1151,7 +1367,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 1: Personal Details (Video 00:00) */}
             {activeModal === 'personal_details' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">Personal Details</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -1211,164 +1427,174 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
 
                 <form onSubmit={handleSavePersonalDetails} className="space-y-3.5 pt-2">
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1">
-                        First Name
-                      </label>
-                      <input
-                        type="text"
-                        value={firstName}
-                        onChange={(e) => setFirstName(e.target.value)}
-                        required
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1">
-                        Last Name
-                      </label>
-                      <input
-                        type="text"
-                        value={lastName}
-                        onChange={(e) => setLastName(e.target.value)}
-                        required
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
-                      />
-                    </div>
-                    <div className="col-span-2 sm:col-span-1">
-                      <label className="text-xs font-bold text-slate-700 block mb-1">Username</label>
-                      <input
-                        value={usernameDraft}
-                        onChange={(e) => { setUsernameDraft(e.target.value); setUsernameError(''); }}
-                        onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
-                        maxLength={16}
-                        placeholder="e.g. swift_lion"
-                        autoComplete="off"
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 focus:border-orange-500 outline-none"
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] text-slate-500 font-medium">Shown on chat and the mock leaderboard. Never your real name.</p>
-                    {usernameInfo && !usernameInfo.mine ? (
-                      <p className="text-xs text-slate-400 font-medium leading-relaxed">Usernames are set by each student from their own profile.</p>
+                    {personalEditing ? (
+                      <>
+                        <div>
+                          <label className="text-xs font-bold text-slate-700 block mb-1">
+                            First Name
+                          </label>
+                          <input
+                            type="text"
+                            value={firstName}
+                            onChange={(e) => setFirstName(e.target.value)}
+                            required
+                            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-slate-700 block mb-1">
+                            Last Name
+                          </label>
+                          <input
+                            type="text"
+                            value={lastName}
+                            onChange={(e) => setLastName(e.target.value)}
+                            required
+                            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
+                          />
+                        </div>
+                        <div className="col-span-2 sm:col-span-1">
+                          <label className="text-xs font-bold text-slate-700 block mb-1">Username</label>
+                          <input
+                            value={usernameDraft}
+                            onChange={(e) => { setUsernameDraft(e.target.value); setUsernameError(''); }}
+                            onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+                            maxLength={16}
+                            placeholder="e.g. swift_lion"
+                            autoComplete="off"
+                            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 focus:border-orange-500 outline-none"
+                          />
+                        </div>
+                      </>
                     ) : (
                       <>
-                        {usernameDraft.trim().length >= 4 && usernameCheck && (
-                          <p className={`text-xs font-bold ${usernameCheck.valid && usernameCheck.available ? 'text-emerald-600' : 'text-rose-600'}`}>
-                            {usernameCheck.valid
-                              ? (usernameCheck.available ? `${usernameDraft.trim()} is available.` : (usernameCheck.reason || 'That username is taken.'))
-                              : (usernameCheck.reason || 'Not a valid username.')}
-                          </p>
-                        )}
-                        {usernameDraft.trim().length > 0 && usernameDraft.trim().length < 4 && (
-                          <p className="text-xs text-slate-400 font-medium">At least 4 characters: letters, numbers, underscores or dashes.</p>
-                        )}
-                        {usernameError && <p className="text-xs font-bold text-rose-600">{usernameError}</p>}
+                        <ReadOnlyRow label="First Name" value={firstName} />
+                        <ReadOnlyRow label="Last Name" value={lastName} />
+                        <ReadOnlyRow label="Username" value={usernameInfo?.username || 'Not set yet'} />
                       </>
                     )}
                   </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-slate-700 block mb-1">
-                      Email Address
-                    </label>
-                    <input
-                      type="email"
-                      value={email}
-                      readOnly
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-500 outline-none cursor-not-allowed"
-                    />
-                    <p className="text-[11px] text-slate-400 font-medium mt-1">
-                      Your email cannot be changed.
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-slate-700 block mb-1">
-                      Phone Number
-                    </label>
-                    <input
-                      type="tel"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      required
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <ModernSelect
-                        label="Sex"
-                        value={gender}
-                        onChange={(val) => setGender(val)}
-                        options={[
-                          { value: 'Male', label: 'Male' },
-                          { value: 'Female', label: 'Female' }
-                        ]}
-                      />
+                  {personalEditing && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] text-slate-500 font-medium">
+                        Shown on chat and the mock leaderboard. Never your real name.
+                      </p>
+                      {usernameInfo && !usernameInfo.mine ? (
+                        <p className="text-xs text-slate-400 font-medium leading-relaxed">
+                          Usernames are set by each student from their own profile.
+                        </p>
+                      ) : (
+                        <>
+                          {usernameDraft.trim().length >= 4 && usernameCheck && (
+                            <p className={`text-xs font-bold ${usernameCheck.valid && usernameCheck.available ? 'text-emerald-600' : 'text-rose-600'}`}>
+                              {usernameCheck.valid
+                                ? (usernameCheck.available ? `${usernameDraft.trim()} is available.` : (usernameCheck.reason || 'That username is taken.'))
+                                : (usernameCheck.reason || 'Not a valid username.')}
+                            </p>
+                          )}
+                          {usernameDraft.trim().length > 0 && usernameDraft.trim().length < 4 && (
+                            <p className="text-xs text-slate-400 font-medium">
+                              At least 4 characters: letters, numbers, underscores or dashes.
+                            </p>
+                          )}
+                          {usernameError && <p className="text-xs font-bold text-rose-600">{usernameError}</p>}
+                        </>
+                      )}
                     </div>
+                  )}
 
+                  {/* Batch 108: the email address never changes, edit mode
+                      included. It is the sign-in itself. */}
+                  <ReadOnlyRow label="Email Address" value={email} />
+
+                  {personalEditing ? (
                     <div>
                       <label className="text-xs font-bold text-slate-700 block mb-1">
-                        Date of Birth
-                      </label>
-                      <input
-                        type="date"
-                        value={dob}
-                        onChange={(e) => setDob(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-slate-700 block mb-1">
-                      Residential Address
-                    </label>
-                    <input
-                      type="text"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1">
-                        Parent / Guardian Name
-                      </label>
-                      <input
-                        type="text"
-                        value={parentName}
-                        onChange={(e) => setParentName(e.target.value)}
-                        placeholder="Mrs Ngozi Okafor"
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1">
-                        Guardian WhatsApp Number
+                        Phone Number
                       </label>
                       <input
                         type="tel"
-                        inputMode="numeric"
-                        value={parentWhatsapp}
-                        onChange={(e) => setParentWhatsapp(e.target.value.replace(/\D/g, '').slice(0, 11))}
-                        placeholder="08012345678"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        required
                         className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
                       />
                     </div>
+                  ) : (
+                    <ReadOnlyRow label="Phone Number" value={phone} />
+                  )}
+
+                  <div className="grid grid-cols-2 gap-3">
+                    {/* Batch 108: sex and date of birth stay read-only, edit
+                        mode included. */}
+                    <ReadOnlyRow label="Sex" value={gender} />
+                    <ReadOnlyRow label="Date of Birth" value={fmtDob(dob)} />
+                  </div>
+
+                  <p className="text-[10px] text-slate-400 font-medium">
+                    Edit unlocks everything except your email address, sex and date of birth.
+                  </p>
+
+                  {personalEditing ? (
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 block mb-1">
+                        Residential Address
+                      </label>
+                      <input
+                        type="text"
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <ReadOnlyRow label="Residential Address" value={address} />
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {personalEditing ? (
+                      <>
+                        <div>
+                          <label className="text-xs font-bold text-slate-700 block mb-1">
+                            Parent / Guardian Name
+                          </label>
+                          <input
+                            type="text"
+                            value={parentName}
+                            onChange={(e) => setParentName(e.target.value)}
+                            placeholder="Mrs Ngozi Okafor"
+                            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-slate-700 block mb-1">
+                            Parent / Guardian WhatsApp Number
+                          </label>
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            value={parentWhatsapp}
+                            onChange={(e) => setParentWhatsapp(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                            placeholder="08012345678"
+                            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-orange-500 outline-none"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <ReadOnlyRow label="Parent / Guardian Name" value={parentName} />
+                        <ReadOnlyRow label="Parent / Guardian WhatsApp Number" value={parentWhatsapp} />
+                      </>
+                    )}
                   </div>
 
                   <div className="pt-3">
                     <button
                       type="submit"
-                      className="w-full py-3.5 px-4 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-sm shadow-md active:scale-98 transition-all"
+                      onClick={(e) => { if (!personalEditing) { e.preventDefault(); setPersonalEditing(true); } }}
+                      className="w-full py-3.5 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm shadow-md active:scale-98 transition-all"
                     >
-                      Save Changes
+                      {personalEditing ? 'Save Changes' : 'Edit Details'}
                     </button>
                   </div>
                 </form>
@@ -1379,7 +1605,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 record, so rows without data simply do not appear. */}
             {activeModal === 'academic_details' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">
                       Academic Details
@@ -1396,19 +1622,241 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   </button>
                 </div>
 
+                {/* Batch 125: the exam-programmes card leads the editor. Each
+                    ticked programme carries its own subject dropdown directly
+                    beneath it, so a programme's subjects and checkmarking sit
+                    together. Save stays pinned at the bottom. */}
+                {acadEditing && centreProgrammeObjs.length > 0 ? (
+                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                    <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Exam Programmes</span>
+                    <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then pick its subjects right under it.</p>
+                    <div className="space-y-2">
+                      {centreProgrammeObjs.map((p) => {
+                        const keyName = p.name.toLowerCase();
+                        const ticked = acadPicks.some((x) => x.programmeName.toLowerCase() === keyName);
+                        const cap = capForExam(p.name);
+                        const pick = acadPicks.find((x) => x.programmeName.toLowerCase() === keyName);
+                        const programmeSubjects: string[] = Array.isArray((p as any).subjects) ? (p as any).subjects : [];
+                        return (
+                          <div key={p.name} className="bg-white rounded-lg border border-slate-200 p-2">
+                            <label className="flex items-center space-x-2 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={ticked}
+                                onChange={() => { setAcadOpenProgramme(''); toggleAcadProgramme(p.name); }}
+                                className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                              />
+                              <span className="font-bold text-slate-900 leading-tight">
+                                {p.name}
+                                {cap > 0 ? <span className="text-[10px] text-slate-400 font-normal"> · up to {cap} subjects</span> : null}
+                              </span>
+                            </label>
+                            {ticked ? (
+                              programmeSubjects.length === 0 ? (
+                                <p className="text-[10px] text-slate-400 italic mt-1.5 ml-6">No subjects listed for this programme yet.</p>
+                              ) : (
+                                <div className="relative mt-1.5 ml-6">
+                                  <button
+                                    type="button"
+                                    onClick={() => setAcadOpenProgramme((open) => (open === keyName ? '' : keyName))}
+                                    className="w-full min-h-[40px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:border-orange-300 transition-colors"
+                                  >
+                                    <span className={`text-xs font-semibold truncate ${pick && pick.subjects.length > 0 ? 'text-slate-900' : 'text-slate-400'}`}>
+                                      {pick && pick.subjects.length > 0 ? pick.subjects.join(', ') : 'Pick subjects'}
+                                    </span>
+                                    <span className="text-[10px] font-bold text-slate-400 shrink-0">
+                                      {cap > 0 ? `${pick ? pick.subjects.length : 0} / ${cap} selected` : `${pick ? pick.subjects.length : 0} selected`}
+                                    </span>
+                                  </button>
+                                  {acadOpenProgramme === keyName ? (
+                                    <div className="absolute z-30 left-0 right-0 top-full mt-1 bg-white rounded-xl border border-slate-200 shadow-xl max-h-56 overflow-y-auto p-1.5 space-y-0.5">
+                                      {programmeSubjects.map((sub) => {
+                                        const on = Boolean(pick && pick.subjects.includes(sub));
+                                        return (
+                                          <button
+                                            key={sub}
+                                            type="button"
+                                            onClick={() => toggleAcadSubject(p.name, sub, cap)}
+                                            className={`w-full min-h-[36px] px-2.5 rounded-lg flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer transition-colors ${on ? 'bg-orange-600 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
+                                          >
+                                            <span className="truncate">{sub}</span>
+                                            {on ? <Check className="w-3.5 h-3.5 shrink-0" /> : null}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : null}
+                                </div>
+                              )
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* Batch 125: Registered Subjects sits below the Exam
+                    Programmes card, where each ticked programme now carries its
+                    own subject dropdown. This card stays as the read-only
+                    summary of what is registered, one section per programme.
+                    Facilities without exam programmes keep the legacy subject
+                    popup. */}
+                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
+                  <div>
+                    <p className="text-sm font-black text-slate-900">Registered Subjects</p>
+                    {acadEditing && centreProgrammeObjs.length > 0 ? (
+                      <p className="text-[11px] text-slate-500 font-medium">Each ticked programme above carries its own subject picks under it.</p>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 font-medium">
+                        {registeredNames.length === 0 ? 'None registered yet' : `${registeredNames.length} registered`}
+                      </p>
+                    )}
+                  </div>
+
+                  {acadEditing && centreProgrammeObjs.length > 0 ? (
+                    acadPicks.length === 0 ? (
+                      <p className="text-xs text-slate-500 font-medium leading-relaxed">Tick an exam programme above, then pick its subjects.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {acadPicks.map((pk) => {
+                          const prog = centreProgrammeObjs.find((p: any) => String(p.name).toLowerCase() === pk.programmeName.toLowerCase());
+                          const cap = prog ? capForExam(prog.name) : 0;
+                          const list: string[] = prog ? prog.subjects : [];
+                          return (
+                            <div key={pk.programmeName} className="bg-white rounded-xl border border-slate-200 p-2.5">
+                              <div className="flex items-center justify-between mb-1.5">
+                                <span className="text-xs font-black text-slate-900">{pk.programmeName}</span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                  {cap > 0 ? `${pk.subjects.length} / ${cap} selected` : `${pk.subjects.length} selected`}
+                                </span>
+                              </div>
+                              {list.length === 0 ? (
+                                <p className="text-[10px] text-slate-400 italic">No subjects listed for this programme yet.</p>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {list.map((sub: string) => {
+                                    const on = pk.subjects.includes(sub);
+                                    return (
+                                      <span
+                                        key={sub}
+                                        className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 ${on ? 'bg-orange-600 border-orange-600 text-white' : 'bg-white border-slate-200 text-slate-700'}`}
+                                      >
+                                        {on ? <Check className="w-3 h-3" /> : null}{sub}
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  ) : centreProgrammeObjs.length > 0 && viewProgrammes.length > 0 ? (
+                    // Batch 120 view: the programme tracks sit above their
+                    // subject registries. Tapping a track shows the subjects
+                    // the student registered for it; facilities without exam
+                    // programmes keep the flat list below.
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        {viewProgrammes.map((name) => {
+                          const on = viewTrack.trim().toLowerCase() === name.trim().toLowerCase();
+                          return (
+                            <button
+                              key={name}
+                              type="button"
+                              onClick={() => setViewTrack(name)}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1 cursor-pointer transition-colors ${on ? 'bg-orange-600 border-orange-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:border-orange-300'}`}
+                            >
+                              {on ? <Check className="w-3 h-3" /> : null}{name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {(() => {
+                        const trackPicks = programmePicksOf(student, viewTrack);
+                        const trackProg = centreProgrammeObjs.find((p: any) => String(p.name).toLowerCase() === viewTrack.trim().toLowerCase());
+                        const trackCap = trackProg ? capForExam(trackProg.name) : 0;
+                        return trackPicks.length === 0 ? (
+                          <p className="text-xs text-slate-500 font-medium leading-relaxed">
+                            No subjects registered for {viewTrack || 'this programme'} yet.
+                          </p>
+                        ) : (
+                          <>
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              {trackCap > 0 ? `${trackPicks.length} / ${trackCap} selected` : `${trackPicks.length} selected`}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {trackPicks.map((sub) => (
+                                <span key={sub} className="px-2 py-1 rounded-full bg-white text-[11px] font-semibold text-slate-700 border border-slate-200">{sub}</span>
+                              ))}
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  ) : (
+                    <>
+                      {acadEditing && selectableCentreSubjects.length > 0 && (
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={openSubjectsEditor}
+                            className="h-9 px-3.5 rounded-xl bg-orange-600 text-white text-xs font-bold hover:bg-orange-700 transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+                          >
+                            Add or remove
+                          </button>
+                        </div>
+                      )}
+                      {registeredNames.length === 0 ? (
+                        <p className="text-xs text-slate-500 font-medium leading-relaxed">
+                          You have no registered subjects yet. Choose from your facility's list below.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {groupOrder.map((dept) =>
+                            groupedRegistered[dept] ? (
+                              <div key={dept}>
+                                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">{dept}</div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {groupedRegistered[dept].map((n) => (
+                                    <span key={n} className="px-2 py-1 rounded-full bg-white text-[11px] font-semibold text-slate-700 border border-slate-200">{n}</span>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : null
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {subjectsModal}
+
                 <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
-                  {centreProgrammeNames.length > 0 ? (
+                  {acadEditing && centreProgrammeObjs.length > 0 ? (
+                    // Batch 125: the exam-programmes card moved above the
+                    // Registered Subjects card, where each ticked programme
+                    // now carries its own subject dropdown.
+                    null
+                                    ) : centreProgrammeNames.length > 0 ? (
                     <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
                       <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Programme Track</span>
-                      <ModernSelect
-                        value={acadTrackDraft}
-                        onChange={(val: string) => setAcadTrackDraft(val)}
-                        options={[
-                          { value: '', label: 'Not set yet' },
-                          ...centreProgrammeNames.map((n) => ({ value: n, label: n })),
-                        ]}
-                        placeholder="Select programme track"
-                      />
+                      {acadEditing ? (
+                        <ModernSelect
+                          value={acadTrackDraft}
+                          onChange={(val: string) => setAcadTrackDraft(val)}
+                          options={[
+                            { value: '', label: 'Not set yet' },
+                            ...centreProgrammeNames.map((n) => ({ value: n, label: n })),
+                          ]}
+                          placeholder="Select programme track"
+                        />
+                      ) : (
+                        <span className="font-bold text-slate-900 block leading-tight">{(acadPicks.map((pk) => pk.programmeName).filter(Boolean).join(' · ') || programmeTrackLabel) || '\u2014'}</span>
+                      )}
                     </div>
                   ) : (
                     <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-0.5">
@@ -1430,20 +1878,26 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   ) : null}
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-1 col-span-2">
                     <span className="text-[10px] text-slate-400 font-semibold block uppercase">Department</span>
-                    <ModernSelect
-                      value={acadDeptDraft}
-                      onChange={(val: string) => setAcadDeptDraft(val)}
-                      options={[
-                        { value: '', label: 'Not set yet' },
-                        { value: 'Science', label: 'Science' },
-                        { value: 'Commercial', label: 'Commercial' },
-                        { value: 'Arts', label: 'Arts' },
-                      ]}
-                      placeholder="Select department"
-                    />
-                    <p className="text-[10px] text-slate-400 font-medium">
-                      General subjects are open to everyone; your department's subjects show once you pick it.
-                    </p>
+                    {acadEditing ? (
+                      <>
+                        <ModernSelect
+                          value={acadDeptDraft}
+                          onChange={(val: string) => setAcadDeptDraft(val)}
+                          options={[
+                            { value: '', label: 'Not set yet' },
+                            { value: 'Science', label: 'Science' },
+                            { value: 'Commercial', label: 'Commercial' },
+                            { value: 'Arts', label: 'Arts' },
+                          ]}
+                          placeholder="Select department"
+                        />
+                        <p className="text-[10px] text-slate-400 font-medium">
+                          General subjects are open to everyone; your department's subjects show once you pick it.
+                        </p>
+                      </>
+                    ) : (
+                      <span className="font-bold text-slate-900 block leading-tight">{student.department || '\u2014'}</span>
+                    )}
                   </div>
                   {student.registrationDate ? (
                     <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-0.5">
@@ -1455,68 +1909,20 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   ) : null}
                 </div>
 
-                {centreProgrammeNames.length > 0 && (
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      disabled={savingAcad || !academicDirty}
-                      onClick={handleSaveAcademic}
-                      className="w-full py-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm shadow-md disabled:opacity-50 transition-colors cursor-pointer"
-                    >
-                      {savingAcad ? 'Saving…' : 'Save Changes'}
-                    </button>
-                    <p className="text-[10px] text-slate-400 font-medium mt-1.5 text-center">
-                      Saves your department and programme track. Picking a facility programme applies its approved fee.
-                    </p>
-                  </div>
-                )}
-
-                {/* Registered subjects, moved here from its own section. The
-                    student adds or removes subjects right in this popup, and
-                    saving goes through the same server-checked update as
-                    before. */}
-                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-black text-slate-900">Registered Subjects</p>
-                      <p className="text-[11px] text-slate-500 font-medium">
-                        {registeredNames.length === 0 ? 'None registered yet' : `${registeredNames.length} registered`}
-                      </p>
-                    </div>
-                    {selectableCentreSubjects.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={openSubjectsEditor}
-                        className="h-9 px-3.5 rounded-xl bg-orange-600 text-white text-xs font-bold hover:bg-orange-700 transition-colors cursor-pointer disabled:opacity-60 shrink-0"
-                      >
-                        Add or remove
-                      </button>
-                    )}
-                  </div>
-
-                  {registeredNames.length === 0 ? (
-                    <p className="text-xs text-slate-500 font-medium leading-relaxed">
-                      You have no registered subjects yet. Choose from your facility's list below.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {groupOrder.map((dept) =>
-                        groupedRegistered[dept] ? (
-                          <div key={dept}>
-                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">{dept}</div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {groupedRegistered[dept].map((n) => (
-                                <span key={n} className="px-2 py-1 rounded-full bg-white text-[11px] font-semibold text-slate-700 border border-slate-200">{n}</span>
-                              ))}
-                            </div>
-                          </div>
-                        ) : null
-                      )}
-                    </div>
-                  )}
-
-                  {subjectsModal}
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    disabled={savingAcad}
+                    onClick={() => {
+                      if (!acadEditing) { setAcadEditing(true); return; }
+                      handleSaveAcademic().then(() => setAcadEditing(false));
+                    }}
+                    className="w-full py-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm shadow-md disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {savingAcad ? 'Saving…' : acadEditing ? 'Save Changes' : 'Edit Details'}
+                  </button>
                 </div>
+
               </div>
             )}
 
@@ -1525,7 +1931,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 as a picture. */}
             {activeModal === 'id_card' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">ID Card</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -1541,92 +1947,66 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 </div>
 
                 {(() => {
-                  const logoInitials = (centreName || 'Education facility').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'TC';
+                  const studentInitials = student.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || '?';
                   const cardPhoto = realAvatar(student.avatar);
-                  const active = String(student.status || 'Active').toLowerCase() === 'active';
-                  const chips = student.subjects || [];
+                  const cardInfo = cardProgrammeOf(student, centreProgrammeObjs.map((p) => p.name));
+                  const chips = cardInfo.subjects;
+                  const session = settings.academicSession || '';
                   return (
                     <div
-                      className="rounded-3xl overflow-hidden shadow-xl text-white"
-                      style={{ background: 'linear-gradient(135deg,#0A1020 0%,#111C33 55%,#1B2540 100%)' }}
+                      className="rounded-3xl overflow-hidden shadow-xl text-white mx-auto"
+                      style={{ background: 'linear-gradient(160deg,#0A1020 0%,#111C33 55%,#1B2540 100%)', border: '2px solid rgba(234,179,8,0.55)', maxWidth: 340 }}
                     >
-                      <div className="p-5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center text-sm font-black shrink-0">
-                              {logoInitials}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-[15px] font-bold tracking-wide leading-tight break-words">{centreName}</p>
-                              <p className="text-[10px] text-slate-400 tracking-[0.2em]">STUDENT IDENTITY CARD</p>
-                            </div>
-                          </div>
-                          <div className="rounded-full border border-orange-600/60 pl-2.5 pr-3 py-1.5 flex items-center gap-1.5 shrink-0">
-                            <span className={`w-2 h-2 rounded-full ${active ? 'bg-emerald-500' : 'bg-amber-400'}`} />
-                            <span className="text-[10px] font-bold text-orange-300 tracking-wide whitespace-nowrap">
-                              {String(student.status || 'Active').toUpperCase()}
-                              {settings.academicSession ? ` \u00b7 ${settings.academicSession}` : ''}
-                            </span>
-                          </div>
-                        </div>
+                      <div className="p-6 text-center">
+                        <p className="text-[15px] font-black text-white tracking-wide leading-tight break-words">{centreName}</p>
+                        <p className="text-[9px] text-[#FDE68A] tracking-[0.3em] mt-1">STUDENT IDENTITY CARD</p>
 
-                        <div className="flex gap-4 mt-5">
-                          <div className="w-24 h-32 sm:w-[104px] sm:h-[132px] rounded-2xl border-2 border-orange-600/70 bg-[#1B2540] overflow-hidden shrink-0 flex items-center justify-center">
+                        <div className="mt-5 flex justify-center">
+                          <div className="w-32 h-32 rounded-full overflow-hidden bg-[#263449] flex items-center justify-center shrink-0" style={{ border: '3px solid #EAB308' }}>
                             {cardPhoto ? (
                               <img src={cardPhoto} alt="" className="w-full h-full object-cover" />
                             ) : (
-                              <div className="w-14 h-14 rounded-full bg-slate-600 flex items-center justify-center text-lg font-black text-slate-300">
-                                {student.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || '?'}
-                              </div>
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[9px] text-slate-400 tracking-[0.15em] font-semibold">CANDIDATE NAME</p>
-                            <p className="text-xl font-bold text-slate-50 leading-tight truncate">{student.name}</p>
-                            <div className="grid grid-cols-2 gap-x-3 gap-y-2 mt-2.5">
-                              <div>
-                                <p className="text-[9px] text-slate-400 tracking-[0.15em] font-semibold">PROGRAMME</p>
-                                <p className="text-[13px] font-bold text-slate-200 truncate">{student.programmeName || '\u2014'}</p>
-                              </div>
-                              <div>
-                                <p className="text-[9px] text-slate-400 tracking-[0.15em] font-semibold">SESSION</p>
-                                <p className="text-[13px] font-bold text-slate-200 truncate">{settings.academicSession || '\u2014'}</p>
-                              </div>
-                              <div>
-                                <p className="text-[9px] text-slate-400 tracking-[0.15em] font-semibold">DEPARTMENT</p>
-                                <p className="text-[13px] font-bold text-slate-200 truncate">{student.department || '\u2014'}</p>
-                              </div>
-                              <div>
-                                <p className="text-[9px] text-slate-400 tracking-[0.15em] font-semibold">STUDENT ID</p>
-                                <p className="text-[12px] font-bold text-orange-300 font-mono truncate">{student.id.toUpperCase()}</p>
-                              </div>
-                            </div>
-                            {chips.length > 0 && (
-                              <div className="mt-2.5">
-                                <p className="text-[9px] text-slate-400 tracking-[0.15em] font-semibold mb-1">REGISTERED SUBJECTS</p>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {chips.slice(0, 4).map((sub) => (
-                                    <span key={sub} className="px-2.5 py-1 rounded-full bg-white/10 text-[10px] font-bold text-slate-200">{sub}</span>
-                                  ))}
-                                  {chips.length > 4 && (
-                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold text-slate-400">+{chips.length - 4} more</span>
-                                  )}
-                                </div>
-                              </div>
+                              <span className="text-3xl font-black text-slate-300">{studentInitials}</span>
                             )}
                           </div>
                         </div>
 
-                        <div className="mt-4 pt-3 border-t border-white/10 flex items-end justify-between gap-3">
-                          <p className="text-[10px] text-slate-500">Issued by the facility · Verify with the facility office</p>
-                          <div className="text-right shrink-0">
-                            <div className="flex items-end justify-end gap-[2px] h-8">
-                              {cardBars(student.id).map((bar, i) => (
-                                <span key={i} className="inline-block bg-slate-200" style={{ width: bar.w, height: 30 + ((i % 3) * 2) }} />
-                              ))}
-                            </div>
-                            <p className="font-mono text-[9px] text-slate-400 tracking-[0.25em] mt-1">{student.id.toUpperCase()}</p>
+                        <p className="text-xl font-black text-white mt-4 leading-tight break-words px-1">{student.name}</p>
+                        <p className="text-[10px] font-bold text-[#FDE68A] tracking-widest mt-1">
+                          {String(student.status || 'Active').toUpperCase()}{session ? ` \u00b7 ${session}` : ''}
+                        </p>
+
+                        <div className="mt-4 pt-3 border-t border-[#EAB308]/30 space-y-2.5 text-left px-1">
+                          <div>
+                            <p className="text-[9px] text-[#EAB308] tracking-[0.15em] font-semibold">PROGRAMME</p>
+                            <p className="text-[13px] font-bold text-white truncate">{cardInfo.programme || '\u2014'}</p>
                           </div>
+                          <div>
+                            <p className="text-[9px] text-[#EAB308] tracking-[0.15em] font-semibold">DEPARTMENT</p>
+                            <p className="text-[13px] font-bold text-white truncate">{student.department || '\u2014'}</p>
+                          </div>
+                          <div>
+                            <p className="text-[9px] text-[#EAB308] tracking-[0.15em] font-semibold">SESSION</p>
+                            <p className="text-[13px] font-bold text-white truncate">{session || '\u2014'}</p>
+                          </div>
+                        </div>
+
+                        {chips.length > 0 && (
+                          <div className="mt-3">
+                            <p className="text-[9px] text-[#EAB308] tracking-[0.15em] font-semibold mb-1.5 text-left px-1">REGISTERED SUBJECTS</p>
+                            <div className="flex flex-wrap justify-center gap-1.5">
+                              {chips.slice(0, 4).map((sub) => (
+                                <span key={sub} className="px-2.5 py-1 rounded-full bg-[#EAB308]/15 text-[10px] font-bold text-[#FDE68A]">{sub}</span>
+                              ))}
+                              {chips.length > 4 && (
+                                <span className="px-2.5 py-1 rounded-full bg-[#EAB308]/15 text-[10px] font-bold text-[#FDE68A]">+{chips.length - 4} more</span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="mt-4 pt-3 border-t border-white/10">
+                          <p className="text-[10px] font-bold text-white tracking-wide">Issued by the facility</p>
                         </div>
                       </div>
                     </div>
@@ -1641,22 +2021,19 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 >
                   {cardBusy ? 'Preparing the picture…' : 'Download ID Card'}
                 </button>
-                <p className="text-center text-[11px] text-slate-400 font-medium -mt-2">
-                  Saved as a picture in your downloads, your own photo included.
-                </p>
               </div>
             )}
 
                         {/* MODAL 4: Fees and Payments */}
             {activeModal === 'tuition_statement' && (
               <div className="p-6 overflow-y-auto space-y-4 max-h-[85vh]">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">
                       Fees and Payments
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      {student.registrationDate ? `Enrolled: ${new Date(student.registrationDate).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} • ` : ''}{student.programmeName}
+                      {student.registrationDate ? `Enrolled: ${new Date(student.registrationDate).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} • ` : ''}{student.programmeName}{programmeCount > 1 ? ` • ${programmeCount} exam programmes` : ''}
                     </p>
                   </div>
                   <button
@@ -1744,10 +2121,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         <label className="font-bold text-slate-700">
                           Amount to Pay ({settings.currencySymbol}) *
                         </label>
-                        {student.outstandingBalance > 0 && (
+                        {liveBalance > 0 && (
                           <button
                             type="button"
-                            onClick={() => setPayAmount(String(student.outstandingBalance))}
+                            onClick={() => setPayAmount(String(liveBalance))}
                             className="text-[10px] font-bold text-orange-600 hover:underline"
                           >
                             Pay Full Balance ({settings.currencySymbol}{liveBalance.toLocaleString()})
@@ -1756,10 +2133,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                       </div>
                       <input
                         type="number"
-                        required
-                        min="1000"
+                        inputMode="numeric"
                         value={payAmount}
                         onChange={(e) => setPayAmount(e.target.value)}
+                        placeholder="Enter the amount you are paying"
                         className="w-full p-2.5 rounded-xl border border-slate-300 font-bold text-sm bg-white outline-none focus:border-orange-500"
                       />
                     </div>
@@ -1878,7 +2255,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                             <label className="border-2 border-dashed border-slate-300 hover:border-orange-500 rounded-xl p-3.5 flex flex-col items-center justify-center text-center cursor-pointer bg-slate-50 hover:bg-orange-50/40 transition-colors">
                               <Upload className="w-5 h-5 text-slate-400 mb-1" />
                               <span className="text-xs font-bold text-slate-700">Click to upload payment receipt</span>
-                              <span className="text-[10px] text-slate-400 mt-0.5">JPG, PNG, WebP or PDF receipt screenshot (Max 5MB)</span>
+                              <span className="text-[10px] text-slate-400 mt-0.5">JPG, PNG, WebP or PDF receipt screenshot (any image size)</span>
                               <input
                                 type="file"
                                 accept="image/*"
@@ -1944,15 +2321,27 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                             Attach Photo of Paper Cash Receipt (Optional)
                           </label>
                           {evidenceDataUrl ? (
-                            <div className="p-2 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between text-xs">
-                              <span className="truncate text-slate-700 font-medium">{evidenceFileName || 'Cash_Receipt.jpg'}</span>
+                            <div className="p-2.5 rounded-xl border border-emerald-300 bg-emerald-50/50 flex items-center justify-between">
+                              <div className="flex items-center gap-2 overflow-hidden">
+                                <img
+                                  src={evidenceDataUrl}
+                                  alt="Cash receipt thumbnail"
+                                  className="w-10 h-10 object-cover rounded-lg border border-emerald-200 shrink-0 bg-white"
+                                />
+                                <div className="truncate">
+                                  <p className="font-bold text-slate-900 text-xs truncate">{evidenceFileName || 'Cash_Receipt.jpg'}</p>
+                                  <span className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1">
+                                    <Check className="w-3 h-3" /> Ready to submit
+                                  </span>
+                                </div>
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => {
                                   setEvidenceDataUrl(null);
                                   setEvidenceFileName('');
                                 }}
-                                className="text-rose-600 font-bold text-[10px] hover:underline cursor-pointer"
+                                className="text-[10px] font-bold text-rose-600 hover:text-rose-700 px-2 py-1 bg-white rounded-lg border border-rose-200 shrink-0 cursor-pointer"
                               >
                                 Remove
                               </button>
@@ -1987,8 +2376,17 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         disabled={isSubmittingPayment}
                         className="flex-2 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
-                        <Check className="w-4 h-4" />
-                        <span>Confirm & Submit Payment ({settings.currencySymbol}{(payAmount || 0).toLocaleString()})</span>
+                        {isSubmittingPayment ? (
+                          <>
+                            <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin inline-block" />
+                            <span>Submitting your payment...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-4 h-4" />
+                            <span>Confirm & Submit Payment{payNum > 0 ? ` (${settings.currencySymbol}${payNum.toLocaleString()})` : ''}</span>
+                          </>
+                        )}
                       </button>
                     </div>
                   </form>
@@ -1998,7 +2396,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 {activePaymentSubView === 'statement' && (
                   <div className="space-y-3 pt-1">
                     {/* Outstanding alert banner */}
-                    {student.outstandingBalance > 0 && (
+                    {liveBalance > 0 && (
                       <div className="p-3 bg-orange-50/80 border border-orange-200 rounded-xl flex items-center justify-between gap-2">
                         <div>
                           <p className="text-xs font-bold text-orange-950">Tuition Balance Outstanding</p>
@@ -2009,7 +2407,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         <button
                           type="button"
                           onClick={() => {
-                            setPayAmount(String(student.outstandingBalance));
+                            setPayAmount(String(liveBalance));
                             setActivePaymentSubView('make_payment');
                           }}
                           className="px-3 py-1.5 text-xs font-bold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-2xs transition-all shrink-0 cursor-pointer"
@@ -2141,7 +2539,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 5: Change Account PIN (Exact Match to video 00:05!) */}
             {activeModal === 'change_password' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">Change Password</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -2230,7 +2628,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                     <button
                       type="submit"
                       disabled={savingPw}
-                      className="w-full py-3.5 px-4 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-sm shadow-md active:scale-98 transition-all disabled:opacity-60"
+                      className="w-full py-3.5 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm shadow-md active:scale-98 transition-all disabled:opacity-60"
                     >
                       {savingPw ? 'Updating...' : 'Update Password'}
                     </button>
@@ -2242,7 +2640,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 7: Appearance (Exact Match to video 00:08!) */}
             {activeModal === 'theme_settings' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">Appearance</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -2274,6 +2672,9 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                           window.matchMedia &&
                           window.matchMedia('(prefers-color-scheme: dark)').matches;
                         setBgTheme(id === 'system' ? (deviceDark ? 'dark' : 'light') : id);
+                        // Batch 76: picking a look closes the sheet at once;
+                        // no Cancel tap needed.
+                        setActiveModal(null);
                         addToast({
                           type: 'success',
                           title: 'Theme Updated',
@@ -2322,7 +2723,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 8: Help & Support (Exact Match to video 00:10!) */}
             {activeModal === 'help_support' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">Help & Support</h3>
                     <p className="text-xs text-slate-500 mt-1 leading-relaxed">
@@ -2484,7 +2885,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 9: Centre Policy (Video 00:13) */}
             {activeModal === 'exam_policy' && (
               <div className="p-6 overflow-y-auto space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="sticky top-0 z-20 bg-white flex items-start justify-between pb-2">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">
                       Facility Policy
@@ -2502,38 +2903,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 </div>
 
                 <div className="space-y-3.5 text-xs text-slate-700 pt-2 leading-relaxed">
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                    <h4 className="font-bold text-slate-900">
-                      1. Examination Hall & CBT Lab Protocol
-                    </h4>
-                    <p>
-                      Candidates are strictly expected to arrive at the CBT lab 15 minutes before the
-                      commencement of any scheduled simulation drill. Mobile phones, programmable
-                      calculators, and unauthorized materials are prohibited inside test terminals.
-                    </p>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                    <h4 className="font-bold text-slate-900">
-                      2. Attendance & Mock Eligibility
-                    </h4>
-                    <p>
-                      To qualify for state and national preparatory mock assessments, students must
-                      maintain a verified roll-call attendance rate of at least 80% across all registered
-                      lecture cohorts.
-                    </p>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                    <h4 className="font-bold text-slate-900">
-                      3. Data Protection & Parental Transparency
-                    </h4>
-                    <p>
-                      Candidate performance records, weekly mock scores, and facility arrival times are
-                      confidentially shared with designated parents/sponsors via automated SMS and
-                      Parent Monitor Portal access.
-                    </p>
-                  </div>
+                  {policyBlocks(activeCentre?.facilityPolicy || DEFAULT_FACILITY_POLICY).map((block, bi) => (
+                    <div key={bi} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                      {block.split('\n').map((line, li) => (
+                        <p key={li} className={li === 0 ? 'font-bold text-slate-900' : 'mt-1'}>
+                          {line}
+                        </p>
+                      ))}
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -2541,53 +2919,43 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
             {/* MODAL 10: Log Out */}
             {activeModal === 'logout' && (
               <div className="p-6 overflow-y-auto space-y-4 text-center">
-                <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+                <div
+                  className="w-14 h-14 rounded-full flex items-center justify-center mx-auto"
+                  style={{ background: 'color-mix(in srgb, var(--brand, #EA580C) 10%, white)', color: 'var(--brand, #EA580C)' }}
+                >
                   <LogOut className="w-7 h-7" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black text-slate-900">Log out of Student Session</h3>
+                  <h3 className="text-lg font-black text-slate-900">Log out</h3>
                   <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
-                    Are you sure you want to end this student portal session or switch to another user?
+                    Are you sure you want to log out?
                   </p>
                 </div>
 
                 <div className="pt-3 space-y-2">
-                  {isAdmin ? (
-                    <button
-                      onClick={() => {
-                        setActiveModal(null);
-                        setViewMode('portal');
-                        setAdminSection('dashboard');
-                      }}
-                      className="w-full py-3.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm shadow-md active:scale-98 transition-all"
-                    >
-                      Switch to Admin Dashboard
-                    </button>
-                  ) : (
-                    <button
-                      onClick={async () => {
-                        setActiveModal(null);
-                        try {
-                          await logout();
-                          addToast({
-                            type: 'success',
-                            title: 'Logged Out',
-                            description: 'You have been successfully signed out of the portal.',
-                          });
-                        } catch (e) {
-                          console.error(e);
-                        }
-                      }}
-                      className="w-full py-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-md active:scale-98 transition-all"
-                    >
-                      Logout & Exit Session
-                    </button>
-                  )}
+                  <button
+                    onClick={async () => {
+                      setActiveModal(null);
+                      try {
+                        await logout();
+                        addToast({
+                          type: 'success',
+                          title: 'Logged Out',
+                          description: 'You have been successfully signed out of the portal.',
+                        });
+                      } catch (e) {
+                        console.error(e);
+                      }
+                    }}
+                    className="w-full py-3.5 rounded-xl bg-[var(--brand,#EA580C)] hover:opacity-90 text-white font-bold text-sm shadow-md active:scale-98 transition-all"
+                  >
+                    Log out
+                  </button>
                   <button
                     onClick={() => setActiveModal(null)}
                     className="w-full py-3 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs hover:bg-slate-50"
                   >
-                    Stay Signed In
+                    Stay signed in
                   </button>
                 </div>
               </div>

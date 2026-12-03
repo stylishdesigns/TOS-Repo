@@ -2,11 +2,12 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   ChevronLeft, ChevronRight, Clock, Flag, Play, Trophy,
   CheckCircle2, XCircle, LayoutGrid, Check, AlertTriangle, Hourglass,
-  CalendarX2, X, Send, Medal,
+  CalendarX2, X, Send, Medal, BookOpen,
 } from 'lucide-react';
 import { api } from '../../tos/tosShared';
 import { MathText, cleanOptionText } from '../../common/MathText';
 import { useApp } from '../../../context/AppContext';
+import type { Student } from '../../../types';
 
 /**
  * TOS student mock screens (prompt S, pieces S3-S5). One day view wired to
@@ -466,7 +467,9 @@ export const StudentMockTab: React.FC<{
   initialTab?: 'today' | 'past' | 'board';
   onHideBottomNav?: (hide: boolean) => void;
   onGoToProfile?: () => void;
-}> = ({ initialTab, onHideBottomNav, onGoToProfile }) => {
+  // Batch 117: the student record drives the per-programme subject gate.
+  student?: Student | null;
+}> = ({ initialTab, onHideBottomNav, onGoToProfile, student }) => {
   const { bgTheme } = useApp();
   const dark = bgTheme === 'dark';
   const [tab, setTab] = useState<'day' | 'board'>(initialTab === 'board' ? 'board' : 'day');
@@ -484,7 +487,9 @@ export const StudentMockTab: React.FC<{
   const [notice, setNotice] = useState('');
   const [rulesOpen, setRulesOpen] = useState(false);
   const skewRef = useRef(0);
-
+  // Batch 121: mocks are always open for every registered programme. There
+  // is no subject-completeness check and no lock; a student practises and
+  // sits mocks on whatever subjects they have picked, one or ten.
   const loadStatus = useCallback(async () => {
     setLoading(true); setStatusErr('');
     try {

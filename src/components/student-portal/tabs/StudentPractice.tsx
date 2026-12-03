@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   RefreshCw,
   Search,
@@ -14,6 +15,8 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { useFirebase } from '../../../context/FirebaseContext';
 import type { Student } from '../../../types';
+import { programmePicksOf } from '../../../lib/programmeGate';
+import { examMatchesStudent, examKeyOf } from './classes/utils/practice';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -164,9 +167,13 @@ function clearResume() {
 
 interface StudentPracticeProps {
   student: Student;
+  // Batch 125: the session stands the bottom nav down (and holds the PWA
+  // reload) and tells the CBT wrapper to hide the Practice | Analytics toggle.
+  onHideBottomNav?: (hide: boolean) => void;
+  onSessionActiveChange?: (active: boolean) => void;
 }
 
-export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => {
+export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHideBottomNav, onSessionActiveChange }) => {
   const { activeCentre } = useApp();
   const { user } = useFirebase();
   const [screen, setScreen] = useState<Screen>('loading');
@@ -195,6 +202,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
   const [picked, setPicked] = useState<string | null>(null);
   // Set by the close (X) button; the dialog asks before leaving a session.
   const [confirmLeave, setConfirmLeave] = useState(false);
+  // Batch 125: the floating question dropdown (progress + jump) and the
+  // submit-early confirmation.
+  const [qJump, setQJump] = useState(false);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
@@ -237,19 +248,48 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
 
   const questions = bank?.questions ?? [];
 
-  // Registered subjects, normalised so matching ignores case and extra spaces.
-  const registeredSubjects = useMemo(
-    () => (student?.subjects || []).map((sub) => String(sub).trim().toLowerCase()).filter(Boolean),
-    [student]
+  // Batch 121: practice is always open. The active registered programme
+  // scopes the subject list to what the student picked for it (their union as
+  // the fallback); there is no completeness check and no lock, so one picked
+  // subject or ten both practise the same way.
+  const programmeNames = useMemo(() => {
+    const out: string[] = [];
+    const push = (v: unknown) => { const t = String(v ?? '').trim(); if (t && !out.some((n) => n.toLowerCase() === t.toLowerCase())) out.push(t); };
+    ((student as any).programmes || []).forEach((p: any) => push(p?.programmeName));
+    push(student.examToRegister);
+    push(student.programmeName);
+    return out;
+  }, [student]);
+  const [activeProgramme, setActiveProgramme] = useState<string>('');
+  useEffect(() => {
+    if (programmeNames.length === 0) return;
+    if (!activeProgramme || !programmeNames.some((n) => n.toLowerCase() === activeProgramme.toLowerCase())) {
+      setActiveProgramme(programmeNames[0]);
+    }
+  }, [programmeNames, activeProgramme]);
+  const programmePicks = useMemo(
+    () => (activeProgramme ? programmePicksOf(student, activeProgramme) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeProgramme, student]
   );
+  const registeredSubjects = useMemo(() => {
+    // The active programme's picks scope practice; the student's whole union
+    // stays as the fallback when a programme has no picks recorded yet.
+    const base = programmePicks.length > 0 ? programmePicks : (student?.subjects || []);
+    return base.map((sub) => String(sub).trim().toLowerCase()).filter(Boolean);
+  }, [programmePicks, student]);
   const bankSubjects = useMemo(() => {
     const set = new Set<string>();
     questions.forEach((q) => { if (q.subject) set.add(q.subject); });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [questions]);
+  // BATCH 128: matched subjects are scoped to the picked programme's bank
+  // section, so a WAEC student on a JAMB-only bank gets the honest
+  // not-available card instead of another exam's subjects.
   const matchedSubjects = useMemo(
-    () => bankSubjects.filter((sub) => registeredSubjects.includes(sub.trim().toLowerCase())),
-    [bankSubjects, registeredSubjects]
+    () => bankSubjects.filter((sub) => registeredSubjects.includes(sub.trim().toLowerCase())
+      && questions.some((q) => String(q.subject) === sub && (pipeline === 'all' || examMatchesStudent(q.examType, pipeline)))),
+    [bankSubjects, registeredSubjects, questions, pipeline]
   );
   const subjectsBlocked = registeredSubjects.length === 0 || matchedSubjects.length === 0;
 
@@ -260,18 +300,32 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
       a === lastSub ? -1 : b === lastSub ? 1 : a.localeCompare(b));
   }, [matchedSubjects]);
 
-  // Exam types the centre enables (audience types) that also exist in the
-  // bank. A centre with none recorded, older setups included, gets whatever
-  // the bank carries rather than an empty step.
+  // Exam types the centre enables (audience types). With BATCH 128 the
+  // practice picker lists the student's own exam programmes, never the bank's
+  // contents: a WAEC student sees WAEC and, when that programme's bank
+  // section is empty, the honest not-available card instead of another
+  // exam's questions. A student with no programme recorded yet (older
+  // setups) keeps the bank-derived picker so the step is never empty.
   const centreExamTypes = useMemo(() => {
     const list = ((activeCentre?.audienceTypes || []) as string[]).map((t) => String(t).trim().toLowerCase()).filter(Boolean);
     return list.length > 0 ? list : null;
   }, [activeCentre]);
   const examChoices = useMemo(() => {
-    const inBank = Array.from(new Set<string>(questions.map((q) => String(q.examType || 'jamb')))).sort((a, b) => a.localeCompare(b));
-    const matched = centreExamTypes ? inBank.filter((et) => centreExamTypes.includes(et)) : inBank;
-    return matched.length > 0 ? matched : inBank;
-  }, [questions, centreExamTypes]);
+    const mine = Array.from(new Set(programmeNames.map((n) => examKeyOf(n)).filter(Boolean)));
+    if (mine.length === 0) {
+      const inBank = Array.from(new Set<string>(questions.map((q) => String(q.examType || 'jamb')))).sort((a, b) => a.localeCompare(b));
+      const matched = centreExamTypes ? inBank.filter((et) => centreExamTypes.includes(et)) : inBank;
+      return matched.length > 0 ? matched : inBank;
+    }
+    const allowed = centreExamTypes ? mine.filter((et) => centreExamTypes.includes(et)) : mine;
+    return allowed.length > 0 ? allowed : mine;
+  }, [programmeNames, questions, centreExamTypes]);
+  // The chips carry the student's own programme names.
+  const examLabels = useMemo(() => {
+    const m: Record<string, string> = {};
+    programmeNames.forEach((n) => { const k = examKeyOf(n); if (k && !m[k]) m[k] = n; });
+    return m;
+  }, [programmeNames]);
 
   // Registered subjects the bank does not have yet (spelling differences, new subjects).
   const unmatchedRegistered = useMemo(() => {
@@ -281,9 +335,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
       .filter((sub) => Boolean(sub) && !bankLower.has(sub.toLowerCase()));
   }, [bankSubjects, student]);
 
-  // Opens the profile tab with the subjects editor ready.
+  // Batch 117: the nudge lands on the academic details editor, where subjects
+  // are picked on the Registered Subjects card.
   const openProfileSubjects = () => {
-    try { sessionStorage.setItem('EXCELLENCE_open_subject_editor', '1'); } catch {}
+    try { sessionStorage.setItem('EXCELLENCE_open_academic_details', '1'); } catch {}
     try { window.location.hash = 'student/more'; } catch {}
   };
 
@@ -298,7 +353,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
     questions.forEach((q) => {
       if (!q.topic) return;
       if (q.subject !== subject) return;
-      if (pipeline !== 'all' && q.examType !== pipeline) return;
+      if (pipeline !== 'all' && !examMatchesStudent(q.examType, pipeline)) return;
       set.add(q.topic);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
@@ -312,7 +367,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
 
   const filtered = useMemo(() => questions.filter((q) => {
     if (registeredSubjects.length > 0 && !registeredSubjects.includes(String(q.subject).trim().toLowerCase())) return false;
-    if (pipeline !== 'all' && q.examType !== pipeline) return false;
+    if (pipeline !== 'all' && !examMatchesStudent(q.examType, pipeline)) return false;
     if (subject !== 'all' && q.subject !== subject) return false;
     if (year !== 'all' && String(q.year) !== year) return false;
     if (topic !== 'all' && q.topic !== topic) return false;
@@ -357,7 +412,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
   }, [screen, bank?.version]);
 
   // Pre-fill from the student's last choices (P4a): runs once per entry to
-  // the setup screen. With a single exam available the exam step is skipped.
+  // BATCH 127: the exam programme step always shows, so the student picks
+  // the programme they want to practise from before anything else, even when
+  // only one exists (it comes preselected and one tap starts it).
   const prefillDone = useRef(false);
   useEffect(() => {
     if (screen !== 'home' || prefillDone.current) return;
@@ -373,10 +430,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
       if (last.difficulty) setDifficulty(last.difficulty);
       if (last.length) setLength(last.length);
       if (last.mode === 'instant' || last.mode === 'end') setFeedbackMode(last.mode);
-      setStep(exams.length === 1 ? 2 : 1);
+      setStep(1);
     } else if (exams.length === 1) {
       setPipeline(exams[0]);
-      setStep(2);
+      setStep(1);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
@@ -424,6 +481,29 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
       savedAt: Date.now(),
     });
   }, [screen, session, answers, qIndex, feedbackMode, subject, topic, pipeline]);
+
+  // Batch 125: while a practice session is on screen, the bottom nav and the
+  // Practice | Analytics toggle stand down so nothing pulls the student out
+  // mid-session. The PWA auto-reload holds too, same as the mock screens.
+  const hideNavRef = useRef(onHideBottomNav);
+  hideNavRef.current = onHideBottomNav;
+  const sessionActiveRef = useRef(onSessionActiveChange);
+  sessionActiveRef.current = onSessionActiveChange;
+  useEffect(() => {
+    const active = screen === 'session';
+    if (active) {
+      try { sessionStorage.setItem('tos:defer-pwa-reload', '1'); } catch { /* ignore */ }
+      hideNavRef.current?.(true);
+      sessionActiveRef.current?.(true);
+    }
+    return () => {
+      if (active) {
+        try { sessionStorage.setItem('tos:defer-pwa-reload', '0'); } catch { /* ignore */ }
+        hideNavRef.current?.(false);
+        sessionActiveRef.current?.(false);
+      }
+    };
+  }, [screen]);
 
   // Quietly send any summary that went unsent last time (P5a), once per mount.
   useEffect(() => {
@@ -559,7 +639,34 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
     );
   }
 
-  // ------------------------------------------------------- no matching subjects
+  // ----------------------------------------------- no subjects picked at all
+  if (screen === 'home' && registeredSubjects.length === 0) {
+    return (
+      <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm text-center space-y-4">
+        <div className="w-16 h-16 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center mx-auto shadow-sm">
+          <BookOpen className="w-8 h-8" />
+        </div>
+        <div className="space-y-1.5 max-w-xs mx-auto">
+          <h3 className="text-lg font-black text-slate-900 tracking-tight">CBT Practice</h3>
+          <p className="text-xs text-slate-500 leading-relaxed font-medium">
+            Pick your subjects to start practising.
+          </p>
+        </div>
+        <p className="text-[11px] text-slate-500 font-medium leading-relaxed max-w-xs mx-auto">
+          You have not registered any subjects yet. Pick your subjects in Academic details.
+        </p>
+        <button
+          type="button"
+          onClick={openProfileSubjects}
+          className="w-full max-w-xs mx-auto h-11 rounded-2xl bg-orange-600 text-white text-xs font-extrabold hover:bg-orange-700 transition-colors cursor-pointer"
+        >
+          Pick your subjects in Academic details
+        </button>
+      </div>
+    );
+  }
+
+  // ------------------------- subjects picked, but the bank carries none of them yet
   if (screen === 'home' && subjectsBlocked) {
     return (
       <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm text-center space-y-4">
@@ -569,22 +676,13 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
         <div className="space-y-1.5 max-w-xs mx-auto">
           <h3 className="text-lg font-black text-slate-900 tracking-tight">CBT Practice</h3>
           <p className="text-xs text-slate-500 leading-relaxed font-medium">
-            Ask your facility to register your subjects.
+            Practice questions aren&apos;t available yet.
           </p>
         </div>
         <p className="text-[11px] text-slate-500 font-medium leading-relaxed max-w-xs mx-auto">
-          {registeredSubjects.length > 0
-            ? `These are the ${registeredSubjects.length} subjects you registered for. Missing one?`
-            : 'You have not registered any subjects yet.'}{' '}
-          Update your subjects in Profile.
+          Your subjects are all set. Questions for them haven&apos;t been added to the
+          practice bank yet. Check back soon.
         </p>
-        <button
-          type="button"
-          onClick={openProfileSubjects}
-          className="w-full max-w-xs mx-auto h-11 rounded-2xl bg-orange-600 text-white text-xs font-extrabold hover:bg-orange-700 transition-colors cursor-pointer"
-        >
-          Update your subjects in Profile
-        </button>
       </div>
     );
   }
@@ -601,20 +699,29 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
         {/* Progress */}
         <div className="bg-white rounded-3xl p-4 border border-slate-200/90 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-2">
-            <span className="text-sm font-extrabold text-slate-900">Question {qIndex + 1} of {session.length}</span>
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs font-semibold text-slate-400 truncate">
-                {pipelineLabel(q.examType)} · {q.subject}{q.year ? ` · ${q.year}` : ''}
-              </span>
               <button
                 type="button"
-                aria-label="Close practice"
+                aria-label="Back to practice home"
                 onClick={() => setConfirmLeave(true)}
                 className="shrink-0 w-9 h-9 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center hover:bg-slate-200 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <ArrowLeft className="w-4 h-4" />
               </button>
+              <div className="min-w-0">
+                <span className="text-sm font-extrabold text-slate-900 block leading-tight">Question {qIndex + 1} of {session.length}</span>
+                <span className="text-xs font-semibold text-slate-400 truncate block">
+                  {pipelineLabel(q.examType)} · {q.subject}{q.year ? ` · ${q.year}` : ''}
+                </span>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setConfirmSubmit(true)}
+              className="shrink-0 h-9 px-3.5 rounded-full bg-orange-600 text-white text-xs font-extrabold hover:bg-orange-700 cursor-pointer"
+            >
+              Submit
+            </button>
           </div>
           <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
             <div
@@ -623,34 +730,6 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
             />
           </div>
         </div>
-
-        {/* Question strip (Test mode): jump straight to any question */}
-        {endMode && session.length > 1 ? (
-          <div className="bg-white rounded-3xl p-3 border border-slate-200/90 shadow-sm">
-            <div className="flex flex-wrap gap-1.5 justify-center">
-              {session.map((sq, i) => {
-                const answered = Boolean(answers[sq.id]);
-                const current = i === qIndex;
-                return (
-                  <button
-                    key={sq.id}
-                    type="button"
-                    onClick={() => { setPicked(null); setQIndex(i); }}
-                    className={`w-9 h-9 rounded-xl text-xs font-extrabold flex items-center justify-center transition-all cursor-pointer ${
-                      current
-                        ? 'bg-orange-600 text-white'
-                        : answered
-                          ? 'bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)]'
-                          : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {i + 1}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
 
         {/* Question */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
@@ -716,36 +795,72 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
           </div>
         ) : null}
 
-        {/* Navigation */}
-        <div className={`flex gap-2.5 ${endMode ? '' : 'flex-col'}`}>
-          {endMode ? (
+        {/* Navigation (batch 125): Previous at the left edge, the floating
+            question dropdown in the middle, Next at the right edge. The
+            dropdown lists every question number with its answered state. */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={qIndex === 0}
+            onClick={back}
+            className={`shrink-0 h-12 px-4 rounded-2xl flex items-center justify-center gap-1.5 text-sm font-extrabold transition-all ${
+              qIndex === 0 ? 'bg-slate-100 text-slate-300 cursor-not-allowed' : 'bg-white border border-[#E2E8F0] text-[#0F172A] hover:border-[#CBD5E1] cursor-pointer'
+            }`}
+          >
+            <ChevronLeft className="w-4 h-4" /> Previous
+          </button>
+          <div className="relative flex-1 min-w-0">
             <button
               type="button"
-              disabled={qIndex === 0}
-              onClick={back}
-              className={`flex-1 h-12 rounded-2xl flex items-center justify-center text-sm font-extrabold transition-all ${
-                qIndex === 0 ? 'bg-slate-100 text-slate-300 cursor-not-allowed' : 'bg-white border border-[#E2E8F0] text-[#0F172A] hover:border-[#CBD5E1] cursor-pointer'
-              }`}
+              onClick={() => setQJump((v) => !v)}
+              className="w-full h-12 rounded-2xl bg-white border border-[#E2E8F0] px-3 flex items-center justify-center gap-1.5 text-sm font-extrabold text-[#0F172A] hover:border-[#CBD5E1] cursor-pointer"
             >
-              Back
+              <span className="truncate">Q {qIndex + 1} of {session.length}</span>
+              <ChevronRight className={`w-4 h-4 shrink-0 transition-transform ${qJump ? 'rotate-90' : 'rotate-180'}`} />
             </button>
-          ) : null}
+            {qJump ? (
+              <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-60 max-h-72 overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-1.5 z-30">
+                {session.map((sq, i) => {
+                  const answered = Boolean(answers[sq.id]);
+                  const current = i === qIndex;
+                  return (
+                    <button
+                      key={sq.id}
+                      type="button"
+                      onClick={() => { setPicked(null); setQJump(false); setQIndex(i); }}
+                      className={`w-full h-9 px-2 rounded-xl flex items-center gap-2 text-xs font-bold cursor-pointer transition-colors ${
+                        current
+                          ? 'bg-orange-600 text-white'
+                          : answered
+                            ? 'bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)]'
+                            : 'bg-slate-50 text-slate-500 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${current ? 'bg-white/25' : answered ? 'bg-white/20' : 'border border-slate-300 bg-white'}`}>
+                        {answered ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
+                      </span>
+                      <span className="truncate">Question {i + 1}{answered ? '' : ' · not answered'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
           <button
             type="button"
             disabled={endMode ? selected === null : picked === null}
             onClick={next}
-            className={`flex-1 h-12 rounded-2xl flex items-center justify-center gap-2 text-sm font-extrabold transition-all ${
+            className={`shrink-0 h-12 px-4 rounded-2xl flex items-center justify-center gap-1.5 text-sm font-extrabold transition-all ${
               (endMode ? selected === null : picked === null)
                 ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
                 : 'bg-orange-600 text-white shadow-sm hover:bg-orange-700 cursor-pointer'
             }`}
           >
-            {isLast ? 'Finish' : 'Next question'}
-            <ChevronRight className="w-4 h-4" />
+            {isLast ? 'Finish' : 'Next'} <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
-        {confirmLeave ? (
+                {confirmLeave ? (
           <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
             <div className="bg-white rounded-3xl p-5 w-full max-w-sm space-y-4 shadow-xl">
               <h3 className="text-lg font-black text-slate-900">Leave practice?</h3>
@@ -761,6 +876,33 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
                 <button
                   type="button"
                   onClick={() => setConfirmLeave(false)}
+                  className="flex-1 h-12 rounded-2xl bg-slate-100 text-[#0F172A] text-sm font-extrabold hover:bg-slate-200 cursor-pointer"
+                >
+                  Keep going
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {confirmSubmit ? (
+          <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl p-5 w-full max-w-sm space-y-4 shadow-xl">
+              <h3 className="text-lg font-black text-slate-900">Submit practice?</h3>
+              <p className="text-sm text-slate-500 font-medium">
+                You have answered {session.filter((sq) => answers[sq.id]).length} of {session.length}. Anything unanswered won&apos;t count.
+              </p>
+              <div className="flex gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => { setConfirmSubmit(false); clearResume(); sendSessionSummary(); setScreen('done'); }}
+                  className="flex-1 h-12 rounded-2xl bg-orange-600 text-white text-sm font-extrabold hover:bg-orange-700 cursor-pointer"
+                >
+                  Submit practice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmSubmit(false)}
                   className="flex-1 h-12 rounded-2xl bg-slate-100 text-[#0F172A] text-sm font-extrabold hover:bg-slate-200 cursor-pointer"
                 >
                   Keep going
@@ -990,7 +1132,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
       {/* Step 1: choose your exam */}
       {step === 1 ? (
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
-          {stepHeader('Practice', 'Choose your exam to start.', null)}
+          {stepHeader('Practice', 'Choose your exam programme to start.', null)}
           {progressBar}
           {resumeData ? (
             <button
@@ -1028,7 +1170,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
                 onClick={() => { setPipeline(et); setTopic('all'); setStep(2); }}
                 className="w-full min-h-[60px] rounded-2xl border-2 border-[#E2E8F0] bg-white px-4 py-4 flex items-center justify-between text-left hover:border-orange-600 transition-all cursor-pointer"
               >
-                <span className="text-base font-extrabold text-[#0F172A]">{pipelineLabel(et)}</span>
+                <span className="text-base font-extrabold text-[#0F172A]">{examLabels[et] || pipelineLabel(et)}</span>
                 <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
               </button>
             ))}
@@ -1042,7 +1184,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
       {/* Step 2: choose a subject */}
       {step === 2 ? (
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
-          {stepHeader('Choose a subject', 'Pick what you want to practise today.', examChoices.length > 1 ? () => setStep(1) : null)}
+          {stepHeader('Choose a subject', 'Pick what you want to practise today.', () => setStep(1))}
           {progressBar}
           {examSkipped && pipeline !== 'all' ? (
             <p className="text-xs font-bold text-slate-400">{pipelineLabel(pipeline)}</p>
@@ -1074,7 +1216,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student }) => 
             onClick={openProfileSubjects}
             className="w-full text-left px-1 h-11 flex items-center text-sm font-bold text-orange-700 underline underline-offset-2 cursor-pointer"
           >
-            Missing a subject? Update it in Profile
+            Missing a subject? Finish your picks in Academic details
           </button>
         </div>
       ) : null}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Programme, Student } from '../../types';
+import { studentMatchesProgramme } from '../../lib/fees';
 import {
   BookOpen,
   GraduationCap,
@@ -24,10 +25,13 @@ import {
   AlertCircle,
   Archive,
   ListTree,
+  Tag,
+  Trash2,
 } from 'lucide-react';
 import { ModernSelect } from '../ui/ModernSelect';
 import { ExamProgrammesFeesTab } from './ExamProgrammesFeesTab';
 import { ExamTypeTab } from './ExamTypeTab';
+import { FeePackagesModal } from './FeePackagesModal';
 import { ArchivedProgrammesTab } from './ArchivedProgrammesTab';
 
 type ProgrammeSubsection =
@@ -37,15 +41,40 @@ type ProgrammeSubsection =
   | 'Archived Exam Programs';
 
 export const ProgrammesManager: React.FC = () => {
-  const { programmes, subjects: allSubjects, addProgramme, updateProgramme, students, settings, updateSettings, addToast, seatsSummary, refreshSeatsSummary } = useApp();
+  const { programmes, subjects: allSubjects, addProgramme, updateProgramme, students, settings, updateSettings, addToast, seatsSummary, refreshSeatsSummary, activeCentreId } = useApp();
 
   const [activeSubsection, setActiveSubsection] = useState<ProgrammeSubsection>('Exam Programmes');
+  // BATCH 114: the exam dropdown is the facility's own allowlist, not free
+  // text. The server /api/centre/exam-allowlist returns the exams the facility
+  // picked at onboarding plus the exams the TOS registry attaches to its
+  // facility kind, intersected with the APPROVED exam registry, each with its
+  // TOS-set subject caps. A custom exam typed at onboarding joins only once
+  // the TOS admin approves it, so its question bank exists first.
+  const [allowedExams, setAllowedExams] = useState<Array<{ name: string; minSubjects: number; maxSubjects: number }>>([]);
+  const loadAllowlist = async () => {
+    if (!activeCentreId) return;
+    try {
+      const r = await fetch(`/api/centre/exam-allowlist?centreId=${encodeURIComponent(activeCentreId)}`);
+      const d = await r.json().catch(() => null);
+      if (d && d.ok && Array.isArray(d.exams)) {
+        setAllowedExams(d.exams.map((e: any) => ({ name: String(e.name || '').trim(), minSubjects: Number(e.minSubjects) || 0, maxSubjects: Number(e.maxSubjects) || 0 })).filter((e: any) => e.name));
+      }
+    } catch {
+      // The form keeps its current name options; the allowlist is a filter, not the save path.
+    }
+  };
 
   const [selectedStatus, setSelectedStatus] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Modals state
   const [showAddModal, setShowAddModal] = useState(false);
+  // BATCH 116: the facility's fee packages for multi-programme students.
+  const [showPackagesModal, setShowPackagesModal] = useState(false);
+  // BATCH 117: deleting a launched programme asks first, then removes it
+  // from every student enrolled on it through the server route.
+  const [confirmDeleteProg, setConfirmDeleteProg] = useState(false);
+  const [deletingProg, setDeletingProg] = useState(false);
   const [editingProg, setEditingProg] = useState<Programme | null>(null);
   const [inspectingProg, setInspectingProg] = useState<Programme | null>(null);
 
@@ -55,7 +84,7 @@ export const ProgrammesManager: React.FC = () => {
     code: '',
     description: '',
     category: 'JAMB' as Programme['category'],
-    fee: 45000,
+    fee: '',
     duration: '4 Months',
     startDate: '2027-01-10',
     endDate: '2027-05-02',
@@ -87,10 +116,11 @@ export const ProgrammesManager: React.FC = () => {
     const access = seatsSummary?.studentAccess?.[s.uid || s.id];
     return access ? access.status === 'active' : s.status !== 'Suspended';
   };
-  const matchesProgramme = (s: Student, prog: Programme) =>
-    s.programmeId
-      ? s.programmeId === prog.id
-      : String(s.programmeName || '').trim().toLowerCase() === String(prog.name || '').trim().toLowerCase();
+  // BATCH 121: match however the registration was recorded. The old check
+  // read only the legacy single-programme fields, so students registered
+  // through the multi-programme flow never appeared in a programme's count
+  // or roster.
+  const matchesProgramme = (s: Student, prog: Programme) => studentMatchesProgramme(s, prog);
   const enrolledOf = (prog: Programme) =>
     students.filter((s) => matchesProgramme(s, prog) && seatActiveOf(s)).length;
 
@@ -105,7 +135,7 @@ export const ProgrammesManager: React.FC = () => {
       code: '',
       description: '',
       category: 'JAMB',
-      fee: 45000,
+      fee: '',
       duration: '4 Months',
       startDate: '2027-01-10',
       endDate: '2027-05-02',
@@ -113,6 +143,7 @@ export const ProgrammesManager: React.FC = () => {
       selectedSubjects: [],
     });
     setShowAddModal(true);
+    void loadAllowlist();
   };
 
   const handleOpenEdit = (prog: Programme) => {
@@ -122,7 +153,7 @@ export const ProgrammesManager: React.FC = () => {
       code: prog.code,
       description: prog.description,
       category: prog.category,
-      fee: prog.fee,
+      fee: String(prog.fee ?? ''),
       duration: normalizedDuration(prog.duration),
       startDate: prog.startDate,
       endDate: prog.endDate,
@@ -130,7 +161,17 @@ export const ProgrammesManager: React.FC = () => {
       selectedSubjects: prog.subjects || [],
     });
     setShowAddModal(true);
+    void loadAllowlist();
   };
+
+  // The dropdown's options: the facility's approved exams, plus the current
+  // name when editing a legacy programme named outside the allowlist, so an
+  // edit never breaks an existing programme.
+  const examNameOptions = (() => {
+    const names = allowedExams.map((e) => e.name);
+    if (editingProg && formData.name && !names.includes(formData.name)) names.push(formData.name);
+    return names.map((n) => ({ value: n, label: n }));
+  })();
 
   const toggleSubjectSelection = (subjectName: string) => {
     setFormData(prev => ({
@@ -223,6 +264,34 @@ export const ProgrammesManager: React.FC = () => {
     setShowAddModal(false);
   };
 
+  // BATCH 117: the delete walks through the server route so every student
+  // enrolled on the programme is pruned in the same step, and fee packages
+  // that held it are pruned or removed. The snapshot listener refreshes the
+  // lists on its own.
+  const handleDeleteProgramme = async () => {
+    if (!editingProg || !activeCentreId || deletingProg) return;
+    setDeletingProg(true);
+    try {
+      const r = await fetch(`/api/centre/programmes/${encodeURIComponent(editingProg.id)}?centreId=${encodeURIComponent(activeCentreId)}`, { method: 'DELETE' });
+      const d = await r.json().catch(() => null);
+      if (d && d.ok) {
+        addToast({
+          type: 'success',
+          title: `${d.name || editingProg.name} deleted.`,
+          message: d.studentsUpdated ? `${d.studentsUpdated} student${d.studentsUpdated === 1 ? '' : 's'} updated.` : undefined,
+        });
+        setShowAddModal(false);
+      } else {
+        addToast({ type: 'error', title: (d && d.error) || 'Deleting the programme failed.' });
+      }
+    } catch {
+      addToast({ type: 'error', title: 'Deleting the programme failed.' });
+    } finally {
+      setDeletingProg(false);
+      setConfirmDeleteProg(false);
+    }
+  };
+
   return (
     <div id="academic-programmes-page" className="p-4 sm:p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
       {/* Header Row */}
@@ -239,8 +308,24 @@ export const ProgrammesManager: React.FC = () => {
             <Plus className="w-3.5 h-3.5" />
             <span>Add Exam Programs</span>
           </button>
+          <button
+            onClick={() => setShowPackagesModal(true)}
+            className="px-4 py-2 text-xs font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-lg shadow-sm transition-all flex items-center space-x-1.5"
+          >
+            <Tag className="w-3.5 h-3.5" />
+            <span>Fee Packages</span>
+          </button>
         </div>
       </div>
+
+      {/* BATCH 116: fee packages for students on two or more programmes */}
+      <FeePackagesModal
+        open={showPackagesModal}
+        onClose={() => setShowPackagesModal(false)}
+        programmes={programmes}
+        centreId={activeCentreId}
+        onToast={addToast}
+      />
 
       {/* Subsections Navigation Tabs */}
       <div className="flex items-center space-x-2 bg-slate-100/80 p-1.5 rounded-xl border border-slate-200/80 w-fit max-w-full mx-auto overflow-x-auto scrollbar-none">
@@ -341,7 +426,7 @@ export const ProgrammesManager: React.FC = () => {
             <BookOpen className="w-6 h-6" />
           </div>
           <h3 className="font-bold text-slate-800 text-base">No Academic Programmes Found</h3>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
+          <p className="text-[13px] text-slate-700 max-w-md mx-auto">
             No programmes match your current filters. Try changing your search query or add a new exam track.
           </p>
           <button
@@ -379,8 +464,8 @@ export const ProgrammesManager: React.FC = () => {
                     <h3 className="font-bold text-slate-900 text-base group-hover:text-orange-600 transition-colors leading-snug">
                       {prog.name}
                     </h3>
-                    <p className="text-[11px] font-mono font-semibold text-slate-400 mt-0.5">
-                      Code: {prog.code} • {prog.duration}
+                    <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+                      {prog.duration}
                     </p>
                   </div>
 
@@ -433,7 +518,7 @@ export const ProgrammesManager: React.FC = () => {
 
                   <div className="flex items-center space-x-1.5">
                     <button
-                      onClick={() => handleOpenEdit(prog)}
+                      onClick={() => { handleOpenEdit(prog); setConfirmDeleteProg(false); }}
                       className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-white rounded-md border border-transparent hover:border-slate-200 transition-colors"
                       title="Edit Programme details"
                     >
@@ -470,7 +555,7 @@ export const ProgrammesManager: React.FC = () => {
                   </span>
                 </div>
                 <h3 className="text-xl font-bold text-slate-900 mt-1">{inspectingProg.name}</h3>
-                <p className="text-xs text-slate-500 mt-0.5">{inspectingProg.description}</p>
+                <p className="text-[13px] text-slate-700 mt-0.5">{inspectingProg.description}</p>
               </div>
               <button
                 onClick={() => setInspectingProg(null)}
@@ -582,7 +667,7 @@ export const ProgrammesManager: React.FC = () => {
                 <h3 className="font-bold text-base text-slate-900">
                   {editingProg ? 'Edit Exam Program' : 'Add New Exam Program'}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-[13px] text-slate-700 mt-0.5">
                   Set up exam board, tuition, subjects and duration.
                 </p>
               </div>
@@ -608,46 +693,38 @@ export const ProgrammesManager: React.FC = () => {
                 />
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1.5">
-                    Tuition fee (&#8358;) *
+                    Tuition fee (&#8358;)
                   </label>
                   <input
                     type="number"
-                    required
                     min={0}
-                    step={500}
                     value={formData.fee}
-                    onChange={(e) => setFormData({ ...formData, fee: Number(e.target.value) })}
+                    onChange={(e) => setFormData({ ...formData, fee: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Exam Program Title *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. WAEC / WASSCE Comprehensive Exam Prep"
+                <ModernSelect
+                  label="Exam Program *"
                   value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
+                  onChange={(val) => setFormData({ ...formData, name: String(val).toUpperCase() })}
+                  options={examNameOptions}
+                  placeholder={allowedExams.length ? 'Select the exam' : 'No approved exams yet'}
                 />
+                {(() => {
+                  const cap = allowedExams.find((e) => e.name === formData.name);
+                  if (!cap || (!cap.minSubjects && !cap.maxSubjects)) return null;
+                  const parts: string[] = [];
+                  if (cap.maxSubjects > 0) parts.push(`a student can pick up to ${cap.maxSubjects} subjects`);
+                  if (cap.minSubjects > 0) parts.push(`at least ${cap.minSubjects} required`);
+                  return <p className="text-[11px] text-slate-500 mt-1">TOS caps: {parts.join(', ')}.</p>;
+                })()}
               </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Syllabus Overview & Description
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Summary of syllabus targets, lab practicals, CBT drills..."
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none resize-none"
-                />
-              </div>
+{/* BATCH 114: the syllabus overview field is gone. Programmes keep their
+                 stored description in the data for legacy display. */}
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1.5">Exam Subjects (Curriculum Scope) *</label>
@@ -675,16 +752,6 @@ export const ProgrammesManager: React.FC = () => {
                   <div className="space-y-1.5">
                     <div className="grid grid-cols-2 gap-3">
                       <ModernSelect
-                        label="Duration *"
-                        value={String(dur.value)}
-                        onChange={(val) => setFormData({ ...formData, duration: `${val} ${dur.unit}` })}
-                        options={
-                          dur.unit === 'Years'
-                            ? [1, 2, 3, 4, 5].map((y) => ({ value: String(y), label: durationLabel(y, 'Years') }))
-                            : Array.from({ length: 60 }, (_, i) => i + 1).map((m) => ({ value: String(m), label: durationLabel(m, 'Months') }))
-                        }
-                      />
-                      <ModernSelect
                         label="Duration unit"
                         value={dur.unit}
                         onChange={(val) => {
@@ -699,6 +766,16 @@ export const ProgrammesManager: React.FC = () => {
                           { value: 'Years', label: 'Years' },
                         ]}
                       />
+                      <ModernSelect
+                        label="Duration *"
+                        value={String(dur.value)}
+                        onChange={(val) => setFormData({ ...formData, duration: `${val} ${dur.unit}` })}
+                        options={
+                          dur.unit === 'Years'
+                            ? [1, 2, 3, 4, 5].map((y) => ({ value: String(y), label: durationLabel(y, 'Years') }))
+                            : Array.from({ length: 60 }, (_, i) => i + 1).map((m) => ({ value: String(m), label: durationLabel(m, 'Months') }))
+                        }
+                      />
                     </div>
                     <p className="text-[10px] text-slate-400 italic">
                       Months or years, anything up to five years. Duration determines cohort lifespan.
@@ -707,20 +784,57 @@ export const ProgrammesManager: React.FC = () => {
                 );
               })()}
 
-              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm"
-                >
-                  {editingProg ? 'Save Changes' : 'Create Exam Program'}
-                </button>
+              <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                {editingProg ? (
+                  confirmDeleteProg ? (
+                    <div className="flex items-center space-x-2 min-w-0">
+                      <span className="text-[11px] font-bold text-rose-700 hidden sm:block">
+                        Remove it from every student on it?
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleDeleteProgramme}
+                        disabled={deletingProg}
+                        className="px-3 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-sm cursor-pointer transition-all disabled:opacity-60 shrink-0"
+                      >
+                        {deletingProg ? 'Deleting\u2026' : 'Yes, delete it'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteProg(false)}
+                        className="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
+                      >
+                        Keep it
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteProg(true)}
+                      className="px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 rounded-lg flex items-center space-x-1.5 cursor-pointer transition-all shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete programme</span>
+                    </button>
+                  )
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddModal(false)}
+                    className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm"
+                  >
+                    {editingProg ? 'Save Changes' : 'Create Exam Program'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

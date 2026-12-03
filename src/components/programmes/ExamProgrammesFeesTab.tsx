@@ -90,7 +90,7 @@ export const ExamProgrammesFeesTab: React.FC = () => {
         <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
           <div>
             <h3 className="font-bold text-slate-900 text-sm">Exam Programmes Fee Schedule</h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-[13px] text-slate-700">
               Tuition, mock examinations, registration, and instalment payment breakdown
             </p>
           </div>
@@ -119,7 +119,6 @@ export const ExamProgrammesFeesTab: React.FC = () => {
                   <td className="py-3.5 px-4">
                     <div>
                       <p className="font-bold text-slate-900">{programme.name}</p>
-                      <p className="text-[11px] text-slate-400 font-mono">{programme.code}</p>
                     </div>
                   </td>
                   <td className="py-3.5 px-4 font-bold text-slate-900">

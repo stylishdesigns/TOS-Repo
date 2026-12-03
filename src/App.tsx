@@ -1,4 +1,5 @@
 import React, { useRef,  useState, useEffect, Component, ErrorInfo, ReactNode, lazy, Suspense } from 'react';
+import { isSectionInList } from './lib/roleAccess';
 import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { AppOnlyGate } from './components/portal/AppOnlyGate';
@@ -18,13 +19,15 @@ import { AppWelcomePage } from './components/auth/AppWelcomePage';
 import { StudentSignupFlow } from './components/auth/StudentSignupFlow';
 import { EmailVerificationGate } from './components/auth/EmailVerificationGate';
 import { brandVars, setThemeColor } from './lib/brand';
+import { applyAccentToRoot, cachedAccentFor, doorSlug, rememberAccent } from './lib/brandCache';
 import { JoinCentreScreen } from './components/auth/JoinCentreScreen';
 
 import { PasswordChangeOverlay } from './components/auth/PasswordChangeOverlay';
 import { getAuth } from 'firebase/auth';
+import { fireFirstLook } from './lib/welcome';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
-import { AlertCircle, MessageCircle, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Loader2, MessageCircle, ShieldCheck } from 'lucide-react';
 
 // The #tos door shows nothing to anyone who is not platform staff.
 const TosNotFound: React.FC = () => (
@@ -39,8 +42,10 @@ const MainLayout: React.FC = () => {
     viewMode, 
     setViewMode, 
     adminSection, 
+  adminAllowedSections,
     selectedStudent, 
     bgTheme, 
+    setBgTheme, 
     isAdmin, 
     currentUser, 
     isAuthLoading, 
@@ -57,8 +62,23 @@ const MainLayout: React.FC = () => {
     updateAdmin,
     logout,
     brandAccent,
-    passwordChangePending
+    passwordChangePending,
+    staffFirstLoginPending,
+    setStaffFirstLoginPending,
+    loginHandoffPending,
+    setLoginHandoffPending
   } = useApp();
+  // Batch 83: the sections this role may open come from the server; anything
+  // else renders the overview instead.
+  const sectionAllowed = isSectionInList(adminAllowedSections, adminSection);
+
+  // Batch 58: the welcome trio fires once, on the admin's first look.
+  useEffect(() => {
+    if (isAdmin && !isAuthLoading) fireFirstLook(currentUser?.uid);
+  }, [isAdmin, isAuthLoading, currentUser?.uid]);
+  // Batch 58 seeded the admin's dark default here; batch 76 moved theme
+  // seeding into AppContext per account (admins open dark, students and
+  // tutors light), so App.tsx no longer touches it.
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState(true);
   // '#landing' forces the public Tutorial OS landing page for this visit,
@@ -87,7 +107,7 @@ const MainLayout: React.FC = () => {
   // secret. The first screen asks for the code, shows the centre's name, and
   // the selected centre's login page follows; after sign-in the app enters
   // that centre automatically.
-  const [pendingCentre, setPendingCentre] = useState<{ code: string; centreName: string; centreId?: string; accent?: string } | null>(null);
+  const [pendingCentre, setPendingCentre] = useState<{ code: string; centreName: string; centreId?: string; accent?: string; logoUrl?: string } | null>(null);
   const [loginCentreError, setLoginCentreError] = useState<string | null>(null);
   // Post-login centre resolution is silent: no code screen sits between the
   // login page and the dashboard. The centre chosen before login is entered
@@ -128,7 +148,10 @@ const MainLayout: React.FC = () => {
   // always enter THIS facility, and signs out an account that does not
   // belong to it. undefined while the lookup runs, null when the visit
   // carries no ?centre= (a plain browser visit keeps today's behaviour).
-  const [appFacility, setAppFacility] = useState<{ centreId: string; centreName: string; accent: string; logoUrl: string; accessCodeRequired?: boolean } | null | undefined>(undefined);
+  const [appFacility, setAppFacility] = useState<{ centreId: string; centreName: string; accent: string; logoUrl: string; welcomeImageUrl?: string; accessCodeRequired?: boolean } | null | undefined>(undefined);
+  // Batch 67: the facility's own splash holds briefly after the lookup lands,
+  // before the gate or dashboard takes over.
+  const [appSplashHold, setAppSplashHold] = useState(false);
   // Batch 22: a facility under the paid-seat minimum has no public landing
   // page; the lookup returns locked and the visitor sees this screen only.
   const [landingLocked, setLandingLocked] = useState<{ message: string } | null>(null);
@@ -148,18 +171,25 @@ const MainLayout: React.FC = () => {
         }
         setLandingLocked(null);
         if (d && d.centreId) {
-          const facility = { centreId: String(d.centreId), centreName: String(d.centreName || ''), accent: String(d.accent || ''), logoUrl: String(d.logoUrl || ''), accessCodeRequired: d.accessCodeRequired !== false };
+          const facility = { centreId: String(d.centreId), centreName: String(d.centreName || ''), accent: String(d.accent || ''), logoUrl: String(d.logoUrl || ''), welcomeImageUrl: String(d.welcomeImageUrl || ''), accessCodeRequired: d.accessCodeRequired !== false };
+          // The facility app must never carry a TOS door in its address: if a
+          // stale hash (#tos-admin or #landing) survived on the device, put the
+          // app's own door (#access) back before anything renders.
+          try {
+            const h = (window.location.hash || '').toLowerCase();
+            if (h === '#tos-admin' || h === '#landing') window.location.hash = '#access';
+          } catch { /* hash unavailable */ }
           // The gate state is prepared in the same update as the facility
           // itself, so the access-code gate is the very first screen that
           // paints: the TOS landing never flashes through the gap in between.
           setShowWelcome(false);
           setCentreGateRequested(true);
-          setAppWelcomeCentre({ centreId: facility.centreId, centreName: facility.centreName, accent: facility.accent, logoUrl: facility.logoUrl, welcomeImageUrl: '' });
+          setAppWelcomeCentre({ centreId: facility.centreId, centreName: facility.centreName, accent: facility.accent, logoUrl: facility.logoUrl, welcomeImageUrl: facility.welcomeImageUrl });
           // Batch 44: a facility that switched its access code off skips the
           // code gate and the welcome screen entirely: splash, then straight
           // to signing in. The centre is already known, so no code is needed.
           if (facility.accessCodeRequired === false) {
-            setPendingCentre({ code: '', centreName: facility.centreName, centreId: facility.centreId, accent: facility.accent });
+            setPendingCentre({ code: '', centreName: facility.centreName, centreId: facility.centreId, accent: facility.accent, logoUrl: facility.logoUrl });
             setAppWelcomeMode('login');
           }
           setAppFacility(facility);
@@ -178,10 +208,27 @@ const MainLayout: React.FC = () => {
     if (!appFacility) return;
     setShowWelcome(false);
     setCentreGateRequested(true);
-    setAppWelcomeCentre({ centreId: appFacility.centreId, centreName: appFacility.centreName, accent: appFacility.accent, logoUrl: appFacility.logoUrl, welcomeImageUrl: '' });
+    setAppWelcomeCentre({ centreId: appFacility.centreId, centreName: appFacility.centreName, accent: appFacility.accent, logoUrl: appFacility.logoUrl, welcomeImageUrl: appFacility.welcomeImageUrl || '' });
     // The phone's top strip (browser chrome and the installed app's bar)
     // follows the facility's colour, never platform orange.
     setThemeColor(appFacility.accent);
+    // Batch 67: the facility's own splash (logo, name, dots on its colour)
+    // holds briefly before the gate or dashboard, and the device remembers
+    // the facility's branding so the next cold start boots on it too.
+    setAppSplashHold(true);
+    const holdTimer = setTimeout(() => setAppSplashHold(false), 1100);
+    if (/^#[0-9a-fA-F]{6}$/.test(appFacility.accent) && !/^#ea580c$/i.test(appFacility.accent)) {
+      try {
+        localStorage.setItem('tos:launch-brand', JSON.stringify({ centreId: appFacility.centreId, logo: appFacility.logoUrl || '', name: appFacility.centreName || '', accent: appFacility.accent }));
+      } catch { /* private mode */ }
+    }
+    return () => clearTimeout(holdTimer);
+  }, [appFacility]);
+
+  // Batch 78: the browser tab carries the facility's name in facility
+  // context, never the Tutorial OS wordmark.
+  useEffect(() => {
+    if (appFacility) document.title = appFacility.centreName || 'Tutorial OS';
   }, [appFacility]);
 
   // Email verification gate: a student account created with email + password
@@ -213,6 +260,9 @@ const MainLayout: React.FC = () => {
     }
   }, [activeCentreId]);
 
+  // Read before the centre-entry effect below: in the facility app the entry
+  // effect itself checks the platform-staff claim.
+  const [hasTosClaim, setHasTosClaim] = useState(false);
   const centreEntryKeyRef = useRef<string | null>(null);
   // The facility whose saved tenant this load already tried to restore, so a
   // failed restore falls through to normal entry instead of looping.
@@ -236,6 +286,16 @@ const MainLayout: React.FC = () => {
     // is resolved from its start address (?centre=): the binding decides
     // which centre this app belongs to, so nothing may enter before it lands.
     if (isAppContext && appFacility === undefined) return;
+    // In the installed facility app a platform-staff session stays invisible:
+    // the app belongs to its facility, so a staff account sees the access-code
+    // gate like a signed-out visit. Automatic entry never runs for it and the
+    // staff session itself is left alone (the console keeps it in the browser).
+    if (isAppContext && appFacility && hasTosClaim) {
+      centreEntryKeyRef.current = null;
+      setCentreEntryBusy(false);
+      setCentreEntryFailed(false);
+      return;
+    }
     // While the email-verification gate is up it owns the screen.
     if (verifyPending) return;
     if (activeCentreId) {
@@ -256,7 +316,7 @@ const MainLayout: React.FC = () => {
     // tenant is always re-validated with the server before it is trusted; a
     // A first-login password change holds the app: facility entry waits
     // until the permanent password is set, then runs from the same state.
-    if (passwordChangePending) {
+    if (passwordChangePending || staffFirstLoginPending) {
       centreEntryKeyRef.current = null;
       return;
     }
@@ -267,9 +327,12 @@ const MainLayout: React.FC = () => {
       let savedTenant = '';
       try { savedTenant = localStorage.getItem(`tos_tenant:${appFacility.centreId}`) || ''; } catch { savedTenant = ''; }
       if (savedTenant === appFacility.centreId) {
+        // Batch 90: a stalled resume cannot hold the app forever either; the
+        // retry bump hands over to normal entry, which has its own timeout.
+        const resumeTimer = setTimeout(() => setCentreEntryRetry((n) => n + 1), 20000);
         resumeCentreSession(appFacility.centreId)
           .catch(() => { /* the saved tenant is stale: normal entry takes over below */ })
-          .finally(() => setCentreEntryRetry((n) => n + 1));
+          .finally(() => { clearTimeout(resumeTimer); setCentreEntryRetry((n) => n + 1); });
         return;
       }
     }
@@ -285,6 +348,19 @@ const MainLayout: React.FC = () => {
       : pendingCentre
         ? enterCentreByCode(pendingCentre.code, pendingCentre.centreId)
         : enterSoleCentre();
+    // Batch 90: the entry call is bounded. A stalled network used to hold the
+    // login spinner forever with no way out; now after 30 seconds the screen
+    // says what happened and offers Try again instead of spinning on.
+    const entryTimer = setTimeout(() => {
+      setCentreEntryBusy(false);
+      setCentreEntryError('This is taking longer than usual. Check your connection, then try again.');
+      setCentreEntryFailed(true);
+      addToast({
+        type: 'error',
+        title: 'Facility entry failed',
+        description: 'This is taking longer than usual. Check your connection, then try again.',
+      });
+    }, 30000);
     work
       .then((r: any) => {
         const ok = !!(r && (r.success || r.entered));
@@ -340,8 +416,8 @@ const MainLayout: React.FC = () => {
           description: err?.message || 'Your facility could not be opened automatically.',
         });
       })
-      .finally(() => setCentreEntryBusy(false));
-  }, [currentUser, hasCheckedActiveCentre, activeCentreId, pendingCentre, centreEntryRetry, appWelcomeCentre, appWelcomeMode, appFacility, verifyPending, passwordChangePending, enterCentreByCode, enterSoleCentre, resumeCentreSession]);
+      .finally(() => { clearTimeout(entryTimer); setCentreEntryBusy(false); });
+  }, [currentUser, hasCheckedActiveCentre, activeCentreId, pendingCentre, centreEntryRetry, appWelcomeCentre, appWelcomeMode, appFacility, verifyPending, passwordChangePending, staffFirstLoginPending, enterCentreByCode, enterSoleCentre, resumeCentreSession, hasTosClaim]);
 
   // The centre code gate appears only after a login button on the landing
   // page is clicked; the platform-staff door (#tos-admin) never shows it.
@@ -354,7 +430,6 @@ const MainLayout: React.FC = () => {
   // token. There is no client-side email shortcut (Prompt D): /api/session/sync
   // is the only thing that can mint the claim, and the server enforces it on
   // every route.
-  const [hasTosClaim, setHasTosClaim] = useState(false);
   // Resolves after the token's claims are read (and, when the `tos` claim is
   // not in the token yet, after one server round-trip that may mint it), so a
   // claim-only staff account never flashes the tenant dashboard first.
@@ -382,8 +457,29 @@ const MainLayout: React.FC = () => {
       setHasTosClaim(claims?.tos === true);
       setMustChangePassword(claims?.mustChangePassword === true);
       setTosClaimsSettled(true);
+      // Batch 101: a settled account with no special claims is remembered for
+      // this browser session (12 hours), so switching portals settles the next
+      // sign-in instantly instead of re-running the whole sync. Anything with
+      // a claim, and a failed check, is never cached.
+      try {
+        if (claims && claims.tos !== true && claims.mustChangePassword !== true) {
+          sessionStorage.setItem(`tos:claims:${u.uid}`, JSON.stringify({ tos: false, mustChangePassword: false, t: Date.now() }));
+        }
+      } catch { /* storage unavailable */ }
     };
     (async () => {
+      // Batch 101: a repeat sign-in in this browser session (portal switching)
+      // reuses the settled answer instead of repeating the forced token
+      // refreshes and the server round trip, which is what made the next
+      // portal load slowly. The first sign-in of a session always runs the
+      // full sync below, and the answer expires after 12 hours.
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(`tos:claims:${u.uid}`) || 'null');
+        if (cached && cached.tos === false && cached.mustChangePassword === false && Date.now() - Number(cached.t || 0) < 12 * 60 * 60 * 1000) {
+          settle(cached);
+          return;
+        }
+      } catch { /* cache unreadable: run the full sync */ }
       // On a weak connection this check can fail on its first tries (the
       // token refresh and the server round trip both need the network), which
       // used to drop a still-signed-in platform admin onto the public pages
@@ -422,8 +518,23 @@ const MainLayout: React.FC = () => {
     })();
     return () => { cancelled = true; };
   }, [currentUser?.uid, centreAppRequested, tosDoorAttempt]);
+  // Batch 82: release the login hand-off once the first-login decision is
+  // known and no password screen is pending. The login form raises the hold
+  // at the click; the claim sync, the staff stamp and the document lookups
+  // all finish under it, so a portal never paints only to flip back.
+  useEffect(() => {
+    if (!loginHandoffPending || !currentUser) return;
+    if (passwordChangePending || staffFirstLoginPending || mustChangePassword === true) return;
+    if (tosClaimsSettled) setLoginHandoffPending(false);
+  }, [loginHandoffPending, currentUser, passwordChangePending, staffFirstLoginPending, mustChangePassword, tosClaimsSettled, setLoginHandoffPending]);
   // The verified `tos` claim is the whole client-side test (Prompt D).
   const isTosAdmin = hasTosClaim;
+  // The TOS staff door (#tos) and the console itself are web surfaces. The
+  // installed facility app never paints anything TOS: inside it the door is
+  // ignored, and a signed-in platform-staff session stays invisible, so the
+  // app shows its own access-code gate exactly like a signed-out visit.
+  const tosDoorActive = tosLoginRequested && !isAppContext;
+  const facilityAppStaffSession = isAppContext && isTosAdmin;
 
   // The device remembers which surface it was last on ('tos:last-surface'),
   // so the pre-app boot splash and the auth splash paint the right world:
@@ -433,7 +544,7 @@ const MainLayout: React.FC = () => {
   // back into the landing page or a facility's access-code gate.
   useEffect(() => {
     try {
-      const onTos = tosLoginRequested || (!!currentUser && isTosAdmin && !centreAppRequested);
+      const onTos = !isAppContext && (tosLoginRequested || (!!currentUser && isTosAdmin && !centreAppRequested));
       if (onTos) {
         localStorage.setItem('tos:last-surface', 'tos');
         const h = (window.location.hash || '').toLowerCase();
@@ -489,12 +600,24 @@ const MainLayout: React.FC = () => {
   // (the last one used on this device) can never repaint them as another
   // facility's page.
   const authCentre: { centreName: string; accent?: string; logoUrl?: string } | null = pendingCentre
-    ? { centreName: pendingCentre.centreName, accent: pendingCentre.accent }
+    ? { centreName: pendingCentre.centreName, accent: pendingCentre.accent, logoUrl: pendingCentre.logoUrl }
     : appFacility
       ? { centreName: appFacility.centreName, accent: appFacility.accent, logoUrl: appFacility.logoUrl }
       : appWelcomeCentre
         ? { centreName: appWelcomeCentre.centreName, accent: appWelcomeCentre.accent, logoUrl: appWelcomeCentre.logoUrl }
         : null;
+
+  // Batch 88: the facility's own colour is remembered on the device, keyed to
+  // the facility door, and painted on the document root as soon as it is
+  // known. The next visit to this door paints the facility colour instantly
+  // instead of Tutorial OS orange first.
+  const rememberedAccent = String(appFacility?.accent || authCentre?.accent || brandAccent || (activeCentre as any)?.accentColor || '');
+  useEffect(() => {
+    const slug = doorSlug();
+    if (!slug) return;
+    applyAccentToRoot(rememberedAccent);
+    rememberAccent(slug, rememberedAccent);
+  }, [rememberedAccent]);
 
   // FIRST-LOGIN PASSWORD HOLD: while a staff or tutor account is setting its
   // permanent password, the whole app stays on that one screen. No splash,
@@ -534,18 +657,72 @@ const MainLayout: React.FC = () => {
         if (/^#tos(-admin)?$/.test(h) || h === '#landing') return true;
         if (/^#(student|tutor|install|access|centre|admin)/.test(h)) return false;
         if (isAppContext) return false;
+        // Batch 94: a browser tab on a facility door (?centre= or the facility
+        // path) loads on that door's own colour, never the Tutorial OS
+        // wordmark. The door in the URL decides this, never another facility
+        // this device visited on a different door.
+        if (doorSlug()) return false;
+        // Batch 70: a browser tab never boots from what the installed app
+        // remembered on this device; only the app's own standalone window
+        // resumes its last surface. The landing always loads as Tutorial OS.
+        const appLike = (!!window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || (window.navigator as any)?.standalone === true;
+        if (!appLike) return true;
         if (!currentUser) return true;
         try { return localStorage.getItem('tos:last-surface') === 'tos'; } catch { return false; }
       } catch { return false; }
     })();
+    // Batch 90: inside a bound facility app this splash is the FACILITY's own
+    // brand, never the Tutorial OS wordmark or its graduation-cap icon, even
+    // when the device has not stored the brand yet (fresh install, or the
+    // facility still on the default colour). The app already knows the
+    // facility it belongs to, so the splash takes it directly.
+    const splashFacility = isAppContext
+      ? (appFacility
+        ? { centreName: appFacility.centreName, accent: appFacility.accent, logoUrl: appFacility.logoUrl }
+        : (appWelcomeCentre
+          ? { centreName: appWelcomeCentre.centreName, accent: appWelcomeCentre.accent, logoUrl: appWelcomeCentre.logoUrl }
+          : undefined))
+      : (() => {
+          // Batch 94: in a browser tab the door is in the URL, so the splash
+          // carries that door's remembered colour; with none remembered yet
+          // the splash stays on the Tutorial OS wordmark until the lookup lands.
+          const slug = doorSlug();
+          if (!slug) return undefined;
+          const accent = cachedAccentFor(slug);
+          return accent && /^#[0-9a-fA-F]{6}$/.test(accent) && !/^#ea580c$/i.test(accent)
+            ? { centreName: '', accent, logoUrl: '' }
+            : undefined;
+        })();
     return (
-      <LaunchSplash tos={splashTos} />
+      <LaunchSplash tos={splashTos} facility={splashFacility} />
     );
   }
 
-  // Forced first-password change for provisioned owners (Prompt C Part C).
-  if (currentUser && mustChangePassword === true) {
-    return <FirstLoginPasswordChange onDone={() => setMustChangePassword(false)} />;
+  // Forced first-password change (Prompt C Part C + batch 81): the owner's
+  // permanent-password screen is the ONE first-login screen for everybody.
+  // Owners arrive through their mustChangePassword claim; tutors and centre
+  // admins arrive through the same claim, stamped at their first sign-in with
+  // the temporary password (staffFirstLoginPending holds the page until the
+  // fresh claims are on the screen).
+  if (staffFirstLoginPending || (currentUser && mustChangePassword === true)) {
+    return (
+      <FirstLoginPasswordChange
+        onDone={() => { setMustChangePassword(false); setStaffFirstLoginPending(false); }}
+        centre={authCentre ? { name: authCentre.centreName, accent: authCentre.accent || '', logo: authCentre.logoUrl || '' } : null}
+      />
+    );
+  }
+
+  // Batch 82: between a successful sign-in and the first-login decision the
+  // app holds here. The permanent-password screen above outranks this hold;
+  // once the checks settle with nothing pending, the hold releases and the
+  // portal paints. The dashboard never shows for a moment and flips back.
+  if (loginHandoffPending && currentUser) {
+    return (
+      <div className="min-h-screen w-full bg-slate-950 flex items-center justify-center" style={brandVars(authCentre?.accent)}>
+        <Loader2 className="w-6 h-6 animate-spin" style={{ color: authCentre?.accent || '#EA580C' }} />
+      </div>
+    );
   }
 
   // Signed-in platform staff open the TOS console by default, TOS door or
@@ -555,7 +732,7 @@ const MainLayout: React.FC = () => {
   // sidebar's Landing page button uses it, and the logo's three quick taps
   // on the landing bring them straight back into the console while the
   // session lives (a signed-out visitor still gets the staff sign-in).
-  if (currentUser && isTosAdmin && !centreAppRequested && !forceLanding) return <Suspense fallback={<ScreenFallback />}><TosPortal /></Suspense>;
+  if (currentUser && isTosAdmin && !centreAppRequested && !forceLanding && !isAppContext) return <Suspense fallback={<ScreenFallback />}><TosPortal /></Suspense>;
 
   // A signed-in account whose platform check could not finish (a weak
   // connection) is still signed in: say that plainly here instead of showing
@@ -591,7 +768,7 @@ const MainLayout: React.FC = () => {
   // Platform staff never see the centre access-code screen (Prompt E). When a
   // staff member opens a centre door without an active centre membership,
   // explain the way to test a centre instead of showing code entry.
-  if (currentUser && isTosAdmin && !activeCentreId && !forceLanding) {
+  if (currentUser && isTosAdmin && !activeCentreId && !forceLanding && !isAppContext) {
     return (
       <div className="min-h-screen w-full bg-slate-950 flex flex-col items-center justify-center text-center p-6">
         <div className="w-14 h-14 rounded-2xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center mb-5">
@@ -622,7 +799,7 @@ const MainLayout: React.FC = () => {
 
   // Landing page flow: the Tutorial OS product landing is the first screen,
   // and the existing role picker stays one click away from it.
-  if (tosLoginRequested) {
+  if (tosDoorActive) {
     // Signed-out visitors get the staff sign-in; a signed-in non-staff sees a
     // plain not-found, and one whose platform verification failed sees why.
     if (currentUser && !isTosAdmin) {
@@ -654,8 +831,10 @@ const MainLayout: React.FC = () => {
       return <TosNotFound />;
     }
     return <TosAdminLogin onBack={() => {
-      history.replaceState(null, '', window.location.pathname + window.location.search);
-      setTosLoginRequested(false);
+      // Back from the staff door returns to the Tutorial OS landing page
+      // itself, never into the facility flow: a hard navigation with #landing
+      // forces the landing regardless of what this device last had open.
+      window.location.href = '/#landing';
     }} />;
   }
 
@@ -685,14 +864,14 @@ const MainLayout: React.FC = () => {
   // A signed-out visitor enters this facility's access code first; the code
   // confirms the centre, then the facility's welcome screen opens, and
   // sign-in follows from there. A signed-in account skips the gate entirely.
-  if (!currentUser && !tosLoginRequested && !pendingCentre && isAppContext && appFacility && appWelcomeCentre && appWelcomeMode === null) {
+  if ((!currentUser || facilityAppStaffSession) && !tosDoorActive && !pendingCentre && isAppContext && appFacility && appWelcomeCentre && appWelcomeMode === null && !appSplashHold) {
     return (
       <CentreCodeGate
         lockedCentre={{ centreId: appFacility.centreId, centreName: appFacility.centreName, accent: appFacility.accent, logoUrl: appFacility.logoUrl }}
-        onProceed={(code, centreName, centreId, accent, logoUrl) => {
+        onProceed={(code, centreName, centreId, accent, logoUrl, welcomeUrl) => {
           setShowWelcome(false);
-          setPendingCentre({ code, centreName, centreId, accent });
-          setAppWelcomeCentre({ centreId: centreId || appFacility.centreId, centreName, accent: accent || '', logoUrl: logoUrl || appFacility.logoUrl, welcomeImageUrl: '' });
+          setPendingCentre({ code, centreName, centreId, accent, logoUrl: logoUrl || '' });
+          setAppWelcomeCentre({ centreId: centreId || appFacility.centreId, centreName, accent: accent || '', logoUrl: logoUrl || appFacility.logoUrl, welcomeImageUrl: welcomeUrl || appFacility.welcomeImageUrl || '' });
           setAppWelcomeMode('welcome');
         }}
         onBack={() => {
@@ -700,20 +879,32 @@ const MainLayout: React.FC = () => {
           // address), and no state change can leave that context: clearing
           // the gate flags only makes the same branch render the gate again,
           // and the bound-facility belt below holds the loading screen. The
-          // back button therefore navigates for real: /#landing is a fresh
-          // load with no ?centre=, so the public Tutorial OS landing shows.
+          // back button therefore navigates for real. Batch 75: facility
+          // staff sign in from their own facility's landing page now, so the
+          // back returns there, never the Tutorial OS landing. The plain
+          // address is the facility name with every space and symbol removed
+          // (the same slug the landing lookup resolves); a name too short
+          // for the plain-address rule falls back to the /c/<centreId> form.
           // Inside the installed app the control is hidden (data-gate-back +
           // the standalone CSS rule), so this navigation never fires there.
-          window.location.href = '/#landing';
+          const fac = appFacility;
+          if (fac && fac.centreName) {
+            const slug = fac.centreName.toLowerCase().replace(/[^a-z0-9]+/g, '');
+            window.location.href = slug.length >= 3
+              ? `${window.location.origin}/${slug}`
+              : `${window.location.origin}/c/${fac.centreId}`;
+          } else {
+            window.location.href = '/';
+          }
         }}
       />
     );
   }
 
   // The facility app's home screen: welcome first, then login or sign-up.
-  if (!currentUser && !tosLoginRequested && centreGateRequested && appWelcomeCentre && appWelcomeMode === 'welcome') {
+  if ((!currentUser || facilityAppStaffSession) && !tosDoorActive && centreGateRequested && appWelcomeCentre && appWelcomeMode === 'welcome') {
     const enterFromWelcome = (mode: 'login' | 'signup') => {
-      setPendingCentre({ code: '', centreName: appWelcomeCentre.centreName, centreId: appWelcomeCentre.centreId, accent: appWelcomeCentre.accent });
+      setPendingCentre({ code: '', centreName: appWelcomeCentre.centreName, centreId: appWelcomeCentre.centreId, accent: appWelcomeCentre.accent, logoUrl: appWelcomeCentre.logoUrl });
       setAppWelcomeMode(mode);
     };
     return (
@@ -745,26 +936,26 @@ const MainLayout: React.FC = () => {
   }
   if (isAppContext && appFacility === undefined) {
     return (
-      <LaunchSplash />
+      <LaunchSplash plain />
     );
   }
 
   // The centre code gate shows after a login button on the landing page is
   // clicked (the platform-staff door above is exempt). It only selects and
   // names the centre; the centre's login page follows it.
-  if (!currentUser && !tosLoginRequested && !pendingCentre && centreGateRequested && appFacility === null) {
+  if ((!currentUser || facilityAppStaffSession) && !tosDoorActive && !pendingCentre && centreGateRequested && appFacility === null) {
     return (
       <CentreCodeGate
-        onProceed={(code, centreName, centreId, accent, logoUrl) => {
+        onProceed={(code, centreName, centreId, accent, logoUrl, welcomeUrl) => {
           // A code picked from a door that skipped the landing (the installed
           // app boots on #access) must still land on the login page, not the
           // landing: clear the welcome flag the gate ran past.
           setShowWelcome(false);
-          setPendingCentre({ code, centreName, centreId, accent });
+          setPendingCentre({ code, centreName, centreId, accent, logoUrl: logoUrl || '' });
           // In the facility app the gate's Continue opens the app's own
           // welcome screen; login happens from there, never straight away.
           if (isAppContext) {
-            setAppWelcomeCentre({ centreId: centreId || '', centreName, accent: accent || '', logoUrl: logoUrl || '', welcomeImageUrl: '' });
+            setAppWelcomeCentre({ centreId: centreId || '', centreName, accent: accent || '', logoUrl: logoUrl || '', welcomeImageUrl: welcomeUrl || '' });
             setAppWelcomeMode('welcome');
           }
         }}
@@ -774,15 +965,15 @@ const MainLayout: React.FC = () => {
   }
 
   // Belt over braces: a bound facility app never paints the public TOS
-  // landing, not for a single frame. If the gate state is somehow not ready
-  // yet, hold on the plain loading screen instead.
-  if (isAppContext && appFacility && !currentUser && !appWelcomeCentre) {
+  // landing, not for a single frame. While the gate state is not ready yet,
+  // or during the splash hold, hold on the facility's own branded splash.
+  if (isAppContext && appFacility && (!currentUser || facilityAppStaffSession) && (!appWelcomeCentre || appSplashHold)) {
     return (
-      <LaunchSplash />
+      <LaunchSplash facility={appFacility} />
     );
   }
 
-  if (forceLanding || (showWelcome && !currentUser)) {
+  if ((!isAppContext && forceLanding) || (showWelcome && !currentUser)) {
     if (!showPortals) {
       return (
         <TutorialOsLanding
@@ -819,8 +1010,10 @@ const MainLayout: React.FC = () => {
   // The whitelabel loading screen: the centre's own name on the orange spin.
   // Shown after belonging is confirmed (centreSplash) and while an automatic
   // centre entry runs for a restored session.
+  // Batch 90: even the fallback spinner carries the facility's brand when one
+  // is known, so a facility user never meets the Tutorial OS graduation cap.
   const centreSpinnerScreen = (
-    <LaunchSplash />
+    <LaunchSplash facility={authCentre || undefined} />
   );
 
   // Admin Password Change Guard
@@ -832,6 +1025,13 @@ const MainLayout: React.FC = () => {
         userId={activeUser.id}
         onSuccess={handleAdminPasswordSuccess}
         onLogout={handleLogout}
+        centre={activeCentre
+          ? { name: String(activeCentre.name || ''), accent: String(brandAccent || (activeCentre as any).accentColor || ''), logo: String((activeCentre as any).logoUrl || (activeCentre as any)?.branding?.logo || '') }
+          : pendingCentre
+            ? { name: pendingCentre.centreName, accent: pendingCentre.accent || '', logo: pendingCentre.logoUrl || '' }
+            : appFacility
+              ? { name: appFacility.centreName, accent: appFacility.accent || '', logo: appFacility.logoUrl || '' }
+              : null}
       />
     );
   }
@@ -976,7 +1176,7 @@ const MainLayout: React.FC = () => {
 
   // The facility app's login and student sign-up, reached from the app's own
   // welcome screen. Back returns to the welcome screen, never the TOS landing.
-  if (!currentUser && appWelcomeCentre && appWelcomeMode === 'login') {
+  if ((!currentUser || facilityAppStaffSession) && appWelcomeCentre && appWelcomeMode === 'login') {
     return (
       <AuthPortal
         portalType="student"
@@ -1003,6 +1203,7 @@ const MainLayout: React.FC = () => {
         portalType="student"
         title={authCentre?.centreName || ''}
         accent={authCentre?.accent}
+        logoUrl={authCentre?.logoUrl}
         subtitle=""
         onSuccess={() => {}}
         onBack={() => { if (appWelcomeCentre) { setAppWelcomeMode('welcome'); } else { setShowPortals(false); setShowWelcome(true); setCentreGateRequested(false); } }}
@@ -1025,6 +1226,7 @@ const MainLayout: React.FC = () => {
         portalType="student"
         title={authCentre?.centreName || ''}
         accent={authCentre?.accent}
+        logoUrl={authCentre?.logoUrl}
         subtitle=""
         onSuccess={() => {}}
         onBack={() => { if (appWelcomeCentre) { setAppWelcomeMode('welcome'); } else { setShowPortals(false); setShowWelcome(true); setCentreGateRequested(false); } }}
@@ -1119,27 +1321,27 @@ const MainLayout: React.FC = () => {
         >
           <div className="pb-12">
             <Suspense fallback={<PageFallback />}>
-            {(adminSection === 'dashboard' || adminSection === 'overview') && <DashboardOverview />}
-            {adminSection === 'students' && <StudentsList />}
-            {adminSection === 'subjects' && <SubjectsManager />}
-            {adminSection === 'admissions' && <AdmissionsManager />}
-            {adminSection === 'tutors' && <TutorsManager />}
-            {adminSection === 'programmes' && <ProgrammesManager />}
-            {adminSection === 'cbt' && <CBTManager />}
-            {adminSection === 'resources' && <ResourcesManager />}
-            {adminSection === 'timetable' && <TimetableManager />}
-            {adminSection === 'attendance' && <AttendanceTracker />}
-            {adminSection === 'results' && <PerformanceManager />}
-            {adminSection === 'announcements' && <AnnouncementsManager />}
-            {adminSection === 'chat' && <AdminChatEntry />}
-            {adminSection === 'website' && <WebsiteLanding />}
-            {adminSection === 'student-portal' && <StudentPortal />}
-            {adminSection === 'tutor-portal' && <TutorPortal />}
-            {(adminSection === 'finance' || adminSection === 'payments') && <FinanceManager />}
-            {adminSection === 'staff-pay' && <StaffPayManager />}
+            {!sectionAllowed && <DashboardOverview />}{sectionAllowed && (adminSection === 'dashboard' || adminSection === 'overview') && <DashboardOverview />}
+            {sectionAllowed && adminSection === 'students' && <StudentsList />}
+            {sectionAllowed && adminSection === 'subjects' && <SubjectsManager />}
+            {sectionAllowed && adminSection === 'admissions' && <AdmissionsManager />}
+            {sectionAllowed && adminSection === 'tutors' && <TutorsManager />}
+            {sectionAllowed && adminSection === 'programmes' && <ProgrammesManager />}
+            {sectionAllowed && adminSection === 'cbt' && <CBTManager />}
+            {sectionAllowed && adminSection === 'resources' && <ResourcesManager />}
+            {sectionAllowed && adminSection === 'timetable' && <TimetableManager />}
+            {sectionAllowed && adminSection === 'attendance' && <AttendanceTracker />}
+            {sectionAllowed && adminSection === 'results' && <PerformanceManager />}
+            {sectionAllowed && adminSection === 'announcements' && <AnnouncementsManager />}
+            {sectionAllowed && adminSection === 'chat' && <AdminChatEntry />}
+            {sectionAllowed && adminSection === 'website' && <WebsiteLanding />}
+            {sectionAllowed && adminSection === 'student-portal' && <StudentPortal />}
+            {sectionAllowed && adminSection === 'tutor-portal' && <TutorPortal />}
+            {sectionAllowed && (adminSection === 'finance' || adminSection === 'payments') && <FinanceManager />}
+            {sectionAllowed && adminSection === 'staff-pay' && <StaffPayManager />}
             {(adminSection === 'account' || adminSection === 'staff-roles') && <StaffRolesManager />}
-            {adminSection === 'settings' && <SettingsView mode="facility" />}
-            {adminSection === 'profile' && <SettingsView mode="profile" />}
+            {sectionAllowed && adminSection === 'settings' && <SettingsView mode="facility" />}
+            {sectionAllowed && adminSection === 'profile' && <SettingsView mode="profile" />}
             {(adminSection === 'cms' || adminSection === 'cms-editor') && <CmsManager />}
             </Suspense>
           </div>
@@ -1162,31 +1364,70 @@ import { FirebaseProvider } from './context/FirebaseContext';
 // opened, so the first screen no longer waits for the whole app. The
 // sign-in, access-code, password and landing screens stay bundled (eager)
 // so the first door a visitor knocks on always opens instantly.
-const DashboardOverview = lazy(() => import('./components/dashboard/DashboardOverview').then((m) => ({ default: m.DashboardOverview })));
-const StudentsList = lazy(() => import('./components/students/StudentsList').then((m) => ({ default: m.StudentsList })));
-const AdmissionsManager = lazy(() => import('./components/admissions/AdmissionsManager').then((m) => ({ default: m.AdmissionsManager })));
-const SubjectsManager = lazy(() => import('./components/academics/SubjectsManager').then((m) => ({ default: m.SubjectsManager })));
-const ProgrammesManager = lazy(() => import('./components/programmes/ProgrammesManager').then((m) => ({ default: m.ProgrammesManager })));
-const FinanceManager = lazy(() => import('./components/finance/FinanceManager').then((m) => ({ default: m.FinanceManager })));
-const StaffPayManager = lazy(() => import('./components/staff/StaffPayManager').then((m) => ({ default: m.StaffPayManager })));
-const TutorsManager = lazy(() => import('./components/tutors/TutorsManager').then((m) => ({ default: m.TutorsManager })));
-const PerformanceManager = lazy(() => import('./components/academics/PerformanceManager').then((m) => ({ default: m.PerformanceManager })));
-const CBTManager = lazy(() => import('./components/academics/CBTManager').then((m) => ({ default: m.CBTManager })));
-const TimetableManager = lazy(() => import('./components/academics/TimetableManager').then((m) => ({ default: m.TimetableManager })));
-const AttendanceTracker = lazy(() => import('./components/academics/AttendanceTracker').then((m) => ({ default: m.AttendanceTracker })));
-const ResourcesManager = lazy(() => import('./components/academics/ResourcesManager').then((m) => ({ default: m.ResourcesManager })));
-const AnnouncementsManager = lazy(() => import('./components/communications/AnnouncementsManager').then((m) => ({ default: m.AnnouncementsManager })));
-const ChatManager = lazy(() => import('./components/communications/ChatManager').then((m) => ({ default: m.ChatManager })));
-const AdminChatEntry = lazy(() => import('./components/communications/AdminChatEntry').then((m) => ({ default: m.AdminChatEntry })));
-const WebsiteLanding = lazy(() => import('./components/dashboard/WebsiteLanding').then((m) => ({ default: m.WebsiteLanding })));
-const StudentPortal = lazy(() => import('./components/student-portal/StudentPortal').then((m) => ({ default: m.StudentPortal })));
-const TutorPortal = lazy(() => import('./components/tutor-portal/TutorPortal').then((m) => ({ default: m.TutorPortal })));
-const CmsManager = lazy(() => import('./components/cms/CmsManager').then((m) => ({ default: m.CmsManager })));
-const StaffRolesManager = lazy(() => import('./components/staff/StaffRolesManager').then((m) => ({ default: m.StaffRolesManager })));
-const SettingsView = lazy(() => import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
-const StudentDetailModal = lazy(() => import('./components/modals/StudentDetailModal').then((m) => ({ default: m.StudentDetailModal })));
-const TosPortal = lazy(() => import('./components/tos/TosPortal').then((m) => ({ default: m.TosPortal })));
-const PublicLandingPageLazy = lazy(() => import('./components/landing/PublicLandingPage').then((m) => ({ default: m.PublicLandingPage })));
+// Batch 128: a stale open tab can no longer fetch a section file after a new
+// deploy renames the hashed assets, and reading the component off the failed
+// import crashed the whole app ("Cannot read properties of undefined
+// (reading 'SubjectsManager')"). The loader retries the import once, then
+// shows a branded reload screen for that one section instead of killing the
+// whole app.
+const SectionLoadError = () => (
+  <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 p-8 text-center">
+    <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-200 flex items-center justify-center">
+      <AlertCircle className="w-6 h-6 text-orange-600" />
+    </div>
+    <p className="font-black text-slate-900 text-lg">This section could not load</p>
+    <p className="text-xs text-slate-500 max-w-xs">The app may be running an older copy. Reload to pick up the latest version.</p>
+    <button
+      type="button"
+      onClick={() => window.location.reload()}
+      className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold cursor-pointer"
+    >
+      Reload Application
+    </button>
+  </div>
+);
+
+const lazySection = (load: () => Promise<{ default: any }>) =>
+  lazy(() =>
+    load()
+      .then((m) => {
+        if (!m || !m.default) throw new Error('section module was empty');
+        return m;
+      })
+      .catch(() => new Promise<{ default: any }>((resolve) => {
+        setTimeout(() => {
+          load()
+            .then((m2) => resolve(m2 && m2.default ? m2 : { default: SectionLoadError }))
+            .catch(() => resolve({ default: SectionLoadError }));
+        }, 350);
+      }))
+  );
+
+const DashboardOverview = lazySection(() => import('./components/dashboard/DashboardOverview').then((m) => ({ default: m.DashboardOverview })));
+const StudentsList = lazySection(() => import('./components/students/StudentsList').then((m) => ({ default: m.StudentsList })));
+const AdmissionsManager = lazySection(() => import('./components/admissions/AdmissionsManager').then((m) => ({ default: m.AdmissionsManager })));
+const SubjectsManager = lazySection(() => import('./components/academics/SubjectsManager').then((m) => ({ default: m.SubjectsManager })));
+const ProgrammesManager = lazySection(() => import('./components/programmes/ProgrammesManager').then((m) => ({ default: m.ProgrammesManager })));
+const FinanceManager = lazySection(() => import('./components/finance/FinanceManager').then((m) => ({ default: m.FinanceManager })));
+const StaffPayManager = lazySection(() => import('./components/staff/StaffPayManager').then((m) => ({ default: m.StaffPayManager })));
+const TutorsManager = lazySection(() => import('./components/tutors/TutorsManager').then((m) => ({ default: m.TutorsManager })));
+const PerformanceManager = lazySection(() => import('./components/academics/PerformanceManager').then((m) => ({ default: m.PerformanceManager })));
+const CBTManager = lazySection(() => import('./components/academics/CBTManager').then((m) => ({ default: m.CBTManager })));
+const TimetableManager = lazySection(() => import('./components/academics/TimetableManager').then((m) => ({ default: m.TimetableManager })));
+const AttendanceTracker = lazySection(() => import('./components/academics/AttendanceTracker').then((m) => ({ default: m.AttendanceTracker })));
+const ResourcesManager = lazySection(() => import('./components/academics/ResourcesManager').then((m) => ({ default: m.ResourcesManager })));
+const AnnouncementsManager = lazySection(() => import('./components/communications/AnnouncementsManager').then((m) => ({ default: m.AnnouncementsManager })));
+const ChatManager = lazySection(() => import('./components/communications/ChatManager').then((m) => ({ default: m.ChatManager })));
+const AdminChatEntry = lazySection(() => import('./components/communications/AdminChatEntry').then((m) => ({ default: m.AdminChatEntry })));
+const WebsiteLanding = lazySection(() => import('./components/dashboard/WebsiteLanding').then((m) => ({ default: m.WebsiteLanding })));
+const StudentPortal = lazySection(() => import('./components/student-portal/StudentPortal').then((m) => ({ default: m.StudentPortal })));
+const TutorPortal = lazySection(() => import('./components/tutor-portal/TutorPortal').then((m) => ({ default: m.TutorPortal })));
+const CmsManager = lazySection(() => import('./components/cms/CmsManager').then((m) => ({ default: m.CmsManager })));
+const StaffRolesManager = lazySection(() => import('./components/staff/StaffRolesManager').then((m) => ({ default: m.StaffRolesManager })));
+const SettingsView = lazySection(() => import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
+const StudentDetailModal = lazySection(() => import('./components/modals/StudentDetailModal').then((m) => ({ default: m.StudentDetailModal })));
+const TosPortal = lazySection(() => import('./components/tos/TosPortal').then((m) => ({ default: m.TosPortal })));
+const PublicLandingPageLazy = lazySection(() => import('./components/landing/PublicLandingPage').then((m) => ({ default: m.PublicLandingPage })));
 
 const PageFallback = () => (
   <div className="p-6 space-y-4 animate-pulse" aria-busy="true" aria-label="Loading page">

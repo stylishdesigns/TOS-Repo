@@ -127,7 +127,19 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
     }
   };
   useEffect(() => {
-    const onFs = () => setIsFs(document.fullscreenElement === wrapRef.current);
+    const onFs = () => {
+      // Batch 101: the iframe is no longer allowed fullscreen, so YouTube's
+      // own fullscreen button is gone and our shield button owns fullscreen.
+      // If the player still manages to grab fullscreen for itself, hand it to
+      // our wrapper instead, so the shield keeps protecting the player.
+      const fsEl = document.fullscreenElement;
+      if (fsEl && wrapRef.current && fsEl !== wrapRef.current && wrapRef.current.contains(fsEl)) {
+        document.exitFullscreen().catch(() => {});
+        wrapRef.current.requestFullscreen?.().catch(() => {});
+        return;
+      }
+      setIsFs(document.fullscreenElement === wrapRef.current);
+    };
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
@@ -190,7 +202,6 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
             title={video.topic}
             className="w-full h-full"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            allowFullScreen
           />
           <ShieldPatches ended={ended} onReplay={replay} onToggleFullscreen={fullscreenSupported ? toggleFullscreen : undefined} isFullscreen={isFs} />
         </div>

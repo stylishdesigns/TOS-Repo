@@ -15,7 +15,7 @@
 import { adminDb } from './firebaseAdmin';
 import { getPlatformConfig } from './tenantService';
 import { listSeats, seatKind, facilityTier, trimPaidSeatsForCap, reconcileFreeSeats, effectiveFreeSeats, seatUsage, migrateToLeadTier } from './seatDays';
-import { sendEmail, emailProviderConfigured, OutgoingEmail } from './email';
+import { sendEmail, emailProviderConfigured, OutgoingEmail, WRAP } from './email';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -108,8 +108,11 @@ export async function runSeatPolicySweep(opts: { centreId?: string } = {}): Prom
         if (recipients.length) {
           const delivered = await sendToAll(recipients, {
             subject: `${centreName}: upgrade to unlock your facility page`,
-            html: `<p>Your Tutorial OS facility page (the public landing page with your facility's own web address) goes live as soon as you upgrade.</p><p>You can start upgrading by recording a payment for at least <b>${minimum}</b> seats, and choosing your plan in the facility app. Everything else keeps working: students, tutors and admins stay signed in as usual.</p>`,
-            text: `Your Tutorial OS facility page (the public landing page with your facility's own web address) goes live as soon as you upgrade.\n\nYou can start upgrading by recording a payment for at least ${minimum} seats, and choosing your plan in the facility app. Everything else keeps working: students, tutors and admins stay signed in as usual.`,
+            fromName: centreName,
+            html: WRAP('Your facility page',
+              `<p style="margin:0 0 16px;">Your facility page (the public landing page with your facility's own web address) goes live as soon as you upgrade.</p><p style="margin:0;">You can start upgrading by recording a payment for at least <b>${minimum}</b> seats, and choosing your plan in the facility app. Everything else keeps working: students, tutors and admins stay signed in as usual.</p>`,
+              centreName),
+            text: `Your facility page (the public landing page with your facility's own web address) goes live as soon as you upgrade.\n\nYou can start upgrading by recording a payment for at least ${minimum} seats, and choosing your plan in the facility app. Everything else keeps working: students, tutors and admins stay signed in as usual.`,
           });
           console.log('[seat-sweep] lead landing notice', centreId, JSON.stringify({ delivered }));
         }
@@ -141,8 +144,11 @@ export async function runSeatPolicySweep(opts: { centreId?: string } = {}): Prom
       const lines = finishing.map((f) => `Seat ${f.seatNo} (${f.student}): ${f.days} day${f.days === 1 ? '' : 's'} left`);
       const delivered = await sendToAll(digestRecipients, {
         subject: `${centreName}: ${finishing.length} seat${finishing.length === 1 ? '' : 's'} finish this week`,
-        html: `<p>${finishing.length} seat${finishing.length === 1 ? '' : 's'} at ${centreName} finish within the next 5 days:</p><p>${lines.map((l) => l.replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('<br/>')}</p><p>When a seat finishes it locks and the student on it loses access until a payment reopens the pool. Record a payment in the facility app, or let your Tutorial OS contact know.</p>`,
-        text: `${finishing.length} seat(s) at ${centreName} finish within the next 5 days:\n\n${lines.join('\n')}\n\nWhen a seat finishes it locks and the student on it loses access until a payment reopens the pool. Record a payment in the facility app, or let your Tutorial OS contact know.`,
+        fromName: centreName,
+        html: WRAP('Seats finishing this week',
+          `<p style="margin:0 0 16px;">${finishing.length} seat${finishing.length === 1 ? '' : 's'} at ${centreName} finish within the next 5 days:</p><p style="margin:0 0 16px;">${lines.map((l) => l.replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('<br/>')}</p><p style="margin:0;">When a seat finishes it locks and the student on it loses access until a payment reopens the pool. Record a payment in the facility app, or let your account contact know.</p>`,
+          centreName),
+        text: `${finishing.length} seat(s) at ${centreName} finish within the next 5 days:\n\n${lines.join('\n')}\n\nWhen a seat finishes it locks and the student on it loses access until a payment reopens the pool. Record a payment in the facility app, or let your account contact know.`,
       });
       console.log('[seat-sweep] expiry digest', centreId, JSON.stringify({ delivered }));
       result.expiryDigests += 1;

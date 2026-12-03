@@ -1,6 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { AccessCodeSettings } from './AccessCodeSettings';
+import { DEFAULT_FACILITY_POLICY } from '../../lib/facilityPolicy';
 import { WebsiteLanding } from '../dashboard/WebsiteLanding';
 import { ACCENTS } from '../../landing/landingContent';
 import { ModernSelect } from '../ui/ModernSelect';
@@ -98,6 +99,15 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
   const [accent, setAccent] = useState('');
   const [accentDraft, setAccentDraft] = useState('');
   const [accentBusy, setAccentBusy] = useState(false);
+  // Facility policy (batch 143): the editor seeds with the saved text, else
+  // the shared default, once the centre record is in.
+  const [policyDraft, setPolicyDraft] = useState<string | null>(null);
+  const [policyBusy, setPolicyBusy] = useState(false);
+  useEffect(() => {
+    if (policyDraft === null && activeCentre) {
+      setPolicyDraft(String(activeCentre.facilityPolicy || DEFAULT_FACILITY_POLICY));
+    }
+  }, [activeCentre, policyDraft]);
   React.useEffect(() => {
     if (mode !== 'facility' || !activeCentreId) return;
     fetch('/api/centre/landing').then((r) => (r.ok ? r.json() : null)).then((d) => {
@@ -127,6 +137,22 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
       addToast({ type: 'error', title: 'Save Failed', description: err?.message || 'The colour could not be saved. Please try again.' });
     } finally {
       setAccentBusy(false);
+    }
+  };
+
+  const handlePolicySave = async () => {
+    try {
+      setPolicyBusy(true);
+      const r = await fetch('/api/centre/facility-policy', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ policy: policyDraft ?? '' }) });
+      const d = await r.json().catch(() => null);
+      if (!r.ok || d?.error) throw new Error(d?.error || 'The policy could not be saved. Please try again.');
+      const saved = String(d.facilityPolicy ?? '');
+      setPolicyDraft(saved || DEFAULT_FACILITY_POLICY);
+      addToast({ type: 'success', title: 'Policy Saved', description: 'Students now see this policy on their More tab.' });
+    } catch (err: any) {
+      addToast({ type: 'error', title: 'Save Failed', description: err?.message || 'The policy could not be saved. Please try again.' });
+    } finally {
+      setPolicyBusy(false);
     }
   };
 
@@ -191,7 +217,6 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
 
   // Centre Configuration state
   const [centreForm, setCentreForm] = useState({
@@ -199,7 +224,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
     tagline: settings.tagline,
     academicSession: settings.academicSession,
     currencySymbol: settings.currencySymbol,
-    address: settings.address,
+    address: settings.address || activeCentre?.address || '',
     state: settings.state,
     phone: settings.phone,
     email: settings.email,
@@ -213,6 +238,12 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
     if (activeCentre?.name && !centreForm.centreName) {
       const official = activeCentre.name;
       setCentreForm((f) => ({ ...f, centreName: official }));
+    }
+    // The main campus address entered at onboarding prefills the settings
+    // field, so the owner never types it a second time (batch 74).
+    if (activeCentre?.address && !centreForm.address) {
+      const onboardAddress = activeCentre.address;
+      setCentreForm((f) => ({ ...f, address: onboardAddress }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCentre]);
@@ -370,6 +401,16 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
 
   const handleSaveCentreSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    // The WhatsApp number is compulsory and must be exactly 11 digits
+    // (batch 74): the save is refused until it is.
+    if ((centreForm.whatsapp || '').replace(/\D/g, '').length !== 11) {
+      addToast({
+        type: 'error',
+        title: 'WhatsApp number required',
+        description: 'The WhatsApp number must be exactly 11 digits.',
+      });
+      return;
+    }
     updateSettings({
       centreName: centreForm.centreName,
       tagline: centreForm.tagline,
@@ -504,7 +545,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
         <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-5">
           <div className="border-b border-slate-100 pb-3">
             <h3 className="text-base font-bold text-slate-900">Administrator Profile Details</h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-[13px] text-slate-700">
               Personal contact information and designation displayed across administrative records.
             </p>
           </div>
@@ -606,7 +647,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
           <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
             <div className="border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">Change Administrative Password</h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-[13px] text-slate-700">
                 Choose a strong passphrase with numbers, uppercase letters, and symbols.
               </p>
             </div>
@@ -670,32 +711,6 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
             </form>
           </div>
 
-          {/* 2FA Card */}
-          <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs flex items-center justify-between">
-            <div>
-              <h4 className="text-sm font-bold text-slate-900">Two-Factor Authentication (2FA)</h4>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Require an SMS OTP code or Authenticator app token on login.
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                setTwoFactorEnabled(!twoFactorEnabled);
-                addToast({
-                  type: 'info',
-                  title: '2FA Status',
-                  description: !twoFactorEnabled ? 'Two-Factor Authentication activated.' : '2FA disabled.',
-                });
-              }}
-              className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-all ${
-                twoFactorEnabled
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              {twoFactorEnabled ? '✓ Enabled' : 'Enable 2FA'}
-            </button>
-          </div>
         </div>
       )}
 
@@ -705,7 +720,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
           <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-3">
             <div className="border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">Session Expiry</h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-[13px] text-slate-700">
                 How long a login on any of your devices stays signed in. "None" keeps every device signed in until you sign out or revoke it.
               </p>
             </div>
@@ -727,7 +742,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
             <div className="border-b border-slate-100 pb-3 flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Active Login Sessions</h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-[13px] text-slate-700">
                   Every device signed into this account, tracked live. Revoke one to sign it out.
                 </p>
               </div>
@@ -816,7 +831,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
           <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
             <div className="border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">Accent colour</h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-[13px] text-slate-700">
                 One colour for your facility: the website landing page, portals, login page and the app families install. Saving here updates them all together, no deploy needed.
               </p>
             </div>
@@ -843,11 +858,36 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
           {/* Access code (Prompt C Part C): owner-managed, server-verified. */}
           <AccessCodeSettings />
 
+          {/* Facility policy (batch 143): the facility writes its own rules;
+              the student More tab shows this text, falling back to the default. */}
+          <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
+            <div className="border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-slate-900">Facility policy</h3>
+              <p className="text-[13px] text-slate-700">
+                The rules students see under More in their portal. It starts with a standard set; edit it to say things your way, or save it blank to keep the standard set.
+              </p>
+            </div>
+            <textarea
+              value={policyDraft ?? ''}
+              onChange={(e) => setPolicyDraft(e.target.value)}
+              rows={10}
+              maxLength={5000}
+              aria-label="Facility policy"
+              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm text-slate-800 leading-relaxed focus:border-[var(--brand,#0f172a)] outline-none resize-y"
+            />
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[11px] text-slate-400">{(policyDraft ?? '').length}/5000 characters</p>
+              <button type="button" onClick={handlePolicySave} disabled={policyBusy} className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] hover:brightness-110 disabled:opacity-50 transition-colors">
+                {policyBusy ? 'Saving…' : 'Save policy'}
+              </button>
+            </div>
+          </div>
+
           {/* Facility logo: upload, replace or remove; the landing page and app icon follow it. */}
           <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
             <div className="border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">Facility Logo</h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-[13px] text-slate-700">
                 Your logo appears on your facility's landing page and becomes the app icon when families install your app. A square image works best.
               </p>
             </div>
@@ -888,7 +928,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
           <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
             <div className="border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">Welcome Image</h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-[13px] text-slate-700">
                 The picture families see when your app opens, above Get Started and Log In. A photo of your centre or a graphic both work. A tall portrait image (three by four) fills the card best; every facility starts with a default students image until you change it.
               </p>
             </div>
@@ -927,7 +967,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
             <div className="border-b border-slate-100 pb-3 flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Facility Photos</h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-[13px] text-slate-700">
                   Show families what your facility looks like. Add up to 5 photos, one at a time or several at once. Tap a photo to preview it large.
                 </p>
               </div>
@@ -982,7 +1022,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
           <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-5">
           <div className="border-b border-slate-100 pb-3">
             <h3 className="text-base font-bold text-slate-900">Facility Identity & Academic Parameters</h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-[13px] text-slate-700">
               Global Facility name, active academic session, and official contact lines.
             </p>
           </div>
@@ -1045,10 +1085,13 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  WhatsApp number (optional)
+                  WhatsApp number (11 digits)
                 </label>
                 <input
                   type="tel"
+                  required
+                  inputMode="numeric"
+                  maxLength={11}
                   value={centreForm.whatsapp || ''}
                   onChange={(e) =>
                     setCentreForm({ ...centreForm, whatsapp: e.target.value })
@@ -1106,7 +1149,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
         <div className="space-y-3">
           <div>
             <h3 className="text-base font-bold text-slate-900">Website Landing Page</h3>
-            <p className="text-xs text-slate-500">The public page families see at your facility's address. Edit what it says below.</p>
+            <p className="text-[13px] text-slate-700">The public page families see at your facility's address. Edit what it says below.</p>
           </div>
           <WebsiteLanding />
         </div>

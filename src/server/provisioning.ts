@@ -1,6 +1,12 @@
 import * as crypto from 'crypto';
 import { WHATSAPP_GROUP_URL, renderWelcomeTemplate } from './welcomeTemplate';
 import { adminAuth, adminDb } from './firebaseAdmin';
+import { FieldValue } from 'firebase-admin/firestore';
+
+// The exact reason text the billing sweep writes when it suspends a facility.
+// The batch-92 trial-leftover repair uses it to recognise the sweep's own
+// suspensions; a suspension a person recorded is never touched.
+export const BILLING_SWEEP_SUSPENSION_REASON = 'Billing sweep: trial or paid period ended plus the grace days.';
 import {
   effectiveStatus,
   getPlatformConfig,
@@ -48,6 +54,7 @@ export interface ProvisionLead {
   city: string;
   examTypes: string[];
   accentColor?: string;
+  facilityType?: string;
   skipTrial: boolean;
   /** Optional popup extras (2026-11-13 signup wizard): stored on the centre
    *  document so the whitelabel branding and reports can use them. */
@@ -160,6 +167,7 @@ export async function provisionCentre(
 
   const centreRef = adminDb.collection('centres').doc(centreId);
   await centreRef.set({
+    ...(params.facilityType ? { facilityType: String(params.facilityType).trim().slice(0, 60) } : {}),
     name: businessName,
     // Batch 26: no trial. A new signup is a LEAD until it upgrades by
     // paying for at least the platform minimum of seats.
@@ -236,7 +244,7 @@ export async function provisionCentre(
   const accessCode = await createAccessCode(centreId);
   await centreRef.update({ accessCode });
 
-  // The welcome email is the user's ZeptoMail template (welcomeTemplate.ts):
+  // The welcome email is Tutorial OS's internal template (welcomeTemplate.ts):
   // access code, temporary password, the centre's own sign-in link, the app
   // install link and the WhatsApp community group.
   const appBase = (params.appBaseUrl || process.env.APP_URL || 'https://tutorialos.com').replace(/\/+$/, '');
@@ -253,9 +261,9 @@ export async function provisionCentre(
     subject: welcome.subject,
     html: welcome.html,
     text: welcome.text,
-    // Same values the embedded template renders locally; when
-    // ZEPTOMAIL_TEMPLATE_KEY is set the send goes through the registered
-    // ZeptoMail template and these fill its placeholders instead.
+    // Same values the embedded template renders locally; batch 57 retired the
+    // registered ZeptoMail template, so the send always carries the internal
+    // template's own HTML.
     mergeFields: {
       full_name: fullName || 'there',
       centre_name: businessName,
@@ -348,6 +356,32 @@ export async function resendCredentials(centreId: string, actorUid: string): Pro
   return emailRes.delivered ? { delivered: true } : { delivered: false, tempPassword };
 }
 
+/** Batch 58: hand the login details over again WITHOUT resetting the owner's
+ *  password. Works while the owner has not signed in yet (the temporary
+ *  password still stands). Once they have set their own password the original
+ *  temporary password is gone, so the caller is told to use the reset flow. */
+export async function resendLoginDetails(
+  centreId: string,
+  actorUid: string
+): Promise<{ delivered: boolean; alreadyActive: boolean; tempPassword?: string }> {
+  const cDoc = await adminDb.collection('centres').doc(centreId).get();
+  if (!cDoc.exists) throw httpError(404, 'Facility not found.');
+  const email = normalizeEmail((cDoc.data() as any)?.ownerEmail || '');
+  if (!email) throw httpError(400, 'This facility has no owner email on file.');
+
+  let user;
+  try {
+    user = await adminAuth.getUserByEmail(email);
+  } catch {
+    throw httpError(404, 'The owner account does not exist yet. Ask them to sign up first.');
+  }
+
+  const claims = (user.customClaims || {}) as Record<string, any>;
+  if (!claims.mustChangePassword) return { delivered: false, alreadyActive: true };
+
+  return { ...(await resendCredentials(centreId, actorUid)), alreadyActive: false };
+}
+
 /** Regenerate the access code: the old one stops working immediately. */
 export async function regenerateAccessCode(
   centreId: string,
@@ -409,12 +443,68 @@ export async function completeFirstLogin(uid: string): Promise<{ ok: true; chang
   } catch (err: any) {
     console.error('[first-login] onboarding flag failed:', err?.message || err);
   }
+  // Batch 81: staff (tutors and centre admins) finish on the same screen as
+  // the owner, so their document flags clear here too. Batch 97: manually
+  // enrolled students take the same screen, so their flag clears here too.
+  // Batch 99: they mint as Invited, so this same loop is what makes them
+  // Active once their first sign-in completes.
+  // Idempotent: an already-activated record is left exactly as it is.
+  try {
+    for (const coll of ['tutors', 'admins', 'students']) {
+      const staffDoc = await adminDb.collection(coll).doc(uid).get();
+      // Batch 86: a staff whose password was already settled but whose record
+      // still reads Invited (older records) gets the status flipped here too.
+      // A Suspended record is never reactivated by signing in.
+      const staffData = (staffDoc.data() || {}) as any;
+      if (staffDoc.exists && (staffData.hasChangedPassword !== true || staffData.status === 'Invited')) {
+        await staffDoc.ref.update({
+          hasChangedPassword: true,
+          temporaryPassword: null,
+          ...(staffData.status === 'Invited' ? { status: 'Active' } : {}),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+  } catch (err: any) {
+    console.error('[first-login] staff flag clear failed:', err?.message || err);
+  }
   if (!claims.mustChangePassword) return { ok: true, changed: false };
   const next = { ...claims };
   delete next.mustChangePassword;
   delete next.tempPasswordExpiresAt;
   await adminAuth.setCustomUserClaims(uid, next);
   return { ok: true, changed: true };
+}
+
+/** Batch 81: one first-login path for everybody. A tutor or centre admin
+ * signing in with their temporary password stamps their own account the same
+ * first-login claim the owner's account carries, so the app shows them the
+ * owner's permanent-password screen instead of the old inline flow that could
+ * hang on the client-side document lookups. Only tightens: the claim is set
+ * for the caller's own account and only when their staff record still shows
+ * an unchanged password. Non-staff accounts are refused, so a stray call can
+ * never pull a student or a platform admin into the screen.
+ */
+export async function beginStaffFirstLogin(uid: string): Promise<{ ok: boolean; stamped: boolean }> {
+  let staffPending = false;
+  for (const coll of ['tutors', 'admins']) {
+    try {
+      const snap = await adminDb.collection(coll).doc(uid).get();
+      if (snap.exists && (snap.data() as any).hasChangedPassword !== true) staffPending = true;
+    } catch (err: any) {
+      console.error(`[first-login] ${coll} lookup failed:`, err?.message || err);
+    }
+  }
+  if (!staffPending) return { ok: true, stamped: false };
+  const user = await adminAuth.getUser(uid);
+  const claims = (user.customClaims || {}) as Record<string, any>;
+  if (claims.mustChangePassword) return { ok: true, stamped: false };
+  await adminAuth.setCustomUserClaims(uid, {
+    ...claims,
+    mustChangePassword: true,
+    tempPasswordExpiresAt: new Date(Date.now() + 7 * DAY_MS).toISOString(),
+  });
+  return { ok: true, stamped: true };
 }
 
 /**
@@ -451,7 +541,7 @@ export async function runBillingSweep(): Promise<{
         await doc.ref.update({ billingStatus: derived, billingStatusSyncedAt: new Date().toISOString() });
       }
       if (derived === 'suspended' && centre.status !== 'suspended') {
-        await doc.ref.update({ status: 'suspended', suspendedReason: 'Billing sweep: trial or paid period ended plus the grace days.' });
+        await doc.ref.update({ status: 'suspended', suspendedReason: BILLING_SWEEP_SUSPENSION_REASON });
         suspended.push(doc.id);
         await adminDb.collection('auditLogs').add({
           actorUid: 'system:billing-sweep',
@@ -468,4 +558,81 @@ export async function runBillingSweep(): Promise<{
   }
 
   return { scanned: centresSnap.size, suspended, skipped, errors };
+}
+
+/**
+ * Batch 92 repair: finish what the batch-26 trial removal started.
+ * The free trial no longer exists in the product, so trial-era data left on a
+ * billing document (a trial end date, trial seat fields, or the old trial
+ * plan id) is dead data that used to drive the subscription status and could
+ * even suspend a lead. This repair always runs as a dry run first:
+ *  - clears leftover trial fields from every billing document;
+ *  - lifts a stored suspension ONLY when the billing sweep itself recorded it
+ *    (its own reason text) and the facility has never held a paid period —
+ *    a suspension a person wrote, or one from a real expired paid period,
+ *    stays exactly as it is.
+ * Applying is audited with TRIAL_LEFTOVER_REPAIR.
+ */
+export async function repairTrialLeftovers(apply: boolean, actorUid: string): Promise<{
+  scanned: number;
+  lifted: Array<{ centreId: string; name: string }>;
+  clearedTrialFields: Array<{ centreId: string; fields: string[] }>;
+  applied: boolean;
+}> {
+  const centresSnap = await adminDb.collection('centres').limit(200).get();
+  const lifted: Array<{ centreId: string; name: string }> = [];
+  const clearedTrialFields: Array<{ centreId: string; fields: string[] }> = [];
+
+  for (const doc of centresSnap.docs) {
+    try {
+      const centre = { id: doc.id, ...(doc.data() as any) };
+      const bDoc = await adminDb.collection('centreBilling').doc(doc.id).get();
+      const billing = bDoc.exists ? (bDoc.data() as any) : null;
+
+      // 1. Lift only the billing sweep's own suspension on a facility that
+      // has never held a paid period (a lead). Anything else stays.
+      const paidThrough = billing?.paidThrough ? new Date(billing.paidThrough) : null;
+      const neverPaid = !paidThrough || isNaN(paidThrough.getTime());
+      if (
+        centre.status === 'suspended' &&
+        neverPaid &&
+        String(centre.suspendedReason || '') === BILLING_SWEEP_SUSPENSION_REASON
+      ) {
+        lifted.push({ centreId: doc.id, name: String(centre.name || doc.id) });
+        if (apply) {
+          await doc.ref.update({
+            status: 'active',
+            suspendedReason: FieldValue.delete(),
+          });
+        }
+      }
+
+      // 2. Clear leftover trial fields on the billing document.
+      if (billing) {
+        const updates: Record<string, any> = {};
+        for (const field of ['trialEndsAt', 'trialStartedAt', 'trialMaxSeats']) {
+          if (billing[field] !== undefined && billing[field] !== null) updates[field] = FieldValue.delete();
+        }
+        if (String(billing.planId || '') === 'centre_trial') updates.planId = FieldValue.delete();
+        const touched = Object.keys(updates);
+        if (touched.length) {
+          clearedTrialFields.push({ centreId: doc.id, fields: touched });
+          if (apply) await bDoc.ref.update(updates);
+        }
+      }
+    } catch (err: any) {
+      console.error('[trial-leftover-repair] centre failed:', doc.id, err?.message || err);
+    }
+  }
+
+  if (apply) {
+    await adminDb.collection('auditLogs').add({
+      actorUid,
+      action: 'TRIAL_LEFTOVER_REPAIR',
+      at: new Date().toISOString(),
+      after: { lifted: lifted.map((l) => l.centreId), clearedTrialFields },
+    });
+  }
+
+  return { scanned: centresSnap.size, lifted, clearedTrialFields, applied: apply };
 }

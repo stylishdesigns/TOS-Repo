@@ -12,6 +12,8 @@ import {
 } from './utils/practice';
 import { PracticeSession } from './PracticeSession';
 import { PracticeSummary } from './PracticeSummary';
+import { examMatchesStudent } from './utils/practice';
+import { programmePicksOf } from '../../../../lib/programmeGate';
 
 interface PracticeSectionProps {
   student: Student;
@@ -24,20 +26,68 @@ export const PracticeSection: React.FC<PracticeSectionProps> = ({
   initialSubject,
   onSwitchToTimetable,
 }) => {
-  // Available subjects for student
+  // Batch 60: practice is scoped to the student's exam. The question bank
+  // tags every question with its exam; the student's own exam keyword filters
+  // it, the same way video resources do. A student without an exam on their
+  // profile sees everything.
+  // Batch 115: the student may sit several exam programmes; questions come
+  // from every exam they are registered for. The legacy single-programme
+  // fields stay as the fallback.
+  const studentExams = (() => {
+    const out: string[] = [];
+    const push = (v: unknown) => { const t = String(v ?? '').trim(); if (t && !out.includes(t)) out.push(t); };
+    ((student as any).programmes || []).forEach((p: any) => push(p?.programmeName));
+    push(student.examToRegister);
+    push(student.programmeName);
+    return out;
+  })();
+  const studentExam = studentExams[0] || '';
+  // Batch 121: practice is always open. Each registered programme scopes the
+  // subject list to what the student picked for it (their union as the
+  // fallback); there is no completeness check and no lock, so one picked
+  // subject or ten both practise the same way.
+  const programmeNames = useMemo(() => {
+    const out: string[] = [];
+    const push = (v: unknown) => { const t = String(v ?? '').trim(); if (t && !out.some((n) => n.toLowerCase() === t.toLowerCase())) out.push(t); };
+    ((student as any).programmes || []).forEach((p: any) => push(p?.programmeName));
+    push(student.examToRegister);
+    push(student.programmeName);
+    return out;
+  }, [student]);
+  const [activeProgramme, setActiveProgramme] = useState<string>('');
+  useEffect(() => {
+    if (programmeNames.length === 0) return;
+    if (!activeProgramme || !programmeNames.some((n) => n.toLowerCase() === activeProgramme.toLowerCase())) {
+      setActiveProgramme(programmeNames[0]);
+    }
+  }, [programmeNames, activeProgramme]);
+  const programmePicks = useMemo(
+    () => (activeProgramme ? programmePicksOf(student, activeProgramme) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeProgramme, student]
+  );
+
+  // Batch 117: the active programme's picks scope the subject list; the
+  // student's whole union and then the default list stay as fallbacks.
   const availableSubjects = useMemo(() => {
+    if (programmePicks.length > 0) return programmePicks;
     if (student.subjects && student.subjects.length > 0) {
       return student.subjects;
     }
     return ['Mathematics', 'English Language', 'Physics', 'Chemistry', 'Biology'];
-  }, [student.subjects]);
-
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProgramme, programmePicks, student.subjects]);
   const [selectedSubject, setSelectedSubject] = useState<string>(() => {
     if (initialSubject && availableSubjects.includes(initialSubject)) {
       return initialSubject;
     }
     return availableSubjects[0] || 'Mathematics';
   });
+  useEffect(() => {
+    if (availableSubjects.length > 0 && !availableSubjects.includes(selectedSubject)) {
+      setSelectedSubject(availableSubjects[0]);
+    }
+  }, [availableSubjects, selectedSubject]);
 
   const [topics, setTopics] = useState<{ topic: string; total: number }[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, TopicProgress>>({});
@@ -76,7 +126,7 @@ export const PracticeSection: React.FC<PracticeSectionProps> = ({
     const loadData = async () => {
       const bank = getQuestionBank();
       const [fetchedTopics, studentProgress] = await Promise.all([
-        bank.getTopics(selectedSubject),
+        bank.getTopics(selectedSubject, examMatchesStudent('', studentExam) ? studentExam : ''),
         getStudentPracticeProgress(student.id || student.uid || '', selectedSubject),
       ]);
 
@@ -136,7 +186,7 @@ export const PracticeSection: React.FC<PracticeSectionProps> = ({
     const currentProgress = progressMap[topicName];
     const excludeIds = currentProgress?.recentIds || [];
 
-    const questions = await bank.getQuestions(selectedSubject, topicName, 10, excludeIds);
+    const questions = await bank.getQuestions(selectedSubject, topicName, 10, excludeIds, studentExams.length ? studentExams : studentExam);
     if (questions.length === 0) {
       return;
     }
@@ -238,8 +288,29 @@ export const PracticeSection: React.FC<PracticeSectionProps> = ({
     );
   }
 
+  // Batch 117: a programme whose subjects are short of the exam's max keeps
+  // its practice locked behind a nudge back to Academic details.
   return (
     <div className="space-y-4 animate-in fade-in duration-300">
+      {programmeNames.length > 1 && (
+          <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
+            {programmeNames.map((name) => {
+              const on = name.toLowerCase() === activeProgramme.toLowerCase();
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => setActiveProgramme(name)}
+                  className={`h-10 px-4 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center justify-center border ${
+                    on ? 'bg-orange-700 text-white border-orange-700 shadow-sm font-extrabold' : 'bg-white text-slate-700 border-[#E2E8F0] hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{name}</span>
+                </button>
+              );
+            })}
+          </div>
+      )}
       {/* Subject Chips (horizontal, height 40, active #C2410C with white text) */}
       <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
         {availableSubjects.map((subject) => {

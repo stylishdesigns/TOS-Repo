@@ -316,6 +316,25 @@ export function registerLandingAdminRoutes(app: express.Express): void {
     }
   });
 
+  // Facility policy (batch 143): the facility's own rules shown on the
+  // student More tab. An empty string clears it back to the shared default.
+  app.put('/api/centre/facility-policy', async (req, res) => {
+    try {
+      const admin = await requireCentreAdmin(req);
+      const body = (req.body as any) || {};
+      if (!('policy' in body)) return res.status(400).json({ error: 'Send the policy text to save.' });
+      const policy = String(body.policy ?? '').replace(/\r\n/g, '\n').trim();
+      if (policy.length > 5000) return res.status(400).json({ error: 'Keep the policy under 5000 characters.' });
+      const db = adminDb;
+      await db.collection('centres').doc(admin.centreId).set({ facilityPolicy: policy }, { merge: true });
+      res.json({ ok: true, facilityPolicy: policy });
+    } catch (error: any) {
+      console.error('[landing-admin] policy save failed:', error?.message || error);
+      const status = statusFor(error);
+      res.status(status).json({ error: status === 500 ? 'Could not save the facility policy.' : String(error?.message || 'Unauthorized') });
+    }
+  });
+
   app.post('/api/centre/landing/hero-image', async (req, res) => {
     try {
       await requireCentreAdmin(req);
