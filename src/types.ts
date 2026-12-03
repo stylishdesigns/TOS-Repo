@@ -716,6 +716,9 @@ export interface TosChatSettings {
   mockPracticeChannelName: string;
   /** Minimum rolling 7-day practice score for the TOS channel. */
   mockPracticeThresholdPercent: number;
+  /** How many distinct subjects a student must have practiced in the rolling
+   *  7-day window before they may post or comment anywhere. 0 = off. */
+  mockPracticeMinSubjects: number;
   photoMaxKb: number;
   retentionDays: number;
   messageMaxChars: number;
@@ -726,9 +729,17 @@ export interface TosChatSettings {
 }
 
 export interface CentreChatSettings {
+  /** Retired: the old practice threshold for facility groups. Kept so stored
+   *  documents keep parsing; the gate reads the assessment settings instead. */
   defaultThresholdPercent: number;
-  /** Minimum answers in the 7-day window before the score counts at all. */
+  /** Retired with the old practice gate; the gate no longer reads it. */
   minAnswers: number;
+  /** Facility groups gate on the facility's own assessments, never practice:
+   *  the average percentage across a student's assessment results. 0 = off. */
+  assessmentThresholdPercent: number;
+  /** How many distinct subjects a student must have been assessed in before
+   *  they may post in a facility group. 0 = off. */
+  assessmentMinSubjects: number;
   /** Photos are always shareable now; videos stay off until the facility turns them on. */
   videosAllowed: boolean;
   tutorsCanRemove: boolean;

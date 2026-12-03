@@ -41,7 +41,8 @@ ok('the header centres the name', /items-center justify-center gap-2\.5/.test(ch
 ok('the TOS channel label is gone from the header', /resp\?\.kind !== 'tos_channel' && <p className="text-\[10px\] font-bold uppercase tracking-wider text-orange-100">\{kindLabel\}/.test(chatTab));
 ok('kindLabel no longer says TOS channel', !chatTab.includes("? 'TOS channel' :"));
 ok('the About sheet says About this channel', chatTab.includes("'About this channel'") && !chatTab.includes("'About this group'"));
-ok('the About sheet carries no TOS wording', chatTab.includes('Only channel admins can post here. Everyone can read.'));
+// Batch 153 removed the admin-directed copy; the sheet now speaks to the student.
+ok('the About sheet carries no admin-directed copy (batch 153)', !chatTab.includes('Only channel admins can post here') && chatTab.includes('Posting is closed in this channel. Everyone can read.'));
 ok('the empty state drops the Tutorial OS mention', !chatTab.includes('Channels run by Tutorial OS'));
 
 // Server: the practice gate now covers comments; student-facing copy drops TOS.

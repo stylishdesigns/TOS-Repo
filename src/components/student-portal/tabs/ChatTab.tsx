@@ -63,9 +63,9 @@ interface ChatGroupSummary {
   unread: number;
   locked: boolean;
   thresholdPercent: number;
+  minSubjects: number;
   myPercent: number;
-  myAnswers: number;
-  minAnswers: number;
+  mySubjects: number;
   lastMessage: { text: string; at: number; removed: boolean; role: string; fileKind?: string | null } | null;
   canPost: boolean;
 }
@@ -77,8 +77,8 @@ interface ChatOverview {
   paused: boolean;
   messageMaxChars: number;
   myPercent: number;
-  myAnswers: number;
-  minAnswers: number;
+  mySubjects: number;
+  minSubjects: number;
   groups: ChatGroupSummary[];
 }
 
@@ -139,8 +139,9 @@ interface MessagesResp {
   groupName?: string;
   myPercent?: number;
   thresholdPercent?: number;
-  myAnswers?: number;
-  minAnswers?: number;
+  minSubjects?: number;
+  mySubjects?: number;
+  useGate?: boolean;
   kind?: string;
   canPost?: boolean;
   messageMaxChars?: number;
@@ -284,8 +285,8 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         locked: false,
         thresholdPercent: 0,
         myPercent: 0,
-        myAnswers: 0,
-        minAnswers: 0,
+        mySubjects: 0,
+        minSubjects: 0,
         lastMessage: null,
         canPost: true,
       };
@@ -685,6 +686,8 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  // Batch 153: the lock splash a locked student opens from the comment button.
+  const [lockSplash, setLockSplash] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [attachFile, setAttachFile] = useState<File | null>(null);
   const [attachProgress, setAttachProgress] = useState(0);
@@ -835,9 +838,9 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   }, []);
 
   useEffect(() => {
-    if (!loading && !resp?.locked) scrollToBottom();
+    if (!loading) scrollToBottom();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, resp?.locked]);
+  }, [loading]);
 
   // A photo is compressed on the device first, then hosted when the message
   // goes out. The centre's own photo setting decides the size cap.
@@ -1080,6 +1083,9 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   }, [groupId, loadLatest, showToast]);
 
   const openComments = useCallback(async (m: ChatMessage) => {
+    // Batch 153: a locked student sees every post and comment; tapping the
+    // comment button opens the lock splash instead of the comment field.
+    if (resp?.locked) { setLockSplash(true); return; }
     setCommentsFor(m);
     setComments(null);
     setCommentText('');
@@ -1090,7 +1096,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
       showToast(String(e?.message || 'Comments could not load.'));
       setComments([]);
     }
-  }, [groupId, showToast]);
+  }, [groupId, showToast, resp]);
 
   const postComment = useCallback(async () => {
     if (!commentsFor || postingComment) return;
@@ -1135,47 +1141,31 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   // channel has no stored photo yet (subject tiles, same scheme as the console).
   const channelPhoto: string | null = (group as any)?.photoUrl || ((group as any)?.subject ? subjectTileFor(String((group as any).subject)) : null);
 
-  if (resp?.locked) {
-    return (
-      <div className="p-4 sm:p-5 max-w-lg mx-auto animate-in fade-in duration-300">
-        <button onClick={onBack} className="flex items-center gap-1 text-slate-500 text-xs font-bold mb-4">
-          <ChevronLeft className="w-4 h-4" /> Back
-        </button>
-        <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-sm space-y-4 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
-            <Lock className="w-7 h-7" />
-          </div>
-          <h3 className="text-lg font-black text-slate-900 tracking-tight">{resp.groupName || group?.name || 'Group'} is locked</h3>
-          <p className="text-xs text-slate-500 leading-relaxed font-medium max-w-xs mx-auto">
-            This group opens at {resp.thresholdPercent}% practice over your last 7 days. Keep the streak going and it unlocks on its own.
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-2xl bg-orange-50 border border-orange-100 p-3">
-              <p className="text-[10px] font-black uppercase tracking-wider text-orange-700">Your score</p>
-              <p className="text-2xl font-black text-[#0F172A]">{resp.myPercent}%</p>
-            </div>
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3">
-              <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Needed</p>
-              <p className="text-2xl font-black text-[#0F172A]">{resp.thresholdPercent}%</p>
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-400 font-medium">
-            From {resp.myAnswers || 0} answered questions in the last 7 days{typeof resp.minAnswers === 'number' ? ` (a score counts from ${resp.minAnswers})` : ''}.
-          </p>
-          {onGoToPractice && (
-            <button
-              onClick={onGoToPractice}
-              className="w-full py-3 rounded-2xl bg-orange-600 text-white text-sm font-black tracking-wide shadow-sm shadow-orange-200 active:scale-[0.99] transition"
-            >
-              Practise to unlock
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   const canPost = resp?.canPost !== false;
+
+  // Batch 153: the requirement itself, in the student's words. Channels speak
+  // of practice; facility groups of the facility's own assessments.
+  const gateLine = (() => {
+    const t = typeof resp?.thresholdPercent === 'number' ? resp.thresholdPercent : 0;
+    const m = typeof resp?.minSubjects === 'number' ? resp.minSubjects : 0;
+    const subs = `${m} subject${m === 1 ? '' : 's'}`;
+    if (m > 0 && t > 0) {
+      return resp?.kind === 'tos_channel'
+        ? `Practice at least ${subs} with an average of ${t}% to post or comment here.`
+        : `Be assessed in at least ${subs} with an average of ${t}% to post here.`;
+    }
+    if (t > 0) {
+      return resp?.kind === 'tos_channel'
+        ? `Post and comment once your practice average reaches ${t}%.`
+        : `Post once your assessment average reaches ${t}%.`;
+    }
+    if (m > 0) {
+      return resp?.kind === 'tos_channel'
+        ? `Practice at least ${subs} to post or comment here.`
+        : `Be assessed in at least ${subs} to post here.`;
+    }
+    return '';
+  })();
 
   const roleChip = (m: ChatMessage) =>
     m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'tos' ? 'TOS' : '';
@@ -1423,7 +1413,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
       </div>
 
       <div className="relative shrink-0 bg-white border-t border-slate-200 px-3 sm:px-4 pt-2 pb-2">
-        {canPost ? (
+        {canPost && !resp?.locked ? (
           <div className="flex items-end gap-2">
             {replyTo && (
               <div className="absolute bottom-full left-4 right-4 mb-1 flex items-start gap-2 rounded-xl bg-orange-50 border border-orange-100 px-3 py-2">
@@ -1564,15 +1554,72 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               </div>
             )}
             <div className="space-y-1.5 text-[11px] text-slate-600 font-medium">
-              <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? (resp?.canPost ? 'Everyone can post here.' : 'Only channel admins can post here. Everyone can read.') : 'Everyone in this group can post.'}</p>
-              {group && !group.locked && typeof group.thresholdPercent === 'number' && (
-                <p>• Opens at {group.thresholdPercent}% practice over your last 7 days. You are at {group.myPercent}%.</p>
+              <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? (resp?.canPost ? 'Everyone can post here.' : 'Posting is closed in this channel. Everyone can read.') : 'Everyone in this group can post.'}</p>
+              {gateLine && (
+                <p>• {gateLine}</p>
               )}
-              {group && typeof group.minAnswers === 'number' && group.minAnswers > 0 && (
-                <p>• A score starts counting from {group.minAnswers} answered questions in the last 7 days.</p>
+              {gateLine && resp?.locked && (
+                <p>• Right now: {resp.mySubjects || 0} subject{(resp.mySubjects || 0) === 1 ? '' : 's'} at {resp.myPercent || 0}%.</p>
               )}
-              <p>• Your facility can remove messages and mute accounts that break the house rules.</p>
+              {resp?.kind !== 'tos_channel' && (
+                <p>• Your facility can remove messages and mute accounts that break the house rules.</p>
+              )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {lockSplash && resp?.locked && (
+        <div className="fixed inset-0 z-[60] bg-black/55 flex items-center justify-center p-4" role="dialog" aria-label="Locked">
+          <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-sm space-y-4 text-center max-w-sm w-full">
+            <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
+              <Lock className="w-7 h-7" />
+            </div>
+            <h3 className="text-lg font-black text-slate-900 tracking-tight">{resp.groupName || group?.name || 'Group'} is locked</h3>
+            <p className="text-xs text-slate-500 leading-relaxed font-medium max-w-xs mx-auto">{gateLine}</p>
+            <div className="grid grid-cols-2 gap-2">
+              {(resp.minSubjects || 0) > 0 && (
+                <>
+                  <div className="rounded-2xl bg-orange-50 border border-orange-100 p-3">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-orange-700">Your subjects</p>
+                    <p className="text-2xl font-black text-[#0F172A]">{resp.mySubjects || 0}</p>
+                  </div>
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Needed</p>
+                    <p className="text-2xl font-black text-[#0F172A]">{resp.minSubjects}</p>
+                  </div>
+                </>
+              )}
+              {(resp.thresholdPercent || 0) > 0 && (
+                <>
+                  <div className="rounded-2xl bg-orange-50 border border-orange-100 p-3">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-orange-700">Your average</p>
+                    <p className="text-2xl font-black text-[#0F172A]">{resp.myPercent || 0}%</p>
+                  </div>
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Needed</p>
+                    <p className="text-2xl font-black text-[#0F172A]">{resp.thresholdPercent}%</p>
+                  </div>
+                </>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-400 font-medium">
+              {resp.kind === 'tos_channel' ? 'From your practice in the last 7 days.' : 'From the assessments your facility has recorded.'}
+            </p>
+            {resp.kind === 'tos_channel' && onGoToPractice && (
+              <button
+                onClick={() => { setLockSplash(false); onGoToPractice(); }}
+                className="w-full py-3 rounded-2xl bg-orange-600 text-white text-sm font-black tracking-wide shadow-sm shadow-orange-200 active:scale-[0.99] transition"
+              >
+                Practise to unlock
+              </button>
+            )}
+            <button
+              onClick={() => setLockSplash(false)}
+              className="w-full py-2.5 rounded-2xl bg-slate-100 border border-slate-200 text-slate-600 text-xs font-black"
+            >
+              Close
+            </button>
           </div>
         </div>
       )}

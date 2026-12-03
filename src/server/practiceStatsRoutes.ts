@@ -209,6 +209,34 @@ export function registerPracticeStatsRoutes(app: express.Express): void {
         daily[day] = { answered: prevDayTotals.answered + answered, correct: prevDayTotals.correct + correct };
         Object.keys(daily).forEach((k) => { if (k < cutoff) delete daily[k]; });
 
+        // Batch 153: per-subject per-day totals so the chat access gate can
+        // count the distinct subjects a student practiced in the rolling
+        // window. Written in this same transaction and pruned on the same
+        // 60-day window as `daily`; the 'All subjects' placeholder never
+        // counts as a subject.
+        const dailySubjects: Record<string, Record<string, { answered: number; correct: number }>> = {};
+        const prevDS = data?.dailySubjects && typeof data.dailySubjects === 'object' ? data.dailySubjects : {};
+        Object.keys(prevDS).forEach((k) => {
+          if (k < cutoff) return;
+          const m = (prevDS as any)[k];
+          if (m && typeof m === 'object') dailySubjects[k] = { ...m };
+        });
+        const bumpSubjectDay = (sName: string, a: number, c: number) => {
+          if (sName === 'All subjects') return;
+          const sk = normKey(sName);
+          const row = dailySubjects[day] && typeof dailySubjects[day] === 'object'
+            ? { ...dailySubjects[day] }
+            : ({} as Record<string, { answered: number; correct: number }>);
+          const cur = row[sk] && typeof row[sk] === 'object' ? row[sk] : { answered: 0, correct: 0 };
+          row[sk] = { answered: (Number(cur.answered) || 0) + a, correct: (Number(cur.correct) || 0) + c };
+          dailySubjects[day] = row;
+        };
+        if (split.length > 0) {
+          split.forEach((e) => bumpSubjectDay(e.subject, e.answered, e.correct));
+        } else if (answered > 0) {
+          bumpSubjectDay(subject, answered, correct);
+        }
+
         recent.unshift({ at, sessionId, subject, topic, examType, mode, answered, correct });
         while (recent.length > MAX_RECENT) recent.pop();
 
@@ -219,6 +247,7 @@ export function registerPracticeStatsRoutes(app: express.Express): void {
           totals,
           days,
           daily,
+          dailySubjects,
           subjects,
           recent,
         });

@@ -41,6 +41,7 @@ const START_TOS_CHAT: TosChatSettings = {
   defaultGroupSubjects: [],
   mockPracticeChannelName: 'Mock and Practice',
   mockPracticeThresholdPercent: 0,
+  mockPracticeMinSubjects: 0,
   photoMaxKb: 500,
   retentionDays: 30,
   messageMaxChars: 2000,
@@ -67,6 +68,9 @@ const START_TOS_CHAT: TosChatSettings = {
 const START_CENTRE_CHAT: CentreChatSettings = {
   defaultThresholdPercent: 0,
   minAnswers: 10,
+  // Facility groups gate on the facility's own assessments, not practice.
+  assessmentThresholdPercent: 0,
+  assessmentMinSubjects: 0,
   videosAllowed: false,
   tutorsCanRemove: true,
   paused: false,
@@ -120,6 +124,9 @@ interface ChatStats {
   answered: number;
   correct: number;
   percent: number;
+  /** Distinct subjects behind the numbers: subjects practiced in the window,
+   *  or subjects the facility's own assessments covered. */
+  subjects: number;
 }
 
 function getCaller(req: express.Request): Caller {
@@ -155,6 +162,7 @@ function mergeTosChat(raw: any): TosChatSettings {
     s.mockPracticeChannelName = cleanStr(raw.mockPracticeChannelName, MAX_NAME_CHARS);
   }
   s.mockPracticeThresholdPercent = clampInt(raw.mockPracticeThresholdPercent, 0, 100, s.mockPracticeThresholdPercent);
+  s.mockPracticeMinSubjects = clampInt(raw.mockPracticeMinSubjects, 0, 10, s.mockPracticeMinSubjects);
   s.photoMaxKb = clampInt(raw.photoMaxKb, 10, 10240, s.photoMaxKb);
   s.retentionDays = clampInt(raw.retentionDays, 1, 365, s.retentionDays);
   s.messageMaxChars = clampInt(raw.messageMaxChars, 100, 8000, s.messageMaxChars);
@@ -196,6 +204,8 @@ function mergeCentreChat(raw: any): CentreChatSettings {
   if (!raw || typeof raw !== 'object') return s;
   s.defaultThresholdPercent = clampInt(raw.defaultThresholdPercent, 0, 100, s.defaultThresholdPercent);
   s.minAnswers = clampInt(raw.minAnswers, 1, 1000, s.minAnswers);
+  s.assessmentThresholdPercent = clampInt(raw.assessmentThresholdPercent, 0, 100, s.assessmentThresholdPercent);
+  s.assessmentMinSubjects = clampInt(raw.assessmentMinSubjects, 0, 10, s.assessmentMinSubjects);
   s.videosAllowed = raw.videosAllowed === true;
   s.tutorsCanRemove = raw.tutorsCanRemove !== false;
   s.paused = raw.paused === true;
@@ -270,27 +280,46 @@ async function loadGroup(groupId: string): Promise<GroupDoc> {
   };
 }
 
-function gateFor(group: GroupDoc, centreChat: CentreChatSettings, tosChat: TosChatSettings): { useGate: boolean; thresholdPercent: number } {
-  if (group.kind === 'personal') return { useGate: false, thresholdPercent: 0 };
+interface ChatGate {
+  useGate: boolean;
+  thresholdPercent: number;
+  minSubjects: number;
+  /** 'practice' gates on TOS practice stats; 'assessment' on the facility's
+   *  own assessment results; 'none' never locks. */
+  source: 'practice' | 'assessment' | 'none';
+}
+
+function gateFor(group: GroupDoc, centreChat: CentreChatSettings, tosChat: TosChatSettings): ChatGate {
+  if (group.kind === 'personal') return { useGate: false, thresholdPercent: 0, minSubjects: 0, source: 'none' };
   if (group.kind === 'tos_channel') {
+    // Batch 153: TOS channels gate on practice, now with a minimum number of
+    // distinct subjects alongside the average. New students are locked too.
     const t = clampInt(tosChat.mockPracticeThresholdPercent, 0, 100, 0);
-    return { useGate: t > 0, thresholdPercent: t };
+    const m = clampInt(tosChat.mockPracticeMinSubjects, 0, 10, 0);
+    return { useGate: t > 0 || m > 0, thresholdPercent: t, minSubjects: m, source: 'practice' };
   }
+  // Facility groups gate on the facility's own assessments (the results the
+  // tutor CBT writes), never on TOS practice.
   const mode = group.access?.mode || 'centre_default';
-  if (mode === 'none') return { useGate: false, thresholdPercent: 0 };
+  if (mode === 'none') return { useGate: false, thresholdPercent: 0, minSubjects: 0, source: 'none' };
+  const m = clampInt(centreChat.assessmentMinSubjects, 0, 10, 0);
   if (mode === 'custom') {
     const t = clampInt(group.access?.thresholdPercent, 0, 100, 0);
-    return { useGate: true, thresholdPercent: t };
+    return { useGate: t > 0 || m > 0, thresholdPercent: t, minSubjects: m, source: 'assessment' };
   }
-  return { useGate: true, thresholdPercent: clampInt(centreChat.defaultThresholdPercent, 0, 100, 0) };
+  const t = clampInt(centreChat.assessmentThresholdPercent, 0, 100, 0);
+  return { useGate: t > 0 || m > 0, thresholdPercent: t, minSubjects: m, source: 'assessment' };
 }
 
 /** Rolling 7-day answered/correct from the practice stats document's `daily`
- *  map, which the summary write maintains in the same transaction. */
+ *  map, which the summary write maintains in the same transaction. The
+ *  `dailySubjects` map (same transaction, batch 153) counts the distinct
+ *  subjects practiced inside the same window. */
 async function sevenDayStats(uid: string, centreId: string): Promise<ChatStats> {
   try {
     const doc = await adminDb.collection('practiceStats').doc(`${uid}__${centreId}`).get();
     const daily = (doc.data() as any)?.daily;
+    const dailySubjects = (doc.data() as any)?.dailySubjects;
     const keys = new Set<string>();
     const now = new Date();
     for (let i = 0; i < SEVEN_DAYS; i++) {
@@ -299,6 +328,7 @@ async function sevenDayStats(uid: string, centreId: string): Promise<ChatStats> 
     }
     let answered = 0;
     let correct = 0;
+    const practicedSubjects = new Set<string>();
     if (daily && typeof daily === 'object') {
       keys.forEach((k) => {
         const e = (daily as any)[k];
@@ -308,10 +338,53 @@ async function sevenDayStats(uid: string, centreId: string): Promise<ChatStats> 
         }
       });
     }
-    return { answered, correct, percent: answered > 0 ? Math.round((correct * 100) / answered) : 0 };
+    if (dailySubjects && typeof dailySubjects === 'object') {
+      keys.forEach((k) => {
+        const row = (dailySubjects as any)[k];
+        if (row && typeof row === 'object') {
+          Object.keys(row).forEach((sk) => {
+            const e = row[sk];
+            if (e && (Number(e.answered) || 0) > 0) practicedSubjects.add(sk);
+          });
+        }
+      });
+    }
+    return { answered, correct, percent: answered > 0 ? Math.round((correct * 100) / answered) : 0, subjects: practicedSubjects.size };
   } catch (err: any) {
     if (err?.status) throw err;
     console.error('[chat] practice stats read failed:', err?.message || err);
+    throw httpError(500, 'A server error occurred. Please try again.');
+  }
+}
+
+/** The facility's own assessments decide who may post in a facility group:
+ *  the distinct subjects a student has been assessed in (the results the
+ *  tutor CBT writes) and their average percentage across those results.
+ *  Practice stats never feed this. Results are keyed by the student's auth
+ *  uid, so a single-field query finds them all; a result carrying another
+ *  centre's id is skipped, and the read is capped at 200 results. */
+async function assessmentStats(uid: string, centreId: string): Promise<ChatStats> {
+  try {
+    const snap = await adminDb.collection('results').where('studentId', '==', uid).limit(200).get();
+    const percents: number[] = [];
+    const subjects = new Set<string>();
+    snap.forEach((d) => {
+      const v = d.data() as any;
+      if (v?.centreId && typeof v.centreId === 'string' && v.centreId && v.centreId !== centreId) return;
+      const p = Number(v?.averagePercent);
+      if (Number.isFinite(p) && p >= 0 && p <= 100) percents.push(p);
+      if (Array.isArray(v?.subjects)) {
+        (v.subjects as unknown[]).forEach((s) => {
+          const n = String(s ?? '').trim().toLowerCase();
+          if (n) subjects.add(n);
+        });
+      }
+    });
+    const percent = percents.length > 0 ? Math.round(percents.reduce((a: number, b: number) => a + b, 0) / percents.length) : 0;
+    return { answered: percents.length, correct: 0, percent, subjects: subjects.size };
+  } catch (err: any) {
+    if (err?.status) throw err;
+    console.error('[chat] assessment stats read failed:', err?.message || err);
     throw httpError(500, 'A server error occurred. Please try again.');
   }
 }
@@ -320,26 +393,28 @@ interface LockState {
   locked: boolean;
   useGate: boolean;
   thresholdPercent: number;
+  minSubjects: number;
   myPercent: number;
-  myAnswers: number;
-  minAnswers: number;
+  mySubjects: number;
 }
 
-function lockState(group: GroupDoc, gate: { useGate: boolean; thresholdPercent: number }, stats: ChatStats, centreChat: CentreChatSettings): LockState {
-  const minAnswers = centreChat.minAnswers;
+function lockState(gate: ChatGate, stats: ChatStats): LockState {
   const base: LockState = {
     locked: false,
     useGate: gate.useGate,
     thresholdPercent: gate.thresholdPercent,
+    minSubjects: gate.minSubjects,
     myPercent: stats.percent,
-    myAnswers: stats.answered,
-    minAnswers,
+    mySubjects: stats.subjects,
   };
   if (!gate.useGate) return base;
-  // A student who has not answered enough yet is treated as not locked, and
-  // their score does not count until they do.
-  if (stats.answered < minAnswers) return base;
-  return { ...base, locked: stats.percent < gate.thresholdPercent };
+  // Batch 153: a student stays locked until they have practiced (or been
+  // assessed in) at least the required number of subjects AND their average
+  // reaches the threshold. New students with no record are locked too; the
+  // old minimum-answers floor that treated them as open is gone.
+  const subjectShort = gate.minSubjects > 0 && stats.subjects < gate.minSubjects;
+  const percentShort = gate.thresholdPercent > 0 && stats.percent < gate.thresholdPercent;
+  return { ...base, locked: subjectShort || percentShort };
 }
 
 /** The student's own record answers everything membership needs: subject
@@ -862,12 +937,12 @@ async function studentGroupContext(caller: Caller, groupId: string, forPost: boo
   if (!isTosChannel && centreChat.paused) {
     throw httpError(503, 'Chat is paused for your facility right now.');
   }
-  const stats = await sevenDayStats(caller.uid, centreId);
   const gate = gateFor(group, centreChat, await getTosChat());
-  const lock = lockState(group, gate, stats, centreChat);
+  const stats = gate.source === 'assessment' ? await assessmentStats(caller.uid, centreId) : await sevenDayStats(caller.uid, centreId);
+  const lock = lockState(gate, stats);
   if (lock.locked) {
     if (forPost) {
-      throw httpError(403, JSON.stringify({ locked: true, myPercent: lock.myPercent, thresholdPercent: lock.thresholdPercent, myAnswers: lock.myAnswers, minAnswers: lock.minAnswers }));
+      throw httpError(403, JSON.stringify({ locked: true, myPercent: lock.myPercent, thresholdPercent: lock.thresholdPercent, mySubjects: lock.mySubjects, minSubjects: lock.minSubjects }));
     }
   }
   if (!isPersonal && !studentInGroup(student.subjects, group)) throw httpError(403, 'You are not a member of this group.');
@@ -1112,6 +1187,7 @@ export function registerChatRoutes(app: express.Express): void {
       }
       const [centreChat, tosChat] = await Promise.all([getCentreChat(centreId), getTosChat()]);
       const stats = await sevenDayStats(caller.uid, centreId);
+      let assess: ChatStats | null = null;
       const username = await usernameFor(caller.uid);
 
       const centreGroupsSnap = await adminDb.collection('chatGroups').where('centreId', '==', centreId).limit(50).get();
@@ -1129,16 +1205,20 @@ export function registerChatRoutes(app: express.Express): void {
         if (group.kind === 'personal') continue;
         if (!studentInGroup(student.subjects, group)) continue;
         const gate = gateFor(group, centreChat, tosChat);
-        const lock = lockState(group, gate, stats, centreChat);
-        const unread = lock.locked ? 0 : await unreadFor(group.id, caller.uid, { seedIfNew: true });
+        // Batch 153: locked students still see their rooms, so unread and the
+        // last message load the same way for everyone. Facility groups read
+        // their one assessment-stats document lazily, shared across groups.
+        const statsForGroup = gate.source === 'assessment'
+          ? (assess || (assess = await assessmentStats(caller.uid, centreId)))
+          : stats;
+        const lock = lockState(gate, statsForGroup);
+        const unread = await unreadFor(group.id, caller.uid, { seedIfNew: true });
         let last: any = null;
-        if (!lock.locked) {
-          const snap = await adminRtdb.ref(`chat/groups/${group.id}/messages`).limitToLast(1).get();
-          snap.forEach((c) => {
-            const v = c.val() || {};
-            last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) };
-          });
-        }
+        const snap = await adminRtdb.ref(`chat/groups/${group.id}/messages`).limitToLast(1).get();
+        snap.forEach((c) => {
+          const v = c.val() || {};
+          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) };
+        });
         groups.push({
           id: group.id,
           name: group.name,
@@ -1148,9 +1228,9 @@ export function registerChatRoutes(app: express.Express): void {
           unread,
           locked: lock.locked,
           thresholdPercent: lock.thresholdPercent,
+          minSubjects: lock.minSubjects,
           myPercent: lock.myPercent,
-          myAnswers: lock.myAnswers,
-          minAnswers: lock.minAnswers,
+          mySubjects: lock.mySubjects,
           lastMessage: last,
           canPost: group.kind !== 'announcements' && group.kind !== 'tos_channel',
         });
@@ -1190,9 +1270,9 @@ export function registerChatRoutes(app: express.Express): void {
           unread,
           locked: false,
           thresholdPercent: 0,
+          minSubjects: 0,
           myPercent: stats.percent,
-          myAnswers: stats.answered,
-          minAnswers: centreChat.minAnswers,
+          mySubjects: stats.subjects,
           lastMessage: last,
           canPost: true,
           peerUid: p.other,
@@ -1226,8 +1306,8 @@ export function registerChatRoutes(app: express.Express): void {
         paused: centreChat.paused,
         messageMaxChars: tosChat.messageMaxChars,
         myPercent: stats.percent,
-        myAnswers: stats.answered,
-        minAnswers: centreChat.minAnswers,
+        mySubjects: stats.subjects,
+        minSubjects: tosChat.mockPracticeMinSubjects,
         groups,
       });
     } catch (error: any) {
@@ -1672,8 +1752,9 @@ export function registerChatRoutes(app: express.Express): void {
     }
   });
 
-  // Paged history for one group. A locked student gets the lock state back
-  // with their real numbers (the S4 screen), never the messages.
+  // Paged history for one group. Batch 153: a locked student still reads the
+  // room; the lock rides in the response and the client locks the composer
+  // and opens the lock splash from the comment button.
   // ---------------------------------------------------------------------------
   // Personal chats and friend requests. Opening a one-to-one chat enforces the
   // platform rules: inside one centre everyone can chat with everyone, with no
@@ -1937,18 +2018,6 @@ export function registerChatRoutes(app: express.Express): void {
     try {
       const caller = getCaller(req);
       const ctx = await studentGroupContext(caller, String(req.params.id || ''), false);
-      if (ctx.lock.locked) {
-        return res.json({
-          ok: true,
-          locked: true,
-          groupName: ctx.group.name,
-          myPercent: ctx.lock.myPercent,
-          thresholdPercent: ctx.lock.thresholdPercent,
-          myAnswers: ctx.lock.myAnswers,
-          minAnswers: ctx.lock.minAnswers,
-          messages: [],
-        });
-      }
       const tosChat = await getTosChat();
       const limit = clampInt(req.query.limit, 1, MAX_PAGE, DEFAULT_PAGE);
       const before = Math.floor(Number(req.query.before) || 0);
@@ -2003,7 +2072,12 @@ export function registerChatRoutes(app: express.Express): void {
       const read = await lastReadCount(ctx.group.id, caller.uid);
       res.json({
         ok: true,
-        locked: false,
+        locked: ctx.lock.locked,
+        useGate: ctx.lock.useGate,
+        thresholdPercent: ctx.lock.thresholdPercent,
+        minSubjects: ctx.lock.minSubjects,
+        myPercent: ctx.lock.myPercent,
+        mySubjects: ctx.lock.mySubjects,
         groupName: ctx.group.name,
         kind: ctx.group.kind,
         canPost: ctx.group.kind !== 'announcements' && (ctx.group.kind !== 'tos_channel' || ctx.group.allowStudentPosts === true),
@@ -2033,7 +2107,7 @@ export function registerChatRoutes(app: express.Express): void {
       // turned the switch on; announcement-only channels stay shut.
       if (ctx.group.kind === 'tos_channel' && ctx.group.allowStudentPosts !== true) throw httpError(403, 'You cannot post in this channel.');
       if (ctx.lock.locked) {
-        throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, myAnswers: ctx.lock.myAnswers, minAnswers: ctx.lock.minAnswers }));
+        throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, mySubjects: ctx.lock.mySubjects, minSubjects: ctx.lock.minSubjects }));
       }
       if (ctx.centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
       const mute = await mutedUntil(caller.uid, ctx.centreId);
@@ -2142,7 +2216,7 @@ export function registerChatRoutes(app: express.Express): void {
     try {
       const caller = getCaller(req);
       const ctx = await studentGroupContext(caller, String(req.params.id || ''), false);
-      if (ctx.lock.locked) throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, myAnswers: ctx.lock.myAnswers, minAnswers: ctx.lock.minAnswers }));
+      if (ctx.lock.locked) throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, mySubjects: ctx.lock.mySubjects, minSubjects: ctx.lock.minSubjects }));
       const emoji = sanitizeEmoji(req.body?.emoji);
       if (!emoji) throw httpError(400, 'Pick a reaction from the list.');
       await toggleReaction(ctx.group.id, String(req.params.msgId || ''), caller.uid, emoji);
@@ -3444,7 +3518,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       // Batch 152: the practice gate decides who may comment too, not just
       // who may post; the same locked payload the posting route returns.
       if (ctx.lock.locked) {
-        throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, myAnswers: ctx.lock.myAnswers, minAnswers: ctx.lock.minAnswers }));
+        throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, mySubjects: ctx.lock.mySubjects, minSubjects: ctx.lock.minSubjects }));
       }
       const tosChat = await getTosChat();
       const text = String(req.body?.text ?? '').replace(/\s+$/g, '');

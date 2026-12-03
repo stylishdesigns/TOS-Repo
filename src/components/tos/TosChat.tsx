@@ -16,6 +16,7 @@ type TosChatSettings = {
   defaultGroupSubjects: string[];
   mockPracticeChannelName: string;
   mockPracticeThresholdPercent: number;
+  mockPracticeMinSubjects: number;
   photoMaxKb: number;
   retentionDays: number;
   messageMaxChars: number;
@@ -805,6 +806,27 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
             <p className="text-[11px] text-slate-500 font-medium mt-1">Students below this rolling 7-day practice average cannot post or comment in channels. Off keeps every channel open to everyone.</p>
           </div>
           <div>
+            <Label>Subjects a student must practice</Label>
+            <ModernSelect
+              value={s.mockPracticeMinSubjects}
+              onChange={(v: unknown) => set('mockPracticeMinSubjects', Number(v))}
+              options={[
+                { value: 0, label: 'Off' },
+                { value: 1, label: '1 subject' },
+                { value: 2, label: '2 subjects' },
+                { value: 3, label: '3 subjects' },
+                { value: 4, label: '4 subjects' },
+                { value: 5, label: '5 subjects' },
+                { value: 6, label: '6 subjects' },
+                { value: 7, label: '7 subjects' },
+                { value: 8, label: '8 subjects' },
+                { value: 9, label: '9 subjects' },
+                { value: 10, label: '10 subjects' },
+              ]}
+            />
+            <p className="text-[11px] text-slate-500 font-medium mt-1">How many different subjects a student must have practiced in their last 7 days before posting or commenting anywhere. Works with the average above: a student must meet both.</p>
+          </div>
+          <div>
             <Label>Message length cap (characters)</Label>
             <input type="number" min={100} max={8000} value={s.messageMaxChars} onChange={(e) => set('messageMaxChars', Number(e.target.value))} className={inputCls} />
           </div>
@@ -821,7 +843,7 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
             <input type="number" min={1} max={1000} value={s.postRateLimitPerDay} onChange={(e) => set('postRateLimitPerDay', Number(e.target.value))} className={inputCls} />
           </div>
         </div>
-        <p className="text-[11px] text-slate-500 mt-3">Ranges: messages 100 to 8000 characters, photos 10 to 10240 KB, retention 1 to 365 days, 1 to 1000 posts a day, threshold 0 to 100%. Values outside are clamped on save.</p>
+        <p className="text-[11px] text-slate-500 mt-3">Ranges: messages 100 to 8000 characters, photos 10 to 10240 KB, retention 1 to 365 days, 1 to 1000 posts a day, threshold 0 to 100%, subjects 0 to 10. Values outside are clamped on save.</p>
       </Card>
 
       <Card>

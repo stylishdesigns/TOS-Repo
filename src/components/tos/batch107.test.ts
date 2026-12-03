@@ -45,7 +45,10 @@ check('the heal only claims a name shaped like a username', mock.includes('/^[a-
 check('the heal never steals a name another student holds', mock.includes("if (!target.exists || String((target.data() as any)?.studentId || '') === ctx.studentId)"));
 
 // ---- 3. Chat reads the register by uid, with a record fallback -----------
-check('chat no longer queries the register by studentId only', !chat.includes(".where('studentId', '==', uid)"));
+// Batch 153 realignment: the results collection is queried by studentId for
+// the assessment gate, always scoped to the caller's own uid. The usernames
+// register itself is still only ever read by uid.
+check("the register is not queried by the caller's own studentId", !chat.includes("collection('usernames').where('studentId', '==', uid)"));
 check('chat reads the register by uid', chat.includes(".where('uid', '==', uid).limit(1).get()"));
 check('chat falls back to the student record username', chat.includes("collection('students').where('uid', '==', uid)"));
 

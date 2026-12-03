@@ -58,6 +58,9 @@ interface ChatGroup {
 interface ChatSettings {
   defaultThresholdPercent: number;
   minAnswers: number;
+  // Batch 153: facility groups gate on the facility's own assessments.
+  assessmentThresholdPercent: number;
+  assessmentMinSubjects: number;
   videosAllowed: boolean;
   tutorsCanRemove: boolean;
   paused: boolean;
@@ -105,7 +108,7 @@ interface Bootstrap {
 function accessLabel(g: ChatGroup): string {
   if (g.kind === 'personal') return 'Private one-to-one chat';
   if (g.access.mode === 'none') return 'Open to everyone';
-  if (g.access.mode === 'custom') return `Opens at ${g.access.thresholdPercent ?? 0}% practice`;
+  if (g.access.mode === 'custom') return `Opens at ${g.access.thresholdPercent ?? 0}% assessment average`;
   return 'Facility default';
 }
 
@@ -465,7 +468,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                 ) : (
                   <div className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-500 flex items-center">
                     {accessMode === 'centre_default'
-                      ? `Uses the facility default (${data.settings.defaultThresholdPercent}%)`
+                      ? `Uses the facility default (${data.settings.assessmentThresholdPercent}% assessment average)`
                       : 'Every student can read and post'}
                   </div>
                 )}
@@ -672,11 +675,13 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
 const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToast, centreId }) => {
   const [s, setS] = useState<ChatSettings>(data.settings);
   const [busy, setBusy] = useState(false);
-  const [threshold, setThreshold] = useState(String(data.settings.defaultThresholdPercent));
+  const [threshold, setThreshold] = useState(String(data.settings.assessmentThresholdPercent));
+  const [minSubjects, setMinSubjects] = useState(String(data.settings.assessmentMinSubjects));
 
   useEffect(() => {
     setS(data.settings);
-    setThreshold(String(data.settings.defaultThresholdPercent));
+    setThreshold(String(data.settings.assessmentThresholdPercent));
+    setMinSubjects(String(data.settings.assessmentMinSubjects));
   }, [data.settings]);
 
   if (!isAdmin) {
@@ -693,7 +698,8 @@ const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToa
     try {
       const next: ChatSettings = {
         ...s,
-        defaultThresholdPercent: Math.max(0, Math.min(100, Number(threshold) || 0)),
+        assessmentThresholdPercent: Math.max(0, Math.min(100, Number(threshold) || 0)),
+        assessmentMinSubjects: Math.max(0, Math.min(10, Number(minSubjects) || 0)),
       };
       const res = await api('/api/centre/chat/settings', {
         method: 'PUT',
@@ -725,16 +731,17 @@ const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToa
             onChange={(e) => setThreshold(e.target.value)}
             className="w-16 bg-transparent text-sm font-black text-slate-800 focus:outline-none"
           />
-          <span className="text-xs font-bold text-slate-500">% practice over 7 days for new groups on facility default</span>
+          <span className="text-xs font-bold text-slate-500">% assessment average for new groups on facility default</span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-bold text-slate-700">Minimum answers before a score counts</span>
+          <span className="text-xs font-bold text-slate-700">Subjects a student must be assessed in</span>
           <select
-            value={s.minAnswers}
-            onChange={(e) => setS({ ...s, minAnswers: Number(e.target.value) })}
+            value={minSubjects}
+            onChange={(e) => setMinSubjects(e.target.value)}
             className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-700 focus:outline-none"
           >
-            {[10, 20, 30].map((n) => <option key={n} value={n}>{n} answers</option>)}
+            <option value="0">Off</option>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n} subject{n === 1 ? '' : 's'}</option>)}
           </select>
         </div>
       </div>
