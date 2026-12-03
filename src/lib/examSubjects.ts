@@ -57,13 +57,17 @@ export const planSubjectAdds = (
   const toAdd: ExamSubject[] = [];
   const already: string[] = [];
   const queued = new Set<string>();
+  // Batch 150: "already" is every registry subject the facility's saved list
+  // holds, whatever was picked this session. Keying it to the picks made the
+  // marks vanish on refresh (the bug the admin's screen recording caught): a
+  // subject sitting on the list looked un-added until it was tapped.
+  for (const subject of registrySubjects) {
+    if (existingKeys.has(String(subject.name || '').trim().toLowerCase())) already.push(subject.name);
+  }
   for (const picked of pickedNames) {
     const subject = registrySubjects.find((s) => s.name.toLowerCase() === String(picked || '').trim().toLowerCase());
     if (!subject) continue;
-    if (existingKeys.has(subject.name.toLowerCase())) {
-      already.push(subject.name);
-      continue;
-    }
+    if (existingKeys.has(subject.name.toLowerCase())) continue;
     // The same subject ticked twice (or picked under two spellings) is still
     // one add: the facility list must never end up with duplicates.
     if (queued.has(subject.name.toLowerCase())) continue;
