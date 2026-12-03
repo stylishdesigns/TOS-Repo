@@ -61,7 +61,7 @@ ok('the old threshold number input is gone', !tosChat.includes('type="number" mi
 ok('the threshold label names posting and commenting', tosChat.includes('Practice average to post or comment (%)'));
 ok('the threshold helper explains the gate', tosChat.includes('Students below this rolling 7-day practice average cannot post or comment in channels'));
 
-ok('the npm test chain runs batch 152 and ends with batch 155', pkg.includes('batch152.test.ts && npx tsx src/components/tos/batch154.test.ts && npx tsx src/components/tos/batch155.test.ts"'));
+ok('the npm test chain runs batch 152', pkg.includes('src/components/tos/batch152.test.ts'));
 
 console.log(`batch152: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

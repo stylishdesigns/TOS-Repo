@@ -225,6 +225,17 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
   });
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [starredOpen, setStarredOpen] = useState(false);
+  // Batch 155: the friend-request inbox (badge + screen) and the profile card
+  // a tapped name opens.
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const refreshFriendRequests = useCallback(async () => {
+    try {
+      const d: any = await api('/api/student/chat/friends');
+      setPendingCount(Array.isArray(d?.incoming) ? d.incoming.length : 0);
+    } catch { /* the badge waits for the next refresh */ }
+  }, []);
+  useEffect(() => { refreshFriendRequests(); }, [refreshFriendRequests]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chatFilter, setChatFilter] = useState<'groups' | 'personal' | 'channels'>('personal');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -320,6 +331,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         }}
         onGoToPractice={onGoToPractice}
         onHideBottomNav={onHideBottomNav}
+        onOpenChat={openPersonalChat}
         postableGroups={(overview?.groups || [])
           .filter((g) => g.id !== activeGroupId && g.canPost && !g.locked && g.kind !== 'announcements' && g.kind !== 'tos_channel')
           .map((g) => ({ id: g.id, name: g.name }))}
@@ -329,6 +341,18 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
 
   if (starredOpen) {
     return <StarredScreen onBack={() => setStarredOpen(false)} />;
+  }
+
+  if (requestsOpen) {
+    return (
+      <FriendRequestsScreen
+        onBack={() => {
+          setRequestsOpen(false);
+          refreshFriendRequests();
+        }}
+        onCount={setPendingCount}
+      />
+    );
   }
 
   if (showRules) {
@@ -380,6 +404,18 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
           </div>
         </div>
         <div className="flex gap-2">
+          <button
+            onClick={() => setRequestsOpen(true)}
+            className="relative w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 active:scale-95 transition"
+            aria-label="Friend requests"
+          >
+            <UserPlus className="w-4 h-4" />
+            {pendingCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-orange-600 text-white text-[9px] font-black flex items-center justify-center">
+                {pendingCount}
+              </span>
+            )}
+          </button>
           <button
             onClick={() => setStarredOpen(true)}
             className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 active:scale-95 transition"
@@ -630,10 +666,11 @@ interface GroupRoomProps {
   onBack: () => void;
   onGoToPractice?: () => void;
   onHideBottomNav?: (hide: boolean) => void;
+  onOpenChat: (chatId: string, name: string) => void;
   postableGroups: { id: string; name: string }[];
 }
 
-const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, onBack, onGoToPractice, onHideBottomNav, postableGroups }) => {
+const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, onBack, onGoToPractice, onHideBottomNav, onOpenChat, postableGroups }) => {
   const [resp, setResp] = useState<MessagesResp | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(() => roomCacheGet(groupId));
   const [loading, setLoading] = useState(() => !roomCacheHas(groupId));
@@ -643,6 +680,9 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  // Batch 155: the profile card a tapped name or comment opens, inside the
+  // room so it overlays the conversation.
+  const [profileCardUid, setProfileCardUid] = useState<string | null>(null);
   // Batch 153: the lock splash a locked student opens from the comment button.
   const [lockSplash, setLockSplash] = useState(false);
   const [attaching, setAttaching] = useState(false);
@@ -1195,7 +1235,17 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
           )}
           {!m.mine && (m.username || chip) && (
             <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
-              {m.username && <span className="text-[10px] font-black text-slate-500">{m.username}</span>}
+              {m.username && (m.role === 'tos' ? (
+                <span className="text-[10px] font-black text-slate-500">{m.username}</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setProfileCardUid(m.uid)}
+                  className="text-[10px] font-black text-slate-500 hover:underline"
+                >
+                  {m.username}
+                </button>
+              ))}
               {chip && (
                 <span className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full ${chipStyle(m)}`}>
                   {chip}
@@ -1708,6 +1758,10 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
         </div>
       )}
 
+      {profileCardUid && (
+        <MemberProfileCard uid={profileCardUid} onClose={() => setProfileCardUid(null)} onOpenChat={onOpenChat} />
+      )}
+
       {commentsFor && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={() => setCommentsFor(null)}>
           <div className="w-full max-w-lg bg-white rounded-t-3xl flex flex-col max-h-[80vh]" onClick={(e) => e.stopPropagation()}>
@@ -1730,7 +1784,13 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                     {c.role === 'tutor' ? 'Tutor' : c.role === 'centre_admin' ? 'Admin' : c.role === 'tos' ? 'Admin' : c.mine ? 'You' : ''}
                   </span>
                   <div className="flex-1 min-w-0">
-                    <p className="text-[10px] font-black text-slate-500">{c.name}</p>
+                    <p className="text-[10px] font-black text-slate-500">
+                      {c.role === 'tos' || c.mine ? (
+                        c.name
+                      ) : (
+                        <button type="button" onClick={() => setProfileCardUid(c.uid)} className="hover:underline">{c.name}</button>
+                      )}
+                    </p>
                     <p className="text-xs text-slate-800 font-medium whitespace-pre-wrap break-words">{c.text}</p>
                   </div>
                 </div>
@@ -1889,6 +1949,345 @@ const StarredScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 };
 
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Batch 155: the friend system. The requests inbox (every friend request sent
+// to this student, with Accept and Reject) and the profile card behind a
+// tapped name in a channel or group. The server enforces every rule; these
+// screens only show what it returns.
+// ---------------------------------------------------------------------------
+
+interface FriendRequestItem {
+  id: string;
+  uid: string;
+  username: string;
+  centreName?: string;
+  at?: string;
+  chatId?: string;
+}
+
+const FriendRequestsScreen: React.FC<{ onBack: () => void; onCount: (n: number) => void }> = ({ onBack, onCount }) => {
+  const [incoming, setIncoming] = useState<FriendRequestItem[] | null>(null);
+  const [outgoing, setOutgoing] = useState<FriendRequestItem[]>([]);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const d: any = await api('/api/student/chat/friends');
+      const inc = (d.incoming || []) as FriendRequestItem[];
+      setIncoming(inc);
+      setOutgoing((d.outgoing || []) as FriendRequestItem[]);
+      onCount(inc.length);
+      setError('');
+    } catch (e: any) {
+      setError(String(e?.message || 'Requests could not be loaded. Try again.'));
+    }
+  }, [onCount]);
+  useEffect(() => { load(); }, [load]);
+
+  const respond = async (it: FriendRequestItem, action: 'accept' | 'decline') => {
+    setBusyId(it.id + action);
+    setError('');
+    try {
+      await api('/api/student/chat/friends/respond', { method: 'POST', body: { requestId: it.id, action } });
+      setIncoming((prev) => {
+        const rest = (prev || []).filter((x) => x.id !== it.id);
+        onCount(rest.length);
+        return rest;
+      });
+    } catch (e: any) {
+      setError(String(e?.message || 'That did not go through. Try again.'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const whenSent = (at?: string) => {
+    const t = Date.parse(String(at || ''));
+    return Number.isFinite(t)
+      ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+      : '';
+  };
+
+  const initials = (name: string) => (name || '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '').toUpperCase()).join('');
+
+  return (
+    <div className="p-4 sm:p-5 max-w-lg mx-auto space-y-4 animate-in fade-in duration-300">
+      <div className="pt-1 flex items-center gap-2">
+        <button
+          onClick={onBack}
+          className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-600 active:scale-95 transition shrink-0"
+          aria-label="Back"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <div>
+          <h2 className="text-xl font-black text-[#0F172A] tracking-tight">Friend requests</h2>
+          <p className="text-[11px] text-slate-400 font-medium">Students at other facilities who want to chat with you.</p>
+        </div>
+      </div>
+
+      {error && <p className="text-[11px] font-bold text-rose-600 bg-rose-50 rounded-xl px-3 py-2">{error}</p>}
+
+      {incoming === null && (
+        <div className="flex items-center justify-center py-10 text-slate-400">
+          <Loader2 className="w-5 h-5 animate-spin" />
+        </div>
+      )}
+
+      {incoming !== null && incoming.length === 0 && (
+        <div className="bg-white border border-slate-200 rounded-2xl px-4 py-8 text-center">
+          <UserPlus className="w-6 h-6 text-slate-300 mx-auto mb-2" />
+          <p className="text-xs text-slate-400 font-medium">No friend requests yet.</p>
+          <p className="text-[11px] text-slate-400 font-medium mt-1">When a student at another facility sends you one, it arrives here.</p>
+        </div>
+      )}
+
+      {incoming !== null && incoming.map((it) => (
+        <div key={it.id} className="bg-white border border-slate-200 rounded-2xl px-3.5 py-3 flex items-center gap-3">
+          <span className="w-10 h-10 rounded-full bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center text-xs font-black shrink-0 overflow-hidden">
+            {initials(it.username) || <User className="w-5 h-5" />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-black text-slate-900 truncate">{it.username}</p>
+            <p className="text-[10px] text-slate-400 font-medium truncate">
+              {it.centreName || 'Another facility'}{whenSent(it.at) ? ` · sent ${whenSent(it.at)}` : ''}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => respond(it, 'accept')}
+              disabled={busyId === it.id + 'accept' || busyId === it.id + 'decline'}
+              className="px-3 py-2 rounded-xl bg-orange-600 text-white text-[11px] font-black active:scale-95 transition disabled:opacity-50"
+              aria-label={`Accept ${it.username}`}
+            >
+              {busyId === it.id + 'accept' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Accept'}
+            </button>
+            <button
+              onClick={() => respond(it, 'decline')}
+              disabled={busyId === it.id + 'accept' || busyId === it.id + 'decline'}
+              className="px-3 py-2 rounded-xl bg-white text-slate-600 border border-slate-200 text-[11px] font-black active:scale-95 transition disabled:opacity-50"
+              aria-label={`Reject ${it.username}`}
+            >
+              Reject
+            </button>
+          </div>
+        </div>
+      ))}
+
+      {outgoing.length > 0 && (
+        <>
+          <p className="text-[11px] font-black uppercase tracking-wider text-slate-400 pt-1">Requests you sent</p>
+          {outgoing.map((it) => (
+            <div key={it.id} className="bg-white border border-slate-200 rounded-2xl px-3.5 py-2.5 flex items-center gap-3">
+              <span className="w-9 h-9 rounded-full bg-slate-50 border border-slate-100 text-slate-400 flex items-center justify-center text-xs font-black shrink-0">
+                {initials(it.username) || <User className="w-4 h-4" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-black text-slate-900 truncate">{it.username}</p>
+                <p className="text-[10px] text-slate-400 font-medium truncate">{it.centreName || 'Another facility'}</p>
+              </div>
+              <span className="shrink-0 text-[10px] font-black text-slate-400 bg-slate-50 border border-slate-100 px-2 py-1 rounded-full">Waiting</span>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+};
+
+interface MemberProfile {
+  uid: string;
+  role: string;
+  displayName: string;
+  username: string;
+  centreName: string;
+  photoUrl: string;
+  bestMockPercent: number | null;
+  relation: string;
+  requestId: string | null;
+  acceptsRequests: boolean;
+  canChat: boolean;
+}
+
+const MemberProfileCard: React.FC<{ uid: string; onClose: () => void; onOpenChat: (chatId: string, name: string) => void }> = ({ uid, onClose, onOpenChat }) => {
+  const [p, setP] = useState<MemberProfile | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const [note, setNote] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const d: any = await api(`/api/student/chat/member-profile?uid=${encodeURIComponent(uid)}`);
+      setP(d as MemberProfile);
+      setError('');
+    } catch (e: any) {
+      setError(String(e?.message || 'This profile could not be loaded.'));
+    }
+  }, [uid]);
+  useEffect(() => { load(); }, [load]);
+
+  const respond = async (action: 'accept' | 'decline') => {
+    if (!p?.requestId) return;
+    setBusy(action);
+    setNote('');
+    try {
+      await api('/api/student/chat/friends/respond', { method: 'POST', body: { requestId: p.requestId, action } });
+      await load();
+    } catch (e: any) {
+      setNote(String(e?.message || 'That did not go through. Try again.'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const sendRequest = async () => {
+    if (!p) return;
+    setBusy('request');
+    setNote('');
+    try {
+      const r: any = await api('/api/student/chat/friends/request', { method: 'POST', body: { username: p.username } });
+      setNote(r?.status === 'accepted' ? 'You are friends now.' : 'Request sent.');
+      await load();
+    } catch (e: any) {
+      setNote(String(e?.message || 'The request could not be sent.'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const openChat = async () => {
+    if (!p) return;
+    setBusy('chat');
+    setNote('');
+    try {
+      const r: any = await api('/api/student/chat/personal', { method: 'POST', body: { uid: p.uid } });
+      onOpenChat(r.chatId, r.name || p.displayName);
+    } catch (e: any) {
+      setNote(String(e?.message || 'That chat could not be opened.'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const roleLabel = p?.role === 'tutor' ? 'Tutor' : p?.role === 'admin' ? 'Admin' : 'Student';
+  const initials = (p?.displayName || '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '').toUpperCase()).join('');
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={onClose}>
+      <div className="w-full max-w-lg bg-white rounded-t-3xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between px-5 pt-4 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-14 h-14 rounded-full bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center text-base font-black shrink-0 overflow-hidden">
+              {p?.photoUrl
+                ? <img src={p.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                : (initials || <User className="w-6 h-6" />)}
+            </span>
+            <div className="min-w-0">
+              <p className="text-base font-black text-slate-900 truncate">{p ? p.displayName : (error ? '' : '...')}</p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">{roleLabel}</span>
+                {p?.centreName && <span className="text-[10px] text-slate-400 font-medium truncate">{p.centreName}</span>}
+              </div>
+            </div>
+          </div>
+          <button onClick={onClose} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 shrink-0" aria-label="Close profile">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="px-5 pb-5 space-y-3">
+          {error && <p className="text-[11px] font-bold text-rose-600 bg-rose-50 rounded-xl px-3 py-2">{error}</p>}
+          {p && p.bestMockPercent !== null && p.relation !== 'self' && (
+            <div className="bg-orange-50/70 border border-orange-100 rounded-2xl px-3.5 py-2.5 flex items-center justify-between">
+              <p className="text-[11px] font-black text-slate-600">Best mock score</p>
+              <p className="text-sm font-black text-orange-700">{p.bestMockPercent}%</p>
+            </div>
+          )}
+          {note && <p className="text-[11px] font-bold text-slate-600 bg-slate-50 border border-slate-100 rounded-xl px-3 py-2">{note}</p>}
+
+          {p && p.relation === 'self' && (
+            <p className="text-[11px] font-bold text-slate-400 text-center py-1">This is you.</p>
+          )}
+
+          {p && p.relation !== 'self' && (
+            <div className="flex items-center gap-2">
+              {p.canChat ? (
+                <button
+                  onClick={openChat}
+                  disabled={busy === 'chat'}
+                  className="flex-1 px-4 py-3 rounded-2xl bg-orange-600 text-white text-xs font-black flex items-center justify-center gap-2 active:scale-95 transition disabled:opacity-60"
+                >
+                  {busy === 'chat' ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                  Chat
+                </button>
+              ) : p.role === 'student' ? (
+                <button
+                  disabled
+                  className="flex-1 px-4 py-3 rounded-2xl bg-white text-slate-400 border border-slate-200 text-xs font-black cursor-not-allowed"
+                  title="You become friends first"
+                >
+                  Chat
+                </button>
+              ) : null}
+
+              {p.role === 'student' && p.relation === 'request_received' && (
+                <>
+                  <button
+                    onClick={() => respond('accept')}
+                    disabled={busy === 'accept' || busy === 'decline'}
+                    className="flex-1 px-4 py-3 rounded-2xl bg-orange-600 text-white text-xs font-black active:scale-95 transition disabled:opacity-60"
+                  >
+                    {busy === 'accept' ? <Loader2 className="w-4 h-4 animate-spin inline" /> : 'Accept request'}
+                  </button>
+                  <button
+                    onClick={() => respond('decline')}
+                    disabled={busy === 'accept' || busy === 'decline'}
+                    className="px-4 py-3 rounded-2xl bg-white text-slate-600 border border-slate-200 text-xs font-black active:scale-95 transition disabled:opacity-60"
+                  >
+                    Reject
+                  </button>
+                </>
+              )}
+
+              {p.role === 'student' && p.relation === 'none' && (
+                p.acceptsRequests ? (
+                  <button
+                    onClick={sendRequest}
+                    disabled={busy === 'request'}
+                    className="flex-1 px-4 py-3 rounded-2xl bg-white text-orange-700 border border-orange-200 text-xs font-black active:scale-95 transition disabled:opacity-60"
+                  >
+                    {busy === 'request' ? <Loader2 className="w-4 h-4 animate-spin inline" /> : 'Send friend request'}
+                  </button>
+                ) : (
+                  <button
+                    disabled
+                    className="flex-1 px-4 py-3 rounded-2xl bg-white text-slate-400 border border-slate-200 text-xs font-black cursor-not-allowed"
+                    title="They are not accepting friend requests right now"
+                  >
+                    Send friend request
+                  </button>
+                )
+              )}
+
+              {p.role === 'student' && p.relation === 'request_sent' && (
+                <span className="flex-1 text-center px-4 py-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs font-black text-slate-400">Request sent</span>
+              )}
+            </div>
+          )}
+
+          {p && p.relation === 'friends' && (
+            <p className="text-[11px] font-bold text-emerald-600 text-center">You are friends.</p>
+          )}
+          {p && p.relation === 'same_centre' && p.role === 'student' && (
+            <p className="text-[11px] font-bold text-slate-400 text-center">You are in the same facility.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // Chat settings (Friends and privacy). One screen, three choices, stored per
 // student on the server; the server checks them wherever a friend request is
 // sent or a cross-centre chat is opened, so these are real rules, not

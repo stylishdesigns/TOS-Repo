@@ -693,6 +693,86 @@ async function friendsListFor(caller: Caller): Promise<Record<string, unknown>> 
   return { ok: true, incoming: incoming.map(withCentre), outgoing: outgoing.map(withCentre), friends: friends.map(withCentre) };
 }
 
+/** Batch 155: the small profile card the student app opens when a name is
+ *  tapped in a channel or group. Info only: the chat name, the facility, the
+ *  best mock percentage when the facility runs mocks, and how the caller
+ *  relates to this person so the card can offer the right buttons. Every
+ *  rule is enforced again by the request and personal-chat routes when a
+ *  button is pressed; this card only previews them, so a facility that never
+ *  runs mocks or rates tutors simply shows no extra row and nothing breaks. */
+async function memberProfileFor(caller: Caller, rawUid: string): Promise<Record<string, unknown>> {
+  const { centreId } = await studentChatBase(caller);
+  const id = cleanStr(rawUid, 64);
+  if (!id) throw httpError(400, 'Which member?');
+  const target = await chatTargetInfo(id);
+  if (!target) throw httpError(404, 'That member is not on the platform.');
+  const sameCentre = target.centres.includes(centreId);
+  let role = 'student';
+  try {
+    const adm = await adminDb.collection('admins').doc(id).get();
+    if (adm.exists) role = 'admin';
+  } catch { /* the student role stands */ }
+  if (role === 'student') {
+    try {
+      const tut = await adminDb.collection('tutors').where('uid', '==', id).limit(1).get();
+      if (!tut.empty) role = 'tutor';
+    } catch { /* the student role stands */ }
+  }
+  const centreName = (await centreNamesFor([target.centres[0] || ''])).get(target.centres[0] || '') || '';
+  // The deterministic pair document settles friendship. Pending from me:
+  // I asked first. Pending from them: they asked, so the card offers the
+  // answer straight from here.
+  let relation = 'none';
+  let requestId: string | null = null;
+  if (id === caller.uid) relation = 'self';
+  else if (sameCentre) relation = 'same_centre';
+  else {
+    const fr = await adminDb.collection('chatFriendRequests').doc(pairId('fr', caller.uid, id)).get();
+    requestId = fr.exists ? fr.id : null;
+    const fd = fr.exists ? (fr.data() as any) : null;
+    if (fd?.status === 'accepted') relation = 'friends';
+    else if (fd?.status === 'pending' && cleanStr(fd.fromUid, 64) === caller.uid) relation = 'request_sent';
+    else if (fd?.status === 'pending') relation = 'request_received';
+  }
+  // The student's photo lives on their students record; staff keep the
+  // initials tile in the card.
+  let photoUrl = '';
+  if (role === 'student') {
+    try {
+      const stu = await adminDb.collection('students').doc(id).get();
+      if (stu.exists) {
+        const v = stu.data() as any;
+        photoUrl = cleanStr(v?.avatar, 2000) || cleanStr(v?.photoUrl, 2000) || '';
+      }
+    } catch { /* the initials tile stands */ }
+  }
+  // Best mock percentage: the highest scaled score across this student's
+  // submitted mock attempts. A facility that never runs mocks returns null
+  // and the card shows no row.
+  let bestMockPercent: number | null = null;
+  if (role === 'student') {
+    try {
+      const atts = await adminDb.collection('mockAttempts')
+        .where('uid', '==', id).where('status', '==', 'submitted').limit(50).get();
+      for (const d of atts.docs) {
+        const v = Number((d.data() as any)?.scoreScaled);
+        if (Number.isFinite(v) && (bestMockPercent === null || v > bestMockPercent)) bestMockPercent = Math.round(v * 10) / 10;
+      }
+    } catch { /* no row when the facility never runs mocks */ }
+  }
+  const targetSettings = await chatSettingsFor(id);
+  // Requests only ever run across centres, so only "everyone" accepts one.
+  const acceptsRequests = role === 'student' && !sameCentre && targetSettings.friendRequests === 'everyone';
+  const canChat = id === caller.uid ? false
+    : sameCentre ? true
+    : relation === 'friends' && target.isStudent && targetSettings.messages !== 'nobody';
+  return {
+    ok: true, uid: id, role, displayName: personDisplayName(target),
+    username: target.username || '', centreName, photoUrl, bestMockPercent,
+    relation, requestId, acceptsRequests, canChat,
+  };
+}
+
 async function readMeta(groupId: string): Promise<{ msgCount: number; pruned: number }> {
   const snap = await adminRtdb.ref(`chat/groups/${groupId}/meta`).get();
   const v = snap.val() || {};
@@ -1907,6 +1987,16 @@ export function registerChatRoutes(app: express.Express): void {
       res.json(await friendsListFor(caller));
     } catch (error: any) {
       handleRouteError(res, error, '[chat] friends list failed');
+    }
+  });
+
+  // Batch 155: the profile card behind a tapped name in a channel or group.
+  app.get('/api/student/chat/member-profile', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      res.json(await memberProfileFor(caller, String((req.query || {}).uid || '')));
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] member profile failed');
     }
   });
 
