@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../tos/tosShared';
 import { ModernSelect } from '../ui/ModernSelect';
 import { useApp } from '../../context/AppContext';
 import {
   Laptop,
   Clock,
+  CalendarDays,
+  ChevronLeft,
   BookOpen,
   Award,
   Play,
@@ -62,6 +64,128 @@ interface MockGradingSettings {
   mcqScore: number;
   essayScore: number;
 }
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+// Batch 147: app-branded date-time picker for the assessment windows.
+// The native datetime-local field and its OK button are gone: a month grid
+// plus hour and minute selects, every tap applies at once, and the pop closes
+// by tapping outside. Styled like the rest of the app, never the browser's.
+const AppDateTimePicker: React.FC<{
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}> = ({ label, value, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const parsed = value ? new Date(value) : null;
+  const valid = !!parsed && !isNaN(parsed.getTime());
+  const [view, setView] = useState<Date>(() => new Date());
+  useEffect(() => {
+    if (!open) return;
+    const d = valid ? parsed! : new Date();
+    setView(new Date(d.getFullYear(), d.getMonth(), 1));
+    const onDoc = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const year = view.getFullYear();
+  const month = view.getMonth();
+  const totalDays = new Date(year, month + 1, 0).getDate();
+  const startDay = new Date(year, month, 1).getDay();
+  const dayLabels = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  const selDay = valid ? parsed!.getDate() : null;
+  const selMonth = valid ? parsed!.getMonth() : null;
+  const selYear = valid ? parsed!.getFullYear() : null;
+  const selHour = valid ? parsed!.getHours() : null;
+  const selMin = valid ? parsed!.getMinutes() : null;
+  const minuteOptions = Array.from(new Set([0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, ...(selMin !== null ? [selMin] : [])])).sort((a, b) => a - b);
+  const dayForTime = () => {
+    if (selDay !== null && selMonth !== null && selYear !== null) return `${selYear}-${pad2(selMonth + 1)}-${pad2(selDay)}`;
+    const now = new Date();
+    const d = now.getFullYear() === year && now.getMonth() === month ? now.getDate() : 1;
+    return `${year}-${pad2(month + 1)}-${pad2(d)}`;
+  };
+  const pickDay = (d: number) => onChange(`${year}-${pad2(month + 1)}-${pad2(d)}T${pad2(selHour ?? 8)}:${pad2(selMin ?? 0)}`);
+  const pickTime = (h: number, m: number) => onChange(`${dayForTime()}T${pad2(h)}:${pad2(m)}`);
+  const shown = valid
+    ? `${parsed!.toLocaleDateString('en-NG', { day: '2-digit', month: 'short', year: 'numeric' })} · ${parsed!.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', hour12: true })}`
+    : '';
+  return (
+    <div className="flex flex-col relative" ref={wrapRef}>
+      <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5 text-[10px]">{label}</label>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className={`w-full flex items-center justify-between gap-2 bg-slate-50 border rounded-xl px-4 py-3 text-left transition-all ${open ? 'border-orange-500 bg-white' : 'border-slate-200 hover:border-orange-300'}`}
+      >
+        <span className={`text-[11px] font-bold truncate ${valid ? 'text-slate-900' : 'text-slate-400'}`}>{shown || 'Pick a date and time'}</span>
+        <CalendarDays className="w-4 h-4 text-orange-600 shrink-0" />
+      </button>
+      {open && (
+        <div className="absolute z-30 top-full mt-1.5 left-0 w-72 max-w-[85vw] bg-white border border-slate-200 rounded-2xl shadow-xl p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <button type="button" onClick={() => setView(new Date(year, month - 1, 1))} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Previous month">
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-[11px] font-black text-slate-900">{view.toLocaleDateString('en-NG', { month: 'long', year: 'numeric' })}</span>
+            <button type="button" onClick={() => setView(new Date(year, month + 1, 1))} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Next month">
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-7 gap-0.5">
+            {dayLabels.map((d, i) => (
+              <span key={`l${i}`} className="text-center text-[9px] font-bold text-slate-400">{d}</span>
+            ))}
+            {Array.from({ length: startDay }).map((_, i) => (
+              <span key={`b${i}`} />
+            ))}
+            {Array.from({ length: totalDays }).map((_, i) => {
+              const d = i + 1;
+              const isSel = selDay === d && selMonth === month && selYear === year;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => pickDay(d)}
+                  className={`h-7 rounded-lg text-[10px] font-bold transition-colors ${isSel ? 'bg-orange-600 text-white' : 'text-slate-700 hover:bg-orange-50'}`}
+                >
+                  {d}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-2 pt-1.5 border-t border-slate-100">
+            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <select
+              value={selHour === null ? '' : selHour}
+              onChange={(e) => pickTime(Number(e.target.value), selMin ?? 0)}
+              className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-[10px] font-bold text-slate-800 outline-none focus:border-orange-500"
+            >
+              <option value="" disabled>Hour</option>
+              {Array.from({ length: 24 }).map((_, h) => (
+                <option key={h} value={h}>{pad2(h)}</option>
+              ))}
+            </select>
+            <select
+              value={selMin === null ? '' : selMin}
+              onChange={(e) => pickTime(selHour ?? 8, Number(e.target.value))}
+              className="w-16 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-[10px] font-bold text-slate-800 outline-none focus:border-orange-500"
+            >
+              <option value="" disabled>Min</option>
+              {minuteOptions.map((m) => (
+                <option key={m} value={m}>{pad2(m)}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const CBTManager: React.FC = () => {
   const { programmes, subjects: allSubjects, tutors, settings, addToast, exams, results, students, activeCentreId } = useApp();
@@ -850,19 +974,6 @@ export const CBTManager: React.FC = () => {
 
   return (
     <div id="cbt-management-page" className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto relative">
-      {/* Global Settings Trigger - Top Right Corner */}
-      {!showArchive && (
-        <div className="absolute top-4 right-4 sm:top-8 sm:right-8 z-10">
-          <button
-            onClick={() => setShowGlobalGradingModal(true)}
-            className="p-3 text-slate-400 hover:text-orange-600 hover:bg-orange-50 bg-white border border-slate-200 rounded-2xl shadow-sm transition-all group"
-            title="Global Mock Grading Settings"
-          >
-            <Settings className="w-5 h-5 group-hover:rotate-90 transition-transform duration-500" />
-          </button>
-        </div>
-      )}
-
       {/* Header Row */}
       <div className="flex flex-col gap-5">
         <div className="flex items-center justify-between">
@@ -1430,9 +1541,6 @@ export const CBTManager: React.FC = () => {
           <div className="bg-white rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 overflow-hidden flex flex-col h-[90vh] max-h-[90vh]">
             <div className="bg-orange-600 p-5 md:p-6 text-white relative shrink-0">
               <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 md:w-12 md:h-12 bg-white/20 rounded-2xl flex items-center justify-center backdrop-blur-md">
-                  <Sparkles className="w-6 h-6 text-white" />
-                </div>
                 <div>
                   <h3 className="font-black text-lg md:text-xl tracking-tight leading-tight">{editingExamId ? 'Edit Assessment' : 'Assessment Setup'}</h3>
                   <p className="text-white/80 text-[10px] md:text-xs font-medium">Configure real-time academic assessments</p>
@@ -1589,58 +1697,8 @@ export const CBTManager: React.FC = () => {
                       </div>
 
                       <div className="grid grid-cols-2 gap-4">
-                          <div className="flex flex-col relative group">
-                            <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5 text-[10px]">Start Window</label>
-                            <div className="relative flex items-center group/input">
-                              <input
-                                id="start-window-input"
-                                type="datetime-local"
-                                value={setupData.startTime || ''}
-                                onChange={(e) => setSetupData({...setupData, startTime: e.target.value})}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium outline-none focus:bg-white focus:border-orange-500 transition-all text-[10px] pr-16"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => (document.activeElement as HTMLElement)?.blur()}
-                                className="absolute right-1 top-1/2 -translate-y-1/2 px-3 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-all flex items-center gap-1 shadow-lg active:scale-95 z-20 border border-emerald-500"
-                                title="Confirm Time"
-                              >
-                                <span className="text-[10px] font-black uppercase tracking-tighter">ok</span>
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            {!setupData.startTime && (
-                              <span className="absolute left-4 top-[38px] text-slate-400 font-bold text-[9px] pointer-events-none sm:hidden">
-                                DD/MM/YYYY HH:MM
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-col relative group">
-                            <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5 text-[10px]">End Window</label>
-                            <div className="relative flex items-center group/input">
-                              <input
-                                id="end-window-input"
-                                type="datetime-local"
-                                value={setupData.endTime || ''}
-                                onChange={(e) => setSetupData({...setupData, endTime: e.target.value})}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium outline-none focus:bg-white focus:border-orange-500 transition-all text-[10px] pr-16"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => (document.activeElement as HTMLElement)?.blur()}
-                                className="absolute right-1 top-1/2 -translate-y-1/2 px-3 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-all flex items-center gap-1 shadow-lg active:scale-95 z-20 border border-emerald-500"
-                                title="Confirm Time"
-                              >
-                                <span className="text-[10px] font-black uppercase tracking-tighter">ok</span>
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            {!setupData.endTime && (
-                              <span className="absolute left-4 top-[38px] text-slate-400 font-bold text-[9px] pointer-events-none sm:hidden">
-                                DD/MM/YYYY HH:MM
-                              </span>
-                            )}
-                          </div>
+                          <AppDateTimePicker label="Start Window" value={setupData.startTime || ''} onChange={(v) => setSetupData({ ...setupData, startTime: v })} />
+                          <AppDateTimePicker label="End Window" value={setupData.endTime || ''} onChange={(v) => setSetupData({ ...setupData, endTime: v })} />
                       </div>
 
                       <div className="space-y-6">

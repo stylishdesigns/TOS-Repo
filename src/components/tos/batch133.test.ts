@@ -77,7 +77,7 @@ check('facility: picking plans adds against the existing subjects', subjectsMgr.
 check('facility: picked registry subjects are added as real subjects', subjectsMgr.includes('plan.toAdd.forEach((sub) => {'));
 check('facility: the picker card reads "Pick from the exam registry"', subjectsMgr.includes('Pick from the exam registry'));
 check('facility: one programme dropdown open at a time', subjectsMgr.includes("setRegOpen((cur) => (cur === examKey ? '' : examKey))"));
-check('facility: already-added subjects show the Added chip and stay untouchable', subjectsMgr.includes('>Added</span>'));
+check('facility: already-added subjects show the Added chip with its check mark and stay untouchable', subjectsMgr.includes('<Check className="w-3 h-3" /> Added'));
 check('facility: a programme with no registry list tells the truth', subjectsMgr.includes('no subject list for'));
 
 check('pkg: batch133.test.ts in the chain', pkg.includes('batch133.test.ts'));
