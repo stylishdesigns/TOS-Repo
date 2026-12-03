@@ -65,8 +65,8 @@ ok(mgr.includes('.sort((x, y) => y - x).map'), 'the 30-day mute is the first but
 
 // 7. The chain runs this test, and the older chain checks agree.
 ok(pkg.includes('batch159.test.ts && npx tsx src/components/tos/batch160.test.ts'), 'the npm test chain runs batch 160');
-ok(readFileSync('src/components/tos/batch155.test.ts', 'utf8').includes('batch159.test.ts && npx tsx src/components/tos/batch160.test.ts'), 'batch 155 chain check points at batch 160');
-ok(readFileSync('src/components/tos/batch156.test.ts', 'utf8').includes('batch159.test.ts && npx tsx src/components/tos/batch160.test.ts'), 'batch 156 chain check points at batch 160');
+ok(readFileSync('src/components/tos/batch155.test.ts', 'utf8').includes('batch160.test.ts && npx tsx src/components/tos/batch161.test.ts'), 'batch 155 chain check points at batch 161');
+ok(readFileSync('src/components/tos/batch156.test.ts', 'utf8').includes('batch160.test.ts && npx tsx src/components/tos/batch161.test.ts'), 'batch 156 chain check points at batch 161');
 ok(readFileSync('src/components/tos/batch159.test.ts', 'utf8').includes('batch160.test.ts'), 'batch 159 chain check points at batch 160');
 
 console.log(`batch 160: ${pass} checks, ${fail} failed`);

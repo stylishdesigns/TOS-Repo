@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, X, Eye, Heart, Loader2, MessageCircle, Image as ImageIcon, Film, Music, Volume2, VolumeX } from 'lucide-react';
+import { Plus, X, Eye, Heart, Loader2, MessageCircle, Lock, Image as ImageIcon, Film, Music, Volume2, VolumeX } from 'lucide-react';
 import { Student } from '../../../types';
 import { api } from '../../tos/tosShared';
 import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
@@ -55,6 +55,9 @@ interface ViewerPerson {
 }
 
 interface ViewerStatus {
+  // Batch 161: the owner locked messaging to Nobody, so replies on their
+  // statuses are switched off (loves stay open).
+  repliesLocked?: boolean;
   statusId: string;
   kind: string;
   at: number;
@@ -646,6 +649,9 @@ export const StatusViewer: React.FC<{
   const [replyText, setReplyText] = useState('');
   const [replyBusy, setReplyBusy] = useState(false);
   const [replyNote, setReplyNote] = useState('');
+  // Batch 161: the owner's privacy choice can switch replies off on their
+  // statuses; the payload says so and the reply box locks.
+  const [repliesLocked, setRepliesLocked] = useState(false);
   const seenFired = React.useRef<Set<string>>(new Set());
   const [ownerSheet, setOwnerSheet] = useState<'viewers' | 'replies' | null>(null);
 
@@ -669,6 +675,7 @@ export const StatusViewer: React.FC<{
       .then((d: any) => {
         if (!alive) return;
         if (d && d.ok) {
+          setRepliesLocked(!mine && !!d.repliesLocked);
           const list = Array.isArray(d.statuses) ? d.statuses : [];
           if (seed && seed.length) {
             // Merge into what is already on screen instead of replacing it:
@@ -1157,6 +1164,15 @@ export const StatusViewer: React.FC<{
           {replyNote && (
             <p className="text-[11px] font-bold text-center" style={{ color: dark ? '#FFFFFF' : '#0F172A' }}>{replyNote}</p>
           )}
+          {repliesLocked ? (
+            <div className="flex items-center justify-center gap-1.5 h-11 rounded-full px-4"
+                 style={{ backgroundColor: dark ? 'rgba(255,255,255,0.15)' : 'rgba(15,23,42,0.06)' }}>
+              <Lock className="w-4 h-4 shrink-0" style={{ color: dark ? 'rgba(255,255,255,0.8)' : 'rgba(15,23,42,0.6)' }} />
+              <p className="text-xs font-bold truncate" style={{ color: dark ? 'rgba(255,255,255,0.8)' : 'rgba(15,23,42,0.6)' }}>
+                Replies are switched off on this status
+              </p>
+            </div>
+          ) : (
           <div className="flex items-center gap-2">
             <input
               ref={replyInputRef}
@@ -1183,6 +1199,7 @@ export const StatusViewer: React.FC<{
               {replyBusy ? 'Sending...' : 'Send'}
             </button>
           </div>
+          )}
           </div>
         </div>
       )}

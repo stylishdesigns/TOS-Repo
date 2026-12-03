@@ -2085,11 +2085,11 @@ const StaffNewChatSheet: React.FC<{
 type StaffPrivacyValues = { friendRequests: string; messages: string };
 
 const STAFF_FRIEND_REQUEST_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'everyone', label: 'Everyone on Tutorial OS' },
+  { value: 'everyone', label: 'Everybody' },
   { value: 'nobody', label: 'Nobody' },
 ];
 const STAFF_MESSAGE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'everyone', label: 'Everyone' },
+  { value: 'everyone', label: 'Everybody' },
   { value: 'nobody', label: 'Nobody' },
 ];
 
@@ -2193,7 +2193,7 @@ export const StaffChatPrivacySheet: React.FC<{ onClose: () => void; centreId: st
         {values ? (
           <>
             {group('Who can send me a friend request', 'Requests only ever come from students at other facilities.', 'friendRequests', STAFF_FRIEND_REQUEST_OPTIONS)}
-            {group('Who can message me', 'Your choice covers new chats from anyone. Students at your facility can always reach you while it says Everyone.', 'messages', STAFF_MESSAGE_OPTIONS)}
+            {group('Who can message me', 'Your choice covers new chats from anyone. Students at your facility can always reach you while it says Everybody.', 'messages', STAFF_MESSAGE_OPTIONS)}
             <button
               onClick={save}
               disabled={!changed || saving}

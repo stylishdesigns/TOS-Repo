@@ -37,7 +37,7 @@ ok('settings are documented as per member, not per student', chatRoutes.includes
 // --- the server enforcement ---
 ok('the open route re-checks the target choice on every chat', chatRoutes.split('chatSettingsFor(targetUid)').length >= 3);
 ok('a student Nobody closes new same-centre chats too', !chatRoutes.includes(': sameCentre ? true'));
-ok('the staff pass covers admins AND tutors reaching their own students', chatRoutes.includes('if (!(staffRole && target.isStudent) && targetSettings.messages === \'nobody\')'));
+ok('the staff pass covers admins AND tutors reaching their own students', chatRoutes.includes('if (!snap.exists && !(staffRole && target.isStudent) && targetSettings.messages === \'nobody\')'));
 ok('the staff pass never reaches across centres (staff stay blocked there first)', chatRoutes.includes("if (staffRole || !target.isStudent) {\n      throw httpError(403, 'Staff can only chat with people in their own facility.');"));
 ok('friend requests only pass an Everyone choice', chatRoutes.includes("if (targetSettings.friendRequests === 'nobody') {\n        throw httpError(403, `${target.username} is not accepting friend requests right now.`);\n      }"));
 ok('friend requests are always answered by hand now', chatRoutes.includes("status: 'pending',\n        createdAt: existing.exists") && !chatRoutes.includes("targetSettings.autoAccept === 'auto' ? 'accepted'"));

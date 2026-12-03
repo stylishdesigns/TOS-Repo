@@ -648,17 +648,19 @@ async function openPersonalCore(caller: Caller, opts: { role: 'student' | 'staff
     }
   }
 
-  // Batch 157: the target's own "Who can message me" choice closes new
-  // one-to-one chats with everyone, except staff members reaching a student
-  // of their own facility (an admin or tutor can always message a student).
-  // Chats already opened are untouched.
-  const targetSettings = await chatSettingsFor(targetUid);
-  if (!(staffRole && target.isStudent) && targetSettings.messages === 'nobody') {
-    throw httpError(403, `${target.username} is not opening new chats right now.`);
-  }
-
   const chatId = pairId('dm', caller.uid, targetUid);
   const snap = await adminDb.collection('chatGroups').doc(chatId).get();
+
+  // Batch 157 + 161: the target's own "Who can message me" choice closes NEW
+  // one-to-one chats with everyone, except staff members reaching a student
+  // of their own facility (an admin or tutor can always message a student).
+  // A conversation that already exists always opens: the choice locks the
+  // door to new chats, never one already going, so anyone who has chatted
+  // the student before keeps chatting them.
+  const targetSettings = await chatSettingsFor(targetUid);
+  if (!snap.exists && !(staffRole && target.isStudent) && targetSettings.messages === 'nobody') {
+    throw httpError(403, `${target.username} is not opening new chats right now.`);
+  }
   const now = new Date().toISOString();
   const memberCentres: Record<string, string> = { [caller.uid]: opts.centreId };
   memberCentres[targetUid] = sameCentre ? opts.centreId : (target.centres.find((c) => c !== opts.centreId) || '');
@@ -1824,7 +1826,7 @@ export function registerChatRoutes(app: express.Express): void {
       await staffStatusContext(caller, centreId);
       const ownerUid = cleanStr(req.params?.uid, 64);
       if (!ownerUid) throw httpError(400, 'Which status is this?');
-      res.json(await statusUserCore(caller, centreId, ownerUid, await staffDisplayName(caller), ''));
+      res.json(await statusUserCore(caller, centreId, ownerUid, await staffDisplayName(caller), '', { callerIsStaff: true }));
     } catch (error: any) {
       handleRouteError(res, error, '[chat] staff status user failed');
     }
@@ -2790,8 +2792,23 @@ async function chatDirectoryFor(centreId: string, excludeUid: string, opts?: { s
   // facility's students, so only staff targets stay locked there.
   const nobodySet = await chatNobodySet([...students.map((x) => x.uid), ...staff.map((x) => x.uid)]);
   const staffCaller = !!opts?.staffCaller;
+  // Batch 161: a person the caller already shares a personal chat with is
+  // never locked in the pickers, whatever their choice says; the choice
+  // closes only NEW chats, and their existing conversation keeps working
+  // both ways.
+  const mineChatSnap = await adminDb.collection('chatGroups').where('members', 'array-contains', excludeUid).limit(200).get();
+  const chatPartners = new Set<string>();
+  mineChatSnap.forEach((d) => {
+    const v = d.data() as any;
+    if (cleanStr(v?.kind, 12) !== 'personal') return;
+    const members: any[] = Array.isArray(v?.members) ? v.members : [];
+    members.forEach((m) => {
+      const u = cleanStr(m, 64);
+      if (u && u !== excludeUid) chatPartners.add(u);
+    });
+  });
   const withLock = (x: { uid: string; role?: string }) =>
-    nobodySet.has(x.uid) && !(staffCaller && x.role === 'student') ? { ...x, chatLocked: true } : x;
+    nobodySet.has(x.uid) && !chatPartners.has(x.uid) && !(staffCaller && x.role === 'student') ? { ...x, chatLocked: true } : x;
   return { ok: true, students: students.map(withLock), staff: staff.map(withLock) };
 }
 
@@ -2976,7 +2993,7 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
   };
 }
 
-async function statusUserCore(caller: Caller, centreId: string, ownerUid: string, ownName: string, ownUsername: string): Promise<Record<string, unknown>> {
+async function statusUserCore(caller: Caller, centreId: string, ownerUid: string, ownName: string, ownUsername: string, opts?: { callerIsStaff?: boolean }): Promise<Record<string, unknown>> {
   const st = (await getTosChat()).status;
   if (!st.enabled) return { ok: true, enabled: false, statuses: [] };
 
@@ -3056,10 +3073,24 @@ async function statusUserCore(caller: Caller, centreId: string, ownerUid: string
     }
   }
 
+  // Batch 161: the payload says whether the owner's messaging choice has
+  // replies switched off, so the viewer can lock its reply box without a
+  // second read. The owner's own viewer is never locked.
+  let repliesLocked = false;
+  if (centreId !== TOS_STATUS_CENTRE && ownerUid !== caller.uid) {
+    const ownerSettings = await chatSettingsFor(ownerUid);
+    if (ownerSettings.messages === 'nobody') {
+      const owner = await chatTargetInfo(ownerUid);
+      const staffPass = !!owner && owner.isStudent && !!opts?.callerIsStaff;
+      repliesLocked = !staffPass;
+    }
+  }
+
   const ownerName = ownerUid === caller.uid ? ownName : (await statusOwnerName(ownerUid)) || '';
   return {
     ok: true,
     owner: { uid: ownerUid, name: cleanStr(ownerName, MAX_NAME_CHARS), username: ownerUid === caller.uid ? ownUsername : await usernameFor(ownerUid) },
+    repliesLocked,
     statuses,
   };
 }
@@ -3284,6 +3315,24 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
   const sv = statusSnap.val() || {};
   if (!statusSnap.exists() || (Number(sv.expiresAt) || 0) <= now) {
     throw httpError(404, 'That status is gone.');
+  }
+
+  // Batch 161: a member who locked messaging to Nobody closes replies on
+  // their statuses too, so the choice means the same thing everywhere.
+  // Loves and likes stay open. Staff keep the same pass as chats: an admin
+  // or tutor replying a student of their own facility still gets through.
+  // The platform's own feed has no member owner, so it is never locked.
+  if (centreId !== TOS_STATUS_CENTRE) {
+    const ownerSettings = await chatSettingsFor(ownerUid);
+    if (ownerSettings.messages === 'nobody') {
+      const owner = await chatTargetInfo(ownerUid);
+      const staffPass = !!owner && owner.isStudent && cleanStr(identity.role, 20) !== 'student';
+      if (!staffPass) {
+        throw httpError(403, owner && owner.username
+          ? `Replies to ${owner.username}'s statuses are switched off.`
+          : 'Replies are switched off on this status.');
+      }
+    }
   }
 
   const ref = adminRtdb.ref(`chat/statusReplies/${centreId}/${statusId}`).push();
