@@ -8,7 +8,7 @@ import type { VideoResource, TosExamType } from '../../types';
 
 
 /**
- * Learning Resources (batch 42): the TOS console where platform staff build
+ * Resources (batch 42): the TOS console where platform staff build
  * the learning library every facility's students read. Two halves behind one
  * toggle: Video resources (the YouTube lesson videos) and Study materials
  * (platform study materials, arriving in the next batch). The exam registry
@@ -203,7 +203,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
         </p>
       </div>
 
-      {/* Learning resources toggle (batch 43): stretched across the full
+      {/* Resources toggle (batch 43): stretched across the full
           width of the section. Platform videos here, platform study
           materials arriving in the next batch. */}
       <div className="grid grid-cols-2 rounded-xl border border-white/10 bg-white/5 p-1">

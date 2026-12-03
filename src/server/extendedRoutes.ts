@@ -901,7 +901,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   // read through the student route below with the Admin SDK, so no Firestore
   // rules release is needed for any of this to work. One video the platform
   // admin adds once; every facility's students see the same library under
-  // Learning Resources > Video classes.
+  // Resources > Video classes.
   app.get('/api/tos/video-resources', async (req, res) => {
     try {
       requireTos(req);

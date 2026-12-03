@@ -301,7 +301,7 @@ export interface StudyMaterial {
 
 // VIDEO RESOURCES (batch 41): platform-level YouTube lesson videos. Written
 // only by the TOS server routes; read everywhere (students see the same
-// platform library under Learning Resources > Video classes).
+// platform library under Resources > Video classes).
 export interface VideoResource {
   id: string;
   // Batch 42: the title field is gone. A video is identified by its exam
@@ -320,7 +320,7 @@ export interface VideoResource {
 }
 
 // The examinations TOS registers learning resources for, managed by the
-// platform admin from the Learning Resources tab (batch 42). Students never
+// platform admin from the Resources tab (batch 42). Students never
 // edit this list; they only match against it through their programme.
 export interface TosExamType {
   id: string;

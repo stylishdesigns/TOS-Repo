@@ -103,7 +103,7 @@ export async function fileCustomExamRequests(opts: {
 /** Email + push the TOS admin about new pending requests. Best-effort. */
 async function notifyTosAdmin(names: string[], centreName: string, centreId: string): Promise<void> {
   const list = names.join(', ');
-  const where = 'TOS console > Learning Resources > Exams > Custom exam requests';
+  const where = 'TOS console > Resources > Exams > Custom exam requests';
   try {
     for (const to of tosNotifyEmails()) {
       await sendEmail({

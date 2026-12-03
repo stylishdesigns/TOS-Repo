@@ -29,7 +29,7 @@ interface FillItem {
 }
 
 /**
- * Batch 134: the exam registry moved out of Learning Resources into the TOS
+ * Batch 134: the exam registry moved out of Resources into the TOS
  * admin console's Settings tab, where it is easy to find. One card holds the
  * whole registry: the examinations learning resources and question banks are
  * built for (JAMB, WAEC, NECO, IJMB, JUPEB out of the box), the per-exam

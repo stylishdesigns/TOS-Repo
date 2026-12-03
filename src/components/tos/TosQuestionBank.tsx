@@ -721,7 +721,7 @@ export const QuestionBankTab: React.FC<{ refreshKey: number; view?: 'edit' | 'pu
                     </div>
                   </div>
                 ))}
-                {exams.length === 0 && <p className="text-sm text-slate-500">No exams registered yet. Register exams under Learning resources → Exams.</p>}
+                {exams.length === 0 && <p className="text-sm text-slate-500">No exams registered yet. Register exams under Resources → Exams.</p>}
               </div>
               <button onClick={() => setShowQTypes(false)} className={`${btnPrimary} w-full mt-5`}>Done</button>
             </div>

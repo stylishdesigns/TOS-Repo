@@ -51,7 +51,7 @@ const ExamChipPicker: React.FC<{
     );
   }
   if (!registry.length) {
-    return <p className="text-xs text-slate-400">The exam registry is empty. Register the examinations in Learning Resources first, then pick them here.</p>;
+    return <p className="text-xs text-slate-400">The exam registry is empty. Register the examinations in Resources first, then pick them here.</p>;
   }
   const legacy = legacyExamsOf(picked, registry);
   return (
