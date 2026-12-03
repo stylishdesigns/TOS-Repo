@@ -318,7 +318,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
               </div>
               <h3 className="text-sm font-bold text-white mb-1">No videos yet</h3>
               <p className="text-xs text-slate-400 mb-5 max-w-sm mx-auto">
-                Add your first YouTube lesson. Students will find it under Learning Resources &gt; Video classes on their portal, organised by subject.
+                Add your first YouTube lesson. Students will find it under Resources &gt; Video classes on their portal, organised by subject.
               </p>
               <button
                 onClick={openAdd}

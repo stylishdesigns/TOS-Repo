@@ -210,9 +210,9 @@ interface AppContextType {
   toggleTutorSuspend: (id: string) => void;
 
   subjects: SubjectEntry[];
-  addSubject: (subject: Omit<SubjectEntry, 'id'>) => void;
-  updateSubject: (id: string, subject: Partial<SubjectEntry>) => void;
-  deleteSubject: (id: string) => void;
+  addSubject: (subject: Omit<SubjectEntry, 'id'>, opts?: { silent?: boolean }) => void;
+  updateSubject: (id: string, subject: Partial<SubjectEntry>, opts?: { silent?: boolean }) => void;
+  deleteSubject: (id: string, opts?: { silent?: boolean }) => void;
 
   classrooms: Classroom[];
   addClassroom: (classroom: Omit<Classroom, 'id'>) => void;
@@ -2903,7 +2903,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  const addSubject = async (subjectData: Omit<SubjectEntry, 'id'>) => {
+  const addSubject = async (subjectData: Omit<SubjectEntry, 'id'>, opts?: { silent?: boolean }) => {
     try {
       const id = `sub-${Date.now()}`;
       const newSubject: SubjectEntry = {
@@ -2911,7 +2911,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id,
       };
       await setDoc(doc(db, 'subjects', id), tenantWrite(newSubject));
-      addToast({
+      // Batch 145: callers that show their own single summary pop-up pass
+      // silent, so one action confirms once and never stacks toasts.
+      if (!opts?.silent) addToast({
         type: 'success',
         title: 'Subject Added',
         description: `${subjectData.name} has been added to the master catalog.`,
@@ -2931,10 +2933,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateSubject = async (id: string, subjectData: Partial<SubjectEntry>) => {
+  const updateSubject = async (id: string, subjectData: Partial<SubjectEntry>, opts?: { silent?: boolean }) => {
     try {
       await updateDoc(doc(db, 'subjects', id), subjectData);
-      addToast({
+      if (!opts?.silent) addToast({
         type: 'success',
         title: 'Subject Updated',
         description: 'Subject details saved.',
@@ -2944,10 +2946,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const deleteSubject = async (id: string) => {
+  const deleteSubject = async (id: string, opts?: { silent?: boolean }) => {
     try {
       await deleteDoc(doc(db, 'subjects', id));
-      addToast({
+      if (!opts?.silent) addToast({
         type: 'info',
         title: 'Subject Removed',
       });

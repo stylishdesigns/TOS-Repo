@@ -296,7 +296,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
         method: 'POST',
         body: { confirm: 'BULK-REMOVE', kind, ids: Array.from(selected) },
       });
-      setBulkMsg(`Removed ${r.softRemoved} published and deleted ${r.hardDeleted} drafts.${r.skipped ? ` Skipped ${r.skipped}.` : ''}`);
+      setBulkMsg(`Moved ${r.softRemoved} to the trash.${r.skipped ? ` Skipped ${r.skipped}.` : ''}`);
       setConfirmBulkRemove(false);
       setSelected(new Set());
       setSelectMode(false);
@@ -808,7 +808,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
           <p>{selected.size} selected: {bulkStats.drafts} drafts, {bulkStats.published} published, {bulkStats.other} other.</p>
           {confirmBulkRemove ? (
             <div className="space-y-2">
-              <p className="text-orange-200/90">Drafts are deleted outright; published ones are marked removed and stay in the Removed tab until you empty it. Up to 200 per action.</p>
+              <p className="text-orange-200/90">Everything removed moves to the Trash (drafts included): it waits 30 days there, then is deleted for good. Up to 200 per action.</p>
               <div className="flex flex-wrap gap-2">
                 <button className={btnPrimary} disabled={bulkBusy || selected.size > 200} onClick={runBulkRemove}>{bulkBusy ? 'Working...' : 'Confirm remove'}</button>
                 <button className={btnGhost} disabled={bulkBusy} onClick={() => setConfirmBulkRemove(false)}>Back</button>
@@ -893,7 +893,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
             {confirmTopicDelete && (
               <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-4 space-y-2">
                 <p className="font-bold text-white">Delete all {topicModal.total} questions in {topicModal.tLabel}?</p>
-                <p className="text-sm text-red-200">Drafts are deleted outright; published ones are marked removed and stay in the Removed tab until the bin is emptied. Draft deletion cannot be undone.</p>
+                <p className="text-sm text-red-200">Everything removed moves to the Trash, drafts included, and waits 30 days there before permanent deletion. Restore it any time from the Trash section.</p>
                 <div className="flex flex-wrap gap-2">
                   <button onClick={applyTopicDelete} disabled={topicDeleteBusy}
                     className="px-4 py-2.5 rounded-xl bg-red-600 text-white text-sm font-bold min-h-[44px] disabled:opacity-50">

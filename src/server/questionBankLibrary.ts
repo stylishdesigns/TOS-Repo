@@ -859,9 +859,11 @@ export function registerQuestionBankLibraryRoutes(
   // -------------------------------------------------------------------
   const BULK_CAP = 200;
 
-  // Remove a selection made on the Library screen. Drafts are deleted
-  // outright; published questions are soft-removed. The screen shows the
-  // exact selection and an explicit confirm before calling this.
+  // Remove a selection made on the Library screen. Batch 145: everything
+  // goes to the trash, drafts included. The question is marked removed with
+  // its previous status kept (prevStatus), so a restore puts it back exactly
+  // as it was, and only the trash's 30-day purge deletes for good. The
+  // screen shows the exact selection and an explicit confirm first.
   app.post('/api/tos/questionbank/bulk-remove', async (req, res) => {
     try {
       const caller = requireTos(req);
@@ -885,15 +887,12 @@ export function registerQuestionBankLibraryRoutes(
         const d = doc.data() as any;
         if (String(d.kind || 'practice') !== kind) throw httpError(409, `Question ${doc.id} belongs to a different stream. Refresh the list and try again.`);
         if (String(d.status || '') === 'removed') { skipped += 1; return; }
-        if (String(d.status || '') === 'draft') {
-          batch.delete(doc.ref);
-          acc.change(d, null);
-          hard += 1;
-        } else {
-          batch.update(doc.ref, { status: 'removed', removedAt: now, removedByUid: caller.uid, updatedAt: now });
-          acc.change(d, { ...d, status: 'removed', removedAt: now, removedByUid: caller.uid, updatedAt: now });
-          soft += 1;
-        }
+        // Batch 145: drafts go to the trash with everything else; nothing
+        // is deleted outright until the 30-day purge.
+        const prev = String(d.status || 'published');
+        batch.update(doc.ref, { status: 'removed', prevStatus: prev, removedAt: now, removedByUid: caller.uid, updatedAt: now });
+        acc.change(d, { ...d, status: 'removed', prevStatus: prev, removedAt: now, removedByUid: caller.uid, updatedAt: now });
+        soft += 1;
       });
       acc.flush(batch, kind);
       await batch.commit();
@@ -954,6 +953,106 @@ export function registerQuestionBankLibraryRoutes(
     } catch (error: any) {
       console.error('[tos/questionbank/empty-removed] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Empty removed failed.' });
+    }
+  });
+
+  // ---- Batch 145: the question trash bin ------------------------------------
+  // Every removed question, drafts now included, waits here for 30 days and
+  // can be restored with one tap; anything older than 30 days is deleted for
+  // good. The purge runs whenever the trash is opened, up to 200 per pass, so
+  // a large bin empties itself over repeated opens.
+  const TRASH_DAYS = 30;
+
+  const purgeExpiredRemoved = async (kind: Kind): Promise<number> => {
+    const cutoff = new Date(Date.now() - TRASH_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const snap = await adminDb.collection(QB_QUESTIONS)
+      .where('kind', '==', kind).where('status', '==', 'removed')
+      .orderBy('__name__').limit(BULK_CAP).get();
+    const expired = snap.docs.filter((s) => {
+      const at = String((s.data() as any).removedAt || '');
+      return Boolean(at) && at < cutoff;
+    });
+    if (!expired.length) return 0;
+    const batch = adminDb.batch();
+    const acc = createCounterAcc();
+    expired.forEach((s) => {
+      acc.change(s.data() as any, null);
+      batch.delete(s.ref);
+    });
+    acc.flush(batch, kind);
+    await batch.commit();
+    return expired.length;
+  };
+
+  app.get('/api/tos/questionbank/trash', async (req, res) => {
+    try {
+      requireTos(req);
+      const kind = parseKind(req.query.kind);
+      const purged = await purgeExpiredRemoved(kind);
+      const snap = await adminDb.collection(QB_QUESTIONS)
+        .where('kind', '==', kind).where('status', '==', 'removed')
+        .orderBy('__name__').limit(BULK_CAP).get();
+      const nowMs = Date.now();
+      const items = snap.docs.map((s) => {
+        const d = s.data() as any;
+        const at = String(d.removedAt || '');
+        const ageDays = at ? Math.max(0, Math.floor((nowMs - new Date(at).getTime()) / 86400000)) : 0;
+        return {
+          id: s.id,
+          subject: String(d.subject || ''),
+          topic: String(d.topic || ''),
+          examType: String(d.examType || ''),
+          prevStatus: String(d.prevStatus || 'published'),
+          text: String(d.text || '').slice(0, 160),
+          removedAt: at,
+          ageDays,
+          daysLeft: Math.max(0, TRASH_DAYS - ageDays),
+        };
+      });
+      res.json({ ok: true, kind, purged, items });
+    } catch (error: any) {
+      console.error('[tos/questionbank/trash] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'Failed to load the trash.' });
+    }
+  });
+
+  app.post('/api/tos/questionbank/trash/restore', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const kind = parseKind(req.body?.kind);
+      const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(Boolean) : [];
+      if (ids.length === 0) throw httpError(400, 'No questions selected to restore.');
+      if (ids.length > BULK_CAP) throw httpError(400, `Too many selected (${ids.length}). The cap is ${BULK_CAP} per restore.`);
+      const uniq = Array.from(new Set(ids));
+      const docs = await Promise.all(uniq.map((id) => adminDb.collection(QB_QUESTIONS).doc(id).get()));
+      const batch = adminDb.batch();
+      const acc = createCounterAcc();
+      let restored = 0;
+      let skipped = 0;
+      const now = new Date().toISOString();
+      docs.forEach((doc) => {
+        if (!doc.exists) { skipped += 1; return; }
+        const d = doc.data() as any;
+        if (String(d.kind || 'practice') !== kind) throw httpError(409, `Question ${doc.id} belongs to a different stream. Refresh the trash and try again.`);
+        if (String(d.status || '') !== 'removed') { skipped += 1; return; }
+        const back = String(d.prevStatus || 'published') === 'draft' ? 'draft' : 'published';
+        batch.update(doc.ref, {
+          status: back,
+          prevStatus: FieldValue.delete(),
+          removedAt: FieldValue.delete(),
+          removedByUid: FieldValue.delete(),
+          updatedAt: now,
+        });
+        acc.change(d, { ...d, status: back, updatedAt: now });
+        restored += 1;
+      });
+      acc.flush(batch, kind);
+      await batch.commit();
+      await auditSafe(caller, 'QB_TRASH_RESTORE', { kind, restored, skipped });
+      res.json({ ok: true, restored, skipped });
+    } catch (error: any) {
+      console.error('[tos/questionbank/trash/restore] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'Restore failed.' });
     }
   });
 
@@ -1258,16 +1357,12 @@ export function registerQuestionBankLibraryRoutes(
           lastId = s.id;
           const d = s.data() as any;
           if (String(d.status || '') === 'removed') { skipped += 1; return; }
-          if (String(d.status || '') === 'draft') {
-            batch.delete(s.ref);
-            acc.change(d, null);
-            hard += 1;
-          } else {
-            const next = { ...d, status: 'removed', removedAt: now, removedByUid: caller.uid, updatedAt: now };
-            batch.update(s.ref, { status: 'removed', removedAt: now, removedByUid: caller.uid, updatedAt: now });
-            acc.change(d, next);
-            soft += 1;
-          }
+          // Batch 145: drafts go to the trash with everything else.
+          const prev = String(d.status || 'published');
+          const next = { ...d, status: 'removed', prevStatus: prev, removedAt: now, removedByUid: caller.uid, updatedAt: now };
+          batch.update(s.ref, { status: 'removed', prevStatus: prev, removedAt: now, removedByUid: caller.uid, updatedAt: now });
+          acc.change(d, next);
+          soft += 1;
         });
         acc.flush(batch, kind);
         await batch.commit();

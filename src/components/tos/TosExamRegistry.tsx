@@ -70,6 +70,9 @@ const TosExamRegistry: React.FC = () => {
   // confirms it.
   const [fillOpen, setFillOpen] = useState(false);
   const [fillBusy, setFillBusy] = useState(false);
+  // Batch 145: the every-subject drawer and the registered-subject marks.
+  const [allOpen, setAllOpen] = useState(false);
+  const [allExamId, setAllExamId] = useState('');
 
   const load = useCallback(() => {
     setLoading(true);
@@ -99,6 +102,23 @@ const TosExamRegistry: React.FC = () => {
       return added.length ? { id: ex.id, name: ex.name, merged, added, kept } : null;
     })
     .filter((x): x is FillItem => Boolean(x)), [exams]);
+
+  // Batch 145: the set of subject names already registered anywhere in the
+  // registry, matched by name across every exam's list. Mathematics picked
+  // for JAMB is the same Mathematics for WAEC and NECO, so each list shows
+  // the same permanent check mark and Added tag. Use of English is a
+  // different NAME from English Language, so the two never share a mark:
+  // that distinction is exactly why the batch-143 rename exists.
+  const registeredNames = React.useMemo(() => {
+    const set = new Set<string>();
+    exams.forEach((ex) => (Array.isArray(ex.subjects) ? (ex.subjects as ExamSubject[]) : []).forEach((s) => {
+      const key = String(s?.name || '').trim().toUpperCase();
+      if (key) set.add(key);
+    }));
+    return set;
+  }, [exams]);
+
+  const isRegistered = (name: string) => registeredNames.has(String(name || '').trim().toUpperCase());
 
   const addExam = async () => {
     setExamErr('');
@@ -270,6 +290,7 @@ const TosExamRegistry: React.FC = () => {
   };
 
   return (
+    <>
     <Card title="Registered exams">
       {/* The exam registry card: register the examinations learning resources
           and question banks are built for, set each exam's subject caps and
@@ -286,6 +307,13 @@ const TosExamRegistry: React.FC = () => {
             className="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-white/10 bg-white/5 text-[11px] font-bold text-slate-300 hover:text-white hover:bg-white/10"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+          </button>
+          <button
+            onClick={() => { setAllOpen(true); setAllExamId((cur) => cur || (exams[0]?.id || '')); }}
+            title="See every registered subject, exam by exam"
+            className="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-white/10 bg-white/5 text-[11px] font-bold text-slate-300 hover:text-white hover:bg-white/10"
+          >
+            <BookOpen className="w-3.5 h-3.5" /> All subjects
           </button>
           {fillPlan.length > 0 && (
             <button
@@ -417,6 +445,14 @@ const TosExamRegistry: React.FC = () => {
                   <div className="mt-1.5 space-y-1.5 rounded-lg border border-white/10 bg-black/30 p-2">
                     {(subjDrafts[ex.id] || []).map((s, i) => (
                       <div key={`${s.name}-${i}`} className="flex items-center gap-1.5">
+                        {isRegistered(s.name) ? (
+                          <span title="Registered: this subject is in the registry, here or under another exam" className="inline-flex items-center gap-0.5 shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 h-5">
+                            <Check className="w-3 h-3 text-emerald-400" />
+                            <span className="text-[9px] font-black text-emerald-300">ADDED</span>
+                          </span>
+                        ) : (
+                          <span title="Not registered yet: save the list to register it" className="w-3.5 h-3.5 rounded-full border border-white/20 shrink-0" />
+                        )}
                         <input
                           value={s.name}
                           onChange={(e) => draftRename(ex, i, e.target.value)}
@@ -473,6 +509,18 @@ const TosExamRegistry: React.FC = () => {
                         Add
                       </button>
                     </div>
+                    {(() => {
+                      const typed = subjName.trim().toUpperCase();
+                      if (!typed) return null;
+                      const hits = exams.filter((x) => (Array.isArray(x.subjects) ? (x.subjects as ExamSubject[]) : []).some((s) => String(s?.name || '').trim().toUpperCase() === typed));
+                      if (!hits.length) return null;
+                      const other = hits.filter((h) => h.id !== ex.id).map((h) => h.name);
+                      return (
+                        <p className="text-[9px] text-amber-300">
+                          {typed} is already registered{other.length ? ` under ${other.slice(0, 3).join(', ')}` : ' in this exam'}.
+                        </p>
+                      );
+                    })()}
                     <div className="flex items-center justify-between pt-0.5">
                       <span className="text-[10px] text-slate-500">
                         {(subjDrafts[ex.id] || []).length} subject{(subjDrafts[ex.id] || []).length === 1 ? '' : 's'} · facilities pick from this list
@@ -555,6 +603,49 @@ const TosExamRegistry: React.FC = () => {
         )}
       </div>
     </Card>
+    {/* Batch 145: every registered subject, one exam at a time, in a
+        slide-in drawer from the left. Always mounted so it animates. */}
+    <div className={`fixed inset-0 z-[70] ${allOpen ? '' : 'pointer-events-none'}`} aria-hidden={!allOpen}>
+      <div
+        className={`absolute inset-0 bg-black/60 transition-opacity duration-300 ${allOpen ? 'opacity-100' : 'opacity-0'}`}
+        onClick={() => setAllOpen(false)}
+      />
+      <div className={`absolute top-0 left-0 h-full w-80 max-w-[85vw] bg-slate-950 border-r border-white/10 shadow-2xl flex flex-col transition-transform duration-300 ease-in-out ${allOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
+          <p className="text-xs font-black text-white">Registered subjects</p>
+          <button onClick={() => setAllOpen(false)} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5" aria-label="Close the subject list">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-1.5 px-4 py-2.5 border-b border-white/10 max-h-28 overflow-y-auto">
+          {exams.map((x) => (
+            <button
+              key={x.id}
+              onClick={() => setAllExamId(x.id)}
+              className={`h-7 px-2.5 rounded-lg text-[10px] font-bold transition-colors ${allExamId === x.id ? 'bg-orange-600 text-white' : 'border border-white/10 bg-white/5 text-slate-300 hover:text-white'}`}
+            >
+              {x.name}{Array.isArray(x.subjects) && x.subjects.length ? ` · ${(x.subjects as ExamSubject[]).length}` : ''}
+            </button>
+          ))}
+        </div>
+        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
+          {(() => {
+            const cur = exams.find((x) => x.id === allExamId);
+            if (!cur) return <p className="text-[11px] text-slate-500">Pick an exam to see its registered subjects.</p>;
+            const list = Array.isArray(cur.subjects) ? (cur.subjects as ExamSubject[]) : [];
+            if (!list.length) return <p className="text-[11px] text-slate-500">{cur.name} has no registered subjects yet.</p>;
+            return list.map((s, i) => (
+              <div key={`${s.name}-${i}`} className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5">
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="text-[11px] font-bold text-white flex-1 truncate">{s.name}</span>
+                <span className="text-[9px] font-bold text-slate-400 shrink-0">{s.department}</span>
+              </div>
+            ));
+          })()}
+        </div>
+      </div>
+    </div>
+    </>
   );
 };
 

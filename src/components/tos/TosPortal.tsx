@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { getAuth, signOut, updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
 import {
   LayoutDashboard, Users, Building2, Wallet, ScrollText, UserPlus, Loader2,
-  RefreshCw, Send, Ban, CheckCircle2, PlayCircle, Check, Plus, ShieldCheck,
+  RefreshCw, Send, Ban, CheckCircle2, PlayCircle, Check, Plus,
   ArrowUpRight, UserRound, BookOpen, CalendarDays, Copy, HelpCircle, Sparkles,
   AlertTriangle, X, ChevronRight, MessageSquare, Globe, Trash2, Settings, FileText,
   PanelLeftClose, PanelLeftOpen, Share2, MonitorPlay, Shapes,
@@ -24,6 +24,7 @@ import { MocksTab } from './TosMocks';
 import { TosChat } from './TosChat';
 import { TosVideos } from './TosVideos';
 import TosExamRegistry from './TosExamRegistry';
+import { TosTrash } from './TosTrash';
 import { TosFacilityTypes } from './TosFacilityTypes';
 import { WebsiteTab } from './TosWebsite';
 import ProposalsTab from './TosProposals';
@@ -1264,7 +1265,8 @@ const TABS = [
   { id: 'settings', label: 'Settings', mlabel: 'Settings', icon: Settings, group: 'Settings' },
   { id: 'questions', label: 'Question Bank', mlabel: 'Bank', icon: BookOpen, group: 'Content' },
   { id: 'mocks', label: 'Mocks', mlabel: 'Mocks', icon: CalendarDays, group: 'Content' },
-  { id: 'videos', label: 'Learning Resources', mlabel: 'Learning', icon: MonitorPlay, group: 'Content' },
+  { id: 'videos', label: 'Resources', mlabel: 'Resources', icon: MonitorPlay, group: 'Content' },
+  { id: 'trash', label: 'Trash', mlabel: 'Trash', icon: Trash2, group: 'Content' },
   { id: 'chat', label: 'Chat', mlabel: 'Chat', icon: MessageSquare, group: 'Content' },
   { id: 'website', label: 'Website', mlabel: 'Website', icon: Globe, group: 'Content' },
   { id: 'ftypes', label: 'Facility types', mlabel: 'Types', icon: Shapes, group: 'Settings' },
@@ -1598,10 +1600,8 @@ export const TosPortal: React.FC = () => {
       {/* Sidebar (desktop) */}
       <aside className="hidden md:flex flex-col w-60 shrink-0 border-r border-white/5 bg-slate-950 p-5 sticky top-0 h-screen overflow-hidden">
         <div className="flex items-center gap-2.5 mb-8">
-          <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center">
-            <ShieldCheck className="w-5 h-5 text-orange-400" />
-          </div>
-          <div>
+          <img src="/tos-brand-icon.png" alt="Tutorial OS logo" className="w-10 h-10 rounded-xl object-cover border border-white/15" />
+          <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 px-2.5 py-1.5">
             <p className="text-[9px] font-black uppercase tracking-[0.35em] text-orange-400">Tutorial OS</p>
             <p className="text-sm font-black text-white">Platform</p>
           </div>
@@ -1616,10 +1616,8 @@ export const TosPortal: React.FC = () => {
       >
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5 text-orange-400" />
-            </div>
-            <div>
+            <img src="/tos-brand-icon.png" alt="Tutorial OS logo" className="w-10 h-10 rounded-xl object-cover border border-white/15" />
+            <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 px-2.5 py-1.5">
               <p className="text-[9px] font-black uppercase tracking-[0.35em] text-orange-400">Tutorial OS</p>
               <p className="text-sm font-black text-white">Platform</p>
             </div>
@@ -1663,10 +1661,11 @@ export const TosPortal: React.FC = () => {
             {tab === 'settings' && 'Seat policy, payment account, platform settings and AI credits. Saved values are enforced live and checked on the server.'}
             {tab === 'questions' && 'Two separate banks: Practice and Mock. Pick one on the hub to work in.'}
             {tab === 'mocks' && "One mock a day for every facility's students. Create, freeze and manage them from here."}
-            {tab === 'videos' && 'YouTube lesson videos for students. Add a link, preview and watch it here, and every facility\'s Learning Resources shows it.'}
+            {tab === 'videos' && 'YouTube lesson videos for students. Add a link, preview and watch it here, and every facility\'s Resources shows it.'}
             {tab === 'chat' && 'The platform channel, chat settings and escalated reports.'}
             {tab === 'website' && 'Each facility\'s public landing page: template, content and publish.'}
             {tab === 'ftypes' && 'The kinds of facilities that sign up and the exams each prepares students for. The signup form reads this list live.'}
+            {tab === 'trash' && 'Questions removed from a bank wait here 30 days. Restore them, or let the purge delete them for good.'}
             {tab === 'audit' && 'Every privileged action, recorded.'}
             {tab === 'team' && 'The people who run the platform.'}
             {tab === 'account' && 'Your platform profile, password and sign-out.'}
@@ -1680,6 +1679,7 @@ export const TosPortal: React.FC = () => {
         {tab === 'library' && <QuestionLibraryTab refreshKey={refreshKey} />}
         {tab === 'mocks' && <MocksTab refreshKey={refreshKey} openCreateSignal={mocksCreateKey} />}
         {tab === 'videos' && <TosVideos refreshKey={refreshKey} />}
+        {tab === 'trash' && <TosTrash />}
         {tab === 'ftypes' && <TosFacilityTypes refreshKey={refreshKey} />}
         {tab === 'chat' && <TosChat refreshKey={refreshKey} />}
         {tab === 'website' && <WebsiteTab refreshKey={refreshKey} />}

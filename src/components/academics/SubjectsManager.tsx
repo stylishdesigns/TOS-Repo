@@ -173,11 +173,14 @@ export const SubjectsManager: React.FC = () => {
     const plan = planSubjectAdds(list, (subjects || []).map((s) => s.name), picks);
     if (!plan.toAdd.length) return;
     plan.toAdd.forEach((sub) => {
+      // Batch 145: silent here. The summary pop-up below is the only
+      // confirmation, so importing from the registry never stacks a toast
+      // per subject on top of it.
       addSubject({
         name: sub.name.toUpperCase(),
         department: sub.department as SubjectEntry['department'],
         description: '',
-      });
+      }, { silent: true });
     });
     setRegPicks((cur) => ({ ...cur, [examKey]: [] }));
     setRegAdded(examKey);
@@ -247,7 +250,7 @@ export const SubjectsManager: React.FC = () => {
 
   const handleConfirmDelete = () => {
     if (!confirmDelete) return;
-    deleteSubject(confirmDelete.id);
+    deleteSubject(confirmDelete.id, { silent: true });
     addToast({
       type: 'success',
       title: 'Subject Deleted',
