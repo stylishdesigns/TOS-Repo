@@ -98,6 +98,9 @@ interface GroupDoc {
   // carries the exams whose registry lists the subject, so the TOS admin can
   // browse them per exam and students only meet their own subjects' channels.
   examTypes?: string[];
+  // Batch 148: the channel's profile picture. Subject channels get their
+  // icon automatically; custom channels upload theirs in the console.
+  photoUrl?: string | null;
   access: ChatAccessRule;
   createdBy: string;
   createdByRole: string;
@@ -246,6 +249,7 @@ async function loadGroup(groupId: string): Promise<GroupDoc> {
     name: cleanStr(d.name, MAX_NAME_CHARS),
     kind: d.kind,
     subject: d.subject ? cleanStr(d.subject, MAX_SUBJECT_CHARS) : null,
+    photoUrl: typeof d.photoUrl === 'string' && d.photoUrl ? d.photoUrl.slice(0, 2000) : null,
     access: d.access && typeof d.access === 'object' ? d.access : { mode: 'centre_default' },
     commentsEnabled: d.commentsEnabled === true,
     audience: channelAudienceOf(d.audience),
@@ -929,6 +933,50 @@ async function uploadStatusMedia(kind: 'photo' | 'video' | 'music', dataUrl: str
 // ============================================================================
 
 // ---------------------------------------------------------------------------
+// Batch 148: subject channels get a picture automatically so they never sit
+// blank. A small icon tile per subject: a colour block with the subject's
+// emoji, drawn as a tiny inline SVG so no hosting or upload is involved.
+// ---------------------------------------------------------------------------
+const SUBJECT_EMOJI: [RegExp, string][] = [
+  [/christian|crs\b/i, '\u271d\ufe0f'],
+  [/islamic|irs\b|arabic/i, '\ud83d\udd4c'],
+  [/math|further|additional/i, '\ud83e\uddee'],
+  [/english|language/i, '\ud83d\udcd6'],
+  [/physic/i, '\u269b\ufe0f'],
+  [/chemis/i, '\ud83e\uddea'],
+  [/biolog/i, '\ud83e\uddec'],
+  [/econom/i, '\ud83d\udcca'],
+  [/government|civic|political|law/i, '\ud83c\udfdb\ufe0f'],
+  [/geograph/i, '\ud83c\udf0d'],
+  [/literat/i, '\ud83d\udcda'],
+  [/commerce|business|market|entrepreneur|office/i, '\ud83d\udcbc'],
+  [/account|finance|bookkeep|commerce/i, '\ud83e\uddfe'],
+  [/computer|data process|ict|informat/i, '\ud83d\udcbb'],
+  [/french|yoruba|hausa|igbo/i, '\ud83d\udde3\ufe0f'],
+  [/histor/i, '\ud83c\udffa'],
+  [/home econ|food|cater|nutrition|hospital/i, '\ud83c\udf73'],
+  [/agric|plant|crop|fisher|animal/i, '\ud83c\udf31'],
+  [/music/i, '\ud83c\udfb5'],
+  [/art|design|paint|draft/i, '\ud83c\udfa8'],
+  [/technical|wood|metal|machine/i, '\ud83d\ude9c'],
+  [/physical|health|sport|pest/i, '\ud83c\udfc3'],
+  [/pharmac/i, '\ud83d\udc8a'],
+];
+const SUBJECT_TILE_COLOURS = ['#EA580C', '#0E7490', '#7C3AED', '#15803D', '#B45309', '#BE185D', '#4338CA', '#0F766E'];
+
+/** The subject channel's profile picture: a coloured tile with the subject's
+ *  icon, as an inline SVG data URI. Deterministic per subject name. */
+export function subjectPhotoFor(name: string): string {
+  const subject = String(name || '');
+  const emoji = SUBJECT_EMOJI.find(([re]) => re.test(subject))?.[1] || '\ud83c\udf93';
+  let h = 0;
+  for (let i = 0; i < subject.length; i++) h = (h * 31 + subject.charCodeAt(i)) >>> 0;
+  const colour = SUBJECT_TILE_COLOURS[h % SUBJECT_TILE_COLOURS.length];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="20" fill="${colour}"/><text x="48" y="63" font-size="44" text-anchor="middle">${emoji}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+// ---------------------------------------------------------------------------
 // Batch 146: TOS-owned subject channels. ONE channel per unique subject name
 // across every exam programme; the channel carries the list of exams whose
 // registry lists the subject, so adding a subject to a second exam extends
@@ -948,12 +996,16 @@ export async function ensureSubjectChannelsForExam(examId: string, names: unknow
     : [];
   if (wanted.length === 0) return { created: 0, extended: 0 };
   const snap = await adminDb.collection('chatGroups').where('kind', '==', 'tos_channel').limit(300).get();
-  const bySubject = new Map<string, { id: string; examTypes: string[] }>();
+  const bySubject = new Map<string, { id: string; examTypes: string[]; hasPhoto: boolean }>();
   snap.forEach((d) => {
     const v = d.data() as Record<string, unknown>;
     const subj = cleanStr(v?.subject, 60);
     if (!subj) return;
-    bySubject.set(subj.toUpperCase(), { id: d.id, examTypes: Array.isArray(v.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [] });
+    bySubject.set(subj.toUpperCase(), {
+      id: d.id,
+      examTypes: Array.isArray(v.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [],
+      hasPhoto: typeof v.photoUrl === 'string' && v.photoUrl.length > 0,
+    });
   });
   const now = new Date().toISOString();
   let created = 0;
@@ -961,10 +1013,18 @@ export async function ensureSubjectChannelsForExam(examId: string, names: unknow
   for (const name of wanted) {
     const hit = bySubject.get(name.toUpperCase());
     if (hit) {
+      const patch: Record<string, unknown> = {};
       if (!hit.examTypes.includes(examKey)) {
-        await adminDb.collection('chatGroups').doc(hit.id).update({ examTypes: [...hit.examTypes, examKey], updatedAt: now });
+        patch.examTypes = [...hit.examTypes, examKey];
         hit.examTypes.push(examKey);
         extended++;
+      }
+      // Batch 148: subject channels created before channel photos existed
+      // pick up their subject icon the next time the registry touches them.
+      if (!hit.hasPhoto) patch.photoUrl = subjectPhotoFor(name);
+      if (Object.keys(patch).length > 0) {
+        patch.updatedAt = now;
+        await adminDb.collection('chatGroups').doc(hit.id).update(patch);
       }
     } else {
       const ref = await adminDb.collection('chatGroups').add({
@@ -974,6 +1034,7 @@ export async function ensureSubjectChannelsForExam(examId: string, names: unknow
         audience: 'students' as ChannelAudience,
         commentsEnabled: true,
         subject: name,
+        photoUrl: subjectPhotoFor(name),
         examTypes: [examKey],
         access: { mode: 'centre_default', thresholdPercent: null },
         createdBy: 'system',
@@ -982,7 +1043,7 @@ export async function ensureSubjectChannelsForExam(examId: string, names: unknow
         updatedAt: now,
         active: true,
       });
-      bySubject.set(name.toUpperCase(), { id: ref.id, examTypes: [examKey] });
+      bySubject.set(name.toUpperCase(), { id: ref.id, examTypes: [examKey], hasPhoto: true });
       created++;
     }
   }
@@ -1075,6 +1136,7 @@ export function registerChatRoutes(app: express.Express): void {
           name: group.name,
           kind: group.kind,
           subject: group.subject,
+          photoUrl: group.photoUrl || null,
           unread,
           locked: lock.locked,
           thresholdPercent: lock.thresholdPercent,
@@ -3456,7 +3518,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       tosChannelSnap.docs
         .map((g) => loadGroupFromDoc(g))
         .filter((g) => g.active && g.audience === wantedAudience)
-        .forEach((g) => groups.push({ id: g.id, name: g.name, kind: 'tos_channel', subject: null, access: g.access, createdAt: g.createdAt, audience: g.audience } as any));
+        .forEach((g) => groups.push({ id: g.id, name: g.name, kind: 'tos_channel', subject: null, photoUrl: g.photoUrl || null, access: g.access, createdAt: g.createdAt, audience: g.audience } as any));
       // One-to-one chats this staff member is part of, same-centre only by
       // the rules that guard opening one.
       const staffPersonalSnap = await adminDb.collection('chatGroups')
@@ -3795,6 +3857,20 @@ async function staffStatusContext(caller: Caller, centreId: string) {
     }
   });
 
+  // Batch 148: the console uploads a channel's profile picture through
+  // here (same unsigned Cloudinary preset and size cap as chat photos), so
+  // the create and update routes only ever store a hosted https URL.
+  app.post('/api/tos/chat/channel-photo', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      const url = await uploadChatPhoto(String(req.body?.dataUrl || ''), (await getTosChat()).photoMaxKb);
+      res.json({ ok: true, url });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] channel photo upload failed');
+    }
+  });
+
   // The TOS-owned cross-centre channel (Mock and Practice). Created once,
   // explicitly, by TOS; centre admins can never edit or remove it.
   app.post('/api/tos/chat/channel/create', async (req, res) => {
@@ -3804,6 +3880,13 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const name = cleanStr(String(req.body?.name ?? ''), 60);
       if (!name) throw httpError(400, 'Name the channel first.');
       const commentsEnabled = req.body?.commentsEnabled === true;
+      // Batch 148: an optional profile picture (uploaded through the
+      // channel-photo route first, so only a hosted https URL is stored) and
+      // the exam programmes the channel belongs to.
+      const photoUrl = typeof req.body?.photoUrl === 'string' && req.body.photoUrl.startsWith('https://') ? req.body.photoUrl.trim().slice(0, 2000) : '';
+      const examTypes = Array.isArray(req.body?.examTypes)
+        ? Array.from(new Set((req.body.examTypes as unknown[]).map((k) => cleanStr(k, 40)).filter((k) => /^[a-z0-9-]+$/.test(k)))).slice(0, 12)
+        : [];
       const now = new Date().toISOString();
       const ref = await adminDb.collection('chatGroups').add({
         centreId: null,
@@ -3814,6 +3897,8 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         // Announcement-only by default; TOS opts a channel into comments.
         commentsEnabled,
         subject: null,
+        photoUrl: photoUrl || null,
+        examTypes,
         access: { mode: 'centre_default', thresholdPercent: null },
         createdBy: caller.uid,
         createdByRole: 'tos',
@@ -3842,6 +3927,13 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (typeof req.body?.name === 'string' && cleanStr(req.body.name, 60)) patch.name = cleanStr(req.body.name, 60);
       if (req.body?.commentsEnabled !== undefined) patch.commentsEnabled = req.body.commentsEnabled === true;
       if (req.body?.audience !== undefined) patch.audience = channelAudienceOf(req.body.audience);
+      // Batch 148: the profile picture (an empty string clears it) and the
+      // exam programmes. A subject channel's exam list belongs to the
+      // registry, so the exam picker only applies to custom channels.
+      if (typeof req.body?.photoUrl === 'string') patch.photoUrl = req.body.photoUrl.startsWith('https://') ? req.body.photoUrl.trim().slice(0, 2000) : null;
+      if (Array.isArray(req.body?.examTypes) && (doc.data() as Record<string, unknown>)?.subject == null) {
+        patch.examTypes = Array.from(new Set((req.body.examTypes as unknown[]).map((k) => cleanStr(k, 40)).filter((k) => /^[a-z0-9-]+$/.test(k)))).slice(0, 12);
+      }
       await ref.set(patch, { merge: true });
       res.json({ ok: true });
     } catch (error: any) {
@@ -3857,7 +3949,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const channels: Record<string, unknown>[] = [];
       snap.forEach((d) => {
         const v = d.data() as any;
-        channels.push({ id: d.id, name: cleanStr(v?.name, 60), createdAt: cleanStr(v?.createdAt, 40), commentsEnabled: v?.commentsEnabled === true, audience: channelAudienceOf(v?.audience), subject: v?.subject ? cleanStr(v.subject, 60) : null, examTypes: Array.isArray(v?.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [] });
+        channels.push({ id: d.id, name: cleanStr(v?.name, 60), createdAt: cleanStr(v?.createdAt, 40), commentsEnabled: v?.commentsEnabled === true, audience: channelAudienceOf(v?.audience), subject: v?.subject ? cleanStr(v.subject, 60) : null, photoUrl: typeof v?.photoUrl === 'string' && v.photoUrl ? v.photoUrl.slice(0, 2000) : null, examTypes: Array.isArray(v?.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [] });
       });
       res.json({ ok: true, channels });
     } catch (error: any) {

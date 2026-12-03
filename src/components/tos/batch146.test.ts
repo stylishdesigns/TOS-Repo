@@ -39,7 +39,7 @@ ok('types carry no retired switch', !/autoSubjectGroups/.test(types) && !/subjec
 // One channel per unique subject, exam list on the channel.
 ok('TOS subject-channel helper exported', /export async function ensureSubjectChannelsForExam\(/.test(server));
 ok('names match case-insensitively', /bySubject\.get\(name\.toUpperCase\(\)\)/.test(server));
-ok('an existing channel gains the exam', /examTypes: \[\.\.\.hit\.examTypes, examKey\]/.test(server));
+ok('an existing channel gains the exam', /patch\.examTypes = \[\.\.\.hit\.examTypes, examKey\];/.test(server));
 ok('a new channel carries its exam', /examTypes: \[examKey\]/.test(server));
 ok('subject channels are student-audience TOS channels', /audience: 'students' as ChannelAudience,/.test(server));
 ok('registry saves create their channels (register exam)', /ensureSubjectChannelsForExam\(id, subjects\)/.test(ext));
