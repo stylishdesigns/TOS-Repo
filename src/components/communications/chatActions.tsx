@@ -164,7 +164,7 @@ export function ReactionChips({
           type="button"
           onClick={onToggle ? () => onToggle(g.emoji) : undefined}
           className={`flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs transition ${
-            g.mine ? 'bg-orange-500/90 text-white ring-1 ring-orange-600' : 'bg-white text-slate-700 ring-1 ring-slate-200'
+            g.mine ? 'bg-white text-slate-900 ring-2 ring-orange-500' : 'bg-white text-slate-700 ring-1 ring-slate-200'
           }`}
         >
           <span>{g.emoji}</span>

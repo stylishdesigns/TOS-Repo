@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { Student } from '../../../types';
 import { api } from '../../tos/tosShared';
-import { subjectTileFor } from '../../../lib/subjectTile';
+import { channelPhotoOrTile } from '../../../lib/subjectTile';
 import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
 import { splitGroupsAndChannels, totalUnread } from './chatNav';
 import { PersonalNewChatSheet } from './PersonalChat';
@@ -228,9 +228,6 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chatFilter, setChatFilter] = useState<'groups' | 'personal' | 'channels'>('personal');
   const [pickerOpen, setPickerOpen] = useState(false);
-  // Channel follows: channelId -> followedAt. Fetched with the overview and
-  // flipped locally when the student taps Follow; the server keeps the truth.
-  const [follows, setFollows] = useState<Record<string, number>>({});
   // Batch 146: the Channels screen splits into two toggles. "Subjects" lists
   // the TOS subject channels for the subjects this student is enrolled in;
   // "General" lists the TOS-curated channels (Mock Practice, JAMB Latest
@@ -253,9 +250,6 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
 
   useEffect(() => {
     load();
-    api('/api/student/chat/channel-follows')
-      .then((res) => setFollows((res as any)?.follows || {}))
-      .catch(() => undefined);
     const t = setInterval(load, 45000);
     return () => clearInterval(t);
   }, [load]);
@@ -309,34 +303,10 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
   const generalChannels = splitLists.channels.filter((g) => !g.subject);
   const channelList = channelFilter === 'subjects' ? subjectChannels : generalChannels;
   const listForView = isChannelsView
-    // Followed channels rise to the top, newest follow first; channels the
-    // student has not followed sit at the bottom in their original order.
-    ? [...channelList].sort((a, b) => {
-        const fa = follows[a.id] || 0;
-        const fb = follows[b.id] || 0;
-        if ((fa > 0) !== (fb > 0)) return fb > 0 ? 1 : -1;
-        return fb - fa;
-      })
+    ? channelList
     : chatFilter === 'personal'
       ? splitLists.groups.filter((g) => g.kind === 'personal')
       : splitLists.groups.filter((g) => g.kind !== 'personal');
-
-  const toggleFollow = useCallback(async (channelId: string) => {
-    const next = !follows[channelId];
-    setFollows((prev) => {
-      const copy = { ...prev };
-      if (next) copy[channelId] = Date.now();
-      else delete copy[channelId];
-      return copy;
-    });
-    try {
-      const res = await api('/api/student/chat/channel-follows', { method: 'POST', body: { channelId, follow: next } });
-      setFollows((res as any)?.follows || {});
-    } catch {
-      // The server keeps the truth; leave the row as it was and let the next
-      // overview refresh settle it.
-    }
-  }, [follows]);
 
   if (activeGroupId) {
     return (
@@ -526,14 +496,12 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
             tabIndex={0}
             onClick={() => setActiveGroupId(g.id)}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveGroupId(g.id); } }}
-            className={`w-full text-left rounded-2xl p-3.5 shadow-sm flex items-center gap-3 active:scale-[0.99] transition cursor-pointer ${
-              follows[g.id]
-                ? 'bg-white border border-slate-200/90'
-                : 'bg-orange-50/50 border border-dashed border-orange-300'
-            }`}
+            className="w-full text-left rounded-2xl p-3.5 shadow-sm flex items-center gap-3 active:scale-[0.99] transition cursor-pointer bg-white border border-slate-200/90"
           >
             <div className="w-11 h-11 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center shrink-0 overflow-hidden">
-              {g.photoUrl ? <img src={g.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : g.subject ? <img src={subjectTileFor(g.subject)} alt="" className="w-full h-full object-cover" /> : groupIcon(g.kind, 'w-5 h-5')}
+              {g.subject
+                ? <img src={channelPhotoOrTile(g.subject, g.photoUrl) || ''} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                : g.photoUrl ? <img src={g.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon(g.kind, 'w-5 h-5')}
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5">
@@ -545,17 +513,6 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
             </div>
             <div className="flex flex-col items-end gap-1 shrink-0">
               <span className="text-[10px] text-slate-400 font-bold">{g.lastMessage ? fmtListTime(g.lastMessage.at) : ''}</span>
-              <button
-                onClick={(e) => { e.stopPropagation(); toggleFollow(g.id); }}
-                className={`px-3 py-1.5 rounded-full text-[10px] font-black transition active:scale-95 ${
-                  follows[g.id]
-                    ? 'bg-orange-50 text-orange-700 border border-orange-200'
-                    : 'bg-orange-600 text-white hover:bg-orange-700'
-                }`}
-                aria-label={follows[g.id] ? `Unfollow ${g.name}` : `Follow ${g.name}`}
-              >
-                {follows[g.id] ? 'Following' : 'Follow'}
-              </button>
               {g.unread > 0 && (
                 <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-orange-600 text-white text-[10px] font-black flex items-center justify-center">
                   {g.unread > 99 ? '99+' : g.unread}
@@ -1139,7 +1096,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   const isPersonal = resp?.kind === 'personal' || group?.kind === 'personal';
   // Batch 152: the channel's own picture in the header, drawn locally when the
   // channel has no stored photo yet (subject tiles, same scheme as the console).
-  const channelPhoto: string | null = (group as any)?.photoUrl || ((group as any)?.subject ? subjectTileFor(String((group as any).subject)) : null);
+  const channelPhoto: string | null = (group as any)?.subject ? channelPhotoOrTile(String((group as any).subject), (group as any)?.photoUrl) : (((group as any)?.photoUrl as string | null) || null);
 
   const canPost = resp?.canPost !== false;
 
@@ -1168,7 +1125,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   })();
 
   const roleChip = (m: ChatMessage) =>
-    m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'tos' ? 'TOS' : '';
+    m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'tos' ? 'Admin' : '';
 
   const chipStyle = (m: ChatMessage) =>
     m.role === 'tutor'
@@ -1769,7 +1726,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               {comments !== null && comments.map((c) => (
                 <div key={c.id} className="flex items-start gap-2">
                   <span className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full shrink-0 mt-0.5 ${c.role === 'tutor' ? 'bg-amber-100 text-amber-700' : c.role === 'centre_admin' ? 'bg-sky-100 text-sky-700' : 'bg-slate-100 text-slate-500'}`}>
-                    {c.role === 'tutor' ? 'Tutor' : c.role === 'centre_admin' ? 'Admin' : c.role === 'tos' ? 'TOS' : c.mine ? 'You' : ''}
+                    {c.role === 'tutor' ? 'Tutor' : c.role === 'centre_admin' ? 'Admin' : c.role === 'tos' ? 'Admin' : c.mine ? 'You' : ''}
                   </span>
                   <div className="flex-1 min-w-0">
                     <p className="text-[10px] font-black text-slate-500">{c.name}</p>

@@ -29,8 +29,8 @@ ok('tile falls back to the graduation cap', /'\? '\\ud83c\\udf93'/.test(tile) ||
 ok('tile carries the subject emoji map', /islamic\|irs\\b\|arabic/.test(tile) && /agric\|plant\|crop/.test(tile));
 
 // ChatTab: icons show, tag gone, header rebuilt, composer blocked with no text.
-ok('ChatTab imports the tile helper', /import \{ subjectTileFor \} from '\.\.\/\.\.\/\.\.\/lib\/subjectTile';/.test(chatTab));
-ok('subject rows fall back to the tile', /g\.subject \? <img src=\{subjectTileFor\(g\.subject\)}/.test(chatTab));
+ok('ChatTab imports the tile helper', /import \{ channelPhotoOrTile \} from '\.\.\/\.\.\/\.\.\/lib\/subjectTile';/.test(chatTab));
+ok('subject rows draw the tile-first helper', /channelPhotoOrTile\(g\.subject, g\.photoUrl\)/.test(chatTab));
 ok('the room header uses the tile too', /channelPhoto \? <img src=\{channelPhoto\}/.test(chatTab));
 ok('the Subject/Channel tag is gone', !chatTab.includes("{g.subject ? 'Subject' : 'Channel'}"));
 ok('no readOnlyBanner remains', !chatTab.includes('readOnlyBanner'));
@@ -59,7 +59,7 @@ ok('the old threshold number input is gone', !tosChat.includes('type="number" mi
 ok('the threshold label names posting and commenting', tosChat.includes('Practice average to post or comment (%)'));
 ok('the threshold helper explains the gate', tosChat.includes('Students below this rolling 7-day practice average cannot post or comment in channels'));
 
-ok('the npm test chain ends with batch 152', pkg.includes('batch151.test.ts && npx tsx src/components/tos/batch152.test.ts"'));
+ok('the npm test chain runs batch 152 and ends with batch 154', pkg.includes('batch152.test.ts && npx tsx src/components/tos/batch154.test.ts"'));
 
 console.log(`batch152: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

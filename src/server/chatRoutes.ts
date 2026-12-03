@@ -1045,17 +1045,14 @@ const SUBJECT_EMOJI: [RegExp, string][] = [
   [/physical|health|sport|pest/i, '\ud83c\udfc3'],
   [/pharmac/i, '\ud83d\udc8a'],
 ];
-const SUBJECT_TILE_COLOURS = ['#EA580C', '#0E7490', '#7C3AED', '#15803D', '#B45309', '#BE185D', '#4338CA', '#0F766E'];
-
-/** The subject channel's profile picture: a coloured tile with the subject's
- *  icon, as an inline SVG data URI. Deterministic per subject name. */
+/** The subject channel's profile picture: a WHITE tile with the subject's
+ *  icon (batch 154: one uniform white background for every subject icon), as
+ *  an inline SVG data URI. Deterministic per subject name; the emoji keeps its
+ *  own colours so it stays visible on the white. */
 export function subjectPhotoFor(name: string): string {
   const subject = String(name || '');
   const emoji = SUBJECT_EMOJI.find(([re]) => re.test(subject))?.[1] || '\ud83c\udf93';
-  let h = 0;
-  for (let i = 0; i < subject.length; i++) h = (h * 31 + subject.charCodeAt(i)) >>> 0;
-  const colour = SUBJECT_TILE_COLOURS[h % SUBJECT_TILE_COLOURS.length];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="20" fill="${colour}"/><text x="48" y="63" font-size="44" text-anchor="middle">${emoji}</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="2" y="2" width="92" height="92" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="4"/><text x="48" y="63" font-size="44" text-anchor="middle">${emoji}</text></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
@@ -1935,45 +1932,6 @@ export function registerChatRoutes(app: express.Express): void {
       res.json(dir);
     } catch (error: any) {
       handleRouteError(res, error, '[chat] student directory failed');
-    }
-  });
-
-  // Channel follows: which platform channels this student follows. One doc
-  // per student, map of channelId -> followedAt; only the server touches it.
-  app.get('/api/student/chat/channel-follows', async (req, res) => {
-    try {
-      const caller = getCaller(req);
-      await studentChatBase(caller);
-      const doc = await adminDb.collection('chatFollows').doc(caller.uid).get();
-      const channels = (doc.exists && (doc.data() as any)?.channels && typeof (doc.data() as any).channels === 'object')
-        ? (doc.data() as any).channels
-        : {};
-      res.json({ ok: true, follows: channels });
-    } catch (error: any) {
-      handleRouteError(res, error, '[chat] channel follows read failed');
-    }
-  });
-
-  app.post('/api/student/chat/channel-follows', async (req, res) => {
-    try {
-      const caller = getCaller(req);
-      await studentChatBase(caller);
-      const channelId = cleanStr(String(req.body?.channelId ?? ''), 64);
-      if (!channelId) throw httpError(400, 'Which channel?');
-      const doc = await adminDb.collection('chatGroups').doc(channelId).get();
-      if (!doc.exists || (doc.data() as any)?.kind !== 'tos_channel') throw httpError(404, 'Channel not found.');
-      const follow = req.body?.follow !== false;
-      const ref = adminDb.collection('chatFollows').doc(caller.uid);
-      const cur = await ref.get();
-      const channels = (cur.exists && (cur.data() as any)?.channels && typeof (cur.data() as any).channels === 'object')
-        ? { ...(cur.data() as any).channels }
-        : {};
-      if (follow) channels[channelId] = Date.now();
-      else delete channels[channelId];
-      await ref.set({ channels, updatedAt: new Date().toISOString() }, { merge: true });
-      res.json({ ok: true, follows: channels });
-    } catch (error: any) {
-      handleRouteError(res, error, '[chat] channel follow failed');
     }
   });
 

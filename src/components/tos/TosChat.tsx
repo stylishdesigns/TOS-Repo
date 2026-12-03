@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { loadLastGood, saveLastGood } from '../../lib/lastGood';
+import { channelPhotoOrTile } from '../../lib/subjectTile';
 import { Loader2, RefreshCw, Send, Ban, Check, Plus, Megaphone, Settings2, ShieldAlert, Users, X, Camera } from 'lucide-react';
 import { copyText, makeLongPress, MessageActionSheet, ReactionChips } from '../communications/chatActions';
 import { api, Json } from './tosShared';
@@ -616,7 +617,9 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
                     className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl border text-left cursor-pointer ${active ? 'bg-orange-500/15 border-orange-400/40' : 'border-white/10 hover:border-white/25'}`}
                   >
                     <div className="w-9 h-9 rounded-xl overflow-hidden bg-slate-950/60 border border-white/10 shrink-0 flex items-center justify-center">
-                      {c.photoUrl ? <img src={c.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : <Megaphone className="w-4 h-4 text-orange-300" />}
+                      {c.subject
+                        ? <img src={channelPhotoOrTile(c.subject, c.photoUrl) || ''} alt="" className="w-full h-full object-cover" />
+                        : c.photoUrl ? <img src={c.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : <Megaphone className="w-4 h-4 text-orange-300" />}
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-bold text-slate-100 truncate">
