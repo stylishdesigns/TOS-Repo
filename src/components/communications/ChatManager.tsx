@@ -903,12 +903,14 @@ const ReportsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToas
                   {busyId === r.id && <Loader2 className="w-3 h-3 animate-spin" />} Remove message
                 </button>
               )}
-              {isAdmin && data.settings.muteDayOptions.map((d) => (
+              {/* Batch 160: 30 days is the default mute length for facility admins; the
+                  shorter lengths stay one tap away. */}
+              {isAdmin && [...data.settings.muteDayOptions].sort((x, y) => y - x).map((d) => (
                 <button
                   key={d}
                   onClick={() => act(r, 'mute', d)}
                   disabled={!!busyId}
-                  className="px-3 py-2 rounded-xl bg-amber-500 text-white text-[11px] font-black active:scale-95 transition disabled:opacity-50"
+                  className={`px-3 py-2 rounded-xl text-[11px] font-black active:scale-95 transition disabled:opacity-50 ${d === 30 ? 'bg-amber-500 text-white' : 'bg-amber-100 text-amber-700'}`}
                 >
                   Mute {d}d
                 </button>

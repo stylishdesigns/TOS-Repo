@@ -61,6 +61,7 @@ ok(!mgr.includes("text-amber-300' : 'text-orange-100/70'"), 'the old in-bubble t
 ok(routes.includes('muteDayOptions: [1, 3, 7, 30],'), 'the default mute options include 30 days');
 ok(routes.includes('if (!s.muteDayOptions.includes(30)) {'), 'facilities that saved options before 30 still get it');
 ok(mgr.includes('[1, 3, 7, 30].map((d) => ('), 'the settings panel offers the 30-day chip');
+ok(mgr.includes('.sort((x, y) => y - x).map'), 'the 30-day mute is the first button on a report');
 
 // 7. The chain runs this test, and the older chain checks agree.
 ok(pkg.includes('batch159.test.ts && npx tsx src/components/tos/batch160.test.ts'), 'the npm test chain runs batch 160');
