@@ -33,6 +33,8 @@ import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
 import { splitGroupsAndChannels, totalUnread } from './chatNav';
 import { PersonalNewChatSheet } from './PersonalChat';
 import { copyText, EmojiText, isEmojiOnly, makeLongPress, MessageActionSheet, ReactionChips } from '../../communications/chatActions';
+import { useApp } from '../../../context/AppContext';
+import { senderNameColor, readTickColor } from '../../../lib/chatColors';
 
 // The one line a chat list row shows under the name: the message itself, or
 // what the media is when the last message carried none.
@@ -678,6 +680,21 @@ interface GroupRoomProps {
 }
 
 const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, onBack, onGoToPractice, onHideBottomNav, onOpenChat, postableGroups }) => {
+  // Batch 160: the facility's brand colours for sender names and read ticks,
+  // and the roster that resolves a sender's photo for group avatars.
+  const { brandAccent, students } = useApp();
+  const accent = String(brandAccent || '');
+  const nameColor = senderNameColor(accent);
+  const tickColor = readTickColor(accent);
+  const senderAvatar = (uid: string): string => {
+    if (!uid) return '';
+    const s = (students as Array<{ uid?: string; id?: string; avatar?: string; photoUrl?: string }> || []).find((x) => (x?.uid || x?.id) === uid);
+    const url = String(s?.avatar || s?.photoUrl || '');
+    if (!/^https?:\/\//.test(url) && !url.startsWith('data:')) return '';
+    // The enrolment placeholders are stock faces, not real photos; the initials tile covers them.
+    if (url.includes('photo-1534528741775') || url.includes('photo-1517841905240')) return '';
+    return url;
+  };
   const [resp, setResp] = useState<MessagesResp | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(() => roomCacheGet(groupId));
   const [loading, setLoading] = useState(() => !roomCacheHas(groupId));
@@ -1257,13 +1274,21 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
           )}
           {!m.mine && (m.username || chip) && (
             <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+              {!isPersonal && (
+                <span className="w-4 h-4 rounded-full bg-slate-100 border border-slate-200 text-[6px] font-black text-slate-500 flex items-center justify-center overflow-hidden shrink-0 uppercase">
+                  {senderAvatar(m.uid)
+                    ? <img src={senderAvatar(m.uid)} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    : m.role === 'tos' ? 'Admin' : ((m.username || '').slice(0, 2).toUpperCase() || <User className="w-2.5 h-2.5" />)}
+                </span>
+              )}
               {m.username && (m.role === 'tos' ? (
-                <span className="text-[10px] font-black text-slate-500">{m.username}</span>
+                <span className="text-[10px] font-black" style={isPersonal ? undefined : { color: nameColor }}>{m.username}</span>
               ) : (
                 <button
                   type="button"
                   onClick={() => setProfileCardUid(m.uid)}
-                  className="text-[10px] font-black text-slate-500 hover:underline"
+                  className={`text-[10px] font-black hover:underline ${isPersonal ? 'text-slate-500' : ''}`}
+                  style={isPersonal ? undefined : { color: nameColor }}
                 >
                   {m.username}
                 </button>
@@ -1334,10 +1359,10 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             {m.mine && !m.removed && (
               m.pending ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
-              ) : m.status === 'sent' ? (
-                <Check className="w-3.5 h-3.5" />
+              ) : m.status === 'delivered' || m.status === 'seen' ? (
+                <CheckCheck className="w-3.5 h-3.5" style={m.status === 'seen' ? { color: tickColor } : undefined} />
               ) : (
-                <CheckCheck className={`w-3.5 h-3.5 ${m.status === 'seen' ? 'text-amber-300' : ''}`} />
+                <Check className="w-3.5 h-3.5" />
               )
             )}
           </div>
@@ -1583,6 +1608,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                 <p className="text-[11px] text-slate-500 font-medium">{kindLabel}{group?.subject ? ` · ${group.subject}` : ''}</p>
               </div>
             )}
+            {!isPersonal && (
             <div className="space-y-1.5 text-[11px] text-slate-600 font-medium">
               <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? (resp?.canPost ? 'Everyone can post here.' : 'Posting is closed in this channel. Everyone can read.') : 'Everyone in this group can post.'}</p>
               {gateLine && (
@@ -1595,6 +1621,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                 <p>• Your facility can remove messages and mute accounts that break the house rules.</p>
               )}
             </div>
+            )}
           </div>
         </div>
       )}

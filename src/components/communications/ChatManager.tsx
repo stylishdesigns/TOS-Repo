@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { senderNameColor, readTickColor } from '../../lib/chatColors';
 import { api } from '../tos/tosShared';
 import { copyText, EmojiText, isEmojiOnly, makeLongPress, MessageActionSheet, ReactionChips } from './chatActions';
 import { loadLastGood, saveLastGood } from '../../lib/lastGood';
@@ -780,7 +781,7 @@ const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToa
         <div className="pt-2">
           <p className="text-xs font-bold text-slate-700 mb-1.5">Mute lengths tutors can offer</p>
           <div className="flex gap-2">
-            {[1, 3, 7].map((d) => (
+            {[1, 3, 7, 30].map((d) => (
               <button
                 key={d}
                 onClick={() => setDay(d, !s.muteDayOptions.includes(d))}
@@ -1034,6 +1035,20 @@ const ThreadPanel: React.FC<{
   addToast: (msg: string, kind?: string) => void;
   onBack: () => void;
 }> = ({ group, centreId, messageMaxChars, videosAllowed, forwardOptions, addToast, onBack }) => {
+  // Batch 160: facility brand colours for sender names and read ticks, the
+  // roster that resolves a sender's photo, and the clock under each message.
+  const { brandAccent, students } = useApp();
+  const nameColor = senderNameColor(String(brandAccent || ''));
+  const tickColor = readTickColor(String(brandAccent || ''));
+  const fmtClock = (at: number): string => (at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+  const senderAvatar = (uid: string): string => {
+    if (!uid) return '';
+    const s = (students as Array<{ uid?: string; id?: string; avatar?: string; photoUrl?: string }> || []).find((x) => (x?.uid || x?.id) === uid);
+    const url = String(s?.avatar || s?.photoUrl || '');
+    if (!/^https?:\/\//.test(url) && !url.startsWith('data:')) return '';
+    if (url.includes('photo-1534528741775') || url.includes('photo-1517841905240')) return '';
+    return url;
+  };
   const [messages, setMessages] = useState<ThreadMsg[] | null>(() => threadCache.get(group.id) || null);
   const [text, setText] = useState('');
   const [attachPreview, setAttachPreview] = useState('');
@@ -1447,11 +1462,17 @@ const ThreadPanel: React.FC<{
           return (
           <div key={m.id} className={`flex flex-col ${m.mine ? 'items-end' : 'items-start'} px-1`}>
             <div className="flex items-center gap-1.5 mb-0.5">
-              <span className="text-[10px] font-black text-slate-500">{m.mine ? 'You' : m.username}</span>
+              {!m.mine && group.kind !== 'personal' && (
+                <span className="w-4 h-4 rounded-full bg-slate-100 border border-slate-200 text-[6px] font-black text-slate-500 flex items-center justify-center overflow-hidden shrink-0 uppercase">
+                  {senderAvatar(m.uid)
+                    ? <img src={senderAvatar(m.uid)} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    : m.role === 'tos' ? 'Admin' : (m.username || '').slice(0, 2).toUpperCase()}
+                </span>
+              )}
+              <span className="text-[10px] font-black" style={!m.mine && group.kind !== 'personal' ? { color: nameColor } : undefined}>{m.mine ? 'You' : m.username}</span>
               {!m.mine && m.role && m.role !== 'student' && (
                 <span className={`text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full ${roleChipClass(m.role)}`}>{roleChip(m.role)}</span>
               )}
-              <span className="text-[9px] text-slate-400">{m.at ? fmtDateTime(new Date(m.at).toISOString()) : ''}</span>
             </div>
             {m.forwardedFrom && (
               <p className={`text-[9px] font-bold italic ${m.mine ? 'text-orange-100' : 'text-slate-400'}`}>Forwarded from {m.forwardedFrom}</p>
@@ -1519,14 +1540,17 @@ const ThreadPanel: React.FC<{
                 </div>
               )}
               {m.removed ? <span className="italic opacity-70">Message removed</span> : emojiOnly ? <span className="block text-3xl leading-snug whitespace-pre-wrap break-words">{m.text}</span> : <EmojiText text={m.text} mine={m.mine && !emojiOnly} className="whitespace-pre-wrap break-words" />}
-              {m.mine && (
+            </div>
+            {/* Batch 160: the time sits under the message, and the ticks with
+                it, instead of a date stamp above every message. */}
+            <div className={`flex items-center justify-end gap-1 mt-0.5 ${m.mine ? '' : 'text-slate-400'}`}>
+              <span className="text-[9px] font-bold text-slate-400">{fmtClock(m.at)}</span>
+              {m.mine && !m.removed && (
                 m.pending ? (
-                  <span className="flex items-center justify-end mt-0.5">
-                    <Loader2 className="w-3 h-3 animate-spin opacity-70" />
-                  </span>
+                  <Loader2 className="w-3 h-3 animate-spin text-slate-400" />
                 ) : (
-                  <span className={`flex items-center justify-end mt-0.5 ${m.status === 'seen' ? 'text-amber-300' : 'text-orange-100/70'}`}>
-                    {m.status === 'sent' ? <Check className="w-3.5 h-3.5" /> : <CheckCheck className="w-3.5 h-3.5" />}
+                  <span className="inline-flex text-slate-400" style={m.status === 'seen' ? { color: tickColor } : undefined}>
+                    {m.status === 'delivered' || m.status === 'seen' ? <CheckCheck className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
                   </span>
                 )
               )}

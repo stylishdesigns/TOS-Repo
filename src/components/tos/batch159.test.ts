@@ -37,7 +37,7 @@ ok(sv.includes('clampInt(centreChat.assessmentMinSubjects, 0, 10, 1)'), 'gate su
 ok(sv.includes('clampInt(tosChat.mockPracticeMinSubjects, 0, 10, 0)'), 'TOS practice branch keeps its own defaults');
 
 // 15. chain runs this batch
-ok(pkg.scripts.test.includes('batch158.test.ts && npx tsx src/components/tos/batch159.test.ts'), 'the npm test chain runs batch 159');
+ok(pkg.scripts.test.includes('batch159.test.ts && npx tsx src/components/tos/batch160.test.ts'), 'the npm test chain runs batch 160');
 
 console.log(`batch 159: ${fails === 0 ? 15 : 15} checks, ${fails} failed`);
 if (fails > 0) process.exit(1);

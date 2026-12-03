@@ -75,7 +75,7 @@ const START_CENTRE_CHAT: CentreChatSettings = {
   videosAllowed: false,
   tutorsCanRemove: true,
   paused: false,
-  muteDayOptions: [1, 3, 7],
+  muteDayOptions: [1, 3, 7, 30],
   // The cap for generic chat attachments (video, PDF, anything a photo is
   // not). Stored, not hard-coded, like every other chat cap.
   filesMaxMb: 25,
@@ -217,6 +217,13 @@ function mergeCentreChat(raw: any): CentreChatSettings {
     const rawList: number[] = raw.muteDayOptions.map((x: unknown) => clampInt(x, 1, 365, 0));
     const opts: number[] = Array.from(new Set<number>(rawList.filter((n: number) => n > 0))).sort((a: number, b: number) => a - b);
     if (opts.length > 0) s.muteDayOptions = opts.slice(0, 5);
+    // Batch 160: every facility mutes with 30 days on the table by default,
+    // including ones that saved their options before 30 existed. The admin
+    // can still change the list in chat settings.
+    if (!s.muteDayOptions.includes(30)) {
+      const kept = s.muteDayOptions.slice(0, 4);
+      s.muteDayOptions = [...kept, 30].sort((x, y) => x - y);
+    }
   }
   if (typeof raw.updatedAt === 'string') s.updatedAt = raw.updatedAt;
   return s;
@@ -2292,6 +2299,12 @@ export function registerChatRoutes(app: express.Express): void {
       const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
       const saved = await writeMessage(ctx.group, { uid: caller.uid, username, role: 'student' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(extras || {}), ...fileExtras });
       const meta = await readMeta(ctx.group.id);
+      // Batch 160: the saved message rides back with its real tick, so the
+      // composer never paints a double tick for a message nobody has received
+      // yet. An offline reader stays single-tick from the first paint.
+      const savedStates = await loadReadStates(ctx.group.id);
+      const savedOthers = (ctx.group.members || []).filter((u: string) => u && u !== caller.uid);
+      const savedStatus = tickFor(saved.at, savedStates, caller.uid, savedOthers);
       // Batch 109: the saved message rides back with the response, so the
       // composer swaps its optimistic copy for the real one instead of
       // re-merging the page with the optimistic copy still in the list
@@ -2313,6 +2326,7 @@ export function registerChatRoutes(app: express.Express): void {
           at: saved.at,
           removed: false,
           mine: true,
+          status: savedStatus,
         },
       });
     } catch (error: any) {
