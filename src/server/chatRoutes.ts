@@ -70,8 +70,8 @@ const START_CENTRE_CHAT: CentreChatSettings = {
   defaultThresholdPercent: 0,
   minAnswers: 10,
   // Facility groups gate on the facility's own assessments, not practice.
-  assessmentThresholdPercent: 0,
-  assessmentMinSubjects: 0,
+  assessmentThresholdPercent: 40,
+  assessmentMinSubjects: 1,
   videosAllowed: false,
   tutorsCanRemove: true,
   paused: false,
@@ -304,12 +304,12 @@ function gateFor(group: GroupDoc, centreChat: CentreChatSettings, tosChat: TosCh
   // tutor CBT writes), never on TOS practice.
   const mode = group.access?.mode || 'centre_default';
   if (mode === 'none') return { useGate: false, thresholdPercent: 0, minSubjects: 0, source: 'none' };
-  const m = clampInt(centreChat.assessmentMinSubjects, 0, 10, 0);
+  const m = clampInt(centreChat.assessmentMinSubjects, 0, 10, 1);
   if (mode === 'custom') {
     const t = clampInt(group.access?.thresholdPercent, 0, 100, 0);
     return { useGate: t > 0 || m > 0, thresholdPercent: t, minSubjects: m, source: 'assessment' };
   }
-  const t = clampInt(centreChat.assessmentThresholdPercent, 0, 100, 0);
+  const t = clampInt(centreChat.assessmentThresholdPercent, 0, 100, 40);
   return { useGate: t > 0 || m > 0, thresholdPercent: t, minSubjects: m, source: 'assessment' };
 }
 

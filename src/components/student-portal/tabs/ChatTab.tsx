@@ -1682,7 +1682,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               onChange={(e) => setAttachCaption(e.target.value)}
               placeholder="Add a caption (optional)"
               aria-label="Caption for the attachment"
-              className="w-full bg-white/10 border border-white/20 rounded-full px-4 py-3 text-[13px] text-white placeholder:text-white/50 font-medium outline-none focus:border-orange-600/60"
+              className="tos-attach-caption w-full rounded-full px-4 py-3 text-[13px] font-medium outline-none"
             />
           </div>
           <div className="p-4 flex justify-end gap-3">
@@ -1773,8 +1773,8 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
 
       {imageViewerUrl && (
         <div className="fixed inset-0 z-[60] bg-black flex items-center justify-center">
-          <button onClick={() => setImageViewerUrl('')} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition" aria-label="Back">
-            <ChevronLeft className="w-5 h-5" />
+          <button onClick={() => setImageViewerUrl('')} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white text-slate-900 shadow-lg flex items-center justify-center active:scale-95 transition" aria-label="Close photo">
+            <X className="w-5 h-5" />
           </button>
           <img src={imageViewerUrl} alt="Shared photo" className="max-h-full max-w-full object-contain" />
         </div>

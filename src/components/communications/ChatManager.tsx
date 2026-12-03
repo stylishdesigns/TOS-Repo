@@ -643,7 +643,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
       )}
       {(listImage || listImageName) && (
         <div className="fixed inset-0 z-[60] bg-black flex items-center justify-center">
-          <button onClick={() => { setListImage(''); setListImageName(''); }} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition" aria-label="Back">
+          <button onClick={() => { setListImage(''); setListImageName(''); }} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white text-slate-900 shadow-lg flex items-center justify-center active:scale-95 transition" aria-label="Back">
             <ChevronLeft className="w-5 h-5" />
           </button>
           {listImage ? (
@@ -745,12 +745,18 @@ const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToa
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
         <p className="text-xs font-black text-slate-800 uppercase tracking-wider">Access defaults</p>
         <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
-          <input
-            type="number" min={0} max={100} value={threshold}
+          <select
+            value={threshold}
             onChange={(e) => setThreshold(e.target.value)}
-            className="w-16 bg-transparent text-sm font-black text-slate-800 focus:outline-none"
-          />
-          <span className="text-xs font-bold text-slate-500">% assessment average for new groups on facility default</span>
+            className="bg-transparent text-sm font-black text-slate-800 focus:outline-none"
+            aria-label="Assessment average needed to post in groups"
+          >
+            <option value="0">Off</option>
+            {[20, 40, 60, 80, 100].map((n) => (
+              <option key={n} value={n}>{n}%</option>
+            ))}
+          </select>
+          <span className="text-xs font-bold text-slate-500">assessment average for new groups on facility default</span>
         </div>
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs font-bold text-slate-700">Subjects a student must be assessed in</span>
@@ -1618,7 +1624,7 @@ const ThreadPanel: React.FC<{
               onChange={(e) => setAttachCaption(e.target.value)}
               placeholder="Add a caption (optional)"
               aria-label="Caption for the attachment"
-              className="w-full bg-white/10 border border-white/20 rounded-full px-4 py-3 text-[13px] text-white placeholder:text-white/50 font-medium outline-none focus:border-orange-600/60"
+              className="tos-attach-caption w-full rounded-full px-4 py-3 text-[13px] font-medium outline-none"
             />
           </div>
           <div className="p-4 flex justify-end gap-3">
@@ -1722,7 +1728,7 @@ const ThreadPanel: React.FC<{
 
       {videoViewerUrl && (
         <div className="fixed inset-0 z-[60] bg-black flex flex-col">
-          <button onClick={() => { setVideoViewerUrl(''); setVvAt(0); setVvDur(0); }} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition" aria-label="Back">
+          <button onClick={() => { setVideoViewerUrl(''); setVvAt(0); setVvDur(0); }} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white text-slate-900 shadow-lg flex items-center justify-center active:scale-95 transition" aria-label="Back">
             <ChevronLeft className="w-5 h-5" />
           </button>
           <div className="flex-1 w-full flex items-center justify-center cursor-pointer relative" onClick={() => { const v = viewerVideoRef.current; if (v) { if (v.paused) { v.play().catch(() => {}); } else { v.pause(); } } }} aria-label={videoPaused ? 'Play video' : 'Pause video'}>
@@ -1831,8 +1837,8 @@ const ThreadPanel: React.FC<{
 
       {imageViewerUrl && (
         <div className="fixed inset-0 z-[70] bg-black/95 flex items-center justify-center">
-          <button onClick={() => setImageViewerUrl('')} className="absolute top-4 left-4 w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white" aria-label="Close photo">
-            <ChevronLeft className="w-5 h-5" />
+          <button onClick={() => setImageViewerUrl('')} className="absolute top-4 left-4 z-10 w-10 h-10 rounded-full bg-white text-slate-900 shadow-lg flex items-center justify-center active:scale-95 transition" aria-label="Close photo">
+            <X className="w-5 h-5" />
           </button>
           <img src={imageViewerUrl} alt="Photo" className="max-w-full max-h-full object-contain" />
         </div>
