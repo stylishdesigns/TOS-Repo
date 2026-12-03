@@ -35,7 +35,9 @@ ok('the room header uses the tile too', /channelPhoto \? <img src=\{channelPhoto
 ok('the Subject/Channel tag is gone', !chatTab.includes("{g.subject ? 'Subject' : 'Channel'}"));
 ok('no readOnlyBanner remains', !chatTab.includes('readOnlyBanner'));
 ok('no Only-TOS composer copy remains', !chatTab.includes('Only TOS can post here'));
-ok('the blocked composer keeps the field', /value="" disabled placeholder="Type a message"/.test(chatTab));
+ok('the blocked composer keeps the field for locked students', /value="" disabled placeholder="Type a message"/.test(chatTab));
+// Batch 155: a channel whose switch keeps posting off shows no composer at all.
+ok('a channel with posting off renders no composer', chatTab.includes(') : !canPost ? null : ('));
 ok('the blocked composer has no caption', !/bg-amber-50 border border-amber-100 rounded-2xl p-3 text-center/.test(chatTab));
 ok('the header centres the name', /items-center justify-center gap-2\.5/.test(chatTab));
 ok('the TOS channel label is gone from the header', /resp\?\.kind !== 'tos_channel' && <p className="text-\[10px\] font-bold uppercase tracking-wider text-orange-100">\{kindLabel\}/.test(chatTab));
@@ -59,7 +61,7 @@ ok('the old threshold number input is gone', !tosChat.includes('type="number" mi
 ok('the threshold label names posting and commenting', tosChat.includes('Practice average to post or comment (%)'));
 ok('the threshold helper explains the gate', tosChat.includes('Students below this rolling 7-day practice average cannot post or comment in channels'));
 
-ok('the npm test chain runs batch 152 and ends with batch 154', pkg.includes('batch152.test.ts && npx tsx src/components/tos/batch154.test.ts"'));
+ok('the npm test chain runs batch 152 and ends with batch 155', pkg.includes('batch152.test.ts && npx tsx src/components/tos/batch154.test.ts && npx tsx src/components/tos/batch155.test.ts"'));
 
 console.log(`batch152: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

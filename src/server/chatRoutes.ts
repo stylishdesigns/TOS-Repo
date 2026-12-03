@@ -46,6 +46,7 @@ const START_TOS_CHAT: TosChatSettings = {
   retentionDays: 30,
   messageMaxChars: 2000,
   postRateLimitPerDay: 30,
+  globalPullOffMinutes: 0,
   autoPosts: { mockOpen: true, resultsOut: true, practicePublished: true },
   status: {
     enabled: true,
@@ -167,6 +168,7 @@ function mergeTosChat(raw: any): TosChatSettings {
   s.retentionDays = clampInt(raw.retentionDays, 1, 365, s.retentionDays);
   s.messageMaxChars = clampInt(raw.messageMaxChars, 100, 8000, s.messageMaxChars);
   s.postRateLimitPerDay = clampInt(raw.postRateLimitPerDay, 1, 1000, s.postRateLimitPerDay);
+  s.globalPullOffMinutes = clampInt(raw.globalPullOffMinutes, 0, 1440, s.globalPullOffMinutes ?? 0);
   if (raw.autoPosts && typeof raw.autoPosts === 'object') {
     s.autoPosts = {
       mockOpen: raw.autoPosts.mockOpen !== false,
@@ -269,7 +271,7 @@ async function loadGroup(groupId: string): Promise<GroupDoc> {
     access: d.access && typeof d.access === 'object' ? d.access : { mode: 'centre_default' },
     commentsEnabled: d.commentsEnabled === true,
     allowStudentPosts: d.allowStudentPosts === true,
-    pullOffMinutes: Math.max(0, Math.min(1440, Math.round(Number(d.pullOffMinutes) || 0))),
+    pullOffMinutes: channelPullOff(d.pullOffMinutes),
     audience: channelAudienceOf(d.audience),
     createdBy: cleanStr(d.createdBy, 64),
     createdByRole: cleanStr(d.createdByRole, 20),
@@ -743,24 +745,12 @@ async function usernameFor(uid: string): Promise<string> {
   return '';
 }
 
-async function consumePostRateLimit(uid: string, maxPerDay: number): Promise<void> {
-  await adminDb.runTransaction(async (tx) => {
-    const ref = adminDb.collection('rateLimits').doc(`chat:${uid}`);
-    const doc = await tx.get(ref);
-    const now = Date.now();
-    const DAY = 24 * 60 * 60 * 1000;
-    let count = 1;
-    let windowStart = now;
-    if (doc.exists && now - ((doc.data() as any)?.windowStart || 0) <= DAY) {
-      count = ((doc.data() as any)?.count || 0) + 1;
-      windowStart = (doc.data() as any).windowStart;
-    }
-    if (count > maxPerDay) {
-      const waitHours = Math.max(1, Math.ceil((windowStart + DAY - now) / 3600000));
-      throw httpError(429, `You have reached your posting limit for today. Try again in about ${waitHours} hour${waitHours === 1 ? '' : 's'}.`);
-    }
-    tx.set(ref, { count, windowStart, expiresAt: new Date(windowStart + 2 * DAY) }, { merge: true });
-  });
+// Batch 155: a channel's pull-off can also be -1 ("no pull-off in this
+// channel", an explicit exemption from the TOS-wide setting) or 0 ("follow
+// the TOS-wide setting"). Every other value clamps to 0..1440 minutes.
+function channelPullOff(value: unknown): number {
+  const n = Math.round(Number(value) || 0);
+  return n === -1 ? -1 : Math.max(0, Math.min(1440, n));
 }
 
 async function writeMessage(group: GroupDoc, sender: { uid: string; username: string; role: string }, text: string, photoUrl: string | null, extras?: Record<string, unknown>): Promise<{ id: string; at: number }> {
@@ -2107,18 +2097,22 @@ export function registerChatRoutes(app: express.Express): void {
       // Batch 151: pull-off. On a channel with a pull-off window, a member
       // must leave that gap between their own posts. The clock reads this
       // channel's message store right here, so no screen setting can dodge it.
-      if (ctx.group.kind === 'tos_channel' && (ctx.group.pullOffMinutes || 0) > 0) {
+      // Batch 155: the pull-off that governs is the channel's own when it set
+      // one, the TOS-wide one when the channel follows the global setting, and
+      // none at all when the channel is explicitly exempt.
+      const rawPull = channelPullOff(ctx.group.pullOffMinutes);
+      const effectivePull = rawPull === -1 ? 0 : (rawPull > 0 ? rawPull : Math.max(0, Math.round(Number(tosChat.globalPullOffMinutes) || 0)));
+      if (ctx.group.kind === 'tos_channel' && effectivePull > 0) {
         const lastSnap = await adminRtdb.ref(`chat/groups/${ctx.group.id}/messages`).orderByChild('uid').equalTo(caller.uid).limitToLast(1).get();
         let lastAt = 0;
         lastSnap.forEach((c) => { lastAt = Math.max(lastAt, Number((c.val() || {}).at) || 0); });
-        const waitMs = (ctx.group.pullOffMinutes || 0) * 60000 - (Date.now() - lastAt);
+        const waitMs = effectivePull * 60000 - (Date.now() - lastAt);
         if (lastAt > 0 && waitMs > 0) {
           const mins = Math.ceil(waitMs / 60000);
           const wait = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} minute${mins === 1 ? '' : 's'}`;
           throw httpError(429, `Pull-off is on in this channel: wait ${wait} before posting here again.`);
         }
       }
-      await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       const replyTo = await buildReplyTo(ctx.group.id, body.replyTo);
       const extras = replyTo ? { replyTo } : undefined;
       const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
@@ -2281,7 +2275,6 @@ export function registerChatRoutes(app: express.Express): void {
       const username = await usernameFor(caller.uid);
       if (!username) throw httpError(403, 'Set your username in your profile before using chat.');
       const tosChat = await getTosChat();
-      await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       const text = String(v.text ?? '').slice(0, tosChat.messageMaxChars);
       const photoUrl = typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null;
       if (!text && !photoUrl) throw httpError(400, 'Nothing to forward.');
@@ -3091,8 +3084,6 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
   if (text.length > tosChat.messageMaxChars) {
     throw httpError(400, `Replies can be up to ${tosChat.messageMaxChars} characters.`);
   }
-  await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
-
   const now = Date.now();
   const statusSnap = await adminRtdb.ref(`chat/status/${centreId}/${ownerUid}/${statusId}`).get();
   const sv = statusSnap.val() || {};
@@ -3341,7 +3332,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       }
       if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
-      await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       const username = (await staffDisplayName(caller)).slice(0, 16);
       const role = ctx.membership.role === 'tutor' ? 'tutor' : 'admin';
       const replyTo = await buildReplyTo(ctx.group.id, body.replyTo);
@@ -3416,7 +3406,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         throw httpError(403, `You have been muted from this facility's chats for ${days} more day${days === 1 ? '' : 's'}.`);
       }
       const tosChat = await getTosChat();
-      await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       const text = String(v.text ?? '').slice(0, tosChat.messageMaxChars);
       const photoUrl = typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null;
       if (!text && !photoUrl) throw httpError(400, 'Nothing to forward.');
@@ -3482,7 +3471,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const text = String(req.body?.text ?? '').replace(/\s+$/g, '');
       if (!text) throw httpError(400, 'Type a comment first.');
       if (text.length > 500) throw httpError(400, 'Comments can be up to 500 characters.');
-      await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       // Who is talking: students by their chat handle, staff by their name.
       let name = await usernameFor(caller.uid);
       let role = 'student';
@@ -3826,9 +3814,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
     try {
       const caller = getCaller(req);
       if (!caller.tos) throw httpError(403, 'Not allowed.');
-      if (String(req.body?.confirm || '') !== 'APPLY') {
-        throw httpError(400, 'Type APPLY to confirm the change.');
-      }
       const merged = mergeTosChat(req.body?.settings);
       await adminDb.collection('platformConfig').doc('global').set(
         { chat: { ...merged, updatedAt: new Date().toISOString() } },
@@ -3944,7 +3929,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       // Batch 151: posting can be opened to members, with a server-enforced
       // pull-off gap between their posts (0 = off).
       const allowStudentPosts = req.body?.allowStudentPosts === true;
-      const pullOffMinutes = Math.max(0, Math.min(1440, Math.round(Number(req.body?.pullOffMinutes) || 0)));
+      const pullOffMinutes = channelPullOff(req.body?.pullOffMinutes);
       // Batch 148: an optional profile picture (uploaded through the
       // channel-photo route first, so only a hosted https URL is stored) and
       // the exam programmes the channel belongs to.
@@ -3994,7 +3979,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (typeof req.body?.name === 'string' && cleanStr(req.body.name, 60)) patch.name = cleanStr(req.body.name, 60);
       if (req.body?.commentsEnabled !== undefined) patch.commentsEnabled = req.body.commentsEnabled === true;
       if (req.body?.allowStudentPosts !== undefined) patch.allowStudentPosts = req.body.allowStudentPosts === true;
-      if (req.body?.pullOffMinutes !== undefined) patch.pullOffMinutes = Math.max(0, Math.min(1440, Math.round(Number(req.body.pullOffMinutes) || 0)));
+      if (req.body?.pullOffMinutes !== undefined) patch.pullOffMinutes = channelPullOff(req.body.pullOffMinutes);
       if (req.body?.audience !== undefined) patch.audience = channelAudienceOf(req.body.audience);
       // Batch 148: the profile picture (an empty string clears it) and the
       // exam programmes. A subject channel's exam list belongs to the
@@ -4018,7 +4003,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const channels: Record<string, unknown>[] = [];
       snap.forEach((d) => {
         const v = d.data() as any;
-        channels.push({ id: d.id, name: cleanStr(v?.name, 60), createdAt: cleanStr(v?.createdAt, 40), commentsEnabled: v?.commentsEnabled === true, allowStudentPosts: v?.allowStudentPosts === true, pullOffMinutes: Math.max(0, Math.min(1440, Math.round(Number(v?.pullOffMinutes) || 0))), audience: channelAudienceOf(v?.audience), subject: v?.subject ? cleanStr(v.subject, 60) : null, photoUrl: typeof v?.photoUrl === 'string' && v.photoUrl ? v.photoUrl.slice(0, 2000) : null, examTypes: Array.isArray(v?.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [] });
+        channels.push({ id: d.id, name: cleanStr(v?.name, 60), createdAt: cleanStr(v?.createdAt, 40), commentsEnabled: v?.commentsEnabled === true, allowStudentPosts: v?.allowStudentPosts === true, pullOffMinutes: channelPullOff(v?.pullOffMinutes), audience: channelAudienceOf(v?.audience), subject: v?.subject ? cleanStr(v.subject, 60) : null, photoUrl: typeof v?.photoUrl === 'string' && v.photoUrl ? v.photoUrl.slice(0, 2000) : null, examTypes: Array.isArray(v?.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [] });
       });
       res.json({ ok: true, channels });
     } catch (error: any) {

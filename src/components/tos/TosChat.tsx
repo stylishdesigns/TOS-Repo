@@ -9,18 +9,18 @@ import { TextComposer, MediaComposer, StatusViewer, Overlay } from '../student-p
 import { getAuth } from 'firebase/auth';
 
 // TOS chat screens (CH1 Step 5): the platform channel, the platform chat
-// settings (saved with the type-to-confirm APPLY step), and the escalation
+// settings (saved with a plain Save button), and the escalation
 // inbox. Everything here talks to the chat server routes; nothing is written
 // straight to the databases from these screens.
 
 type TosChatSettings = {
   defaultGroupSubjects: string[];
-  mockPracticeChannelName: string;
   mockPracticeThresholdPercent: number;
   mockPracticeMinSubjects: number;
   photoMaxKb: number;
   retentionDays: number;
   messageMaxChars: number;
+  globalPullOffMinutes: number;
   postRateLimitPerDay: number;
   autoPosts: { mockOpen: boolean; resultsOut: boolean; practicePublished: boolean };
   status?: {
@@ -249,7 +249,7 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     setSideAudience(c.audience === 'tutors' ? 'tutors' : c.audience === 'centre_admins' ? 'centre_admins' : 'students');
     setSideComments(c.commentsEnabled === true);
     setSideAllowPosts(c.allowStudentPosts === true);
-    setSidePullOff(String(Math.max(0, Math.min(1440, Math.round(Number(c.pullOffMinutes) || 0)))));
+    setSidePullOff(String(Math.round(Number(c.pullOffMinutes) || 0)));
     setSidePhotoUrl(c.photoUrl || '');
     setSidePhotoPreview(c.photoUrl || '');
     setSideExams(c.subject ? [] : [...(c.examTypes || [])]);
@@ -485,7 +485,8 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
           <div className="space-y-1.5">
             <Label>Pull-off before a member posts again</Label>
             <select value={sidePullOff} onChange={(e) => setSidePullOff(e.target.value)} aria-label="Pull-off before a member posts again" className={inputCls}>
-              <option value="0">No pull-off</option>
+              <option value="0">Follow the TOS-wide setting</option>
+              <option value="-1">No pull-off in this channel</option>
               <option value="5">5 minutes</option>
               <option value="10">10 minutes</option>
               <option value="15">15 minutes</option>
@@ -726,7 +727,6 @@ const Toggle: React.FC<{ on: boolean; onChange: (v: boolean) => void; label: str
 
 const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
   const [s, setS] = useState<TosChatSettings | null>(null);
-  const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
@@ -753,15 +753,14 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
   };
 
   const save = async () => {
-    if (!s || confirmText.trim() !== 'APPLY') return;
+    if (!s) return;
     setBusy(true);
     setError('');
     setDone(false);
     try {
-      const r: Json = await api('/api/tos/chat/settings', { method: 'PUT', body: { confirm: 'APPLY', settings: s } });
+      const r: Json = await api('/api/tos/chat/settings', { method: 'PUT', body: { settings: s } });
       if (r && r.ok) {
         setS((r as any).settings as TosChatSettings);
-        setConfirmText('');
         setDone(true);
         onSaved();
       } else {
@@ -778,7 +777,7 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
       : <div className="py-14 flex items-center justify-center text-slate-400"><Loader2 className="w-5 h-5 animate-spin" /></div>;
   }
 
-  const changed = true; // Settings are guarded by the APPLY confirmation, not a dirty check.
+  const changed = true; // A plain Save button; nothing to confirm.
 
   return (
     <div className="space-y-4">
@@ -786,10 +785,6 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
         <p className="text-sm font-bold text-slate-100 mb-1">Platform chat limits</p>
         <p className="text-xs text-slate-400 mb-4">These apply to every facility. Facility settings sit inside these limits; they can be stricter, never wider.</p>
         <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label>Channel name</Label>
-            <input value={s.mockPracticeChannelName} onChange={(e) => set('mockPracticeChannelName', e.target.value)} className={inputCls} />
-          </div>
           <div>
             <Label>Practice average to post or comment (%)</Label>
             <ModernSelect
@@ -842,11 +837,27 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
             <input type="number" min={1} max={365} value={s.retentionDays} onChange={(e) => set('retentionDays', Number(e.target.value))} className={inputCls} />
           </div>
           <div>
-            <Label>Posts per member per day</Label>
-            <input type="number" min={1} max={1000} value={s.postRateLimitPerDay} onChange={(e) => set('postRateLimitPerDay', Number(e.target.value))} className={inputCls} />
+            <Label>Pull-off before a member posts again (TOS-wide)</Label>
+            <ModernSelect
+              value={s.globalPullOffMinutes}
+              onChange={(v: unknown) => set('globalPullOffMinutes', Number(v))}
+              options={[
+                { value: 0, label: 'Off' },
+                { value: 5, label: '5 minutes' },
+                { value: 10, label: '10 minutes' },
+                { value: 15, label: '15 minutes' },
+                { value: 30, label: '30 minutes' },
+                { value: 60, label: '1 hour' },
+                { value: 120, label: '2 hours' },
+                { value: 360, label: '6 hours' },
+                { value: 720, label: '12 hours' },
+                { value: 1440, label: '1 day' },
+              ]}
+            />
+            <p className="text-[11px] text-slate-500 font-medium mt-1">The gap every member waits between their own posts, in every channel at once. A channel can set its own pull-off to override this, or choose no pull-off to be exempt.</p>
           </div>
         </div>
-        <p className="text-[11px] text-slate-500 mt-3">Ranges: messages 100 to 8000 characters, photos 10 to 10240 KB, retention 1 to 365 days, 1 to 1000 posts a day, threshold 0 to 100%, subjects 0 to 10. Values outside are clamped on save.</p>
+        <p className="text-[11px] text-slate-500 mt-3">Ranges: messages 100 to 8000 characters, photos 10 to 10240 KB, retention 1 to 365 days, threshold 0 to 100%, subjects 0 to 10. Values outside are clamped on save.</p>
       </Card>
 
       <Card>
@@ -870,10 +881,6 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
             <input type="number" min={1} max={500} value={s.status?.maxVideoMb ?? 50} onChange={(e) => setSt('maxVideoMb', Number(e.target.value))} className={inputCls} />
           </div>
           <div>
-            <Label>Music size cap (MB)</Label>
-            <input type="number" min={1} max={50} value={s.status?.maxAudioMb ?? 10} onChange={(e) => setSt('maxAudioMb', Number(e.target.value))} className={inputCls} />
-          </div>
-          <div>
             <Label>Text update length (chars)</Label>
             <input type="number" min={20} max={1000} value={s.status?.maxTextChars ?? 280} onChange={(e) => setSt('maxTextChars', Number(e.target.value))} className={inputCls} />
           </div>
@@ -884,7 +891,6 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
             ['allowText', 'Text'],
             ['allowPhoto', 'Photos'],
             ['allowVideo', 'Videos'],
-            ['allowMusic', 'Music'],
             ['allowReplies', 'Replies'],
           ] as const).map(([key, label]) => {
             const on = s.status ? s.status[key] !== false : true;
@@ -904,12 +910,6 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
       </Card>
 
       <Card>
-        <Label>Auto subject groups</Label>
-        <input value={(s.defaultGroupSubjects || []).join(', ')} onChange={(e) => set('defaultGroupSubjects', e.target.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 25))} placeholder="e.g. Biology, Chemistry, Use Of English" className={inputCls} />
-        <p className="text-[11px] text-slate-500 mt-1.5">Comma-separated. When a facility turns auto subject groups on, groups are built from these subjects. Up to 25.</p>
-      </Card>
-
-      <Card>
         <p className="text-sm font-bold text-slate-100 mb-1">Automatic TOS posts</p>
         <p className="text-xs text-slate-400 mb-3">These post into the channel on their own. Turning one off silences that announcement; it never blocks the work itself.</p>
         <div className="space-y-2">
@@ -921,14 +921,10 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
 
       <Card>
         <p className="text-sm font-bold text-slate-100 mb-1">Save changes</p>
-        <p className="text-xs text-slate-400 mb-3">Type APPLY to confirm. Settings apply to what happens next; nothing is rewritten in old messages.</p>
+        <p className="text-xs text-slate-400 mb-3">Settings apply to what happens next; nothing is rewritten in old messages.</p>
         <div className="flex items-end gap-2 flex-wrap">
-          <div className="w-40">
-            <Label>Confirmation</Label>
-            <input value={confirmText} onChange={(e) => { setConfirmText(e.target.value); setDone(false); }} placeholder="APPLY" className={inputCls} />
-          </div>
-          <button onClick={save} disabled={busy || confirmText.trim() !== 'APPLY' || !changed} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600 disabled:opacity-40">
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Apply settings
+          <button onClick={save} disabled={busy || !changed} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600 disabled:opacity-40">
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Save
           </button>
           {done && <span className="text-xs font-bold text-emerald-300 pb-2.5">Saved.</span>}
         </div>

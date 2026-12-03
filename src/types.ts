@@ -722,6 +722,11 @@ export interface TosChatSettings {
   photoMaxKb: number;
   retentionDays: number;
   messageMaxChars: number;
+  /** The TOS-wide pull-off between a member's own posts, in minutes. 0 = off.
+   *  A channel may set its own pull-off to override, or -1 to be exempt. */
+  globalPullOffMinutes: number;
+  /** Retired with the daily post cap (batch 155): the pull-off is the rate
+   *  control now. Kept so stored documents keep parsing. */
   postRateLimitPerDay: number;
   autoPosts: { mockOpen: boolean; resultsOut: boolean; practicePublished: boolean };
   status: TosStatusSettings;

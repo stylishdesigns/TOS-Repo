@@ -1414,9 +1414,10 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               <Send className="w-4 h-4" />
             </button>
           </div>
-        ) : (
-          // Batch 152: a read-only channel shows the same composer, blocked,
-          // with no caption explaining why.
+        ) : !canPost ? null : (
+          // Batch 152: a practice-locked student still sees the same composer,
+          // blocked with no caption explaining why. Batch 155: a channel whose
+          // switch keeps posting off shows no composer at all.
           <div className="flex items-end gap-2 opacity-60">
             <button disabled className="w-11 h-11 rounded-2xl bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center shrink-0" aria-label="Attach a file">
               <Plus className="w-5 h-5" />
