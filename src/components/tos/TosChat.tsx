@@ -111,7 +111,7 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const [actionMsg, setActionMsg] = useState<ChannelMessage | null>(null);
   const [replyTo, setReplyTo] = useState<ChannelMessage | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const [channels, setChannels] = useState<{ id: string; name: string; commentsEnabled?: boolean; audience?: string }[]>([]);
+  const [channels, setChannels] = useState<{ id: string; name: string; commentsEnabled?: boolean; audience?: string; subject?: string | null; examTypes?: string[] }[]>([]);
   const [createAudience, setCreateAudience] = useState<string>('students');
   const [editAudience, setEditAudience] = useState<string>('students');
   const [newName, setNewName] = useState('');
@@ -119,6 +119,16 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const [editName, setEditName] = useState('');
   const [editComments, setEditComments] = useState(false);
   const [savingChannel, setSavingChannel] = useState(false);
+  // Batch 146: subject channels. One channel per unique subject name across
+  // every exam; the dropdown browses them per exam, the registry button
+  // creates what is missing (dry run first), and the removal button clears
+  // the retired per-facility subject groups behind the same dry run.
+  const [exams, setExams] = useState<{ id: string; name: string }[]>([]);
+  const [examPick, setExamPick] = useState<string>('all');
+  const [planMsg, setPlanMsg] = useState('');
+  const [planRows, setPlanRows] = useState<string[]>([]);
+  const [planAction, setPlanAction] = useState<'' | 'create' | 'cleanup'>('');
+  const [planBusy, setPlanBusy] = useState<'' | 'preview' | 'run' | 'cleanup-preview' | 'cleanup-run'>('');
 
   const loadChannel = useCallback(async (channelId?: string) => {
     try {
@@ -140,7 +150,7 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const load = useCallback(async () => {
     try {
       const list: Json = await api('/api/tos/chat/channel/list');
-      const chans = list && (list as any).ok ? ((list as any).channels as { id: string; name: string; commentsEnabled?: boolean; audience?: string }[]) : [];
+      const chans = list && (list as any).ok ? ((list as any).channels as { id: string; name: string; commentsEnabled?: boolean; audience?: string; subject?: string | null; examTypes?: string[] }[]) : [];
       setChannels(chans);
       const cachedId = lastChannelState?.channel?.id;
       const wanted = (cachedId && chans.some((c) => c.id === cachedId)) ? cachedId : (chans[0]?.id || '');
@@ -188,6 +198,13 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     return () => clearInterval(t);
   }, [load]);
 
+  // The exam programmes for the subject-channel dropdown (fetched once).
+  useEffect(() => {
+    api('/api/tos/exam-types')
+      .then((r) => { if (r && (r as any).ok) setExams(((r as any).exams || []).map((e: any) => ({ id: String(e.id || ''), name: String(e.name || '') }))); })
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [state?.messages.length]);
@@ -214,6 +231,72 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     } finally { setBusy(false); }
   };
 
+  const examKeyOfId = (id: string) => String(id || '').replace(/^exam-/, '');
+
+  const previewSubjectChannels = async () => {
+    setPlanBusy('preview'); setError(''); setPlanMsg(''); setPlanRows([]); setPlanAction('');
+    try {
+      const r: Json = await api('/api/tos/chat/subject-channels/preview');
+      if (r && (r as any).ok) {
+        const create: any[] = (r as any).toCreate || [];
+        const extend: any[] = (r as any).toExtend || [];
+        if (create.length === 0 && extend.length === 0) {
+          setPlanMsg('Every registry subject already has its channel. Nothing to do.');
+          return;
+        }
+        setPlanAction('create');
+        setPlanMsg(`Will create ${create.length} new subject channel(s) and extend ${extend.length} existing one(s) with another exam. Confirm to run.`);
+        setPlanRows([...create.map((c) => `New: ${c.subject} (${(c.exams || []).join(', ') || 'no exam'})`), ...extend.map((c) => `Extend: ${c.subject} + ${(c.exams || []).join(', ')}`)].slice(0, 12));
+      } else setError((r && (r as any).error) || 'Could not build the plan.');
+    } catch (e: any) {
+      setError(e?.message || 'Could not build the plan.');
+    } finally { setPlanBusy(''); }
+  };
+
+  const runSubjectBackfill = async () => {
+    setPlanBusy('run'); setError('');
+    try {
+      const r: Json = await api('/api/tos/chat/subject-channels/backfill', { method: 'POST', body: {} });
+      if (r && (r as any).ok) {
+        setPlanMsg(`Done: ${(r as any).created} channel(s) created, ${(r as any).extended} extended with another exam.`);
+        setPlanRows([]); setPlanAction('');
+        await load(); onChanged();
+      } else setError((r && (r as any).error) || 'Could not create the channels.');
+    } catch (e: any) {
+      setError(e?.message || 'Could not create the channels.');
+    } finally { setPlanBusy(''); }
+  };
+
+  const previewCleanup = async () => {
+    setPlanBusy('cleanup-preview'); setError(''); setPlanMsg(''); setPlanRows([]); setPlanAction('');
+    try {
+      const r: Json = await api('/api/tos/chat/subject-groups/preview');
+      if (r && (r as any).ok) {
+        const count = Number((r as any).count || 0);
+        if (count === 0) { setPlanMsg('No old facility subject groups found. Nothing to remove.'); return; }
+        setPlanAction('cleanup');
+        setPlanMsg(`${count} old facility subject group(s) will be removed, messages included. Confirm to delete.`);
+        setPlanRows(((r as any).groups || []).slice(0, 12).map((g: any) => `${g.name} · ${g.centreName}`));
+      } else setError((r && (r as any).error) || 'Could not list the old groups.');
+    } catch (e: any) {
+      setError(e?.message || 'Could not list the old groups.');
+    } finally { setPlanBusy(''); }
+  };
+
+  const runCleanup = async () => {
+    setPlanBusy('cleanup-run'); setError('');
+    try {
+      const r: Json = await api('/api/tos/chat/subject-groups/delete', { method: 'POST', body: { confirm: 'DELETE' } });
+      if (r && (r as any).ok) {
+        setPlanMsg(`Done: ${(r as any).deleted} old subject group(s) removed.`);
+        setPlanRows([]); setPlanAction('');
+        await load(); onChanged();
+      } else setError((r && (r as any).error) || 'Could not remove the old groups.');
+    } catch (e: any) {
+      setError(e?.message || 'Could not remove the old groups.');
+    } finally { setPlanBusy(''); }
+  };
+
   const post = async () => {
     const text = draft.trim();
     if (!text) return;
@@ -227,6 +310,9 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
       setError(e?.message || 'Could not post.');
     } finally { setPosting(false); }
   };
+
+  const subjectChannels = channels.filter((c) => Boolean(c.subject));
+  const shownSubjectChannels = examPick === 'all' ? subjectChannels : subjectChannels.filter((c) => (c.examTypes || []).includes(examPick));
 
   const myUid = (state?.messages || []).find((m) => m.mine)?.uid || '';
 
@@ -350,6 +436,52 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
               <input type="checkbox" checked={editComments} onChange={(e) => setEditComments(e.target.checked)} className="accent-orange-500 w-4 h-4" />
               Selected channel: allow comments on posts
             </label>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-slate-950/40 p-3 space-y-2">
+            <p className="text-xs font-bold text-slate-200">Subject channels</p>
+            <p className="text-[11px] text-slate-400">One channel per subject, shared by every exam that lists it. Created from the exam registry; students only see the subjects they are enrolled in.</p>
+            <select value={examPick} onChange={(e) => setExamPick(e.target.value)} className="w-full bg-slate-950/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none" aria-label="Exam programme">
+              <option value="all">All exams ({subjectChannels.length})</option>
+              {exams.map((e) => (
+                <option key={e.id} value={examKeyOfId(e.id)}>{e.name} ({subjectChannels.filter((c) => (c.examTypes || []).includes(examKeyOfId(e.id))).length})</option>
+              ))}
+            </select>
+            {shownSubjectChannels.length === 0 ? (
+              <p className="text-[11px] text-slate-500">No subject channels here yet.</p>
+            ) : (
+              <div className="space-y-1.5">
+                {shownSubjectChannels.map((c) => (
+                  <button key={c.id} onClick={() => selectChannel(c.id)} className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left ${state.channel && state.channel.id === c.id ? 'bg-orange-500/15 border-orange-400/40' : 'border-white/10 hover:border-white/25'}`}>
+                    <span className="text-xs font-bold text-slate-100 truncate">{c.name}</span>
+                    <span className="text-[10px] text-slate-400 shrink-0">{(c.examTypes || []).map((k) => exams.find((e) => examKeyOfId(e.id) === k)?.name || k).join(' · ') || 'No exam'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button onClick={previewSubjectChannels} disabled={planBusy !== ''} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold bg-orange-500 text-white disabled:opacity-50">
+                {planBusy === 'preview' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />} Create from the registry
+              </button>
+              <button onClick={previewCleanup} disabled={planBusy !== ''} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold text-red-300 border border-red-400/30 disabled:opacity-50">
+                {planBusy === 'cleanup-preview' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Ban className="w-3.5 h-3.5" />} Remove old facility subject groups
+              </button>
+            </div>
+            {planMsg && <p className="text-[11px] text-slate-300 whitespace-pre-wrap">{planMsg}</p>}
+            {planRows.length > 0 && (
+              <div className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 space-y-0.5">
+                {planRows.map((row, i) => <p key={i} className="text-[10px] text-slate-400 truncate">{row}</p>)}
+              </div>
+            )}
+            {planAction === 'create' && (
+              <button onClick={runSubjectBackfill} disabled={planBusy !== ''} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold bg-orange-500 text-white disabled:opacity-50">
+                {planBusy === 'run' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Confirm create
+              </button>
+            )}
+            {planAction === 'cleanup' && (
+              <button onClick={runCleanup} disabled={planBusy !== ''} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold bg-red-500 text-white disabled:opacity-50">
+                {planBusy === 'cleanup-run' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Confirm delete
+              </button>
+            )}
           </div>
           {error && <p className="text-xs text-red-300">{error}</p>}
         </div>

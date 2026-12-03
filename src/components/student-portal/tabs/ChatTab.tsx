@@ -228,6 +228,11 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
   // Channel follows: channelId -> followedAt. Fetched with the overview and
   // flipped locally when the student taps Follow; the server keeps the truth.
   const [follows, setFollows] = useState<Record<string, number>>({});
+  // Batch 146: the Channels screen splits into two toggles. "Subjects" lists
+  // the TOS subject channels for the subjects this student is enrolled in;
+  // "General" lists the TOS-curated channels (Mock Practice, JAMB Latest
+  // News and anything else TOS creates).
+  const [channelFilter, setChannelFilter] = useState<'general' | 'subjects'>('general');
 
   const load = useCallback(async () => {
     try {
@@ -297,10 +302,13 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
   // TOS-owned Channels as three filters, so the fan no longer needs its own
   // Channels entry.
   const isChannelsView = view === 'channels' || chatFilter === 'channels';
+  const subjectChannels = splitLists.channels.filter((g) => Boolean(g.subject));
+  const generalChannels = splitLists.channels.filter((g) => !g.subject);
+  const channelList = channelFilter === 'subjects' ? subjectChannels : generalChannels;
   const listForView = isChannelsView
     // Followed channels rise to the top, newest follow first; channels the
     // student has not followed sit at the bottom in their original order.
-    ? [...splitLists.channels].sort((a, b) => {
+    ? [...channelList].sort((a, b) => {
         const fa = follows[a.id] || 0;
         const fb = follows[b.id] || 0;
         if ((fa > 0) !== (fb > 0)) return fb > 0 ? 1 : -1;
@@ -446,6 +454,27 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         </div>
       )}
 
+      {isChannelsView && (
+        <div className="flex gap-2 w-full" aria-label="Channels filter">
+          <button
+            type="button"
+            aria-pressed={channelFilter === 'general'}
+            onClick={() => setChannelFilter('general')}
+            className={`flex-1 py-2 rounded-full text-xs font-black shadow-sm transition ${channelFilter === 'general' ? 'bg-orange-600 text-white' : 'bg-white border border-slate-200 text-slate-500'}`}
+          >
+            General
+          </button>
+          <button
+            type="button"
+            aria-pressed={channelFilter === 'subjects'}
+            onClick={() => setChannelFilter('subjects')}
+            className={`flex-1 py-2 rounded-full text-xs font-black shadow-sm transition ${channelFilter === 'subjects' ? 'bg-orange-600 text-white' : 'bg-white border border-slate-200 text-slate-500'}`}
+          >
+            Subjects
+          </button>
+        </div>
+      )}
+
       {error && (
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-2">
           <div className="flex items-center gap-2 text-rose-600">
@@ -468,9 +497,9 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
           <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center mx-auto">
             <Zap className="w-7 h-7" />
           </div>
-          <h3 className="text-base font-black text-slate-900 tracking-tight">No channels yet</h3>
+          <h3 className="text-base font-black text-slate-900 tracking-tight">{channelFilter === 'subjects' ? 'No subject channels yet' : 'No channels yet'}</h3>
           <p className="text-xs text-slate-500 leading-relaxed font-medium max-w-xs mx-auto">
-            Channels run by Tutorial OS will appear here.
+            {channelFilter === 'subjects' ? 'Subject channels for the subjects you offer will appear here.' : 'Channels run by Tutorial OS will appear here.'}
           </p>
         </div>
       )}
@@ -506,7 +535,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5">
                 <p className="text-sm font-black text-slate-900 truncate">{g.name}</p>
-                <span className="text-[9px] font-black uppercase tracking-wider text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded-full shrink-0">Channel</span>
+                <span className="text-[9px] font-black uppercase tracking-wider text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded-full shrink-0">{g.subject ? 'Subject' : 'Channel'}</span>
               </div>
               <p className="text-[11px] text-slate-500 font-medium truncate">
                 {lastLineFor(g)}

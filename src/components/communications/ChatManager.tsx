@@ -58,7 +58,6 @@ interface ChatGroup {
 interface ChatSettings {
   defaultThresholdPercent: number;
   minAnswers: number;
-  autoSubjectGroups: boolean;
   videosAllowed: boolean;
   tutorsCanRemove: boolean;
   paused: boolean;
@@ -738,7 +737,6 @@ const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToa
             {[10, 20, 30].map((n) => <option key={n} value={n}>{n} answers</option>)}
           </select>
         </div>
-        <Toggle on={s.autoSubjectGroups} onChange={(v) => setS({ ...s, autoSubjectGroups: v })} label="Create a group for each subject automatically" />
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-1">

@@ -67,7 +67,6 @@ const START_TOS_CHAT: TosChatSettings = {
 const START_CENTRE_CHAT: CentreChatSettings = {
   defaultThresholdPercent: 0,
   minAnswers: 10,
-  autoSubjectGroups: true,
   videosAllowed: false,
   tutorsCanRemove: true,
   paused: false,
@@ -95,6 +94,10 @@ interface GroupDoc {
   kind: 'subject' | 'announcements' | 'custom' | 'tos_channel' | 'personal';
   audience?: ChannelAudience;
   subject: string | null;
+  // Batch 146: a TOS subject channel (kind 'tos_channel' with a subject set)
+  // carries the exams whose registry lists the subject, so the TOS admin can
+  // browse them per exam and students only meet their own subjects' channels.
+  examTypes?: string[];
   access: ChatAccessRule;
   createdBy: string;
   createdByRole: string;
@@ -184,9 +187,7 @@ function mergeCentreChat(raw: any): CentreChatSettings {
   if (!raw || typeof raw !== 'object') return s;
   s.defaultThresholdPercent = clampInt(raw.defaultThresholdPercent, 0, 100, s.defaultThresholdPercent);
   s.minAnswers = clampInt(raw.minAnswers, 1, 1000, s.minAnswers);
-  s.autoSubjectGroups = raw.autoSubjectGroups === true;
   s.videosAllowed = raw.videosAllowed === true;
-  if (typeof raw.subjectGroupsSeededAt === 'string') s.subjectGroupsSeededAt = raw.subjectGroupsSeededAt;
   s.tutorsCanRemove = raw.tutorsCanRemove !== false;
   s.paused = raw.paused === true;
   s.filesMaxMb = clampInt(raw.filesMaxMb, 1, 200, s.filesMaxMb);
@@ -220,10 +221,9 @@ async function getCentreChat(centreId: string): Promise<CentreChatSettings> {
     // read migrates it, so no facility is left behind.
     if (raw && typeof raw === 'object' && 'photosAllowed' in raw) {
       await adminDb.collection('centres').doc(centreId).set(
-        { chat: { autoSubjectGroups: true, videosAllowed: false, photosAllowed: FieldValue.delete() } },
+        { chat: { videosAllowed: false, photosAllowed: FieldValue.delete() } },
         { merge: true },
       );
-      raw.autoSubjectGroups = true;
       raw.videosAllowed = false;
       delete raw.photosAllowed;
     }
@@ -334,7 +334,17 @@ function lockState(group: GroupDoc, gate: { useGate: boolean; thresholdPercent: 
  *  groups match on the subjects array, everything else is centre-wide, and
  *  the TOS channel is platform-wide for entitled students. */
 function studentInGroup(studentSubjects: unknown, group: GroupDoc): boolean {
-  if (group.kind === 'tos_channel') return true;
+  if (group.kind === 'tos_channel') {
+    // Batch 146: a TOS subject channel shows only to students enrolled in
+    // that subject (case-insensitive); plain TOS channels stay visible to
+    // every student. A facility with no exam programmes therefore shows its
+    // students no subject channels at all.
+    if (group.subject) {
+      const wanted = group.subject.trim().toUpperCase();
+      return Array.isArray(studentSubjects) && (studentSubjects as unknown[]).some((s) => String(s ?? '').trim().toUpperCase() === wanted);
+    }
+    return true;
+  }
   if (group.subject) return Array.isArray(studentSubjects) && (studentSubjects as string[]).includes(group.subject);
   return true;
 }
@@ -918,6 +928,104 @@ async function uploadStatusMedia(kind: 'photo' | 'video' | 'music', dataUrl: str
 // Student routes
 // ============================================================================
 
+// ---------------------------------------------------------------------------
+// Batch 146: TOS-owned subject channels. ONE channel per unique subject name
+// across every exam programme; the channel carries the list of exams whose
+// registry lists the subject, so adding a subject to a second exam extends
+// the existing channel instead of creating a duplicate. Students meet only
+// the channels for the subjects they are enrolled in, which also keeps
+// programmes without the common subjects (A-level, distance learning,
+// professional centres) free of irrelevant channels.
+// ---------------------------------------------------------------------------
+
+/** One channel per unique subject name across the registry. Names match
+ *  case-insensitively; the exam key joins the channel's exam list. */
+export async function ensureSubjectChannelsForExam(examId: string, names: unknown): Promise<{ created: number; extended: number }> {
+  const examKey = String(examId || '').replace(/^exam-/, '').trim().slice(0, 40);
+  if (!examKey) return { created: 0, extended: 0 };
+  const wanted = Array.isArray(names)
+    ? Array.from(new Set(names.map((n: unknown) => cleanStr(typeof n === 'object' && n ? (n as Record<string, unknown>).name : n, 60)).filter(Boolean)))
+    : [];
+  if (wanted.length === 0) return { created: 0, extended: 0 };
+  const snap = await adminDb.collection('chatGroups').where('kind', '==', 'tos_channel').limit(300).get();
+  const bySubject = new Map<string, { id: string; examTypes: string[] }>();
+  snap.forEach((d) => {
+    const v = d.data() as Record<string, unknown>;
+    const subj = cleanStr(v?.subject, 60);
+    if (!subj) return;
+    bySubject.set(subj.toUpperCase(), { id: d.id, examTypes: Array.isArray(v.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [] });
+  });
+  const now = new Date().toISOString();
+  let created = 0;
+  let extended = 0;
+  for (const name of wanted) {
+    const hit = bySubject.get(name.toUpperCase());
+    if (hit) {
+      if (!hit.examTypes.includes(examKey)) {
+        await adminDb.collection('chatGroups').doc(hit.id).update({ examTypes: [...hit.examTypes, examKey], updatedAt: now });
+        hit.examTypes.push(examKey);
+        extended++;
+      }
+    } else {
+      const ref = await adminDb.collection('chatGroups').add({
+        centreId: null,
+        name,
+        kind: 'tos_channel',
+        audience: 'students' as ChannelAudience,
+        commentsEnabled: true,
+        subject: name,
+        examTypes: [examKey],
+        access: { mode: 'centre_default', thresholdPercent: null },
+        createdBy: 'system',
+        createdByRole: 'tos',
+        createdAt: now,
+        updatedAt: now,
+        active: true,
+      });
+      bySubject.set(name.toUpperCase(), { id: ref.id, examTypes: [examKey] });
+      created++;
+    }
+  }
+  return { created, extended };
+}
+
+/** What creating subject channels from the TOS registry would do right now.
+ *  Shared by the console preview (dry run) and the backfill, so the console
+ *  button always shows exactly what will happen before anything is written. */
+async function subjectChannelPlan(): Promise<{ toCreate: { subject: string; exams: string[] }[]; toExtend: { id: string; subject: string; exams: string[] }[] }> {
+  const examsSnap = await adminDb.collection('examTypes').get();
+  const channelsSnap = await adminDb.collection('chatGroups').where('kind', '==', 'tos_channel').limit(300).get();
+  const existing = new Map<string, { id: string; exams: Set<string> }>();
+  channelsSnap.forEach((d) => {
+    const v = d.data() as Record<string, unknown>;
+    const subj = cleanStr(v?.subject, 60);
+    if (!subj) return;
+    existing.set(subj.toUpperCase(), { id: d.id, exams: new Set(Array.isArray(v.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : []) });
+  });
+  const toCreate: { subject: string; exams: string[] }[] = [];
+  const toExtend: { id: string; subject: string; exams: string[] }[] = [];
+  examsSnap.forEach((d) => {
+    const examKey = d.id.replace(/^exam-/, '');
+    const raw = (d.data() as Record<string, unknown>)?.subjects;
+    if (!Array.isArray(raw)) return;
+    const names = Array.from(new Set(raw.map((s: unknown) => cleanStr(typeof s === 'object' && s ? (s as Record<string, unknown>).name : s, 60)).filter(Boolean)));
+    for (const name of names) {
+      const hit = existing.get(name.toUpperCase());
+      if (!hit) {
+        const entry = toCreate.find((c) => c.subject.toUpperCase() === name.toUpperCase());
+        if (entry) entry.exams.push(examKey);
+        else toCreate.push({ subject: name, exams: [examKey] });
+      } else if (!hit.exams.has(examKey)) {
+        hit.exams.add(examKey);
+        const entry = toExtend.find((c) => c.id === hit.id);
+        if (entry) entry.exams.push(examKey);
+        else toExtend.push({ id: hit.id, subject: name, exams: [examKey] });
+      }
+    }
+  });
+  return { toCreate, toExtend };
+}
+
 export function registerChatRoutes(app: express.Express): void {
   // The chat home: the student's groups with unread counts and lock states.
   app.get('/api/student/chat/overview', async (req, res) => {
@@ -938,7 +1046,7 @@ export function registerChatRoutes(app: express.Express): void {
       const username = await usernameFor(caller.uid);
 
       const centreGroupsSnap = await adminDb.collection('chatGroups').where('centreId', '==', centreId).limit(50).get();
-      const tosChannelSnap = await adminDb.collection('chatGroups').where('kind', '==', 'tos_channel').limit(25).get();
+      const tosChannelSnap = await adminDb.collection('chatGroups').where('kind', '==', 'tos_channel').limit(300).get();
       const docs = [...centreGroupsSnap.docs, ...tosChannelSnap.docs];
 
       const groups: any[] = [];
@@ -3334,16 +3442,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (!centreId) throw httpError(400, 'centreId is required.');
       const membership = await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
       const centreChat = await getCentreChat(centreId);
-      // Seed subject groups once per facility: subjects that already existed
-      // when the auto-group switch turned on get their group here, so the
-      // every-subject-has-its-group behaviour covers the backlog too.
-      if (centreChat.autoSubjectGroups && !centreChat.subjectGroupsSeededAt) {
-        try {
-          const subs = await adminDb.collection('subjects').where('centreId', '==', centreId).limit(200).get();
-          await ensureSubjectGroups(centreId, subs.docs.map((d) => String((d.data() as any).name || '')));
-          await adminDb.collection('centres').doc(centreId).set({ chat: { subjectGroupsSeededAt: new Date().toISOString() } }, { merge: true });
-        } catch { /* best effort: the next bootstrap retries */ }
-      }
       const tosChat = await getTosChat();
       const groupsSnap = await adminDb.collection('chatGroups').where('centreId', '==', centreId).limit(100).get();
       const groups = groupsSnap.docs
@@ -3434,36 +3532,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
     }
   });
 
-  // When the facility creates a group per subject automatically, every
-  // subject gets its own chat group here, matched by name so a repeat call
-  // never duplicates one.
-  async function ensureSubjectGroups(centreId: string, names: string[]): Promise<number> {
-    const wanted = Array.from(new Set(names.map((n) => cleanStr(n, MAX_NAME_CHARS)).filter(Boolean)));
-    if (wanted.length === 0) return 0;
-    const snap = await adminDb.collection('chatGroups').where('centreId', '==', centreId).limit(200).get();
-    const existing = new Set(snap.docs.map((d) => String((d.data() as any).subject || (d.data() as any).name || '').toUpperCase()));
-    const now = new Date().toISOString();
-    let created = 0;
-    for (const name of wanted) {
-      if (existing.has(name.toUpperCase())) continue;
-      await adminDb.collection('chatGroups').add({
-        centreId,
-        name,
-        kind: 'subject',
-        subject: name,
-        access: { mode: 'centre_default' },
-        createdBy: 'system',
-        createdByRole: 'system',
-        createdAt: now,
-        updatedAt: now,
-        active: true,
-      });
-      existing.add(name.toUpperCase());
-      created++;
-    }
-    return created;
-  }
-
   app.post('/api/centre/chat/groups', async (req, res) => {
     try {
       const caller = getCaller(req);
@@ -3493,25 +3561,6 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       res.json({ ok: true, groupId: ref.id });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] group create failed');
-    }
-  });
-
-  // The subject screen pings this right after it saves a subject, so the
-  // subject's group exists the moment the subject does (when the facility
-  // keeps the auto-group switch on). Safe to call more than once.
-  app.post('/api/centre/chat/subject-group', async (req, res) => {
-    try {
-      const caller = getCaller(req);
-      const body = req.body || {};
-      const centreId = cleanStr(body.centreId, 120);
-      if (!centreId) throw httpError(400, 'centreId is required.');
-      await requireMembership(caller, centreId, ['owner', 'admin']);
-      const centreChat = await getCentreChat(centreId);
-      if (!centreChat.autoSubjectGroups) { res.json({ ok: true, created: 0, off: true }); return; }
-      const created = await ensureSubjectGroups(centreId, [String(body.subject || '')]);
-      res.json({ ok: true, created });
-    } catch (error: any) {
-      handleRouteError(res, error, '[chat] subject group sync failed');
     }
   });
 
@@ -3668,6 +3717,84 @@ async function staffStatusContext(caller: Caller, centreId: string) {
     }
   });
 
+  // Batch 146: the TOS console's subject-channel tools. The preview is a dry
+  // run; the backfill only runs when the console sends it after showing the
+  // plan, and the old per-facility subject groups are removed only behind a
+  // typed DELETE confirm after the same dry run.
+  app.get('/api/tos/chat/subject-channels/preview', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      const plan = await subjectChannelPlan();
+      res.json({ ok: true, toCreate: plan.toCreate, toExtend: plan.toExtend });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] subject channel preview failed');
+    }
+  });
+
+  app.post('/api/tos/chat/subject-channels/backfill', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      const examsSnap = await adminDb.collection('examTypes').get();
+      let created = 0;
+      let extended = 0;
+      for (const d of examsSnap.docs) {
+        const raw = (d.data() as Record<string, unknown>)?.subjects;
+        if (!Array.isArray(raw) || raw.length === 0) continue;
+        const r = await ensureSubjectChannelsForExam(d.id, raw);
+        created += r.created;
+        extended += r.extended;
+      }
+      res.json({ ok: true, created, extended });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] subject channel backfill failed');
+    }
+  });
+
+  app.get('/api/tos/chat/subject-groups/preview', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      const snap = await adminDb.collection('chatGroups').where('kind', '==', 'subject').limit(300).get();
+      const centreIds = Array.from(new Set(snap.docs.map((d) => cleanStr((d.data() as Record<string, unknown>)?.centreId, 120)).filter(Boolean)));
+      const centreNames = new Map<string, string>();
+      await Promise.all(centreIds.map(async (cid) => {
+        try {
+          const cd = await adminDb.collection('centres').doc(cid).get();
+          if (cd.exists) centreNames.set(cid, cleanStr((cd.data() as Record<string, unknown>)?.name, 120) || cid);
+        } catch { /* the facility name is display only */ }
+      }));
+      const groups: { id: string; name: string; centreName: string; createdAt: string }[] = [];
+      snap.forEach((d) => {
+        const v = d.data() as Record<string, unknown>;
+        const cid = cleanStr(v?.centreId, 120);
+        groups.push({ id: d.id, name: cleanStr(v?.name, 60), centreName: centreNames.get(cid) || cid || 'Unknown facility', createdAt: cleanStr(v?.createdAt, 40) });
+      });
+      res.json({ ok: true, count: groups.length, groups });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] subject group preview failed');
+    }
+  });
+
+  app.post('/api/tos/chat/subject-groups/delete', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      if (String(req.body?.confirm || '') !== 'DELETE') throw httpError(400, 'Type DELETE to confirm the removal.');
+      const snap = await adminDb.collection('chatGroups').where('kind', '==', 'subject').limit(300).get();
+      let deleted = 0;
+      for (const d of snap.docs) {
+        try { await adminRtdb.ref(`chat/groups/${d.id}`).remove(); } catch { /* already gone */ }
+        await adminDb.collection('chatGroups').doc(d.id).delete();
+        deleted++;
+      }
+      res.json({ ok: true, deleted });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] subject group removal failed');
+    }
+  });
+
   // The TOS-owned cross-centre channel (Mock and Practice). Created once,
   // explicitly, by TOS; centre admins can never edit or remove it.
   app.post('/api/tos/chat/channel/create', async (req, res) => {
@@ -3730,7 +3857,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const channels: Record<string, unknown>[] = [];
       snap.forEach((d) => {
         const v = d.data() as any;
-        channels.push({ id: d.id, name: cleanStr(v?.name, 60), createdAt: cleanStr(v?.createdAt, 40), commentsEnabled: v?.commentsEnabled === true, audience: channelAudienceOf(v?.audience) });
+        channels.push({ id: d.id, name: cleanStr(v?.name, 60), createdAt: cleanStr(v?.createdAt, 40), commentsEnabled: v?.commentsEnabled === true, audience: channelAudienceOf(v?.audience), subject: v?.subject ? cleanStr(v.subject, 60) : null, examTypes: Array.isArray(v?.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [] });
       });
       res.json({ ok: true, channels });
     } catch (error: any) {

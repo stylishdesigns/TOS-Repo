@@ -2918,16 +2918,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         title: 'Subject Added',
         description: `${subjectData.name} has been added to the master catalog.`,
       });
-      // When the facility keeps "create a group for each subject
-      // automatically" on, the subject's chat group is created the moment
-      // the subject is. Best effort: the chat bootstrap seeds anything this
-      // call misses.
-      try {
-        const centreId = (() => { try { return sessionStorage.getItem('tos_activeCentreId') || ''; } catch { return ''; } })();
-        if (centreId && centreId !== 'none') {
-          await api('/api/centre/chat/subject-group', { method: 'POST', body: { centreId, subject: subjectData.name } });
-        }
-      } catch { /* best effort: the chat bootstrap seeds anything missed */ }
     } catch (e) {
       handleFirestoreError(e, OperationType.CREATE, 'subjects');
     }

@@ -2,6 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { STARTING_CONFIG } from './platformDefaults';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
+import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
 import { runStaffPayReminderSweep } from './staffPayReminders';
 import { provisionSeats, getSeatPool, facilityTier, countPaidSeatsForCentre, addSeatsForCentre, enforceSeatConfigAcrossFacilities } from './seatDays';
@@ -1152,6 +1153,11 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         : defaultSubjectsForExam(id, name);
       const payload = { id, name, addedAt: now, addedBy: String(caller.email || caller.uid || ''), questionType: qType, subjects };
       await adminDb.collection('examTypes').doc(id).set(payload);
+      // Batch 146: every registry subject gets its TOS subject channel the
+      // moment the list is saved (one channel per unique subject name, this
+      // exam added to its exam list). Best effort: the console's backfill
+      // button recovers anything this misses.
+      try { await ensureSubjectChannelsForExam(id, subjects); } catch { /* best effort */ }
       res.json({ ok: true, exam: payload });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1205,6 +1211,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         update.subjects = normalizeExamSubjects(req.body.subjects);
       }
       await ref.set(update, { merge: true });
+      // Batch 146: keep the TOS subject channels in step with the saved list.
+      if (update.subjects) {
+        try { await ensureSubjectChannelsForExam(id, update.subjects); } catch { /* best effort */ }
+      }
       res.json({ ok: true, exam: { id, ...(snap.data() as Record<string, any>), ...update } });
     } catch (error: any) {
       const status = Number(error?.status || 500);
