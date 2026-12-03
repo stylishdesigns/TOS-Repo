@@ -90,6 +90,12 @@ interface GroupDoc {
   id: string;
   centreId: string | null;
   commentsEnabled?: boolean;
+  // Batch 151: a channel can open posting to its members (posts in the
+  // stream with comments underneath, Telegram-style) and set a pull-off:
+  // the minimum gap a member must leave between their own posts, judged
+  // on the server from the channel's message store, never the screen.
+  allowStudentPosts?: boolean;
+  pullOffMinutes?: number;
   name: string;
   kind: 'subject' | 'announcements' | 'custom' | 'tos_channel' | 'personal';
   audience?: ChannelAudience;
@@ -252,6 +258,8 @@ async function loadGroup(groupId: string): Promise<GroupDoc> {
     photoUrl: typeof d.photoUrl === 'string' && d.photoUrl ? d.photoUrl.slice(0, 2000) : null,
     access: d.access && typeof d.access === 'object' ? d.access : { mode: 'centre_default' },
     commentsEnabled: d.commentsEnabled === true,
+    allowStudentPosts: d.allowStudentPosts === true,
+    pullOffMinutes: Math.max(0, Math.min(1440, Math.round(Number(d.pullOffMinutes) || 0))),
     audience: channelAudienceOf(d.audience),
     createdBy: cleanStr(d.createdBy, 64),
     createdByRole: cleanStr(d.createdByRole, 20),
@@ -1998,7 +2006,7 @@ export function registerChatRoutes(app: express.Express): void {
         locked: false,
         groupName: ctx.group.name,
         kind: ctx.group.kind,
-        canPost: ctx.group.kind !== 'announcements' && ctx.group.kind !== 'tos_channel',
+        canPost: ctx.group.kind !== 'announcements' && (ctx.group.kind !== 'tos_channel' || ctx.group.allowStudentPosts === true),
         videosAllowed: ctx.isTosChannel ? false : ctx.centreChat.videosAllowed,
         photoMaxKb: tosChat.photoMaxKb,
         filesMaxMb: ctx.isTosChannel ? 0 : ctx.centreChat.filesMaxMb,
@@ -2021,7 +2029,9 @@ export function registerChatRoutes(app: express.Express): void {
       const caller = getCaller(req);
       const ctx = await studentGroupContext(caller, String(req.params.id || ''), true);
       if (ctx.group.kind === 'announcements') throw httpError(403, 'Only your facility can post in Announcements.');
-      if (ctx.group.kind === 'tos_channel') throw httpError(403, 'Only TOS can post in this channel.');
+      // Batch 151: a channel opens posting to its members only when TOS
+      // turned the switch on; announcement-only channels stay shut.
+      if (ctx.group.kind === 'tos_channel' && ctx.group.allowStudentPosts !== true) throw httpError(403, 'Only TOS can post in this channel.');
       if (ctx.lock.locked) {
         throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, myAnswers: ctx.lock.myAnswers, minAnswers: ctx.lock.minAnswers }));
       }
@@ -2062,6 +2072,20 @@ export function registerChatRoutes(app: express.Express): void {
       }
       if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
+      // Batch 151: pull-off. On a channel with a pull-off window, a member
+      // must leave that gap between their own posts. The clock reads this
+      // channel's message store right here, so no screen setting can dodge it.
+      if (ctx.group.kind === 'tos_channel' && (ctx.group.pullOffMinutes || 0) > 0) {
+        const lastSnap = await adminRtdb.ref(`chat/groups/${ctx.group.id}/messages`).orderByChild('uid').equalTo(caller.uid).limitToLast(1).get();
+        let lastAt = 0;
+        lastSnap.forEach((c) => { lastAt = Math.max(lastAt, Number((c.val() || {}).at) || 0); });
+        const waitMs = (ctx.group.pullOffMinutes || 0) * 60000 - (Date.now() - lastAt);
+        if (lastAt > 0 && waitMs > 0) {
+          const mins = Math.ceil(waitMs / 60000);
+          const wait = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} minute${mins === 1 ? '' : 's'}`;
+          throw httpError(429, `Pull-off is on in this channel: wait ${wait} before posting here again.`);
+        }
+      }
       await consumePostRateLimit(caller.uid, tosChat.postRateLimitPerDay);
       const replyTo = await buildReplyTo(ctx.group.id, body.replyTo);
       const extras = replyTo ? { replyTo } : undefined;
@@ -3880,6 +3904,10 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const name = cleanStr(String(req.body?.name ?? ''), 60);
       if (!name) throw httpError(400, 'Name the channel first.');
       const commentsEnabled = req.body?.commentsEnabled === true;
+      // Batch 151: posting can be opened to members, with a server-enforced
+      // pull-off gap between their posts (0 = off).
+      const allowStudentPosts = req.body?.allowStudentPosts === true;
+      const pullOffMinutes = Math.max(0, Math.min(1440, Math.round(Number(req.body?.pullOffMinutes) || 0)));
       // Batch 148: an optional profile picture (uploaded through the
       // channel-photo route first, so only a hosted https URL is stored) and
       // the exam programmes the channel belongs to.
@@ -3896,6 +3924,8 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         audience: channelAudienceOf(req.body?.audience),
         // Announcement-only by default; TOS opts a channel into comments.
         commentsEnabled,
+        allowStudentPosts,
+        pullOffMinutes,
         subject: null,
         photoUrl: photoUrl || null,
         examTypes,
@@ -3926,6 +3956,8 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const patch: Record<string, unknown> = { updatedAt: new Date().toISOString() };
       if (typeof req.body?.name === 'string' && cleanStr(req.body.name, 60)) patch.name = cleanStr(req.body.name, 60);
       if (req.body?.commentsEnabled !== undefined) patch.commentsEnabled = req.body.commentsEnabled === true;
+      if (req.body?.allowStudentPosts !== undefined) patch.allowStudentPosts = req.body.allowStudentPosts === true;
+      if (req.body?.pullOffMinutes !== undefined) patch.pullOffMinutes = Math.max(0, Math.min(1440, Math.round(Number(req.body.pullOffMinutes) || 0)));
       if (req.body?.audience !== undefined) patch.audience = channelAudienceOf(req.body.audience);
       // Batch 148: the profile picture (an empty string clears it) and the
       // exam programmes. A subject channel's exam list belongs to the
@@ -3949,7 +3981,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const channels: Record<string, unknown>[] = [];
       snap.forEach((d) => {
         const v = d.data() as any;
-        channels.push({ id: d.id, name: cleanStr(v?.name, 60), createdAt: cleanStr(v?.createdAt, 40), commentsEnabled: v?.commentsEnabled === true, audience: channelAudienceOf(v?.audience), subject: v?.subject ? cleanStr(v.subject, 60) : null, photoUrl: typeof v?.photoUrl === 'string' && v.photoUrl ? v.photoUrl.slice(0, 2000) : null, examTypes: Array.isArray(v?.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [] });
+        channels.push({ id: d.id, name: cleanStr(v?.name, 60), createdAt: cleanStr(v?.createdAt, 40), commentsEnabled: v?.commentsEnabled === true, allowStudentPosts: v?.allowStudentPosts === true, pullOffMinutes: Math.max(0, Math.min(1440, Math.round(Number(v?.pullOffMinutes) || 0))), audience: channelAudienceOf(v?.audience), subject: v?.subject ? cleanStr(v.subject, 60) : null, photoUrl: typeof v?.photoUrl === 'string' && v.photoUrl ? v.photoUrl.slice(0, 2000) : null, examTypes: Array.isArray(v?.examTypes) ? (v.examTypes as unknown[]).map((x) => cleanStr(x, 40)) : [] });
       });
       res.json({ ok: true, channels });
     } catch (error: any) {

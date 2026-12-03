@@ -129,7 +129,7 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   // Batch 148: the channels screen is the exam dropdown, the General and
   // Subjects toggles, and the list. Creating a channel, editing one, its
   // profile picture and its exams all happen in the right slide-in panel.
-  const [channels, setChannels] = useState<{ id: string; name: string; commentsEnabled?: boolean; audience?: string; subject?: string | null; photoUrl?: string | null; examTypes?: string[] }[]>([]);
+  const [channels, setChannels] = useState<{ id: string; name: string; commentsEnabled?: boolean; allowStudentPosts?: boolean; pullOffMinutes?: number; audience?: string; subject?: string | null; photoUrl?: string | null; examTypes?: string[] }[]>([]);
   const [exams, setExams] = useState<{ id: string; name: string }[]>([]);
   // 'all' shows every channel; 'trio' is the combined JAMB/WAEC/NECO view;
   // any other value is one exam programme's key.
@@ -142,6 +142,8 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const [sideName, setSideName] = useState('');
   const [sideAudience, setSideAudience] = useState('students');
   const [sideComments, setSideComments] = useState(false);
+  const [sideAllowPosts, setSideAllowPosts] = useState(false);
+  const [sidePullOff, setSidePullOff] = useState('0');
   const [sidePhotoUrl, setSidePhotoUrl] = useState('');
   const [sidePhotoPreview, setSidePhotoPreview] = useState('');
   const [sideExams, setSideExams] = useState<string[]>([]);
@@ -173,7 +175,7 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const load = useCallback(async () => {
     try {
       const list: Json = await api('/api/tos/chat/channel/list');
-      const chans = list && (list as any).ok ? ((list as any).channels as { id: string; name: string; commentsEnabled?: boolean; audience?: string; subject?: string | null; photoUrl?: string | null; examTypes?: string[] }[]) : [];
+      const chans = list && (list as any).ok ? ((list as any).channels as { id: string; name: string; commentsEnabled?: boolean; allowStudentPosts?: boolean; pullOffMinutes?: number; audience?: string; subject?: string | null; photoUrl?: string | null; examTypes?: string[] }[]) : [];
       setChannels(chans);
       const cachedId = lastChannelState?.channel?.id;
       const wanted = (cachedId && chans.some((c) => c.id === cachedId)) ? cachedId : (chans[0]?.id || '');
@@ -227,6 +229,8 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     setSideName('');
     setSideAudience('students');
     setSideComments(false);
+    setSideAllowPosts(false);
+    setSidePullOff('0');
     setSidePhotoUrl('');
     setSidePhotoPreview('');
     setSideExams(TRIO_EXAMS.filter((k) => exams.some((e) => examKeyOfId(e.id) === k)));
@@ -234,13 +238,15 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     setSideOpen(true);
   };
 
-  const openEdit = (c: { id: string; name: string; commentsEnabled?: boolean; audience?: string; subject?: string | null; photoUrl?: string | null; examTypes?: string[] }) => {
+  const openEdit = (c: { id: string; name: string; commentsEnabled?: boolean; allowStudentPosts?: boolean; pullOffMinutes?: number; audience?: string; subject?: string | null; photoUrl?: string | null; examTypes?: string[] }) => {
     setSideMode('edit');
     setSideId(c.id);
     setSideSubject(Boolean(c.subject));
     setSideName(c.name);
     setSideAudience(c.audience === 'tutors' ? 'tutors' : c.audience === 'centre_admins' ? 'centre_admins' : 'students');
     setSideComments(c.commentsEnabled === true);
+    setSideAllowPosts(c.allowStudentPosts === true);
+    setSidePullOff(String(Math.max(0, Math.min(1440, Math.round(Number(c.pullOffMinutes) || 0)))));
     setSidePhotoUrl(c.photoUrl || '');
     setSidePhotoPreview(c.photoUrl || '');
     setSideExams(c.subject ? [] : [...(c.examTypes || [])]);
@@ -289,11 +295,11 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     setSideError('');
     try {
       if (sideMode === 'create') {
-        const r: Json = await api('/api/tos/chat/channel/create', { method: 'POST', body: { name, commentsEnabled: sideComments, audience: sideAudience, photoUrl: sidePhotoUrl, examTypes: sideExams } });
+        const r: Json = await api('/api/tos/chat/channel/create', { method: 'POST', body: { name, commentsEnabled: sideComments, allowStudentPosts: sideAllowPosts, pullOffMinutes: Math.round(Number(sidePullOff) || 0), audience: sideAudience, photoUrl: sidePhotoUrl, examTypes: sideExams } });
         if (r && r.ok) { setSideOpen(false); await load(); onChanged(); }
         else setSideError((r && (r as any).error) || 'Could not create the channel.');
       } else {
-        const body: Record<string, unknown> = { channelId: sideId, name, commentsEnabled: sideComments, audience: sideAudience, photoUrl: sidePhotoUrl };
+        const body: Record<string, unknown> = { channelId: sideId, name, commentsEnabled: sideComments, allowStudentPosts: sideAllowPosts, pullOffMinutes: Math.round(Number(sidePullOff) || 0), audience: sideAudience, photoUrl: sidePhotoUrl };
         // A subject channel's exam list belongs to the registry, so only a
         // custom channel sends its exam programmes back.
         if (!sideSubject) body.examTypes = sideExams;
@@ -468,6 +474,27 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
           <input type="checkbox" checked={sideComments} onChange={(e) => setSideComments(e.target.checked)} className="accent-orange-500 w-4 h-4" />
           Allow comments on posts
         </label>
+        <label className="flex items-center gap-2 text-xs text-slate-300 font-medium cursor-pointer select-none w-fit">
+          <input type="checkbox" checked={sideAllowPosts} onChange={(e) => setSideAllowPosts(e.target.checked)} className="accent-orange-500 w-4 h-4" />
+          Let members post here
+        </label>
+        {sideAllowPosts && (
+          <div className="space-y-1.5">
+            <Label>Pull-off before a member posts again</Label>
+            <select value={sidePullOff} onChange={(e) => setSidePullOff(e.target.value)} aria-label="Pull-off before a member posts again" className={inputCls}>
+              <option value="0">No pull-off</option>
+              <option value="5">5 minutes</option>
+              <option value="10">10 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">1 hour</option>
+              <option value="120">2 hours</option>
+              <option value="360">6 hours</option>
+              <option value="720">12 hours</option>
+              <option value="1440">1 day</option>
+            </select>
+          </div>
+        )}
         {!sideSubject && (
           <div className="space-y-1.5">
             <Label>Exam programmes</Label>
@@ -558,7 +585,7 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
               <button onClick={openCreate} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-orange-500 text-white hover:bg-orange-600"><Plus className="w-3.5 h-3.5" /> New channel</button>
             </div>
           </div>
-          <p className="text-xs text-slate-400">Pick an exam programme, then flip between the general channels and the subject channels. Only TOS posts; the audience reads.</p>
+          <p className="text-xs text-slate-400">Pick an exam programme, then flip between the general channels and the subject channels. Only TOS posts unless a channel opens posting to its members.</p>
           <select aria-label="Exam programme" value={examPick} onChange={(e) => setExamPick(e.target.value)} className={inputCls}>
             <option value="all">All exams ({channels.length})</option>
             <option value="trio">JAMB · WAEC · NECO ({channels.filter((c) => (c.examTypes || []).length === 0 || (c.examTypes || []).some((k) => TRIO_EXAMS.includes(k))).length})</option>
@@ -597,7 +624,7 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
                       <p className="text-[10px] text-slate-400 truncate">
                         {c.subject
                           ? (examNamesOf(c.examTypes || []) || 'No exam')
-                          : `${(c.examTypes || []).length ? examNamesOf(c.examTypes || []) : 'All exams'}${c.commentsEnabled ? ' · comments on' : ' · announcement'}`}
+                          : `${(c.examTypes || []).length ? examNamesOf(c.examTypes || []) : 'All exams'}${c.commentsEnabled ? ' · comments on' : ' · announcement'}${c.allowStudentPosts ? ' · posting open' : ''}`}
                       </p>
                     </div>
                     <button onClick={(e) => { e.stopPropagation(); openEdit(c); }} aria-label={`Settings for ${c.name}`} className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:text-slate-200 hover:bg-white/10"><Settings2 className="w-4 h-4" /></button>
