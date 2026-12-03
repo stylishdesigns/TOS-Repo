@@ -1,6 +1,6 @@
 import express from 'express';
 import { ServerValue } from 'firebase-admin/database';
-import { DocumentData, FieldValue, QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { DocumentData, FieldPath, FieldValue, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { adminDb, adminRtdb } from './firebaseAdmin';
 import {
   Caller,
@@ -558,21 +558,28 @@ async function studentChatBase(caller: Caller): Promise<{ student: any; centreId
 }
 
 /** Open (or return) the one-to-one chat between the caller and one target.
- *  Same centre: open to everyone, no request of any kind. Across centres:
- *  students only, and only when an accepted friend request links them. Staff
- *  callers never reach past their own centre. */
+ *  Same centre: open to everyone unless the target closed their messages
+ *  (batch 157); staff members can always reach a student of their own
+ *  facility. Across centres: students only, and only when an accepted friend
+ *  request links them. Staff callers never reach past their own centre. */
 /** ---------------------------------------------------------------------------
- * Student chat privacy settings (the Friends and privacy screen). One doc per
- * student in the chatSettings collection; the server reads them wherever a
- * friend request is sent or a cross-centre chat is opened, so the choices are
- * enforced here, never only in the screens.
+ * Personal chat privacy settings (the Friends and privacy screen). Batch 157:
+ * one doc per MEMBER in the chatSettings collection, students, tutors and
+ * admins alike, each person carrying their own two choices. The server reads
+ * them wherever a friend request is sent or a one-to-one chat is opened, so
+ * the choices are enforced here, never only in the screens.
+ *
+ * The choices narrowed to Everyone or Nobody. Stored values from the older
+ * wider set migrate on read: the centre/class friend-request choices tighten
+ * to Nobody, and the friends-only messaging choices open to Everyone (a
+ * cross-centre chat still needs an accepted friendship, so nothing that was
+ * gated opens up). autoAccept is retired: every request is answered by hand.
  * ------------------------------------------------------------------------- */
-const CHAT_SETTINGS_DEFAULTS = { friendRequests: 'everyone', messages: 'friends', autoAccept: 'ask' };
-const CHAT_FRIEND_REQUEST_CHOICES = ['everyone', 'centre', 'class', 'nobody'];
-const CHAT_MESSAGE_CHOICES = ['friends', 'friends_class', 'nobody'];
-const CHAT_AUTO_ACCEPT_CHOICES = ['ask', 'auto'];
+const CHAT_SETTINGS_DEFAULTS = { friendRequests: 'everyone', messages: 'everyone' };
+const CHAT_FRIEND_REQUEST_CHOICES = ['everyone', 'nobody'];
+const CHAT_MESSAGE_CHOICES = ['everyone', 'nobody'];
 
-type ChatSettings = { friendRequests: string; messages: string; autoAccept: string };
+type ChatSettings = { friendRequests: string; messages: string };
 
 async function chatSettingsFor(uid: string): Promise<ChatSettings> {
   try {
@@ -580,15 +587,33 @@ async function chatSettingsFor(uid: string): Promise<ChatSettings> {
     const v = (snap.data() || {}) as any;
     const fr = cleanStr(v.friendRequests, 16);
     const ms = cleanStr(v.messages, 16);
-    const aa = cleanStr(v.autoAccept, 16);
-    return {
-      friendRequests: CHAT_FRIEND_REQUEST_CHOICES.includes(fr) ? fr : CHAT_SETTINGS_DEFAULTS.friendRequests,
-      messages: CHAT_MESSAGE_CHOICES.includes(ms) ? ms : CHAT_SETTINGS_DEFAULTS.messages,
-      autoAccept: CHAT_AUTO_ACCEPT_CHOICES.includes(aa) ? aa : CHAT_SETTINGS_DEFAULTS.autoAccept,
-    };
+    const frNext = fr === 'centre' || fr === 'class' ? 'nobody'
+      : CHAT_FRIEND_REQUEST_CHOICES.includes(fr) ? fr : CHAT_SETTINGS_DEFAULTS.friendRequests;
+    const msNext = ms === 'friends' || ms === 'friends_class' ? 'everyone'
+      : CHAT_MESSAGE_CHOICES.includes(ms) ? ms : CHAT_SETTINGS_DEFAULTS.messages;
+    return { friendRequests: frNext, messages: msNext };
   } catch {
     return { ...CHAT_SETTINGS_DEFAULTS };
   }
+}
+
+/** Batch 157: which of these members chose "Nobody" for messaging. Reads only
+ *  the chatSettings docs that exist, in Firestore's 10-key chunks, so a
+ *  facility where nobody saved a choice costs no reads at all. A failed
+ *  lookup never locks anyone; the open route still re-checks in full. */
+async function chatNobodySet(uids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (let i = 0; i < uids.length; i += 10) {
+    const chunk = uids.slice(i, i + 10);
+    try {
+      const snap = await adminDb.collection('chatSettings')
+        .where(FieldPath.documentId(), 'in', chunk).get();
+      snap.forEach((d) => {
+        if (cleanStr((d.data() as any)?.messages, 16) === 'nobody') out.add(d.id);
+      });
+    } catch { /* a failed lookup never locks anyone */ }
+  }
+  return out;
 }
 
 async function openPersonalCore(caller: Caller, opts: { role: 'student' | 'staff'; centreId: string; targetUid: string }): Promise<Record<string, unknown>> {
@@ -607,12 +632,6 @@ async function openPersonalCore(caller: Caller, opts: { role: 'student' | 'staff
     if (!(await friendshipAccepted(caller.uid, targetUid))) {
       throw httpError(403, 'You can only chat with students from other facilities after you become friends. Send a friend request from the leaderboard.');
     }
-    // The target's own choice: "nobody" closes new cross-centre chats even
-    // for existing friends. Chats already opened are untouched.
-    const targetSettings = await chatSettingsFor(targetUid);
-    if (targetSettings.messages === 'nobody') {
-      throw httpError(403, `${target.username} is not opening new chats right now.`);
-    }
   }
 
   if (!staffRole && target.isStudent && sameCentre) {
@@ -620,6 +639,15 @@ async function openPersonalCore(caller: Caller, opts: { role: 'student' | 'staff
     if (centreChat.studentsCanChatStudents === false) {
       throw httpError(403, 'Your facility has turned student-to-student chats off. Ask your facility admin.');
     }
+  }
+
+  // Batch 157: the target's own "Who can message me" choice closes new
+  // one-to-one chats with everyone, except staff members reaching a student
+  // of their own facility (an admin or tutor can always message a student).
+  // Chats already opened are untouched.
+  const targetSettings = await chatSettingsFor(targetUid);
+  if (!(staffRole && target.isStudent) && targetSettings.messages === 'nobody') {
+    throw httpError(403, `${target.username} is not opening new chats right now.`);
   }
 
   const chatId = pairId('dm', caller.uid, targetUid);
@@ -690,7 +718,11 @@ async function friendsListFor(caller: Caller): Promise<Record<string, unknown>> 
   inSnap.forEach(handle);
   const centreNames = await centreNamesFor(centreIds);
   const withCentre = (x: any) => ({ ...x, centreName: centreNames.get(x.centreId) || x.centreId });
-  return { ok: true, incoming: incoming.map(withCentre), outgoing: outgoing.map(withCentre), friends: friends.map(withCentre) };
+  // Batch 157: a friend who closed their messages shows a locked Chat button;
+  // the open route re-checks anyway.
+  const friendNobody = await chatNobodySet(friends.map((f) => f.uid));
+  const lockedFriends = friends.map((f) => (friendNobody.has(f.uid) ? { ...f, chatLocked: true } : f));
+  return { ok: true, incoming: incoming.map(withCentre), outgoing: outgoing.map(withCentre), friends: lockedFriends.map(withCentre) };
 }
 
 /** Batch 155: the small profile card the student app opens when a name is
@@ -761,10 +793,15 @@ async function memberProfileFor(caller: Caller, rawUid: string): Promise<Record<
     } catch { /* no row when the facility never runs mocks */ }
   }
   const targetSettings = await chatSettingsFor(id);
-  // Requests only ever run across centres, so only "everyone" accepts one.
+  // Requests only ever run across centres, so only "everyone" accepts one;
+  // the retired centre/class choices migrated to "nobody" on read.
   const acceptsRequests = role === 'student' && !sameCentre && targetSettings.friendRequests === 'everyone';
+  // Batch 157: the target's messaging choice governs new same-centre chats
+  // too. The caller on this route is always a student, so the staff pass
+  // never applies here; the card only previews what the open route will
+  // enforce again.
   const canChat = id === caller.uid ? false
-    : sameCentre ? true
+    : sameCentre ? targetSettings.messages !== 'nobody'
     : relation === 'friends' && target.isStudent && targetSettings.messages !== 'nobody';
   return {
     ok: true, uid: id, role, displayName: personDisplayName(target),
@@ -1878,26 +1915,73 @@ export function registerChatRoutes(app: express.Express): void {
       const body = req.body || {};
       const friendRequests = cleanStr(body.friendRequests, 16);
       const messages = cleanStr(body.messages, 16);
-      const autoAccept = cleanStr(body.autoAccept, 16);
       if (friendRequests && !CHAT_FRIEND_REQUEST_CHOICES.includes(friendRequests)) {
         throw httpError(400, 'That friend-request choice is not one of the options.');
       }
       if (messages && !CHAT_MESSAGE_CHOICES.includes(messages)) {
         throw httpError(400, 'That messaging choice is not one of the options.');
       }
-      if (autoAccept && !CHAT_AUTO_ACCEPT_CHOICES.includes(autoAccept)) {
-        throw httpError(400, 'That request-handling choice is not one of the options.');
-      }
       const current = await chatSettingsFor(caller.uid);
       const next: ChatSettings = {
         friendRequests: friendRequests || current.friendRequests,
         messages: messages || current.messages,
-        autoAccept: autoAccept || current.autoAccept,
       };
       await adminDb.collection('chatSettings').doc(caller.uid).set({ ...next, updatedAt: new Date().toISOString() }, { merge: true });
       res.json({ ok: true, settings: next });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] settings save failed');
+    }
+  });
+
+  // Batch 157: staff members (facility admins and tutors) carry the same two
+  // personal chat choices as students, stored on their own record in the same
+  // chatSettings collection, so each person's choice is theirs alone. Their
+  // choices govern who may open a chat WITH them; the pass that lets staff
+  // message their facility's students is a separate rule, not a setting.
+  app.get('/api/staff/chat/settings', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = cleanStr(req.query.centreId, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
+      const entitlements = await getCentreEntitlements(centreId);
+      if (entitlements.chat !== true) {
+        throw httpError(403, 'Chat is not part of your facility\u2019s plan yet.');
+      }
+      res.json({ ok: true, settings: await chatSettingsFor(caller.uid) });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] staff settings read failed');
+    }
+  });
+
+  app.post('/api/staff/chat/settings', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const body = req.body || {};
+      const centreId = cleanStr(body.centreId, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
+      const entitlements = await getCentreEntitlements(centreId);
+      if (entitlements.chat !== true) {
+        throw httpError(403, 'Chat is not part of your facility\u2019s plan yet.');
+      }
+      const friendRequests = cleanStr(body.friendRequests, 16);
+      const messages = cleanStr(body.messages, 16);
+      if (friendRequests && !CHAT_FRIEND_REQUEST_CHOICES.includes(friendRequests)) {
+        throw httpError(400, 'That friend-request choice is not one of the options.');
+      }
+      if (messages && !CHAT_MESSAGE_CHOICES.includes(messages)) {
+        throw httpError(400, 'That messaging choice is not one of the options.');
+      }
+      const current = await chatSettingsFor(caller.uid);
+      const next: ChatSettings = {
+        friendRequests: friendRequests || current.friendRequests,
+        messages: messages || current.messages,
+      };
+      await adminDb.collection('chatSettings').doc(caller.uid).set({ ...next, updatedAt: new Date().toISOString() }, { merge: true });
+      res.json({ ok: true, settings: next });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] staff settings save failed');
     }
   });
 
@@ -1921,11 +2005,11 @@ export function registerChatRoutes(app: express.Express): void {
         throw httpError(400, 'You can already chat with students in your facility. Start a chat with them instead.');
       }
       // The target's own privacy choice decides whether this request may
-      // even be sent, checked here on the server.
+      // even be sent, checked here on the server. Batch 157: only "everyone"
+      // accepts a request; the retired centre/class choices migrated to
+      // "nobody" on read, so this one check covers every stored value.
       const targetSettings = await chatSettingsFor(targetUid);
-      const acceptsRequests = targetSettings.friendRequests === 'everyone'
-        || (['centre', 'class'].includes(targetSettings.friendRequests) && targetCentre === centreId);
-      if (!acceptsRequests) {
+      if (targetSettings.friendRequests === 'nobody') {
         throw httpError(403, `${target.username} is not accepting friend requests right now.`);
       }
       const docRef = adminDb.collection('chatFriendRequests').doc(pairId('fr', caller.uid, targetUid));
@@ -1950,11 +2034,11 @@ export function registerChatRoutes(app: express.Express): void {
         toUid: targetUid,
         toCentreId: targetCentre,
         toUsername: target.username,
-        status: targetSettings.autoAccept === 'auto' ? 'accepted' : 'pending',
+        status: 'pending',
         createdAt: existing.exists ? cleanStr((existing.data() as any)?.createdAt, 40) || now : now,
-        respondedAt: targetSettings.autoAccept === 'auto' ? now : null,
+        respondedAt: null,
       }, { merge: true });
-      res.json({ ok: true, status: targetSettings.autoAccept === 'auto' ? 'accepted' : 'pending' });
+      res.json({ ok: true, status: 'pending' });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] friend request failed');
     }
@@ -2046,7 +2130,7 @@ export function registerChatRoutes(app: express.Express): void {
       if (entitlements.chat !== true) {
         throw httpError(403, 'Chat is not part of your facility\u2019s plan yet.');
       }
-      res.json(await chatDirectoryFor(centreId, caller.uid));
+      res.json(await chatDirectoryFor(centreId, caller.uid, { staffCaller: true }));
     } catch (error: any) {
       handleRouteError(res, error, '[chat] staff directory failed');
     }
@@ -2624,7 +2708,7 @@ async function statusNamesFor(uids: string[]): Promise<Map<string, { name: strin
 /** One centre's chat directory: students by username, staff by staff name.
  *  This is what a new-chat picker lists, so the platform's chat-name rule
  *  holds there too. */
-async function chatDirectoryFor(centreId: string, excludeUid: string): Promise<Record<string, unknown>> {
+async function chatDirectoryFor(centreId: string, excludeUid: string, opts?: { staffCaller?: boolean }): Promise<Record<string, unknown>> {
   const stuSnap = await adminDb.collection('students').where('centreId', '==', centreId).limit(200).get();
   const uids: string[] = [];
   stuSnap.forEach((d) => {
@@ -2687,7 +2771,14 @@ async function chatDirectoryFor(centreId: string, excludeUid: string): Promise<R
     .map((x) => (x.name === 'Staff' ? { ...x, name: 'Staff member' } : x))
     .sort((a, b) => a.name.localeCompare(b.name))
     .slice(0, 50);
-  return { ok: true, students, staff };
+  // Batch 157: members who chose "Nobody" for messaging show a locked Chat
+  // button in the pickers. For a staff caller the pass covers their own
+  // facility's students, so only staff targets stay locked there.
+  const nobodySet = await chatNobodySet([...students.map((x) => x.uid), ...staff.map((x) => x.uid)]);
+  const staffCaller = !!opts?.staffCaller;
+  const withLock = (x: { uid: string; role?: string }) =>
+    nobodySet.has(x.uid) && !(staffCaller && x.role === 'student') ? { ...x, chatLocked: true } : x;
+  return { ok: true, students: students.map(withLock), staff: staff.map(withLock) };
 }
 
 // Reserved centre id for the platform's own status feed. TOS staff post

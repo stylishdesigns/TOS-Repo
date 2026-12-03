@@ -37,7 +37,7 @@ ok('the card distinguishes request sent from request received', chatRoutes.inclu
 ok('the pending card carries the request id so the answer buttons work', chatRoutes.includes('requestId = fr.exists ? fr.id : null'));
 ok('requests only run across centres', chatRoutes.includes("!sameCentre && targetSettings.friendRequests === 'everyone'"));
 ok('chat across centres needs friendship first', chatRoutes.includes("relation === 'friends' && target.isStudent && targetSettings.messages !== 'nobody'"));
-ok('same-facility members can always chat from the card', chatRoutes.includes(': sameCentre ? true'));
+ok('same-facility chats follow the target\u2019s messaging choice (batch 157)', chatRoutes.includes(": sameCentre ? targetSettings.messages !== 'nobody'"));
 ok('the card is info only and previews the rules', chatRoutes.includes('this card only previews them'));
 
 // --- the requests inbox ---
@@ -68,7 +68,7 @@ ok('the sheet has a friends-at-other-facilities section', personalChat.includes(
 ok('a friend row opens their chat directly', personalChat.includes('onOpenChat(f.chatId, f.username)'));
 
 // --- the test chain keeps growing ---
-ok('the npm test chain runs batch 156', pkg.includes('batch156.test.ts && npx tsx src/components/tos/batch158.test.ts"'));
+ok('the npm test chain runs batch 156, 157 then 158', pkg.includes('batch156.test.ts && npx tsx src/components/tos/batch157.test.ts && npx tsx src/components/tos/batch158.test.ts"'));
 
 console.log(`batch156: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

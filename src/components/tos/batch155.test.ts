@@ -44,7 +44,7 @@ ok('a channel with posting off renders no composer', chatTab.includes(') : !canP
 ok('the blocked composer stays for locked students', /value="" disabled placeholder="Type a message"/.test(chatTab));
 
 // 6. This file is registered in the npm test chain.
-ok('the chain runs batch 151, 152, 154, 155 then 156', pkg.includes('batch156.test.ts && npx tsx src/components/tos/batch158.test.ts"'));
+ok('the chain runs batch 151, 152, 154, 155, 156, 157 then 158', pkg.includes('batch156.test.ts && npx tsx src/components/tos/batch157.test.ts && npx tsx src/components/tos/batch158.test.ts"'));
 
 console.log(`batch155: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

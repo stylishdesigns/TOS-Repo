@@ -19,6 +19,7 @@ import {
   Send,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   User,
   UserPlus,
   Users,
@@ -168,6 +169,7 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
   const [loading, setLoading] = useState(() => !cachedBoot);
   const [error, setError] = useState('');
   const [view, setView] = useState<'personal' | 'groups' | 'channels' | 'settings' | 'reports'>('personal');
+  const [privacyOpen, setPrivacyOpen] = useState(false);
 
   const isAdmin = !!data && data.role !== 'tutor';
 
@@ -234,8 +236,16 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
       <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-5 pb-10">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">Chat</h1>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setPrivacyOpen(true)}
+              aria-label="My chat privacy"
+              className="w-9 h-9 rounded-xl flex items-center justify-center transition bg-white text-slate-500 border border-slate-200 active:scale-95"
+            >
+              <ShieldCheck className="w-4 h-4" />
+            </button>
           {isAdmin && (
-            <div className="flex items-center gap-1.5">
+            <>
               <button
                 onClick={() => setView('settings')}
                 aria-label="Settings"
@@ -259,8 +269,9 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
                   </span>
                 )}
               </button>
-            </div>
+            </>
           )}
+          </div>
         </div>
 
         {tabs.length > 1 && (
@@ -282,6 +293,9 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
         {(view === 'personal' || view === 'groups' || view === 'channels') && data && <GroupsSection data={data} setData={setData} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} onThreadOpenChange={onThreadOpenChange} staffFilter={view} />}
         {view === 'settings' && data && <SettingsSection data={data} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} />}
         {view === 'reports' && data && <ReportsSection data={data} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} />}
+        {privacyOpen && activeCentreId && activeCentreId !== 'none' && (
+          <StaffChatPrivacySheet onClose={() => setPrivacyOpen(false)} centreId={activeCentreId} />
+        )}
       </div>
     </div>
   );
@@ -2023,6 +2037,142 @@ const StaffNewChatSheet: React.FC<{
             </div>
           )}
         </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Batch 157: My chat privacy (staff). Admins and tutors carry the same two
+// personal choices as students, stored on their own record, so a staff
+// member's choice is theirs alone and never touches anyone else's. The
+// server checks the other person's choice on every friend request and every
+// one-to-one chat open; this sheet only collects the choices.
+// ---------------------------------------------------------------------------
+
+type StaffPrivacyValues = { friendRequests: string; messages: string };
+
+const STAFF_FRIEND_REQUEST_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'everyone', label: 'Everyone on Tutorial OS' },
+  { value: 'nobody', label: 'Nobody' },
+];
+const STAFF_MESSAGE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'everyone', label: 'Everyone' },
+  { value: 'nobody', label: 'Nobody' },
+];
+
+export const StaffChatPrivacySheet: React.FC<{ onClose: () => void; centreId: string }> = ({ onClose, centreId }) => {
+  const [values, setValues] = useState<StaffPrivacyValues | null>(null);
+  const [saved, setSaved] = useState<StaffPrivacyValues | null>(null);
+  const [err, setErr] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const d: any = await api(`/api/staff/chat/settings?centreId=${encodeURIComponent(centreId)}`);
+        if (!alive) return;
+        if (d && d.ok) {
+          setValues(d.settings);
+          setSaved(d.settings);
+        } else setErr(String(d?.error || 'Your chat settings could not load.'));
+      } catch (e: any) {
+        if (alive) setErr(String(e?.message || 'Your chat settings could not load.'));
+      }
+    })();
+    return () => { alive = false; };
+  }, [centreId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const pick = (key: keyof StaffPrivacyValues, value: string) => {
+    if (!values) return;
+    setValues({ ...values, [key]: value });
+  };
+  const changed = !!values && !!saved && (values.friendRequests !== saved.friendRequests || values.messages !== saved.messages);
+
+  const save = async () => {
+    if (!values) return;
+    setSaving(true);
+    setErr('');
+    try {
+      const d: any = await api('/api/staff/chat/settings', { method: 'POST', body: { centreId, ...values } });
+      if (d && d.ok) {
+        setSaved(d.settings);
+        setValues(d.settings);
+        onClose();
+      } else {
+        setErr(String(d?.error || 'That change could not be saved.'));
+      }
+    } catch (e: any) {
+      setErr(String(e?.message || 'That change could not be saved.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const group = (title: string, hint: string, key: keyof StaffPrivacyValues, options: Array<{ value: string; label: string }>) => (
+    <div className="space-y-1">
+      <p className="text-xs font-black text-slate-900">{title}</p>
+      <p className="text-[10px] text-slate-500 font-medium">{hint}</p>
+      <div className="flex flex-wrap gap-2 pt-0.5">
+        {options.map((o) => {
+          const active = values?.[key] === o.value;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              disabled={!values || saving}
+              onClick={() => pick(key, o.value)}
+              className={`px-3.5 min-h-[40px] rounded-full text-xs font-black transition ${active ? 'bg-orange-600 text-white' : 'bg-white border border-slate-200 text-slate-600'} ${values && !saving ? 'cursor-pointer' : 'opacity-60'}`}
+            >
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="My chat privacy">
+      <div className="absolute inset-0 bg-slate-950/50 animate-in fade-in duration-100" onClick={onClose} aria-hidden="true" />
+      <div className="relative w-full max-w-lg bg-slate-50 rounded-t-3xl shadow-2xl max-h-[85vh] overflow-y-auto animate-in slide-in-from-bottom-2 fade-in duration-150 p-5 pb-8 space-y-4">
+        <div className="w-10 h-1.5 rounded-full bg-slate-300 mx-auto" />
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-black text-[#0F172A] tracking-tight">My chat privacy</h3>
+            <p className="text-[11px] text-slate-500 font-medium">Your choices, for you alone</p>
+          </div>
+          <button
+            onClick={onClose}
+            className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 active:scale-95 transition shrink-0"
+            aria-label="Close my chat privacy"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        {err && <p className="text-[11px] text-red-600 font-bold">{err}</p>}
+        {values ? (
+          <>
+            {group('Who can send me a friend request', 'Requests only ever come from students at other facilities.', 'friendRequests', STAFF_FRIEND_REQUEST_OPTIONS)}
+            {group('Who can message me', 'Your choice covers new chats from anyone. Students at your facility can always reach you while it says Everyone.', 'messages', STAFF_MESSAGE_OPTIONS)}
+            <button
+              onClick={save}
+              disabled={!changed || saving}
+              className={`w-full py-3.5 rounded-2xl text-sm font-black tracking-wide shadow-sm transition ${changed && !saving ? 'bg-orange-600 text-white cursor-pointer active:scale-[0.99]' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`}
+            >
+              {saving ? 'Saving…' : changed ? 'Save changes' : 'Saved'}
+            </button>
+          </>
+        ) : (
+          !err && <p className="text-xs text-slate-400 font-medium">Loading your settings…</p>
+        )}
       </div>
     </div>
   );

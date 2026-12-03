@@ -2310,28 +2310,23 @@ const MemberProfileCard: React.FC<{ uid: string; onClose: () => void; onOpenChat
   );
 };
 
-// Chat settings (Friends and privacy). One screen, three choices, stored per
-// student on the server; the server checks them wherever a friend request is
-// sent or a cross-centre chat is opened, so these are real rules, not
+// Chat settings (Friends and privacy). One screen, two choices, stored per
+// person on the server; the server checks them wherever a friend request is
+// sent or a one-to-one chat is opened, so these are real rules, not
 // decoration. Defaults come from the server, never from this screen.
+// Batch 157: the choices narrowed to Everyone or Nobody, and the automatic
+// acceptance section is gone; every request is answered by hand now.
 // ---------------------------------------------------------------------------
 
-type ChatSettingsValues = { friendRequests: string; messages: string; autoAccept: string };
+type ChatSettingsValues = { friendRequests: string; messages: string };
 
 const FRIEND_REQUEST_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'everyone', label: 'Everyone on Tutorial OS' },
-  { value: 'centre', label: 'Students in my facility' },
-  { value: 'class', label: 'Students in my class' },
   { value: 'nobody', label: 'Nobody' },
 ];
 const MESSAGE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'friends', label: 'Friends only' },
-  { value: 'friends_class', label: 'Friends and my class' },
+  { value: 'everyone', label: 'Everyone' },
   { value: 'nobody', label: 'Nobody' },
-];
-const AUTO_ACCEPT_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'ask', label: 'Ask me each time' },
-  { value: 'auto', label: 'Accept automatically' },
 ];
 
 // The saved settings are fetched once per app session and reused, so the
@@ -2377,7 +2372,7 @@ const ChatSettingsSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   };
   const changedKeys = (): Array<keyof ChatSettingsValues> => {
     if (!values || !saved) return [];
-    return (['friendRequests', 'messages', 'autoAccept'] as Array<keyof ChatSettingsValues>).filter((k) => values[k] !== saved[k]);
+    return (['friendRequests', 'messages'] as Array<keyof ChatSettingsValues>).filter((k) => values[k] !== saved[k]);
   };
   const dirty = changedKeys().length > 0;
 
@@ -2449,8 +2444,7 @@ const ChatSettingsSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         {values ? (
           <>
             {group('Who can send me a friend request', 'Requests only come from students at other facilities.', 'friendRequests', FRIEND_REQUEST_OPTIONS)}
-            {group('Who can message me', 'Students in your facility can always message you. This decides new chats from other facilities.', 'messages', MESSAGE_OPTIONS)}
-            {group('When I get a friend request', 'Automatic acceptance still only accepts students at other facilities.', 'autoAccept', AUTO_ACCEPT_OPTIONS)}
+            {group('Who can message me', 'Your choice covers new chats from anyone, in your facility and outside. Admins and tutors at your facility can always message you.', 'messages', MESSAGE_OPTIONS)}
             <button
               onClick={save}
               disabled={!dirty || saving}
