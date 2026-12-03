@@ -74,7 +74,7 @@ check('console: drafts are normalised before save', videos.includes('normalizeEx
 // --- facility: the Subjects manager picks from the registry list ---
 check('facility: the Subjects screen fetches the public exam registry', subjectsMgr.includes("fetch('/api/public/exam-registry')"));
 check('facility: picking plans adds against the existing subjects', subjectsMgr.includes('planSubjectAdds'));
-check('facility: picked registry subjects are added as real subjects', subjectsMgr.includes('plan.toAdd.forEach((sub) => {'));
+check('facility: one tap adds the subject straight to the saved list', subjectsMgr.includes('const addFromRegistry') && subjectsMgr.includes('}, { silent: true }'));
 check('facility: the picker card reads "Pick from the exam registry"', subjectsMgr.includes('Pick from the exam registry'));
 check('facility: one programme dropdown open at a time', subjectsMgr.includes("setRegOpen((cur) => (cur === examKey ? '' : examKey))"));
 check('facility: already-added subjects show the Added chip with its check mark and stay untouchable', subjectsMgr.includes('<Check className="w-3 h-3" /> Added'));

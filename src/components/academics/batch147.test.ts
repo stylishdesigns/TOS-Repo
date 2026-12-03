@@ -27,7 +27,7 @@ check('the header count only shows when something is added', /plan\.already\.len
 check('already-added rows wear the check mark beside the name', subj.includes('{isAdded && <Check className="w-4 h-4 text-emerald-600 shrink-0"'));
 check('the Added tag itself carries a check icon', /inline-flex items-center gap-1 text-\[10px\] font-black text-emerald-700[\s\S]{0,200}<Check className="w-3 h-3" \/> Added/.test(subj));
 check('added rows tint emerald so they read as done at a glance', subj.includes("'border-emerald-200 bg-emerald-50/70'"));
-check('the marks come from the facility list, so they cross programmes', subj.includes('planSubjectAdds(list, (subjects || []).map((sub) => sub.name), picks)'));
+check('the marks come from the facility list, so they cross programmes', subj.includes('planSubjectAdds(list, (subjects || []).map((sub) => sub.name), [])'));
 
 // ---- 2. CBTManager ---------------------------------------------------------
 check('the top-right global settings gear is gone', !cbt.includes('Global Settings Trigger'));
