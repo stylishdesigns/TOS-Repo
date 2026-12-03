@@ -3,6 +3,7 @@ import { loadLastGood, saveLastGood } from '../../lib/lastGood';
 import { Loader2, RefreshCw, Send, Ban, Check, Plus, Megaphone, Settings2, ShieldAlert, Users, X, Camera } from 'lucide-react';
 import { copyText, makeLongPress, MessageActionSheet, ReactionChips } from '../communications/chatActions';
 import { api, Json } from './tosShared';
+import { ModernSelect } from '../ui/ModernSelect';
 import { TextComposer, MediaComposer, StatusViewer, Overlay } from '../student-portal/tabs/StatusTab';
 import { getAuth } from 'firebase/auth';
 
@@ -786,8 +787,22 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
             <input value={s.mockPracticeChannelName} onChange={(e) => set('mockPracticeChannelName', e.target.value)} className={inputCls} />
           </div>
           <div>
-            <Label>Channel access threshold (%)</Label>
-            <input type="number" min={0} max={100} value={s.mockPracticeThresholdPercent} onChange={(e) => set('mockPracticeThresholdPercent', Number(e.target.value))} className={inputCls} />
+            <Label>Practice average to post or comment (%)</Label>
+            <ModernSelect
+              value={s.mockPracticeThresholdPercent}
+              onChange={(v: unknown) => set('mockPracticeThresholdPercent', Number(v))}
+              options={[
+                { value: 0, label: 'Off' },
+                { value: 30, label: '30%' },
+                { value: 40, label: '40%' },
+                { value: 50, label: '50%' },
+                { value: 60, label: '60%' },
+                { value: 70, label: '70%' },
+                { value: 80, label: '80%' },
+                { value: 90, label: '90%' },
+              ]}
+            />
+            <p className="text-[11px] text-slate-500 font-medium mt-1">Students below this rolling 7-day practice average cannot post or comment in channels. Off keeps every channel open to everyone.</p>
           </div>
           <div>
             <Label>Message length cap (characters)</Label>

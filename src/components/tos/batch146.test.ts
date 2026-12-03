@@ -54,7 +54,8 @@ ok('student channel fetch covers the full channel set', /where\('kind', '==', 't
 ok('Subjects toggle exists', />\s*Subjects\s*<\/button>/.test(chatTab));
 ok('General toggle exists', />\s*General\s*<\/button>/.test(chatTab));
 ok('the lists split on the channel subject', /splitLists\.channels\.filter\(\(g\) => Boolean\(g\.subject\)\)/.test(chatTab));
-ok('subject rows carry a Subject chip', /g\.subject \? 'Subject' : 'Channel'/.test(chatTab));
+// Batch 152: the Subject/Channel tag is gone from the channel list.
+ok('subject rows carry no Subject tag', !/g\.subject \? 'Subject' : 'Channel'/.test(chatTab));
 ok('empty states speak per filter', /No subject channels yet/.test(chatTab));
 
 // TOS console: dry-run tools.

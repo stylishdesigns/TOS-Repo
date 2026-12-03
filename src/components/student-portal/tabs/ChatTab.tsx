@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { Student } from '../../../types';
 import { api } from '../../tos/tosShared';
+import { subjectTileFor } from '../../../lib/subjectTile';
 import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
 import { splitGroupsAndChannels, totalUnread } from './chatNav';
 import { PersonalNewChatSheet } from './PersonalChat';
@@ -500,7 +501,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
           </div>
           <h3 className="text-base font-black text-slate-900 tracking-tight">{channelFilter === 'subjects' ? 'No subject channels yet' : 'No channels yet'}</h3>
           <p className="text-xs text-slate-500 leading-relaxed font-medium max-w-xs mx-auto">
-            {channelFilter === 'subjects' ? 'Subject channels for the subjects you offer will appear here.' : 'Channels run by Tutorial OS will appear here.'}
+            {channelFilter === 'subjects' ? 'Subject channels for the subjects you offer will appear here.' : 'Channels will appear here.'}
           </p>
         </div>
       )}
@@ -531,12 +532,11 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
             }`}
           >
             <div className="w-11 h-11 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center shrink-0 overflow-hidden">
-              {g.photoUrl ? <img src={g.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon(g.kind, 'w-5 h-5')}
+              {g.photoUrl ? <img src={g.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : g.subject ? <img src={subjectTileFor(g.subject)} alt="" className="w-full h-full object-cover" /> : groupIcon(g.kind, 'w-5 h-5')}
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5">
                 <p className="text-sm font-black text-slate-900 truncate">{g.name}</p>
-                <span className="text-[9px] font-black uppercase tracking-wider text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded-full shrink-0">{g.subject ? 'Subject' : 'Channel'}</span>
               </div>
               <p className="text-[11px] text-slate-500 font-medium truncate">
                 {lastLineFor(g)}
@@ -1129,8 +1129,11 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
     );
   }
 
-  const kindLabel = resp?.kind === 'personal' ? 'Personal' : resp?.kind === 'announcements' ? 'Announcements' : resp?.kind === 'tos_channel' ? 'TOS channel' : resp?.kind === 'subject' ? 'Subject group' : 'Group';
+  const kindLabel = resp?.kind === 'personal' ? 'Personal' : resp?.kind === 'announcements' ? 'Announcements' : resp?.kind === 'tos_channel' ? ((group as any)?.subject ? 'Subject channel' : 'Channel') : resp?.kind === 'subject' ? 'Subject group' : 'Group';
   const isPersonal = resp?.kind === 'personal' || group?.kind === 'personal';
+  // Batch 152: the channel's own picture in the header, drawn locally when the
+  // channel has no stored photo yet (subject tiles, same scheme as the console).
+  const channelPhoto: string | null = (group as any)?.photoUrl || ((group as any)?.subject ? subjectTileFor(String((group as any).subject)) : null);
 
   if (resp?.locked) {
     return (
@@ -1173,12 +1176,6 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   }
 
   const canPost = resp?.canPost !== false;
-  const readOnlyBanner =
-    resp?.kind === 'announcements'
-      ? 'Only your facility can post in Announcements.'
-      : resp?.kind === 'tos_channel' && resp.commentsEnabled === true
-        ? 'Only TOS can post here. Tap Comment under any post to join in.'
-        : 'Only TOS can post in this group.';
 
   const roleChip = (m: ChatMessage) =>
     m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'tos' ? 'TOS' : '';
@@ -1357,14 +1354,18 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <div className="flex-1 min-w-0 flex items-center gap-2.5">
-          {isPersonal && (
+        <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
+          {isPersonal ? (
             <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
               {(resp as any)?.peerAvatar || group?.peerAvatar ? <img src={((resp as any)?.peerAvatar || group?.peerAvatar) as string} alt="" className="w-full h-full object-cover" /> : initialsOf(resp?.groupName || group?.name || '')}
             </span>
+          ) : (
+            <span className="w-9 h-9 rounded-xl bg-white/20 text-white flex items-center justify-center overflow-hidden shrink-0">
+              {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon(resp?.kind || 'custom', 'w-5 h-5')}
+            </span>
           )}
           <p className="text-base font-black text-white truncate">{resp?.groupName || group?.name}</p>
-          {!isPersonal && <p className="text-[10px] font-bold uppercase tracking-wider text-orange-100">{kindLabel}</p>}
+          {!isPersonal && resp?.kind !== 'tos_channel' && <p className="text-[10px] font-bold uppercase tracking-wider text-orange-100">{kindLabel}</p>}
         </div>
         <button
           onClick={() => setShowInfo(true)}
@@ -1467,8 +1468,16 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             </button>
           </div>
         ) : (
-          <div className="bg-amber-50 border border-amber-100 rounded-2xl p-3 text-center">
-            <p className="text-[11px] font-bold text-amber-800">{readOnlyBanner}</p>
+          // Batch 152: a read-only channel shows the same composer, blocked,
+          // with no caption explaining why.
+          <div className="flex items-end gap-2 opacity-60">
+            <button disabled className="w-11 h-11 rounded-2xl bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center shrink-0" aria-label="Attach a file">
+              <Plus className="w-5 h-5" />
+            </button>
+            <input value="" disabled placeholder="Type a message" className="flex-1 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400" />
+            <button disabled className="w-11 h-11 rounded-2xl bg-orange-600 text-white flex items-center justify-center shrink-0" aria-label="Send">
+              <Send className="w-4 h-4" />
+            </button>
           </div>
         )}
       </div>
@@ -1523,7 +1532,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-slate-800">
                 <Info className="w-4 h-4 text-orange-600" />
-                <span className="text-sm font-black">{isPersonal ? 'Contact info' : 'About this group'}</span>
+                <span className="text-sm font-black">{isPersonal ? 'Contact info' : 'About this channel'}</span>
               </div>
               <button onClick={() => setShowInfo(false)} className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close">
                 <X className="w-4 h-4" />
@@ -1555,7 +1564,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               </div>
             )}
             <div className="space-y-1.5 text-[11px] text-slate-600 font-medium">
-              <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? 'Only TOS can post here. Everyone can read.' : 'Everyone in this group can post.'}</p>
+              <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? (resp?.canPost ? 'Everyone can post here.' : 'Only channel admins can post here. Everyone can read.') : 'Everyone in this group can post.'}</p>
               {group && !group.locked && typeof group.thresholdPercent === 'number' && (
                 <p>• Opens at {group.thresholdPercent}% practice over your last 7 days. You are at {group.myPercent}%.</p>
               )}

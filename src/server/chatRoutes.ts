@@ -2031,7 +2031,7 @@ export function registerChatRoutes(app: express.Express): void {
       if (ctx.group.kind === 'announcements') throw httpError(403, 'Only your facility can post in Announcements.');
       // Batch 151: a channel opens posting to its members only when TOS
       // turned the switch on; announcement-only channels stay shut.
-      if (ctx.group.kind === 'tos_channel' && ctx.group.allowStudentPosts !== true) throw httpError(403, 'Only TOS can post in this channel.');
+      if (ctx.group.kind === 'tos_channel' && ctx.group.allowStudentPosts !== true) throw httpError(403, 'You cannot post in this channel.');
       if (ctx.lock.locked) {
         throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, myAnswers: ctx.lock.myAnswers, minAnswers: ctx.lock.minAnswers }));
       }
@@ -2239,7 +2239,7 @@ export function registerChatRoutes(app: express.Express): void {
       if (v.removed) throw httpError(404, 'That message is no longer available.');
       const toCtx = await studentGroupContext(caller, toId, true);
       if (toCtx.group.kind === 'announcements') throw httpError(403, 'Only your facility can post in Announcements.');
-      if (toCtx.group.kind === 'tos_channel') throw httpError(403, 'Only TOS can post in this channel.');
+      if (toCtx.group.kind === 'tos_channel') throw httpError(403, 'You cannot post in this channel.');
       if (toCtx.centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
       const mute = await mutedUntil(caller.uid, toCtx.centreId);
       if (mute) {
@@ -3274,7 +3274,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const caller = getCaller(req);
       const centreId = cleanStr(String(req.query.centreId || ''), 120);
       const ctx = await staffGroupContext(caller, centreId, String(req.params.id || ''));
-      if (ctx.group.kind === 'tos_channel') throw httpError(403, 'Only TOS can post in this channel.');
+      if (ctx.group.kind === 'tos_channel') throw httpError(403, 'You cannot post in this channel.');
       if (ctx.centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
       const mute = await mutedUntil(caller.uid, centreId);
       if (mute) {
@@ -3342,7 +3342,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const caller = getCaller(req);
       const centreId = cleanStr(String(req.query.centreId || ''), 120);
       const ctx = await staffGroupContext(caller, centreId, String(req.params.id || ''));
-      if (ctx.group.kind === 'tos_channel') throw httpError(403, 'Only TOS can manage this channel.');
+      if (ctx.group.kind === 'tos_channel') throw httpError(403, 'You cannot manage this channel.');
       const msgRef = adminRtdb.ref(`chat/groups/${ctx.group.id}/messages/${cleanStr(String(req.params.msgId || ''), 128)}`);
       const snap = await msgRef.get();
       const v = snap.val();
@@ -3376,7 +3376,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (v.removed) throw httpError(404, 'That message is no longer available.');
       const toCtx = await staffGroupContext(caller, centreId, toId);
       if (toCtx.group.kind === 'announcements') throw httpError(403, 'Only your facility can post in Announcements.');
-      if (toCtx.group.kind === 'tos_channel') throw httpError(403, 'Only TOS can post in this channel.');
+      if (toCtx.group.kind === 'tos_channel') throw httpError(403, 'You cannot post in this channel.');
       if (toCtx.centreChat.paused) throw httpError(503, 'Chat is paused for your facility right now.');
       const mute = await mutedUntil(caller.uid, centreId);
       if (mute) {
@@ -3441,6 +3441,11 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const ctx = await studentGroupContext(caller, groupId, false);
       if (ctx.group.kind !== 'tos_channel') throw httpError(403, 'Comments live on channels only.');
       if (ctx.group.commentsEnabled !== true) throw httpError(403, 'Comments are turned off in this channel.');
+      // Batch 152: the practice gate decides who may comment too, not just
+      // who may post; the same locked payload the posting route returns.
+      if (ctx.lock.locked) {
+        throw httpError(403, JSON.stringify({ locked: true, myPercent: ctx.lock.myPercent, thresholdPercent: ctx.lock.thresholdPercent, myAnswers: ctx.lock.myAnswers, minAnswers: ctx.lock.minAnswers }));
+      }
       const tosChat = await getTosChat();
       const text = String(req.body?.text ?? '').replace(/\s+$/g, '');
       if (!text) throw httpError(400, 'Type a comment first.');
