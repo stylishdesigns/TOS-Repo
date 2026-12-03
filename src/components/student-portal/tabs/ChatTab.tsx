@@ -343,17 +343,6 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
     return <StarredScreen onBack={() => setStarredOpen(false)} />;
   }
 
-  if (requestsOpen) {
-    return (
-      <FriendRequestsScreen
-        onBack={() => {
-          setRequestsOpen(false);
-          refreshFriendRequests();
-        }}
-        onCount={setPendingCount}
-      />
-    );
-  }
 
   if (showRules) {
     return (
@@ -392,6 +381,22 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
 
   return (
     <div className="p-4 sm:p-5 max-w-lg mx-auto space-y-4 animate-in fade-in duration-300">
+      {/* Batch 158: friend requests open as a splash pop-up over the chat
+          screen instead of a separate page. */}
+      {requestsOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center">
+          <button onClick={() => setRequestsOpen(false)} className="absolute inset-0 bg-black/50" aria-label="Close friend requests" />
+          <div className="relative w-full sm:max-w-lg bg-[#FFF3E7] rounded-t-3xl sm:rounded-3xl max-h-[85vh] overflow-y-auto shadow-2xl animate-in slide-in-from-bottom-4 duration-300">
+            <FriendRequestsScreen
+              onBack={() => {
+                setRequestsOpen(false);
+                refreshFriendRequests();
+              }}
+              onCount={setPendingCount}
+            />
+          </div>
+        </div>
+      )}
       <div className="pt-1 flex items-end justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <div className="min-w-0">
@@ -409,7 +414,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
             className="relative w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 active:scale-95 transition"
             aria-label="Friend requests"
           >
-            <UserPlus className="w-4 h-4" />
+            <UserPlus className={`w-4 h-4 ${pendingCount > 0 ? 'fo-blink' : ''}`} />
             {pendingCount > 0 && (
               <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-orange-600 text-white text-[9px] font-black flex items-center justify-center">
                 {pendingCount}
@@ -581,6 +586,8 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
               ) : (
                 <span className="text-xs font-black">{initialsOf(g.name) || <User className="w-5 h-5" />}</span>
               )
+            ) : g.photoUrl ? (
+              <img src={g.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
             ) : groupIcon(g.kind, 'w-5 h-5')}
           </div>
           <div className="flex-1 min-w-0">
@@ -1112,18 +1119,38 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
     }
   }, [commentsFor, commentText, postingComment, groupId, showToast]);
 
+  const kindLabel = resp?.kind === 'personal' ? 'Personal' : resp?.kind === 'announcements' ? 'Announcements' : resp?.kind === 'tos_channel' ? ((group as any)?.subject ? 'Subject channel' : 'Channel') : resp?.kind === 'subject' ? 'Subject group' : 'Group';
+  const isPersonal = resp?.kind === 'personal' || group?.kind === 'personal';
+  // Batch 152: the channel's own picture in the header, drawn locally when the
+  // channel has no stored photo yet (subject tiles, same scheme as the console).
+  const channelPhoto: string | null = (group as any)?.subject ? channelPhotoOrTile(String((group as any).subject), (group as any)?.photoUrl) : (((group as any)?.photoUrl as string | null) || null);
+
   if (loading) {
-    // The room paints as the room the instant it is tapped: header and
-    // background first, the messages settle in underneath. No blank card.
+    // Batch 158: the header paints whole the instant the room is tapped: the
+    // centred picture and name with the back and info buttons, while the
+    // messages settle in underneath. The name no longer sits beside the back
+    // button while the history loads.
     return (
       <div className="fixed inset-0 z-40 flex flex-col bg-[#FFF3E7] animate-in fade-in duration-300" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <div className="px-3 sm:px-5 py-3.5 flex items-center gap-2 bg-orange-600 shadow-sm shrink-0">
           <button onClick={onBack} className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition shrink-0" aria-label="Back">
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <div className="flex-1 min-w-0">
-            <p className="text-base font-black text-white truncate">{group?.name || 'Chat'}</p>
+          <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
+            {isPersonal ? (
+              <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
+                {(resp as any)?.peerAvatar || group?.peerAvatar ? <img src={((resp as any)?.peerAvatar || group?.peerAvatar) as string} alt="" className="w-full h-full object-cover" /> : initialsOf(resp?.groupName || group?.name || '')}
+              </span>
+            ) : (
+              <span className="w-9 h-9 rounded-xl bg-white/20 text-white flex items-center justify-center overflow-hidden shrink-0">
+                {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon((resp?.kind || (group as any)?.kind || 'custom') as 'custom', 'w-5 h-5')}
+              </span>
+            )}
+            <p className="text-base font-black text-white truncate">{resp?.groupName || group?.name}</p>
           </div>
+          <button onClick={() => setShowInfo(true)} className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition shrink-0" aria-label="Group info">
+            <Info className="w-4 h-4" />
+          </button>
         </div>
         <div className="flex-1 flex items-center justify-center">
           <Loader2 className="w-5 h-5 animate-spin text-orange-600" />
@@ -1132,11 +1159,6 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
     );
   }
 
-  const kindLabel = resp?.kind === 'personal' ? 'Personal' : resp?.kind === 'announcements' ? 'Announcements' : resp?.kind === 'tos_channel' ? ((group as any)?.subject ? 'Subject channel' : 'Channel') : resp?.kind === 'subject' ? 'Subject group' : 'Group';
-  const isPersonal = resp?.kind === 'personal' || group?.kind === 'personal';
-  // Batch 152: the channel's own picture in the header, drawn locally when the
-  // channel has no stored photo yet (subject tiles, same scheme as the console).
-  const channelPhoto: string | null = (group as any)?.subject ? channelPhotoOrTile(String((group as any).subject), (group as any)?.photoUrl) : (((group as any)?.photoUrl as string | null) || null);
 
   const canPost = resp?.canPost !== false;
 

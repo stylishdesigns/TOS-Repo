@@ -49,6 +49,7 @@ interface ChatGroup {
   peerUsername?: string;
   peerName?: string;
   peerAvatar?: string;
+  photoUrl?: string | null;
   subject: string | null;
   access: ChatAccess;
   createdAt: string;
@@ -583,6 +584,10 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                   className={`w-10 h-10 rounded-full bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center text-xs font-black overflow-hidden shrink-0 ${g.peerAvatar ? 'cursor-pointer' : ''}`}
                 >
                   {g.peerAvatar ? <img src={g.peerAvatar} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : (initialsOf(g.name) || <User className="w-5 h-5" />)}
+                </span>
+              ) : g.photoUrl ? (
+                <span onClick={(e) => { e.stopPropagation(); setListImage(String(g.photoUrl)); }} className="w-10 h-10 rounded-xl overflow-hidden shrink-0 cursor-pointer">
+                  <img src={g.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                 </span>
               ) : (
                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
@@ -1358,11 +1363,15 @@ const ThreadPanel: React.FC<{
           <ChevronLeft className="w-4 h-4" />
         </button>
         <div className="flex-1 min-w-0 flex items-center gap-2.5">
-          {group.kind === 'personal' && (
+          {group.kind === 'personal' ? (
             <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
               {group.peerAvatar ? <img src={group.peerAvatar} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : (initialsOf(group.name) || <User className="w-5 h-5" />)}
             </span>
-          )}
+          ) : group.photoUrl ? (
+            <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center overflow-hidden shrink-0">
+              <img src={group.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+            </span>
+          ) : null}
           <p className="text-base font-black text-white truncate">{group.name}</p>
         </div>
         <button

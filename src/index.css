@@ -534,3 +534,9 @@ span.text-slate-600:not(.dark-bg-mode *) {
 .tos-canvas-dark .bg-orange-50\/40, .tos-canvas-dark .bg-orange-50\/50, .tos-canvas-dark .bg-orange-50\/60, .tos-canvas-dark .bg-orange-50\/70, .tos-canvas-dark .bg-orange-50\/80 { background-color: #fff7ed; }
 .tos-canvas-dark .bg-amber-50\/50, .tos-canvas-dark .bg-amber-50\/60, .tos-canvas-dark .bg-amber-50\/70, .tos-canvas-dark .bg-amber-50\/80 { background-color: #fffbeb; }
 .tos-canvas-dark .bg-white\/50, .tos-canvas-dark .bg-white\/60, .tos-canvas-dark .bg-white\/70, .tos-canvas-dark .bg-white\/90, .tos-canvas-dark .bg-white\/95 { background-color: #ffffff; }
+
+/* Batch 158: the friend-request bell blinks while requests are waiting. */
+@keyframes foBlink {
+  50% { opacity: 0.25; }
+}
+.fo-blink { animation: foBlink 1.1s ease-in-out infinite; }

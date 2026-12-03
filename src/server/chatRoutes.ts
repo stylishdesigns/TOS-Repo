@@ -3649,7 +3649,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         .map((g) => loadGroupFromDoc(g))
         .filter((g) => g.active && g.kind !== 'personal')
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((g) => ({ id: g.id, name: g.name, kind: g.kind, subject: g.subject, access: g.access, createdAt: g.createdAt } as any));
+        .map((g) => ({ id: g.id, name: g.name, kind: g.kind, subject: g.subject, photoUrl: g.photoUrl || null, access: g.access, createdAt: g.createdAt } as any));
       // TOS channels for this role's audience: tutors get tutor channels,
       // centre admins get centre-admin channels, always read-only.
       const wantedAudience: ChannelAudience = membership.role === 'tutor' ? 'tutors' : 'centre_admins';
@@ -4307,6 +4307,10 @@ function loadGroupFromDoc(doc: QueryDocumentSnapshot<DocumentData>): GroupDoc {
     name: cleanStr(d.name, MAX_NAME_CHARS),
     kind: d.kind,
     subject: d.subject ? cleanStr(d.subject, MAX_SUBJECT_CHARS) : null,
+    // Batch 158: the channel's profile picture travels with every read, so
+    // the student and staff lists and room headers can show the photo that
+    // was uploaded instead of falling back to the icon.
+    photoUrl: typeof d.photoUrl === 'string' && d.photoUrl.startsWith('https://') ? d.photoUrl.slice(0, 2000) : null,
     access: d.access && typeof d.access === 'object' ? d.access : { mode: 'centre_default' },
     audience: channelAudienceOf(d.audience),
     createdBy: cleanStr(d.createdBy, 64),
