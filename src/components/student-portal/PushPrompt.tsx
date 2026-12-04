@@ -10,8 +10,10 @@ import { useApp } from '../../context/AppContext';
 // notification permission in browser settings gets subscribed silently here.
 const DISMISS_KEY = 'tos:push-dismissed';
 
-export function PushPrompt() {
+export function PushPrompt({ variant = 'student' }: { variant?: 'student' | 'staff' }) {
+  const staff = variant === 'staff';
   const { addToast } = useApp() as any;
+  const dismissKey = staff ? 'tos:push-dismissed-staff' : DISMISS_KEY;
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -24,7 +26,7 @@ export function PushPrompt() {
     heal();
     const onVis = () => { if (document.visibilityState === 'visible') heal(); };
     document.addEventListener('visibilitychange', onVis);
-    if (localStorage.getItem(DISMISS_KEY) === '1') {
+    if (localStorage.getItem(dismissKey) === '1') {
       return () => document.removeEventListener('visibilitychange', onVis);
     }
     if (pushPermission() === 'default') setShow(true);
@@ -38,7 +40,7 @@ export function PushPrompt() {
     const state = await enablePush();
     setBusy(false);
     if (state === 'granted') {
-      addToast({ type: 'success', title: 'Notifications on', description: 'Planner reminders can now reach this device.' });
+      addToast({ type: 'success', title: 'Notifications on', description: staff ? 'Schedule alerts can now reach this device.' : 'Planner reminders can now reach this device.' });
       setShow(false);
     } else if (state === 'denied') {
       addToast({ type: 'info', title: 'Not allowed yet', description: 'Notifications are blocked in this browser. Allow them in the browser settings to get reminders.' });
@@ -49,7 +51,7 @@ export function PushPrompt() {
   };
 
   const dismiss = () => {
-    try { localStorage.setItem(DISMISS_KEY, '1'); } catch { /* private mode */ }
+    try { localStorage.setItem(dismissKey, '1'); } catch { /* private mode */ }
     setShow(false);
   };
 
@@ -62,7 +64,7 @@ export function PushPrompt() {
         <div className="flex-1 min-w-0">
           <p className="text-[13px] font-black text-slate-900 leading-tight">Turn on notifications?</p>
           <p className="text-[11px] text-slate-500 font-medium leading-snug mt-0.5">
-            Get planner reminders even when the app is closed.
+            {staff ? 'Get class and schedule alerts even when the app is closed.' : 'Get planner reminders even when the app is closed.'}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">

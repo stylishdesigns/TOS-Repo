@@ -30,9 +30,10 @@ import { formatDateLong } from '../../lib/paymentDates';
 
 interface TopNavProps {
   onToggleMobileMenu: () => void;
+  onOpenNotifications?: () => void;
 }
 
-export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
+export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifications }) => {
   const {
     settings,
     adminSection,
@@ -390,6 +391,18 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
                   );
                 })}
               </div>
+
+              {onOpenNotifications && (
+                <div className="px-4 pt-2.5">
+                  <button
+                    id="notifications-view-all-btn"
+                    onClick={() => { setShowNotifications(false); onOpenNotifications(); }}
+                    className="w-full py-2 rounded-xl bg-orange-50 text-orange-700 text-xs font-black hover:bg-orange-100 transition-colors"
+                  >
+                    View all notifications
+                  </button>
+                </div>
+              )}
 
             </div>
           )}

@@ -9,6 +9,7 @@ import { ToastContainer } from './components/layout/ToastContainer';
 import { PublicWebsite } from './components/public/PublicWebsite';
 import { TutorialOsLanding } from './components/public/TutorialOsLanding';
 import { OfflineIndicator } from './components/pwa/OfflineIndicator';
+import { PushPrompt } from './components/student-portal/PushPrompt';
 import { AuthPortal } from './components/auth/AuthPortal';
 import { WelcomeScreen } from './components/auth/WelcomeScreen';
 import { TosAdminLogin } from './components/auth/TosAdminLogin';
@@ -80,6 +81,8 @@ const MainLayout: React.FC = () => {
   // seeding into AppContext per account (admins open dark, students and
   // tutors light), so App.tsx no longer touches it.
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Batch 182: the admin's full notifications page, opened from the bell.
+  const [notificationsCenterOpen, setNotificationsCenterOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState(true);
   // '#landing' forces the public Tutorial OS landing page for this visit,
   // signed in or not: the app install page's "Back to landing page" uses it,
@@ -1310,7 +1313,10 @@ const MainLayout: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         {/* Top Header Bar */}
-        <TopNav onToggleMobileMenu={() => setMobileOpen(true)} />
+        <TopNav onToggleMobileMenu={() => setMobileOpen(true)} onOpenNotifications={() => setNotificationsCenterOpen(true)} />
+
+        {/* Batch 182: this device can join push delivery for schedule alerts. */}
+        <PushPrompt variant="staff" />
 
         {/* Dynamic Admin Section View */}
         <main
@@ -1347,6 +1353,13 @@ const MainLayout: React.FC = () => {
           </div>
         </main>
       </div>
+
+      {/* Batch 182: the admin's full notifications page, opened from the bell. */}
+      {notificationsCenterOpen && (
+        <Suspense fallback={null}>
+          <NotificationsCenter onClose={() => setNotificationsCenterOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Global Modals & Notifications */}
       {selectedStudent && <Suspense fallback={null}><StudentDetailModal /></Suspense>}
@@ -1404,6 +1417,7 @@ const lazySection = (load: () => Promise<{ default: any }>) =>
   );
 
 const DashboardOverview = lazySection(() => import('./components/dashboard/DashboardOverview').then((m) => ({ default: m.DashboardOverview })));
+const NotificationsCenter = lazySection(() => import('./components/layout/NotificationsCenter').then((m) => ({ default: m.NotificationsCenter })));
 const StudentsList = lazySection(() => import('./components/students/StudentsList').then((m) => ({ default: m.StudentsList })));
 const AdmissionsManager = lazySection(() => import('./components/admissions/AdmissionsManager').then((m) => ({ default: m.AdmissionsManager })));
 const SubjectsManager = lazySection(() => import('./components/academics/SubjectsManager').then((m) => ({ default: m.SubjectsManager })));

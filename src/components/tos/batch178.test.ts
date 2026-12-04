@@ -46,7 +46,7 @@ ok('the shorts empty state shows the video-classes body copy', feed.includes('Yo
 ok('the video-classes empty state still carries the same copy', videoClasses.includes('No video classes yet') && videoClasses.includes('Check back soon.'));
 
 // --- the test chain ---
-ok('the npm test chain ends at batch 181', pkg.includes('npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts"'));
+ok('the npm test chain ends at batch 182', pkg.includes('npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts"'));
 ok('batch 179 no longer ends the chain (batch 180 rides after it)', pkg.includes('batch179.test.ts &&'));
 
 console.log(`batch178: ${pass} passed, ${fail} failed`);

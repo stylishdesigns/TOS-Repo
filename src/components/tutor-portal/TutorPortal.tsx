@@ -13,6 +13,7 @@ import { ChatModeToggle, ChatMode } from '../communications/ChatSplash';
 import TutorAiChat from '../tutor-ai/TutorAiChat';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { NotificationsBell } from '../student-portal/NotificationsBell';
+import { PushPrompt } from '../student-portal/PushPrompt';
 import { RetryButton } from '../common/RetryButton';
 import {
   Home,
@@ -172,6 +173,11 @@ export const TutorPortal: React.FC = () => {
           centre={{ name: centreName, accent: String(brandAccent || (activeCentre as any)?.accentColor || ''), logo: String((activeCentre as any)?.logoUrl || (activeCentre as any)?.branding?.logo || '') }}
         />
       )}
+
+      {/* Batch 182: staff devices join push delivery. The banner asks once
+          per device; a member who grants permission in browser settings
+          later is subscribed silently on every return. */}
+      <PushPrompt variant="staff" />
 
       {/* 1. Top Desktop Control Bar */}
       {/* Batch 101: while the Tutor AI screen is open the header steps aside, so

@@ -84,9 +84,9 @@ ok(!analytics.includes('shortWeekday'), 'the list-only weekday helper is gone');
 ok(analytics.includes("const list = (summary?.recent || []) as any[];"), 'Review still resolves past sessions from the recent store');
 
 // ---- 6. Chain: the npm test chain now ends at batch 179 ----
-ok(pkg.includes('batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts"'), 'the npm test chain ends at batch 181');
-ok(b169.includes('ends at batch 181') && b169.includes('batch170.test.ts'), 'batch 169 points the chain at 170');
-ok(b168.includes('ends at batch 181') && b168.includes('batch170.test.ts'), 'batch 168 points the chain at 170');
+ok(pkg.includes('batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts"'), 'the npm test chain ends at batch 182');
+ok(b169.includes('ends at batch 182') && b169.includes('batch170.test.ts'), 'batch 169 points the chain at 170');
+ok(b168.includes('ends at batch 182') && b168.includes('batch170.test.ts'), 'batch 168 points the chain at 170');
 
 console.log(`batch170: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

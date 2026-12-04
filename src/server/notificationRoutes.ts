@@ -1,7 +1,7 @@
 import express from 'express';
 import { createHash } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
-import { adminDb } from './firebaseAdmin';
+import { adminAuth, adminDb } from './firebaseAdmin';
 import { Caller, httpError, requireMembership } from './tenantService';
 import { sendAtMs, runPushSweep, sendPushNow } from './pushSender';
 import { runCheckInReminderSweep } from './checkInReminders';
@@ -470,9 +470,36 @@ export function registerNotificationRoutes(app: express.Express): void {
           if (tname && String(v.name || '').trim().toLowerCase() === tname) return true;
           return false;
         });
-        uids = matched
-          .map((d) => String((d.data() as Record<string, any>).uid || '').trim() || d.id)
-          .filter(Boolean);
+        if (!matched.length) {
+          // Batch 182: a miss is diagnosable, never silent.
+          console.warn('[schedule/notify] no tutor matched', { centreId, slotId, kind, tutorId: tid, tutorName: tname, tutorDocs: tSnap.size });
+        }
+        uids = [];
+        tutorEmails = [];
+        // Batch 182: resolve the login uid for every matched tutor. A doc
+        // with a uid field uses it; otherwise the tutor's email resolves the
+        // Firebase Auth uid (a bare doc id can be an auto id nobody signs in
+        // as), and only a uid-shaped doc id is trusted as a last resort.
+        // Bell notes, push and email then all reach the assigned person.
+        for (const d of matched) {
+          const v = d.data() as Record<string, any>;
+          const docUid = String(v.uid || '').trim();
+          const mail = String(v.email || '').trim();
+          let uid = docUid;
+          if (!uid && mail.includes('@')) {
+            try {
+              const rec = await adminAuth.getUserByEmail(mail);
+              if (rec?.uid) uid = rec.uid;
+            } catch { /* no auth user with that email; the doc id is next */ }
+          }
+          if (!uid && /^[A-Za-z0-9_-]{20,128}$/.test(d.id)) uid = d.id;
+          if (!uid) {
+            console.warn('[schedule/notify] tutor uid unresolved', { centreId, docId: d.id, name: String(v.name || ''), email: mail });
+            continue;
+          }
+          uids.push(uid);
+          if (mail.includes('@')) tutorEmails.push(mail);
+        }
         // Batch 179: every tutor-directed schedule event also emails the
         // assigned tutor. Fire and forget: mail never holds back the bell
         // note and push above.
@@ -497,14 +524,20 @@ export function registerNotificationRoutes(app: express.Express): void {
       // tutor-directed event (scheduling, edits, postponements, approvals).
       // The tutor's own verdicts are addressed to the facility, so no mail
       // loops back to them.
-      if (TUTOR_DIRECTED.includes(kind) && tutorEmails.length && emailProviderConfigured()) {
+      if (TUTOR_DIRECTED.includes(kind) && tutorEmails.length) {
+        if (!emailProviderConfigured()) {
+          console.warn('[schedule/notify] tutor email skipped: no mail provider configured', { centreId, kind });
+        }
         for (const mailTo of Array.from(new Set(tutorEmails))) {
           void sendEmail({
             to: mailTo,
             subject: title,
             html: WRAP(title, body),
             text: `${title}\n\n${body}`,
-          }).catch(() => { /* best-effort mail */ });
+          }).catch((err) => {
+            // Batch 182: a failed email is diagnosable, never silent.
+            console.error('[schedule/notify] tutor email failed:', mailTo, (err as Error)?.message || err);
+          });
         }
       }
       return res.json({ ok: true, notified: uids.length });

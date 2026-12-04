@@ -21,7 +21,7 @@ const pkg = read('package.json');
 // 1. Resilient section loading: no bare lazy imports left; every section goes
 // through the retry-then-fallback loader.
 check('app: no bare lazy(() => import) left', !app.includes('= lazy(() => import('));
-check('app: 25 sections use lazySection', (app.match(/= lazySection\(\(\) => import\(/g) || []).length === 25);
+check('app: 26 sections use lazySection', (app.match(/= lazySection\(\(\) => import\(/g) || []).length === 26);
 check('app: lazySection helper present', app.includes('const lazySection = (load'));
 check('app: branded SectionLoadError fallback', app.includes('This section could not load'));
 check('app: fallback offers Reload Application', app.includes('Reload Application'));
