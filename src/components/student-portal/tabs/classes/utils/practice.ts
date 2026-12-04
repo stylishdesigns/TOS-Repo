@@ -30,8 +30,12 @@ export const examKeyOf = (raw: unknown): string =>
   String(raw ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
 const examCandidateKeysOf = (key: string): string[] => {
+  // Batch 166: a specifically-tagged question serves only its own exam. Only
+  // the legacy combined WAEC/NECO tag (rows written before the two exams were
+  // separate) bridges both. Before this, a 'waec' tag also matched a NECO
+  // student through the shared legacy key, which is how WAEC questions
+  // surfaced inside NECO practice under a WAEC label.
   if (key === 'waec_neco') return ['waec', 'neco', 'waec_neco'];
-  if (key === 'waec' || key === 'neco') return [key, 'waec_neco'];
   return [key];
 };
 

@@ -68,7 +68,7 @@ ok('the sheet has a friends-at-other-facilities section', personalChat.includes(
 ok('a friend row opens their chat directly', personalChat.includes('onOpenChat(f.chatId, f.username)'));
 
 // --- the test chain keeps growing ---
-ok('the npm test chain runs batch 156 through 166', pkg.includes('batch165.test.ts && npx tsx src/components/tos/batch166.test.ts"'));
+ok('the npm test chain runs batch 156 through 167', pkg.includes('batch166.test.ts && npx tsx src/components/tos/batch167.test.ts"'));
 
 console.log(`batch156: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

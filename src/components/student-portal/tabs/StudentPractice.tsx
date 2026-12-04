@@ -17,6 +17,7 @@ import { useFirebase } from '../../../context/FirebaseContext';
 import type { Student } from '../../../types';
 import { programmePicksOf } from '../../../lib/programmeGate';
 import { examMatchesStudent, examKeyOf } from './classes/utils/practice';
+import { ModernSelect } from '../../ui/ModernSelect';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -375,8 +376,29 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     return true;
   }), [questions, pipeline, subject, year, topic, difficulty]);
 
-  // Session length chips (P4a): 10, 20, 40 or all. No counts shown to
-  // students; a chip the current choices cannot fill is simply disabled.
+  // Batch 166: the old "All questions" chip becomes a dropdown of adaptive
+  // sizes bounded by the pool the current choices can fill. The step tracks
+  // about a tenth of the pool snapped to a clean ladder (100 -> tens, 500 ->
+  // fifties, 1000 -> hundreds) and the last entry is always the full pool.
+  const lengthDropdownOptions = useMemo(() => {
+    const available = filtered.length;
+    if (available <= 0) return [] as number[];
+    const ladder = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
+    let step = 10;
+    for (const s of ladder) { if (s <= Math.max(10, Math.floor(available / 10))) step = s; }
+    const build = (s: number) => {
+      const out: number[] = [];
+      for (let n = s; n <= available; n += s) out.push(n);
+      if (out[out.length - 1] !== available) out.push(available);
+      return out;
+    };
+    let opts = build(step);
+    while (opts.length > 12) { step *= 2; opts = build(step); }
+    return opts;
+  }, [filtered.length]);
+
+  // Session length (P4a + batch 166): chips 10/20/40 plus the adaptive
+  // dropdown; a choice the current pool cannot fill is simply disabled.
   useEffect(() => {
     if (length !== 'all' && filtered.length < Number(length)) setLength('10');
   }, [length, filtered.length]);
@@ -428,7 +450,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
       if (last.topic) setTopic(last.topic);
       if (last.year) setYear(last.year);
       if (last.difficulty) setDifficulty(last.difficulty);
-      if (last.length) setLength(last.length);
+      if (last.length) setLength(last.length === 'all' ? String(filtered.length) : last.length);
       if (last.mode === 'instant' || last.mode === 'end') setFeedbackMode(last.mode);
       setStep(1);
     } else if (exams.length === 1) {
@@ -715,13 +737,6 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setConfirmSubmit(true)}
-              className="shrink-0 h-9 px-3.5 rounded-full bg-orange-600 text-white text-xs font-extrabold hover:bg-orange-700 cursor-pointer"
-            >
-              Submit
-            </button>
           </div>
           <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
             <div
@@ -816,10 +831,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
               className="w-full h-12 rounded-2xl bg-white border border-[#E2E8F0] px-3 flex items-center justify-center gap-1.5 text-sm font-extrabold text-[#0F172A] hover:border-[#CBD5E1] cursor-pointer"
             >
               <span className="truncate">Q {qIndex + 1} of {session.length}</span>
-              <ChevronRight className={`w-4 h-4 shrink-0 transition-transform ${qJump ? 'rotate-90' : 'rotate-180'}`} />
+              <ChevronRight className={`w-4 h-4 shrink-0 transition-transform ${qJump ? '-rotate-90' : 'rotate-90'}`} />
             </button>
             {qJump ? (
-              <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-60 max-h-72 overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-1.5 z-30">
+              <div className="absolute top-full mt-2 left-1/2 -translate-x-1/2 w-60 max-h-72 overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-1.5 z-30">
                 {session.map((sq, i) => {
                   const answered = Boolean(answers[sq.id]);
                   const current = i === qIndex;
@@ -830,14 +845,14 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
                       onClick={() => { setPicked(null); setQJump(false); setQIndex(i); }}
                       className={`w-full h-9 px-2 rounded-xl flex items-center gap-2 text-xs font-bold cursor-pointer transition-colors ${
                         current
-                          ? 'bg-orange-600 text-white'
+                          ? 'bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)]'
                           : answered
-                            ? 'bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)]'
+                            ? 'bg-slate-100 text-slate-700'
                             : 'bg-slate-50 text-slate-500 hover:bg-slate-100'
                       }`}
                     >
-                      <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${current ? 'bg-white/25' : answered ? 'bg-white/20' : 'border border-slate-300 bg-white'}`}>
-                        {answered ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
+                      <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${current ? 'bg-white/25' : answered ? 'bg-emerald-100' : 'border border-slate-300 bg-white'}`}>
+                        {answered ? <CheckCircle2 className={`w-3.5 h-3.5 ${current ? '' : 'text-emerald-600'}`} /> : null}
                       </span>
                       <span className="truncate">Question {i + 1}{answered ? '' : ' · not answered'}</span>
                     </button>
@@ -859,6 +874,16 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
             {isLast ? 'Finish' : 'Next'} <ChevronRight className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Submit (batch 166): moved from the header to the bottom of the
+            page so it sits with the question the student is on. */}
+        <button
+          type="button"
+          onClick={() => setConfirmSubmit(true)}
+          className="w-full h-14 rounded-2xl bg-orange-600 text-white text-base font-extrabold shadow-sm hover:bg-orange-700 cursor-pointer"
+        >
+          Submit
+        </button>
 
                 {confirmLeave ? (
           <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
@@ -1051,7 +1076,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     setTopic(lastSetup.topic || 'all');
     setYear(lastSetup.year || 'all');
     setDifficulty(lastSetup.difficulty || 'all');
-    setLength(lastSetup.length || '10');
+    setLength(lastSetup.length === 'all' ? String(filtered.length) : (lastSetup.length || '10'));
     if (lastSetup.mode === 'instant' || lastSetup.mode === 'end') setFeedbackMode(lastSetup.mode);
     setStep(4);
   };
@@ -1281,9 +1306,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
 
             <div className="space-y-2">
               <p className="text-sm font-extrabold text-[#0F172A]">How many questions?</p>
-              <div className="flex flex-wrap gap-2">
-                {['10', '20', '40', 'all'].map((v) => {
-                  const disabled = v === 'all' ? filtered.length === 0 : filtered.length < Number(v);
+              <div className="flex flex-wrap gap-2 items-start">
+                {['10', '20', '40'].map((v) => {
+                  const disabled = filtered.length < Number(v);
                   return (
                     <button
                       key={v}
@@ -1294,10 +1319,18 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
                         length === v ? 'bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] border-[#0F172A]' : 'bg-white text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1]'
                       }`}
                     >
-                      {v === 'all' ? 'All questions' : v}
+                      {v}
                     </button>
                   );
                 })}
+                <div className="min-w-[176px]">
+                  <ModernSelect
+                    value={['10', '20', '40'].includes(length) ? '' : length}
+                    onChange={(v) => setLength(String(v))}
+                    options={lengthDropdownOptions.map((n) => ({ value: String(n), label: `${n} questions` }))}
+                    placeholder="More sizes"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1337,26 +1370,24 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
               </button>
               {showMore ? (
                 <div className="grid grid-cols-2 gap-3 mt-3">
-                  <label className="block">
+                  <div>
                     <span className="block text-xs font-bold text-slate-500 mb-1.5">Year</span>
-                    <select
+                    <ModernSelect
                       value={year}
-                      onChange={(e) => setYear(e.target.value)}
-                      className="w-full h-11 rounded-xl border border-[#E2E8F0] bg-white px-3 text-sm font-bold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-orange-600/30 focus:border-orange-600"
-                    >
-                      {yearOptions.map((o) => (<option key={o.value} value={o.value}>{o.label}</option>))}
-                    </select>
-                  </label>
-                  <label className="block">
+                      onChange={(v) => setYear(String(v))}
+                      options={yearOptions}
+                      placeholder="All years"
+                    />
+                  </div>
+                  <div>
                     <span className="block text-xs font-bold text-slate-500 mb-1.5">Difficulty</span>
-                    <select
+                    <ModernSelect
                       value={difficulty}
-                      onChange={(e) => setDifficulty(e.target.value)}
-                      className="w-full h-11 rounded-xl border border-[#E2E8F0] bg-white px-3 text-sm font-bold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-orange-600/30 focus:border-orange-600"
-                    >
-                      {difficultyOptions.map((o) => (<option key={o.value} value={o.value}>{o.label}</option>))}
-                    </select>
-                  </label>
+                      onChange={(v) => setDifficulty(String(v))}
+                      options={difficultyOptions}
+                      placeholder="Any difficulty"
+                    />
+                  </div>
                 </div>
               ) : null}
             </div>
