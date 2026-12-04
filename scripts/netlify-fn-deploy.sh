@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Batch 188: after the functions deploy, grant the public invoker role to the tosApi
+# Batch 189: the grant logs every HTTP status and any non-JSON body, and retries the
+# IAM read/write on the regional v1 endpoint when the v2 one answers non-JSON.
 # Cloud Run service so the site's /api traffic is not refused 401. Batch 187's --force
 # (cleanup-policy fix) stays.
 # Runs only when DEPLOY_FUNCTIONS=true in the Netlify environment. The service
