@@ -114,20 +114,28 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
   const [ended, setEnded] = useState(false);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const [isFs, setIsFs] = useState(false);
 
-  // Full screen (batch 45): YouTube's own button pulls ONLY the video out of
-  // the page, which leaves the shield behind. So that button is covered and
-  // this one opens full screen on the whole player box (video + shield
-  // together), keeping the overlay working in full view. Where the browser
-  // cannot fullscreen a plain box (older iPhones), the YouTube button stays
+  // Full screen (batch 45, retargeted batch 170): YouTube's own button pulls
+  // ONLY the video out of the page, which leaves the shield behind. So that
+  // button is covered and this one opens full screen on the shell around the
+  // player (video + shield together). Batch 170: the browser force-sizes the
+  // fullscreen ELEMENT itself to the full screen even against author
+  // !important styles, so fullscreening the player box could not keep its
+  // 16:9 shape; the video sat letterboxed in the middle and the shield bands
+  // rode the full screen down onto the timeline, killing scrubbing. The shell
+  // is the fullscreen element instead, so the player box stays a normal child
+  // free to keep its shape: the shield geometry stays exactly where it is
+  // outside full view and the timeline scrubs. Where the browser cannot
+  // fullscreen a plain box (older iPhones), the YouTube button stays
   // uncovered as a fallback.
   const fullscreenSupported = typeof document !== 'undefined' && document.fullscreenEnabled !== false;
   const toggleFullscreen = () => {
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     } else {
-      wrapRef.current?.requestFullscreen?.().catch(() => {});
+      shellRef.current?.requestFullscreen?.().catch(() => {});
     }
   };
   useEffect(() => {
@@ -137,12 +145,12 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
       // If the player still manages to grab fullscreen for itself, hand it to
       // our wrapper instead, so the shield keeps protecting the player.
       const fsEl = document.fullscreenElement;
-      if (fsEl && wrapRef.current && fsEl !== wrapRef.current && wrapRef.current.contains(fsEl)) {
+      if (fsEl && shellRef.current && fsEl !== shellRef.current && shellRef.current.contains(fsEl)) {
         document.exitFullscreen().catch(() => {});
-        wrapRef.current.requestFullscreen?.().catch(() => {});
+        shellRef.current.requestFullscreen?.().catch(() => {});
         return;
       }
-      setIsFs(document.fullscreenElement === wrapRef.current);
+      setIsFs(document.fullscreenElement === shellRef.current);
     };
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
@@ -198,6 +206,7 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
             <X className="w-4.5 h-4.5" style={{ width: 18, height: 18 }} />
           </button>
         </div>
+        <div ref={shellRef} className="video-fs-shell relative w-full">
         <div ref={wrapRef} className="video-fs-wrap relative w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-2xl">
           <iframe
             ref={frameRef}
@@ -208,6 +217,7 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
           />
           <ShieldPatches ended={ended} onReplay={replay} onToggleFullscreen={fullscreenSupported ? toggleFullscreen : undefined} isFullscreen={isFs} />
+        </div>
         </div>
         {video.description && (
           <p className={`px-1 pt-2 text-[11px] leading-relaxed ${subTone}`}>{video.description}</p>

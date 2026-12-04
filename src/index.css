@@ -559,28 +559,28 @@ span.text-slate-600:not(.dark-bg-mode *) {
   outline: none !important;
 }
 
-/* Batch 167: keep the video player box at its normal 16:9 shape in native
-   full screen. Fullscreening the wrapper otherwise stretches it over the
-   whole phone screen, which moves the see-through shield bands and drops
-   them on top of the timeline, so scrubbing stops working. With the shape
-   kept and centred, the shield geometry from batch 43 holds in full screen
-   and the timeline, play/pause and skip stay live. */
-.video-fs-wrap:fullscreen {
-  width: min(100vw, calc(100vh * 16 / 9)) !important;
+/* Batch 170: the browser force-sizes the fullscreen element itself to the
+   full screen even against author !important styles, so fullscreening the
+   player box could not keep its 16:9 shape: the box stretched over the whole
+   phone, the video sat letterboxed in the middle, and the shield bands rode
+   the full screen down onto the timeline, killing scrubbing. The fix is a
+   shell: we fullscreen the shell, which the browser is welcome to stretch,
+   and the player box stays a normal child inside it, free to keep its 16:9
+   shape, centred. The shield bands are percentages of the player box, so the
+   batch 43 geometry holds in full view and the timeline scrubs. */
+.video-fs-shell:fullscreen,
+.video-fs-shell:-webkit-full-screen {
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.video-fs-shell:fullscreen .video-fs-wrap,
+.video-fs-shell:-webkit-full-screen .video-fs-wrap {
+  width: min(100%, calc(100vh * 16 / 9)) !important;
   height: auto !important;
-  aspect-ratio: 16 / 9 !important;
-  position: fixed !important;
-  top: 50% !important;
-  left: 50% !important;
-  transform: translate(-50%, -50%) !important;
-  margin: 0 !important;
   border-radius: 0 !important;
 }
-.video-fs-wrap:-webkit-full-screen {
-  width: 100vw !important;
-  height: auto !important;
-  aspect-ratio: 16 / 9 !important;
-}
-.video-fs-wrap:fullscreen::backdrop {
+.video-fs-shell:fullscreen::backdrop {
   background: #000;
 }

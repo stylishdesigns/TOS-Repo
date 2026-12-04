@@ -2,7 +2,6 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { STARTING_CONFIG } from './platformDefaults';
 import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT, MATH_VIDEO_DURATIONS } from './data/mathStarterPack';
-import { NON_BOARD_VIDEOS } from './data/boardTeachingReview';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
@@ -1039,41 +1038,6 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'The duration backfill failed.' });
-    }
-  });
-
-  // NON-BOARD REMOVAL (batch 167): deletes exactly the videoIds flagged in
-  // boardTeachingReview (videos that fail the user's board-teaching rule:
-  // voiceover slides, title-card presenter videos, on-screen scribble,
-  // worksheet scans). Dry-run writes NOTHING: it lists what a confirm would
-  // remove, one row per video with its topic, up to 200. Only a call with
-  // { dryRun: false } deletes, from the TOS console.
-  app.post('/api/tos/video-resources/remove-non-board', async (req, res) => {
-    try {
-      requireTos(req);
-      const dryRun = req.body?.dryRun !== false;
-      const flagged = new Set(NON_BOARD_VIDEOS.map((v) => v.videoId));
-      const snap = await adminDb.collection('videoResources').get();
-      const matches = snap.docs.filter((d) => flagged.has(String((d.data() as Record<string, any>)?.videoId || '')));
-      const list = matches.map((d) => {
-        const v = d.data() as Record<string, any>;
-        return { id: d.id, videoId: String(v.videoId || ''), topic: String(v.topic || ''), subject: String(v.subject || '') };
-      });
-      if (dryRun) {
-        return res.json({ ok: true, dryRun: true, flaggedTotal: NON_BOARD_VIDEOS.length, wouldRemove: list.length, notInLibrary: NON_BOARD_VIDEOS.length - list.length, list: list.slice(0, 200) });
-      }
-      let removed = 0;
-      for (let i = 0; i < matches.length; i += 400) {
-        const slice = matches.slice(i, i + 400);
-        const batch = adminDb.batch();
-        for (const d of slice) batch.delete(adminDb.collection('videoResources').doc(d.id));
-        await batch.commit();
-        removed += slice.length;
-      }
-      res.json({ ok: true, removed, kept: Math.max(0, snap.size - removed) });
-    } catch (error: any) {
-      const status = Number(error?.status || 500);
-      res.status(status).json({ error: error?.message || 'The non-board removal failed.' });
     }
   });
 

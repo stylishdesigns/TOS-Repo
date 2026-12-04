@@ -456,9 +456,8 @@ export const StudentPortal: React.FC = () => {
   const classesSheetItems: ActionSheetItem[] = [
     {
       id: 'timetable',
-      title: 'Timetable',
-      subtitle: 'Your classes for the week',
-      badge: 'Schedule',
+      title: 'Timetable and resources',
+      subtitle: 'Your classes, videos and study materials',
       icon: <Calendar className="w-5 h-5 text-orange-700" />,
       iconBg: 'bg-orange-50 border border-orange-100',
       onClick: () => {

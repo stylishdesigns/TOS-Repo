@@ -74,7 +74,7 @@ ok(server.includes('if (answers) entry.answers = answers; // batch 168'), 'the r
 ok(server.includes('dailySubjects: d?.dailySubjects && typeof d.dailySubjects === \'object\' ? d.dailySubjects : {},'), 'GET returns the per-subject days');
 
 // ---- 5. Chain ----
-ok(pkg.includes('batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts && npx tsx src/components/tos/batch170.test.ts"'), 'the npm test chain ends at batch 170');
+ok(pkg.includes('batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch171.test.ts"'), 'the npm test chain ends at batch 171');
 ok(readFileSync('src/components/tos/batch165.test.ts', 'utf8').includes('batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts'), 'batch 165 pointer realigned to 169');
 
 console.log(`batch 169: ${passed} checks, ${failed} failed`);
