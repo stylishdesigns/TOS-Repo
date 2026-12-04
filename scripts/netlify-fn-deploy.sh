@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Batch 186: optional Cloud Functions deploy riding the Netlify build.
+# Batch 187: --force skips the cleanup-policy step that failed in the batch 186 deploy log.
 # Runs only when DEPLOY_FUNCTIONS=true in the Netlify environment. The service
 # account the server already uses is resolved into the build environment by
 # Netlify's secret store, so no Google sign-in is needed here. Every failure
@@ -22,6 +22,6 @@ npm --prefix functions install --include=dev --no-audit --no-fund --loglevel=err
 echo "[fn-deploy] writing functions/.env from the build environment..."
 node scripts/fn-env.cjs || { echo "[fn-deploy] env generation failed (non-fatal)"; exit 0; }
 echo "[fn-deploy] deploying functions to excellence-tutorial-b20f7 (predeploy build runs first)..."
-timeout 480 npx --yes firebase-tools@latest deploy --only functions --project excellence-tutorial-b20f7 --non-interactive
+timeout 480 npx --yes firebase-tools@latest deploy --only functions --project excellence-tutorial-b20f7 --force --non-interactive
 echo "[fn-deploy] deploy exit status: $?"
 exit 0

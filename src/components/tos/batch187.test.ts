@@ -1,0 +1,24 @@
+import { readFileSync } from 'fs';
+const passed: string[] = []; const failed: string[] = [];
+const ok = (msg: string, cond: boolean) => (cond ? passed : failed).push(msg);
+const script = readFileSync('scripts/netlify-fn-deploy.sh', 'utf8');
+ok('deploy passes --force so the cleanup-policy step cannot fail the push', script.includes('--force'));
+ok('deploy still targets the TOS project and only functions', script.includes('--only functions --project excellence-tutorial-b20f7'));
+ok('deploy stays time-capped at 480s', script.includes('timeout 480 npx'));
+ok('deploy failure is still swallowed so the site build survives', script.includes('exit status: $?') && script.endsWith('exit 0\n'));
+ok('the header records why --force is there', script.includes('Batch 187'));
+
+const pkg = readFileSync('package.json', 'utf8');
+ok('the npm test chain ends at batch 187', pkg.includes('npx tsx src/components/tos/batch186.test.ts && npx tsx src/components/tos/batch187.test.ts"'));
+ok('no test extends beyond batch 187', !pkg.includes('batch187.test.ts &&'));
+
+const envScript = readFileSync('scripts/fn-env.cjs', 'utf8');
+ok('env writer still never copies the service account', !envScript.includes('FIREBASE_SERVICE_ACCOUNT'));
+ok('env writer APP_URL still falls back to production', envScript.includes("APP_URL=https://tutorialos.com"));
+
+const toml = readFileSync('netlify.toml', 'utf8');
+ok('build command still builds the site first', toml.includes('command = "npm run build && bash scripts/netlify-fn-deploy.sh"'));
+
+console.log(`batch187: ${passed.length} passed, ${failed.length} failed`);
+failed.forEach((f) => console.log('FAIL: ' + f));
+if (failed.length) process.exit(1);
