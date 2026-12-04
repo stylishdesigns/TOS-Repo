@@ -46,7 +46,7 @@ ok(proxy.includes('!name.toLowerCase().includes(programmeScope)'), 'renames scop
 ok(proxy.includes('Dry run: nothing written. Call again with confirm:"RENAME-PICKS"'), 'the rename dry run writes nothing');
 
 // --- chain ---
-ok(pkg.includes('batch164.test.ts && npx tsx src/components/tos/batch165.test.ts"'), 'the npm test chain runs batch 165');
+ok(pkg.includes('batch164.test.ts && npx tsx src/components/tos/batch165.test.ts && npx tsx src/components/tos/batch166.test.ts"'), 'the npm test chain runs batch 165 then ends at 166');
 
 console.log(`batch 165: ${pass} checks, ${fail} failed`);
 if (fail > 0) process.exit(1);

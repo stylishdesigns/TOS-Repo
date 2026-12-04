@@ -1,0 +1,28 @@
+import { readFileSync } from 'fs';
+let pass = 0; let fail = 0; const ok = (m: string, c: boolean) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
+// Batch 166: math starter pack import + student topic dropdown.
+const pack = readFileSync('src/server/data/mathStarterPack.ts', 'utf8');
+const routes = readFileSync('src/server/extendedRoutes.ts', 'utf8');
+const admin = readFileSync('src/components/tos/TosVideos.tsx', 'utf8');
+const student = readFileSync('src/components/student-portal/tabs/classes/VideoClassesSection.tsx', 'utf8');
+const dropdown = readFileSync('src/components/student-portal/tabs/classes/SubjectDropdown.tsx', 'utf8');
+const ids = Array.from(pack.matchAll(/videoId: '([A-Za-z0-9_-]{11})'/g)).map((m) => m[1]);
+ok('starter pack has 143 videos', ids.length === 143);
+ok('starter pack ids unique', new Set(ids).size === ids.length);
+ok('every pack entry carries a topic', pack.split("topic: '").length === ids.length + 1);
+ok('pack topics are the JAMB/WAEC set', /Mensuration \(area, perimeter, volume\)/.test(pack) && /Construction and Loci/.test(pack));
+ok('bulk-import route exists with dry-run default', routes.includes("app.post('/api/tos/video-resources/bulk-import'") && routes.includes('dryRun !== false'));
+ok('dry-run writes nothing (early return)', /if \(dryRun\) \{\s*\n\s*const topics[\s\S]{0,600}return res\.json\(\{ ok: true, dryRun: true/.test(routes));
+ok('confirm write uses batched set', routes.includes("batch.set(adminDb.collection('videoResources').doc(id)"));
+ok('pack imported by the server', routes.includes("from './data/mathStarterPack'"));
+ok('console button exists', admin.includes('Import math starter pack'));
+ok('console dry-run then confirm', admin.includes('runImportDry') && admin.includes('confirmImport') && admin.includes('Nothing has been written yet'));
+ok('student route returns topics', routes.includes('const topics = Array.from(new Set(rows.map') && routes.includes(', topics });'));
+ok('student route accepts topic param', routes.includes("req.query.topic"));
+ok('student component has the topic dropdown', student.includes('allLabel="All topics"') && student.includes('topicFilter'));
+ok('topic change re-queries from page 1', student.includes('fetchPage(1, subjectFilter, topicFilter'));
+ok('subject change resets the topic pick', student.includes("setTopicFilter('All');"));
+ok('dropdown generalised for topics', dropdown.includes('allLabel?: string') && dropdown.includes("allLabel || 'All subjects'"));
+ok('pack ids are YouTube-shaped only', ids.every((i) => /^[A-Za-z0-9_-]{11}$/.test(i)));
+console.log(`batch166: ${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

@@ -56,7 +56,7 @@ const playerUrl = (id: string) =>
 /** One cached page: the videos the server sent for one subject at one
  *  page number, plus whether a next page exists. Pagination is decided on
  *  the server (batch 45); the browser only shows the page it was given. */
-interface VideoCache { page: number; subject: string; videos: VideoResource[]; hidden: number; hasMore: boolean; }
+interface VideoCache { page: number; subject: string; topic: string; topics: string[]; videos: VideoResource[]; hidden: number; hasMore: boolean; }
 let cache: VideoCache | null = null;
 const PAGE_SIZE = 10;
 
@@ -229,7 +229,12 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   const [query, setQuery] = useState('');
   const [internalSubject, setInternalSubject] = useState('All');
   const subjectFilter = subject !== undefined ? subject : internalSubject;
-  const seed = cache && cache.subject === subjectFilter ? cache : null;
+
+  // Batch 163: the topic dropdown builds itself from the topics present on
+  // the videos the student can watch for this subject; the server sends it.
+  const seed = cache && cache.subject === subjectFilter && cache.topic === 'All' ? cache : null;
+  const [topicFilter, setTopicFilter] = useState('All');
+  const [topics, setTopics] = useState<string[]>(seed?.topics || []);
   const [videos, setVideos] = useState<VideoResource[]>(seed?.videos || []);
   const [hiddenCount, setHiddenCount] = useState<number>(seed?.hidden || 0);
   const [page, setPage] = useState<number>(seed?.page || 1);
@@ -237,12 +242,14 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   const [loading, setLoading] = useState(!seed);
   const [paging, setPaging] = useState(false);
   const [err, setErr] = useState('');
-  const setSubjectFilter = (next: string) =>
+  const setSubjectFilter = (next: string) => {
+    setTopicFilter('All');
     onSubjectChange ? onSubjectChange(next) : setInternalSubject(next);
+  };
   const [watching, setWatching] = useState<VideoResource | null>(null);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
 
-  const fetchPage = useCallback(async (nextPage: number, nextSubject: string, mode: 'full' | 'silent' | 'page') => {
+  const fetchPage = useCallback(async (nextPage: number, nextSubject: string, nextTopic: string, mode: 'full' | 'silent' | 'page') => {
     const user = getAuth().currentUser;
     if (!user) {
       if (mode !== 'silent') setErr('You are signed out. Sign in again to continue.');
@@ -256,6 +263,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
       const token = await user.getIdToken();
       const qs = new URLSearchParams({ page: String(nextPage), limit: String(PAGE_SIZE) });
       if (nextSubject && nextSubject !== 'All') qs.set('subject', nextSubject);
+      if (nextTopic && nextTopic !== 'All') qs.set('topic', nextTopic);
       const res = await fetch(`/api/student/video-resources?${qs.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -263,7 +271,9 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
       const data: any = await res.json().catch(() => null);
       const list = Array.isArray(data?.videos) ? data.videos : [];
       const hasMoreNext = !!data?.hasMore;
-      cache = { page: nextPage, subject: nextSubject, videos: list, hidden: Number(data?.hidden || 0), hasMore: hasMoreNext };
+      const topicList = Array.isArray(data?.topics) ? (data.topics as string[]) : [];
+      cache = { page: nextPage, subject: nextSubject, topic: nextTopic, topics: topicList, videos: list, hidden: Number(data?.hidden || 0), hasMore: hasMoreNext };
+      setTopics(topicList);
       setVideos(list);
       setHiddenCount(cache.hidden);
       setPage(nextPage);
@@ -283,16 +293,16 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   useEffect(() => {
     if (firstRun.current) {
       firstRun.current = false;
-      if (cache && cache.subject === subjectFilter) void fetchPage(cache.page, subjectFilter, 'silent');
-      else void fetchPage(1, subjectFilter, 'full');
+      if (cache && cache.subject === subjectFilter && cache.topic === topicFilter) void fetchPage(cache.page, subjectFilter, topicFilter, 'silent');
+      else void fetchPage(1, subjectFilter, topicFilter, 'full');
       return;
     }
-    void fetchPage(1, subjectFilter, cache && cache.subject === subjectFilter ? 'silent' : 'full');
-  }, [subjectFilter, fetchPage]);
+    void fetchPage(1, subjectFilter, topicFilter, cache && cache.subject === subjectFilter && cache.topic === topicFilter ? 'silent' : 'full');
+  }, [subjectFilter, topicFilter, fetchPage]);
 
   const gotoPage = (next: number) => {
     if (next < 1 || paging) return;
-    void fetchPage(next, subjectFilter, 'page');
+    void fetchPage(next, subjectFilter, topicFilter, 'page');
   };
 
   const subjects = useMemo(
@@ -311,10 +321,11 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
     const q = query.trim().toLowerCase();
     return videos.filter((v) => {
       if (subjectFilter !== 'All' && v.subject !== subjectFilter) return false;
+      if (topicFilter !== 'All' && v.topic !== topicFilter) return false;
       if (!q) return true;
       return `${v.topic || ''} ${v.subject} ${(v.examTypes || []).join(' ')} ${v.description || ''}`.toLowerCase().includes(q);
     });
-  }, [videos, query, subjectFilter]);
+  }, [videos, query, subjectFilter, topicFilter]);
 
   const toggleDetails = (id: string) => {
     setOpenIds((prev) => {
@@ -353,6 +364,16 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
       {/* Subject dropdown (batch 43): the shared, app-branded filter that
           Study materials and Video classes keep in lockstep. */}
       <SubjectDropdown dark={dark} subjects={dropdownSubjects} value={subjectFilter} onChange={setSubjectFilter} />
+      {topics.length > 0 && (
+        <SubjectDropdown
+          dark={dark}
+          subjects={topics}
+          value={topicFilter}
+          onChange={setTopicFilter}
+          allLabel="All topics"
+          ariaLabel="Choose a topic"
+        />
+      )}
       <div className="relative">
         <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textSub}`} />
         <input

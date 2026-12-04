@@ -44,8 +44,8 @@ ok(batch102.includes('never clear the seed marker (tenantService)'), "batch 102'
 
 // Chain
 ok(pkg.includes('batch162.test.ts && npx tsx src/components/tos/batch163.test.ts'), 'the npm test chain runs batch 163');
-ok(b155.includes('batch164.test.ts && npx tsx src/components/tos/batch165.test.ts'), "batch 155's chain check points at batch 165");
-ok(b156.includes('batch164.test.ts && npx tsx src/components/tos/batch165.test.ts'), "batch 156's chain check points at batch 165");
+ok(b155.includes('batch165.test.ts && npx tsx src/components/tos/batch166.test.ts'), "batch 155's chain check points at batch 166");
+ok(b156.includes('batch165.test.ts && npx tsx src/components/tos/batch166.test.ts'), "batch 156's chain check points at batch 166");
 
 console.log(`batch 163: ${pass} checks, ${fail} failed`);
 if (fail) process.exit(1);

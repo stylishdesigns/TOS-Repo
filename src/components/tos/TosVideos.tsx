@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   MonitorPlay, Plus, Search, Play, Pencil, Trash2, X, CheckCircle2, Film, Check,
-  GraduationCap, BookOpen,
+  GraduationCap, BookOpen, Download,
 } from 'lucide-react';
 import { api, fmtDate, inputCls } from './tosShared';
 import type { VideoResource, TosExamType } from '../../types';
@@ -76,6 +76,12 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const [formErr, setFormErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmId, setConfirmId] = useState('');
+  // Math starter pack (batch 163): one-tap import of the curated library.
+  // Dry-run first; nothing writes until the admin taps the confirm button.
+  const [importPlan, setImportPlan] = useState<{ total: number; toAdd: number; skipped: number; topics: Record<string, number> } | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importErr, setImportErr] = useState('');
+  const [importNote, setImportNote] = useState('');
 
   // Batch 42: the learning-resources toggle and the exam registry.
   const [view, setView] = useState<'videos' | 'materials'>('videos');
@@ -187,6 +193,28 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
     }
   };
 
+  const runImportDry = async () => {
+    setImportErr(''); setImportNote(''); setImportBusy(true);
+    try {
+      const d: any = await api('/api/tos/video-resources/bulk-import', { method: 'POST', body: { dryRun: true } });
+      setImportPlan({ total: Number(d.total || 0), toAdd: Number(d.toAdd || 0), skipped: Number(d.skipped || 0), topics: d.topics || {} });
+    } catch (e: any) {
+      setImportErr(e?.message || 'The dry-run failed.');
+    } finally { setImportBusy(false); }
+  };
+
+  const confirmImport = async () => {
+    setImportErr(''); setImportBusy(true);
+    try {
+      const d: any = await api('/api/tos/video-resources/bulk-import', { method: 'POST', body: { dryRun: false } });
+      setImportPlan(null);
+      setImportNote(`Imported ${d.written} video${d.written === 1 ? '' : 's'}${d.skipped ? `, ${d.skipped} already in the library` : ''}.`);
+      load();
+    } catch (e: any) {
+      setImportErr(e?.message || 'The import failed.');
+    } finally { setImportBusy(false); }
+  };
+
   return (
     <div className="space-y-5">
       {/* Toolbar: refresh + add on the left, the Exams registry button in the
@@ -198,11 +226,54 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
         >
           <Plus className="w-4 h-4" /> Add video
         </button>
+        <button
+          onClick={runImportDry}
+          disabled={importBusy}
+          className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-orange-500/60 text-sm font-extrabold text-orange-300 hover:bg-orange-500/10 transition-colors disabled:opacity-50"
+        >
+          <Download className="w-4 h-4" /> Import math starter pack
+        </button>
         <p className="text-xs text-slate-500 ml-auto">
           {loading ? 'Loading…' : `${videos.length} video${videos.length === 1 ? '' : 's'} · ${subjects.length || 0} subject${subjects.length === 1 ? '' : 's'}`}
         </p>
       </div>
 
+      {importErr && (
+        <p className="text-xs text-rose-300">{importErr}</p>
+      )}
+      {importNote && (
+        <p className="text-xs text-emerald-300">{importNote}</p>
+      )}
+      {importPlan && (
+        <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 p-4 space-y-3">
+          <div>
+            <p className="text-sm font-extrabold text-white">Dry-run: {importPlan.toAdd} video{importPlan.toAdd === 1 ? '' : 's'} would be added</p>
+            <p className="text-xs text-slate-400 mt-1">
+              {importPlan.total} in the pack · {importPlan.skipped} already in the library and skipped. Nothing has been written yet.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+            {Object.entries(importPlan.topics).sort((a, b) => Number(b[1]) - Number(a[1])).map(([t, n]) => (
+              <span key={t} className="px-2 py-1 rounded-lg bg-white/5 text-[11px] text-slate-300">{t} · {n}</span>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={confirmImport}
+              disabled={importBusy}
+              className="h-9 px-4 rounded-lg bg-orange-500 text-xs font-extrabold text-white hover:bg-orange-400 transition-colors disabled:opacity-50"
+            >
+              {importBusy ? 'Adding…' : `Add ${importPlan.toAdd} video${importPlan.toAdd === 1 ? '' : 's'}`}
+            </button>
+            <button
+              onClick={() => setImportPlan(null)}
+              className="h-9 px-4 rounded-lg border border-white/10 text-xs font-extrabold text-slate-300 hover:text-white transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       {/* Resources toggle (batch 43): stretched across the full
           width of the section. Platform videos here, platform study
           materials arriving in the next batch. */}

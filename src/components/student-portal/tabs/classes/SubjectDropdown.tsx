@@ -18,9 +18,13 @@ interface SubjectDropdownProps {
   /** Current selection: 'All' or one of subjects. */
   value: string;
   onChange: (next: string) => void;
+  /** Batch 163: the same dropdown also serves the topic filter on Video
+   *  classes, where the All entry reads "All topics" instead. */
+  allLabel?: string;
+  ariaLabel?: string;
 }
 
-export const SubjectDropdown: React.FC<SubjectDropdownProps> = ({ dark, subjects, value, onChange }) => {
+export const SubjectDropdown: React.FC<SubjectDropdownProps> = ({ dark, subjects, value, onChange, allLabel, ariaLabel }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -40,6 +44,7 @@ export const SubjectDropdown: React.FC<SubjectDropdownProps> = ({ dark, subjects
   }, [open]);
 
   const options = ['All', ...subjects];
+  const allText = allLabel || 'All subjects';
   const cardBg = dark ? 'bg-slate-800/90 border-slate-700' : 'bg-white border-[#E2E8F0]';
   const panelBg = dark ? 'bg-slate-800 border-slate-700' : 'bg-white border-[#E2E8F0]';
   const textMain = dark ? 'text-white' : 'text-[#0F172A]';
@@ -57,7 +62,7 @@ export const SubjectDropdown: React.FC<SubjectDropdownProps> = ({ dark, subjects
         }`}
       >
         <span className={`text-xs font-extrabold truncate ${textMain}`}>
-          {value === 'All' ? 'All subjects' : value}
+          {value === 'All' ? allText : value}
         </span>
         <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${textSub} ${open ? 'rotate-180' : ''}`} />
       </button>
@@ -65,7 +70,7 @@ export const SubjectDropdown: React.FC<SubjectDropdownProps> = ({ dark, subjects
       {open && (
         <div
           role="listbox"
-          aria-label="Choose a subject"
+          aria-label={ariaLabel || 'Choose a subject'}
           className={`absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-[14px] border overflow-hidden shadow-xl ${panelBg}`}
         >
           <div className="max-h-60 overflow-y-auto py-1">
@@ -87,7 +92,7 @@ export const SubjectDropdown: React.FC<SubjectDropdownProps> = ({ dark, subjects
                       : `${textMain} ${dark ? 'hover:bg-white/5' : 'hover:bg-slate-50'}`
                   }`}
                 >
-                  <span className="truncate">{s === 'All' ? 'All subjects' : s}</span>
+                  <span className="truncate">{s === 'All' ? allText : s}</span>
                   {active && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--brand,#0F172A)' }} />}
                 </button>
               );

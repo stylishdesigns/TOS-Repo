@@ -1,6 +1,7 @@
 import express from 'express';
 import * as crypto from 'crypto';
 import { STARTING_CONFIG } from './platformDefaults';
+import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT } from './data/mathStarterPack';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
@@ -954,6 +955,49 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // MATH STARTER PACK (batch 166): one-tap import of the curated mathematics
+  // lesson library (video-harvest, every link validated live) into
+  // videoResources. Dry-run writes NOTHING: it reads the existing videoIds and
+  // reports what a confirm would add, skip as duplicates, and the topics the
+  // students will see. Only a call with { dryRun: false } writes, and the TOS
+  // console drives both steps, so nothing lands without the admin's confirm.
+  app.post('/api/tos/video-resources/bulk-import', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const dryRun = req.body?.dryRun !== false;
+      const subject = MATH_STARTER_PACK_SUBJECT;
+      const snap = await adminDb.collection('videoResources').get();
+      const existing = new Set<string>(snap.docs.map((d) => String((d.data() as any)?.videoId || '')));
+      const fresh = MATH_STARTER_PACK.filter((v) => !existing.has(v.videoId));
+      const skipped = MATH_STARTER_PACK.length - fresh.length;
+      if (dryRun) {
+        const topics: Record<string, number> = {};
+        for (const v of fresh) topics[v.topic] = (topics[v.topic] || 0) + 1;
+        return res.json({ ok: true, dryRun: true, total: MATH_STARTER_PACK.length, toAdd: fresh.length, skipped, topics });
+      }
+      const now = new Date().toISOString();
+      let written = 0;
+      for (let i = 0; i < fresh.length; i += 400) {
+        const slice = fresh.slice(i, i + 400);
+        const batch = adminDb.batch();
+        for (const v of slice) {
+          const id = 'vid-' + crypto.randomBytes(6).toString('hex');
+          batch.set(adminDb.collection('videoResources').doc(id), JSON.parse(JSON.stringify({
+            id, subject, topic: v.topic, description: v.description, examTypes: v.examTypes,
+            videoId: v.videoId, youtubeUrl: `https://www.youtube.com/watch?v=${v.videoId}`,
+            addedAt: now, addedBy: String(caller.email || caller.uid || ''), updatedAt: now,
+          })));
+        }
+        await batch.commit();
+        written += slice.length;
+      }
+      res.json({ ok: true, written, skipped, total: MATH_STARTER_PACK.length });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Import failed.' });
+    }
+  });
+
   app.patch('/api/tos/video-resources/:id', async (req, res) => {
     try {
       requireTos(req);
@@ -1079,9 +1123,17 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const rows = subjectQ && subjectQ !== 'all'
         ? videos.filter((v) => String(v.subject || '').trim().toLowerCase() === subjectQ)
         : videos;
-      const total = rows.length;
-      const paged = rows.slice((page - 1) * limit, page * limit);
-      res.json({ ok: true, videos: paged, hidden, page, limit, hasMore: page * limit < total, total });
+      // Batch 165: the topic dropdown the student sees is built from the
+      // topics actually present on the videos THEY can watch (same subject,
+      // same exam filtering), so a topic with nothing watchable never shows.
+      const topics = Array.from(new Set(rows.map((v) => String(v.topic || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+      const topicQ = String(req.query.topic || '').trim().toLowerCase();
+      const finalRows = topicQ && topicQ !== 'all'
+        ? rows.filter((v) => String(v.topic || '').trim().toLowerCase() === topicQ)
+        : rows;
+      const total = finalRows.length;
+      const paged = finalRows.slice((page - 1) * limit, page * limit);
+      res.json({ ok: true, videos: paged, hidden, page, limit, hasMore: page * limit < total, total, topics });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Video list failed.' });
