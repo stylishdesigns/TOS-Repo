@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Batch 186: optional Cloud Functions deploy riding the Netlify build.
+# Runs only when DEPLOY_FUNCTIONS=true in the Netlify environment. The service
+# account the server already uses is resolved into the build environment by
+# Netlify's secret store, so no Google sign-in is needed here. Every failure
+# is logged and swallowed: the site build must never fail because of this.
+set -u
+if [ "${DEPLOY_FUNCTIONS:-}" != "true" ]; then
+  echo "[fn-deploy] gate off (DEPLOY_FUNCTIONS is not true), nothing to do"
+  exit 0
+fi
+if [ -z "${FIREBASE_SERVICE_ACCOUNT_KEY:-}" ]; then
+  echo "[fn-deploy] FIREBASE_SERVICE_ACCOUNT_KEY missing from build env, aborting (site build continues)"
+  exit 0
+fi
+cleanup() { rm -f /tmp/sa.json functions/.env 2>/dev/null || true; }
+trap cleanup EXIT
+printf '%s' "$FIREBASE_SERVICE_ACCOUNT_KEY" > /tmp/sa.json
+export GOOGLE_APPLICATION_CREDENTIALS=/tmp/sa.json
+echo "[fn-deploy] installing functions dependencies..."
+npm --prefix functions install --include=dev --no-audit --no-fund --loglevel=error || { echo "[fn-deploy] functions install failed (non-fatal)"; exit 0; }
+echo "[fn-deploy] writing functions/.env from the build environment..."
+node scripts/fn-env.cjs || { echo "[fn-deploy] env generation failed (non-fatal)"; exit 0; }
+echo "[fn-deploy] deploying functions to excellence-tutorial-b20f7 (predeploy build runs first)..."
+timeout 480 npx --yes firebase-tools@latest deploy --only functions --project excellence-tutorial-b20f7 --non-interactive
+echo "[fn-deploy] deploy exit status: $?"
+exit 0

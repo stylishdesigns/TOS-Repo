@@ -2,7 +2,7 @@
 # Netlify Function (netlify/functions/api.mts), so previews are fully usable.
 
 [build]
-  command = "npm run build"
+  command = "npm run build && bash scripts/netlify-fn-deploy.sh"
   publish = "dist"
 
 [functions]

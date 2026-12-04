@@ -50,7 +50,7 @@ ok('the notice is one sentence now', sheet.includes('Your rating is private.'));
 ok('the tutor-average sentence is gone', !sheet.includes('only sees the class average'));
 
 // Chain guard.
-ok('no test extends beyond batch 185', !pkg.includes('batch185.test.ts &&'));
+ok('no test extends beyond batch 186', !pkg.includes('batch186.test.ts &&'));
 
 console.log(`batch184: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
