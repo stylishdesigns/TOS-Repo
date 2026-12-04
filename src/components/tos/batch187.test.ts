@@ -9,9 +9,9 @@ ok('deploy failure is still swallowed so the site build survives', script.includ
 ok('the header records why --force is there', script.includes('Batch 187'));
 
 const pkg = readFileSync('package.json', 'utf8');
-// Batch 188 superseded the chain-end check: the chain now ends at batch 189.
-ok('the npm test chain still runs batch 187 then hands to 188', pkg.includes('npx tsx src/components/tos/batch187.test.ts && npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch189.test.ts"'));
-ok('no test extends beyond batch 189', !pkg.includes('batch189.test.ts &&'));
+// Batch 188 superseded the chain-end check: the chain now ends at batch 190.
+ok('the npm test chain still runs batch 187 then hands to 188', pkg.includes('npx tsx src/components/tos/batch187.test.ts && npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch190.test.ts"'));
+ok('no test extends beyond batch 190', !pkg.includes('batch190.test.ts &&'));
 
 const envScript = readFileSync('scripts/fn-env.cjs', 'utf8');
 ok('env writer still never copies the service account', !envScript.includes('FIREBASE_SERVICE_ACCOUNT'));

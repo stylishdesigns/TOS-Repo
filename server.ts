@@ -293,7 +293,8 @@ async function startServer() {
     const method = (req.method || "").toUpperCase();
     if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
       const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
-      if (origin) {
+      const bearer = (req.headers.authorization || "").startsWith("Bearer ");
+      if (origin && !bearer) {
         const host = (req.headers["x-forwarded-host"] as string) || (req.headers.host as string) || "";
         let originHost = "";
         try { originHost = new URL(origin).host; } catch { originHost = ""; }

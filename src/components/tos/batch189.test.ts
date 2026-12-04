@@ -16,8 +16,8 @@ ok('the grant skips itself when tosApi is already public', invoker.includes('alr
 ok('no service account key material is copied anywhere', !invoker.includes('private_key"'));
 ok('no gcloud sign-in is needed anywhere in the pipeline', !script.includes('gcloud') && !invoker.includes('gcloud'));
 
-ok('the npm test chain ends at batch 189', pkg.includes('npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch189.test.ts"'));
-ok('no test extends beyond batch 189', !pkg.includes("batch189.test.ts &&'") && !pkg.includes('batch189.test.ts &&"'));
+// The chain-end check is superseded: the chain now ends at batch 190.
+ok('no test extends beyond batch 190', !pkg.includes("batch190.test.ts &&'") && !pkg.includes('batch190.test.ts &&"'));
 
 console.log(`batch189: ${passed.length} passed, ${failed.length} failed`);
 failed.forEach((f) => console.log('FAIL: ' + f));

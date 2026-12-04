@@ -33,7 +33,7 @@ expect(page.includes('300 and above in JAMB') && page.includes('A1 to B3'), 'res
 const ext = read('src/server/extendedRoutes.ts');
 expect(ext.includes("registerProposalRoutes(app)"), 'extended routes register the proposal routes');
 const toml = read('netlify.toml');
-expect(toml.includes('from = "/proposal/*"') && toml.includes('public/proposal/:splat'), 'netlify redirects /proposal/* into the function before the SPA fallback');
+expect(toml.includes('from = "/proposal/*"') && toml.includes('https://tosapi-a5hewjbziq-uc.a.run.app/proposal/:splat'), 'netlify redirects /proposal/* into tosApi before the SPA fallback');
 
 // Console tab.
 const portal = read('src/components/tos/TosPortal.tsx');

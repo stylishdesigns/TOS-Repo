@@ -1,0 +1,26 @@
+import { readFileSync } from 'fs';
+const passed: string[] = []; const failed: string[] = [];
+const ok = (msg: string, cond: boolean) => (cond ? passed : failed).push(msg);
+const toml = readFileSync('netlify.toml', 'utf8');
+const server = readFileSync('server.ts', 'utf8');
+const fnIdx = readFileSync('functions/src/index.ts', 'utf8');
+const pkg = readFileSync('package.json', 'utf8');
+
+ok('the /api redirect now proxies straight to the tosApi Cloud Run URL as a same-origin 200 rewrite',
+  /from = "\/api\/\*"\n  to = "https:\/\/tosapi-a5hewjbziq-uc\.a\.run\.app\/api\/:splat"\n  status = 200/.test(toml));
+ok('the proposal links proxy to tosApi too so Open Graph tags still render per facility',
+  toml.includes('from = "/proposal/*"') && toml.includes('to = "https://tosapi-a5hewjbziq-uc.a.run.app/proposal/:splat"'));
+ok('the SPA fallback stays after the API redirects', toml.indexOf('from = "/api/*"') < toml.indexOf('from = "/*"'));
+ok('the Netlify api function stays deployed as a fallback but the redirects no longer point at it',
+  !toml.includes('to = "/.netlify/functions/api/:splat"'));
+ok('the origin guard no longer refuses mutations that carry an Authorization Bearer header',
+  server.includes('const bearer = (req.headers.authorization || "").startsWith("Bearer ");') && server.includes('if (origin && !bearer)'));
+ok('/api/health stays public for the cutover whistle', server.includes('if (path === "/health") return next();') && server.includes('app.get("/api/health"'));
+ok('tosApi still normalizes run.app paths back to /api routes', fnIdx.includes("if (p.startsWith('/api/')) return p + query;") && fnIdx.includes("if (p.startsWith('/proposal/')) return '/api/public' + p + query;"));
+
+ok('the npm test chain ends at batch 190', pkg.includes('npx tsx src/components/tos/batch189.test.ts && npx tsx src/components/tos/batch190.test.ts"'));
+ok('no test extends beyond batch 190', !pkg.includes("batch190.test.ts &&'") && !pkg.includes('batch190.test.ts &&"'));
+
+console.log(`batch190: ${passed.length} passed, ${failed.length} failed`);
+failed.forEach((f) => console.log('FAIL: ' + f));
+if (failed.length) process.exit(1);

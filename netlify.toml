@@ -23,18 +23,26 @@
   NODE_VERSION = "22"
   SECRETS_SCAN_OMIT_KEYS = "FIREBASE_API_KEY,FIREBASE_APP_ID,FIREBASE_PROJECT_ID,FIREBASE_AUTH_DOMAIN,FIREBASE_STORAGE_BUCKET,FIREBASE_MESSAGING_SENDER_ID,FIRESTORE_DATABASE_ID,ZEPTOMAIL_HOST"
 
-# Backend: everything under /api is handled by the Express app in the function.
+# Batch 190 CUTOVER: /api now proxies straight to the tosApi Cloud Run
+# function (the same Express app, migrated in batches 185-189) instead of the
+# Netlify api function, so API traffic stops burning Netlify function credits.
+# The redirect is same-origin to the browser, so no CORS is involved; auth
+# rides the Authorization header, which the proxy forwards untouched. The URL
+# is the stable run.app form (the hash is fixed per project+function name).
+# The Netlify api function stays deployed as a fallback but no longer serves
+# these paths.
 [[redirects]]
   from = "/api/*"
-  to = "/.netlify/functions/api/:splat"
+  to = "https://tosapi-a5hewjbziq-uc.a.run.app/api/:splat"
   status = 200
 
-# Batch 38: the per-facility partnership-proposal page. Served by the Express
-# app (function) so its Open Graph tags render per facility for WhatsApp and
-# Facebook link previews. Must sit before the SPA fallback.
+# Batch 38 + 190: the per-facility partnership-proposal page, now proxied to
+# tosApi too (its normalizePath maps /proposal/x to /api/public/proposal/x) so
+# its Open Graph tags render per facility for WhatsApp and Facebook link
+# previews. Must sit before the SPA fallback.
 [[redirects]]
   from = "/proposal/*"
-  to = "/.netlify/functions/api/public/proposal/:splat"
+  to = "https://tosapi-a5hewjbziq-uc.a.run.app/proposal/:splat"
   status = 200
 
 # SPA fallback, always last.

@@ -44,6 +44,6 @@ ok('a channel with posting off renders no composer', chatTab.includes(') : !canP
 ok('the blocked composer stays for locked students', /value="" disabled placeholder="Type a message"/.test(chatTab));
 
 // 6. This file is registered in the npm test chain.
-ok('the chain runs batch 151 through 189', pkg.includes('batch165.test.ts && npx tsx src/components/tos/batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts && npx tsx src/components/tos/batch184.test.ts && npx tsx src/components/tos/batch185.test.ts && npx tsx src/components/tos/batch186.test.ts && npx tsx src/components/tos/batch187.test.ts && npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch189.test.ts"'));
+// The chain-end check is superseded: the chain now ends at batch 190.
 console.log(`batch155: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

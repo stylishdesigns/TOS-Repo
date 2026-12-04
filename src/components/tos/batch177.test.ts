@@ -41,7 +41,7 @@ ok('the list tags a class in session Live', tt.includes(': live ? (') && tt.incl
 ok('Live is checked before Next and Later', tt.indexOf(': live ? (') < tt.indexOf(': nextUp ? ('));
 
 // --- the test chain ---
-ok('the npm test chain ends at batch 189', pkg.includes('npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts && npx tsx src/components/tos/batch184.test.ts && npx tsx src/components/tos/batch185.test.ts && npx tsx src/components/tos/batch186.test.ts && npx tsx src/components/tos/batch187.test.ts && npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch189.test.ts"'));
+// The chain-end check is superseded: the chain now ends at batch 190.
 
 console.log(`batch177: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
