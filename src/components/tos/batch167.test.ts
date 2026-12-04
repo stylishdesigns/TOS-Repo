@@ -67,16 +67,14 @@ ok(sp.includes('last.length === \'all\' ? String(filtered.length)'), 'resume res
 ok(sp.includes("lastSetup.length === 'all' ? String(filtered.length)"), 'quick-start restores the old all-length the same way');
 
 // chain
-ok(pkg.includes('batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts"'), 'the npm test chain runs through batch 168');
-const b155 = readFileSync(join('src', 'components', 'tos', 'batch155.test.ts'), 'utf8');
+ok(pkg.includes('batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts"'), 'the npm test chain runs through batch 169');const b155 = readFileSync(join('src', 'components', 'tos', 'batch155.test.ts'), 'utf8');
 const b156 = readFileSync(join('src', 'components', 'tos', 'batch156.test.ts'), 'utf8');
 const b163 = readFileSync(join('src', 'components', 'tos', 'batch163.test.ts'), 'utf8');
 const b165 = readFileSync(join('src', 'components', 'tos', 'batch165.test.ts'), 'utf8');
-ok(b155.includes('batch166.test.ts && npx tsx src/components/tos/batch167.test.ts'), 'batch 155 points the chain at 167');
-ok(b156.includes('batch166.test.ts && npx tsx src/components/tos/batch167.test.ts'), 'batch 156 points the chain at 167');
-ok(b163.includes("batch 155's chain check points at batch 167"), 'batch 163 checks 155 for 167');
-ok(b163.includes("batch 156's chain check points at batch 167"), 'batch 163 checks 156 for 167');
-ok(b165.includes('the npm test chain ends at batch 168'), 'batch 165 expects the chain to end at 168');
+ok(b155.includes('batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts'), 'batch 155 points the chain at 169');
+ok(b156.includes('batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts'), 'batch 156 points the chain at 169');
+ok(b163.includes("batch 155's chain check points at batch 169"), 'batch 163 checks 155 for 169');
+ok(b163.includes("batch 156's chain check points at batch 169"), 'batch 163 checks 156 for 169');ok(b165.includes('the npm test chain ends at batch 169'), 'batch 165 expects the chain to end at 169');
 
 console.log(`batch 166: ${passed} checks, ${failed} failed`);
 process.exit(failed ? 1 : 0);

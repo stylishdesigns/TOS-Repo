@@ -18,6 +18,7 @@ import type { Student } from '../../../types';
 import { programmePicksOf } from '../../../lib/programmeGate';
 import { examMatchesStudent, examKeyOf } from './classes/utils/practice';
 import { ModernSelect } from '../../ui/ModernSelect';
+import type { PracticeReviewRequest } from './practiceReview';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -58,7 +59,7 @@ interface Pointer {
   subjects?: Record<string, number>;
 }
 
-type Screen = 'loading' | 'noBank' | 'error' | 'home' | 'session' | 'done';
+type Screen = 'loading' | 'noBank' | 'error' | 'home' | 'session' | 'done' | 'review';
 
 const CACHE_KEY = 'TOS_practice_bank_cache';
 /** Centre-named key from the first build; cleaned up on the next load. */
@@ -172,9 +173,51 @@ interface StudentPracticeProps {
   // reload) and tells the CBT wrapper to hide the Practice | Analytics toggle.
   onHideBottomNav?: (hide: boolean) => void;
   onSessionActiveChange?: (active: boolean) => void;
+  // Batch 168: a Review tap in Analytics hands the stored session over and
+  // opens it on the review screen here.
+  reviewRequest?: PracticeReviewRequest | null;
+  onReviewOpened?: () => void;
 }
 
-export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHideBottomNav, onSessionActiveChange }) => {
+// Batch 168: one review row, shared by the done screen and the reopened
+// review screen so both always look the same.
+const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boolean }> = ({ sq, i, given, ok }) => (
+  <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-xs font-bold text-slate-400">
+        #{i + 1} · {pipelineLabel(sq.examType)} · {sq.subject}{sq.year ? ` · ${sq.year}` : ''}
+      </span>
+      <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-extrabold ${
+        ok ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+      }`}>
+        {ok ? 'Correct' : given ? 'Wrong' : 'Not answered'}
+      </span>
+    </div>
+    <p className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap">{sq.text}</p>
+    {sq.imageLink ? (
+      <img
+        src={sq.imageLink}
+        alt="Question illustration"
+        loading="lazy"
+        className="w-full max-h-48 object-contain rounded-xl border border-slate-100 bg-slate-50"
+        onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+      />
+    ) : null}
+    <div className="space-y-1 text-xs font-semibold">
+      <p className={ok ? 'text-slate-600' : 'text-red-700'}>
+        Your answer: {given ? `${given}. ${sq.options[given] || ''}` : 'Not answered'}
+      </p>
+      {!ok ? (
+        <p className="text-emerald-700">Correct answer: {sq.correct}. {sq.options[sq.correct] || ''}</p>
+      ) : null}
+    </div>
+    {sq.explanation ? (
+      <p className="text-xs text-slate-500 leading-relaxed font-medium whitespace-pre-wrap">{sq.explanation}</p>
+    ) : null}
+  </div>
+);
+
+export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHideBottomNav, onSessionActiveChange, reviewRequest, onReviewOpened }) => {
   const { activeCentre } = useApp();
   const { user } = useFirebase();
   const [screen, setScreen] = useState<Screen>('loading');
@@ -191,6 +234,19 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   const [length, setLength] = useState<string>('10');
   const [feedbackMode, setFeedbackMode] = useState<'instant' | 'end'>('instant');
   const [wrongOnly, setWrongOnly] = useState(false);
+
+  // Batch 168: a Review tap in Analytics lands here with the stored session.
+  // Keyed on the session id so a repeat tap on the same review still reopens
+  // it after the student backs out (the key ref clears on close).
+  const lastReviewKeyRef = useRef('');
+  useEffect(() => {
+    if (!reviewRequest) return;
+    const key = `${reviewRequest.sessionId}__${reviewRequest.at || 0}`;
+    if (key === lastReviewKeyRef.current) return;
+    lastReviewKeyRef.current = key;
+    setWrongOnly(false);
+    setScreen('review');
+  }, [reviewRequest]);
 
   // Guided setup state (Prompt P4a): which step of the flow is on screen.
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -993,39 +1049,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
         {/* Review rows: wrong first */}
         <div className="space-y-2.5">
           {visibleRows.map(({ q: sq, i, given, ok }) => (
-            <div key={sq.id} className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-400">
-                  #{i + 1} · {pipelineLabel(sq.examType)} · {sq.subject}{sq.year ? ` · ${sq.year}` : ''}
-                </span>
-                <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-extrabold ${
-                  ok ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
-                }`}>
-                  {ok ? 'Correct' : given ? 'Wrong' : 'Not answered'}
-                </span>
-              </div>
-              <p className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap">{sq.text}</p>
-              {sq.imageLink ? (
-                <img
-                  src={sq.imageLink}
-                  alt="Question illustration"
-                  loading="lazy"
-                  className="w-full max-h-48 object-contain rounded-xl border border-slate-100 bg-slate-50"
-                  onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                />
-              ) : null}
-              <div className="space-y-1 text-xs font-semibold">
-                <p className={ok ? 'text-slate-600' : 'text-red-700'}>
-                  Your answer: {given ? `${given}. ${sq.options[given] || ''}` : 'Not answered'}
-                </p>
-                {!ok ? (
-                  <p className="text-emerald-700">Correct answer: {sq.correct}. {sq.options[sq.correct] || ''}</p>
-                ) : null}
-              </div>
-              {sq.explanation ? (
-                <p className="text-xs text-slate-500 leading-relaxed font-medium whitespace-pre-wrap">{sq.explanation}</p>
-              ) : null}
-            </div>
+            <PracticeReviewRow key={sq.id} sq={sq} i={i} given={given} ok={ok} />
           ))}
           {visibleRows.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center">
@@ -1051,6 +1075,107 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
             Choose another topic
           </button>
         </div>
+      </div>
+    );
+  }
+
+  // ----------------------------------------------------------------- review
+  // Batch 168: the review page for a past practice, opened from the Analytics
+  // Review button. The stored session carries the question ids and the
+  // student's answers; the bank supplies the question bodies. Sessions saved
+  // before this feature carry no answers and say so honestly.
+  if (screen === 'review' && reviewRequest) {
+    const rec = reviewRequest;
+    const stored: Record<string, string> = rec.answers && typeof rec.answers === 'object' ? rec.answers : {};
+    const hasStored = Object.keys(stored).length > 0;
+    const byId = new Map<string, any>(questions.map((q) => [String(q.id), q]));
+    const rows: Array<{ q: any; i: number; given: string; ok: boolean; missing: boolean }> = Object.keys(stored).map((qid, idx) => {
+      const q = byId.get(qid);
+      const given = stored[qid];
+      return q ? { q, i: idx, given, ok: given === q.correct, missing: false } : { q: null, i: idx, given, ok: false, missing: true };
+    });
+    const foundRows = rows.filter((r) => !r.missing);
+    const missingCount = rows.length - foundRows.length;
+    const ordered = [...foundRows].sort((a, b) => Number(a.ok) - Number(b.ok) || a.i - b.i);
+    const visibleRows = wrongOnly ? ordered.filter((r) => !r.ok) : ordered;
+    const shownCorrect = typeof rec.correct === 'number' ? rec.correct : foundRows.filter((r) => r.ok).length;
+    const shownAnswered = typeof rec.answered === 'number' ? rec.answered : rows.length;
+    const pctShown = shownAnswered ? Math.round((shownCorrect / shownAnswered) * 100) : 0;
+    const closeReview = () => {
+      setScreen('home');
+      onReviewOpened?.();
+      lastReviewKeyRef.current = '';
+    };
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={closeReview}
+            aria-label="Back to practice"
+            className="shrink-0 w-10 h-10 rounded-full bg-white border border-[#E2E8F0] flex items-center justify-center cursor-pointer hover:border-[#CBD5E1]"
+          >
+            <ArrowLeft className="w-5 h-5 text-[#0F172A]" />
+          </button>
+          <div className="min-w-0">
+            <p className="text-sm font-extrabold text-[#0F172A] truncate">Review</p>
+            <p className="text-xs text-slate-500 font-medium truncate">
+              {rec.subject}{rec.topic && rec.topic !== 'All topics' ? ` · ${rec.topic}` : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm text-center space-y-2">
+          <p className={`text-5xl font-black tracking-tight ${
+            pctShown >= 70 ? 'text-emerald-600' : pctShown >= 50 ? 'text-orange-600' : 'text-red-600'
+          }`}>{shownCorrect}</p>
+          <p className="text-sm font-bold text-slate-500">{shownCorrect} of {shownAnswered} correct</p>
+        </div>
+
+        {!hasStored ? (
+          <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center">
+            <p className="text-xs font-bold text-slate-500">
+              Questions for this practice weren&apos;t saved, so it can&apos;t be reviewed. Your next practices will review fine.
+            </p>
+          </div>
+        ) : (
+          <>
+            {missingCount > 0 ? (
+              <p className="text-xs text-slate-500 font-medium px-1">
+                {missingCount} question{missingCount === 1 ? '' : 's'} from this practice {missingCount === 1 ? 'is' : 'are'} no longer in the bank.
+              </p>
+            ) : null}
+            <div id="practice-review" className="flex items-center justify-between gap-3 scroll-mt-4">
+              <h4 className="text-xs font-extrabold text-slate-400">Review your answers</h4>
+              <button
+                type="button"
+                onClick={() => setWrongOnly((v) => !v)}
+                className={`h-9 px-3.5 rounded-full text-xs font-extrabold border transition-all cursor-pointer ${
+                  wrongOnly ? 'bg-red-500 text-white border-red-500' : 'bg-white text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1]'
+                }`}
+              >
+                Wrong only
+              </button>
+            </div>
+            <div className="space-y-2.5">
+              {visibleRows.map((r) => (
+                <PracticeReviewRow key={r.q.id} sq={r.q} i={r.i} given={r.given} ok={r.ok} />
+              ))}
+              {visibleRows.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center">
+                  <p className="text-xs font-bold text-emerald-700">Nothing wrong in this practice. Well done!</p>
+                </div>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={closeReview}
+              className="w-full h-14 rounded-2xl bg-white border border-[#E2E8F0] text-[#0F172A] text-base font-extrabold hover:border-[#CBD5E1] cursor-pointer"
+            >
+              Back to practice
+            </button>
+          </>
+        )}
       </div>
     );
   }
@@ -1323,12 +1448,14 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
                     </button>
                   );
                 })}
-                <div className="min-w-[176px]">
+                {/* Batch 168: sits beside the chips on the same row; keeps
+                    the wrap as the fallback on very narrow screens. */}
+                <div className="w-[150px] shrink-0">
                   <ModernSelect
                     value={['10', '20', '40'].includes(length) ? '' : length}
                     onChange={(v) => setLength(String(v))}
                     options={lengthDropdownOptions.map((n) => ({ value: String(n), label: `${n} questions` }))}
-                    placeholder="More sizes"
+                    placeholder="More questions"
                   />
                 </div>
               </div>

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Student, StudentResult } from '../../../types';
 import { StudentPractice } from './StudentPractice';
 import { PracticeAnalytics } from './PracticeAnalytics';
 import { StudentMockTab } from './StudentMockTab';
 import { useApp } from '../../../context/AppContext';
+import type { PracticeReviewRequest } from './practiceReview';
 
 interface CbtTabWrapperProps {
   student: Student;
@@ -43,6 +44,19 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
   // Batch 125: the Practice | Analytics toggle stands down while a practice
   // session is live, so nothing can pull the student out mid-session.
   const [practiceSessionActive, setPracticeSessionActive] = useState(false);
+  // Batch 168: both screens stay mounted once visited, so the screen a
+  // student leaves is exactly the screen they come back to. Analytics mounts
+  // lazily on its first visit so its summary fetch never runs before the
+  // student opens it.
+  const [analyticsMounted, setAnalyticsMounted] = useState(false);
+  // A Review tap in Analytics hands the stored session over; switching to the
+  // practice view renders it on the review screen.
+  const [reviewRequest, setReviewRequest] = useState<PracticeReviewRequest | null>(null);
+
+  useEffect(() => {
+    if (practiceView === 'analytics') setAnalyticsMounted(true);
+  }, [practiceView]);
+
   if (subPage === 'mock') {
     return (
       <div className="space-y-3">
@@ -123,8 +137,11 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
       </div>
       ) : null}
 
-      <div className="p-4 sm:p-5 max-w-lg mx-auto space-y-4 animate-in fade-in duration-300">
-        {practiceView === 'practice' ? (
+      <div className="p-4 sm:p-5 max-w-lg mx-auto space-y-4">
+        {/* Batch 168: the inactive screen hides instead of unmounting, so
+            setup choices, an open dropdown and the current step all survive
+            the trip to Analytics and back. */}
+        <div className={practiceView === 'practice' ? 'animate-in fade-in duration-300' : 'hidden'}>
           <StudentPractice
             student={student}
             onHideBottomNav={(hide) => {
@@ -133,10 +150,22 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
               onHideBottomNav?.(hide);
             }}
             onSessionActiveChange={setPracticeSessionActive}
+            reviewRequest={reviewRequest}
+            onReviewOpened={() => setReviewRequest(null)}
           />
-        ) : (
-          <PracticeAnalytics onStartPractice={() => onPracticeViewChange('practice')} />
-        )}
+        </div>
+        {analyticsMounted ? (
+          <div className={practiceView === 'analytics' ? 'animate-in fade-in duration-300' : 'hidden'}>
+            <PracticeAnalytics
+              student={student}
+              onStartPractice={() => onPracticeViewChange('practice')}
+              onReviewPractice={(record) => {
+                setReviewRequest(record);
+                onPracticeViewChange('practice');
+              }}
+            />
+          </div>
+        ) : null}
       </div>
     </div>
   );
