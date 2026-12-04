@@ -136,24 +136,18 @@ function collectSubjects(s: Summary): SubjectRow[] {
 
 const WEEKDAY_LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
-function shortWeekday(iso: string | undefined): string {
-  try {
-    if (!iso) return '';
-    return new Date(iso).toLocaleDateString('en-GB', { weekday: 'short' });
-  } catch {
-    return '';
-  }
-}
-
 interface PracticeAnalyticsProps {
   onStartPractice: () => void;
   // Batch 168: the student's registered subjects feed the Last 7 days graph;
   // the review callback hands a stored session to the practice screen.
   student?: Student | null;
   onReviewPractice?: (record: PracticeReviewRequest) => void;
+  // Batch 170: true while the student is actually looking at this screen, so
+  // the summary refetches on every visit instead of only on first mount.
+  active?: boolean;
 }
 
-export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPractice, student, onReviewPractice }) => {
+export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPractice, student, onReviewPractice, active }) => {
   const { activeCentre } = useApp();
   const { user } = useFirebase();
   const centreId = activeCentre?.id || '';
@@ -191,9 +185,14 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
     }
   }, [user, centreId]);
 
+  // Batch 170: batch 169 keeps this screen mounted while the student
+  // practises, so a load that only ran on mount never saw the practices
+  // finished afterwards. Refetch every time the student actually opens
+  // Analytics; load() flushes any pending session summary first, so a
+  // just-finished practice lands in the same read.
   useEffect(() => {
-    void load();
-  }, [load, attempt]);
+    if (active === undefined || active) void load();
+  }, [active, load, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -530,90 +529,67 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
         </div>
       )}
 
-      {/* Last 7 days: one bar per registered subject (batch 168). A subject
-          practised this week carries the facility colour with a heat depth by
-          accuracy; one not practised stays grey. Students with no registered
-          subjects keep the day strip. */}
+      {/* Last 7 days: the day strip and the streak line are back (batch 170
+          restores what batch 168 had swapped for the subject graph). */}
       <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-week">
         <h4 className="text-sm font-extrabold text-slate-900">Last 7 days</h4>
-        {graphRows.length > 0 ? (
-          <>
-            <div className="flex items-end gap-1.5" data-testid="practice-subject-graph">
-              {(() => {
-                const maxAnswered = Math.max(1, ...graphRows.map((s) => s.answered));
-                return graphRows.map((s) => (
-                  <div
-                    key={s.name}
-                    className="flex-1 min-w-0 flex flex-col items-center gap-1"
-                    title={s.answered > 0
-                      ? `${s.name}: ${s.correct} of ${s.answered} correct this week`
-                      : `${s.name}: not practised this week`}
-                  >
-                    <span className="text-[10px] font-extrabold text-slate-500">{s.answered > 0 ? s.answered : ''}</span>
-                    <div
-                      className={`w-full max-w-[26px] rounded-t-md ${s.answered > 0 ? 'bg-[var(--brand,#0F172A)]' : 'bg-slate-200'}`}
-                      style={{
-                        height: `${s.answered > 0 ? Math.max(12, Math.round((s.answered / maxAnswered) * 88)) : 7}px`,
-                        opacity: s.answered > 0 ? 0.45 + 0.55 * (s.accuracy / 100) : 1,
-                      }}
-                    />
-                    <span className="text-[9px] font-bold text-slate-500 truncate max-w-full">{s.name}</span>
-                  </div>
-                ));
-              })()}
+        <div className="flex items-center gap-1.5">
+          {view.weekStrip.map((d) => (
+            <div
+              key={d.day}
+              className={`flex-1 flex flex-col items-center gap-1 rounded-xl py-2 ${
+                d.practised ? 'bg-orange-600/10 text-orange-700' : 'bg-slate-50 text-slate-300'
+              }`}
+              title={d.day}
+            >
+              <span className="text-[10px] font-extrabold">{d.letter}</span>
+              <span className={`w-2 h-2 rounded-full ${d.practised ? 'bg-orange-600' : 'bg-slate-200'}`} />
             </div>
-            <p className="text-xs text-slate-500 font-medium">
-              {streak > 0
-                ? `${streak} day${streak === 1 ? '' : 's'} in a row.`
-                : 'Practise today to start a streak.'}{' '}
-              Grey means that subject has not been practised this week.
-            </p>
-          </>
-        ) : (
-          <>
-            <div className="flex items-center gap-1.5">
-              {view.weekStrip.map((d) => (
-                <div
-                  key={d.day}
-                  className={`flex-1 flex flex-col items-center gap-1 rounded-xl py-2 ${
-                    d.practised ? 'bg-orange-600/10 text-orange-700' : 'bg-slate-50 text-slate-300'
-                  }`}
-                  title={d.day}
-                >
-                  <span className="text-[10px] font-extrabold">{d.letter}</span>
-                  <span className={`w-2 h-2 rounded-full ${d.practised ? 'bg-orange-600' : 'bg-slate-200'}`} />
-                </div>
-              ))}
-            </div>
-            <p className="text-xs text-slate-500 font-medium">
-              {streak > 0
-                ? `${streak} day${streak === 1 ? '' : 's'} in a row.`
-                : 'Practise today to start a streak.'}
-            </p>
-          </>
-        )}
+          ))}
+        </div>
+        <p className="text-xs text-slate-500 font-medium">
+          {streak > 0
+            ? `${streak} day${streak === 1 ? '' : 's'} in a row.`
+            : 'Practise today to start a streak.'}
+        </p>
       </div>
 
-      {/* Recent sessions */}
-      {view.recent.length > 0 && (
-        <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-recent">
-          <h4 className="text-sm font-extrabold text-slate-900">Recent practice</h4>
-          <div className="space-y-2">
-            {view.recent.map((r, i) => (
-              <div key={`${r.at}__${i}`} className="flex items-center gap-3 bg-slate-50 rounded-2xl px-3 py-2.5">
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-slate-900 truncate">
-                    {r.subject || 'Practice'}{r.topic && r.topic !== 'All topics' ? ` · ${r.topic}` : ''}
-                  </p>
-                  <p className="text-xs text-slate-500 font-medium truncate">
-                    {typeof r.answered === 'number' ? `${r.correct || 0} of ${r.answered} correct` : ''} · {shortWeekday(r.at)}
-                  </p>
+      {/* Batch 170: the per-subject graph sits below the day strip and
+          replaces the old Recent practice list at the bottom. A subject
+          practised this week carries the facility colour with a heat depth by
+          accuracy; one not practised stays grey. */}
+      {graphRows.length > 0 ? (
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-subject-graph">
+          <h4 className="text-sm font-extrabold text-slate-900">Last 7 days by subject</h4>
+          <div className="flex items-end gap-1.5">
+            {(() => {
+              const maxAnswered = Math.max(1, ...graphRows.map((sub) => sub.answered));
+              return graphRows.map((sub) => (
+                <div
+                  key={sub.name}
+                  className="flex-1 min-w-0 flex flex-col items-center gap-1"
+                  title={sub.answered > 0
+                    ? `${sub.name}: ${sub.correct} of ${sub.answered} correct this week`
+                    : `${sub.name}: not practised this week`}
+                >
+                  <span className="text-[10px] font-extrabold text-slate-500">{sub.answered > 0 ? sub.answered : ''}</span>
+                  <div
+                    className={`w-full max-w-[26px] rounded-t-md ${sub.answered > 0 ? 'bg-[var(--brand,#0F172A)]' : 'bg-slate-200'}`}
+                    style={{
+                      height: `${sub.answered > 0 ? Math.max(12, Math.round((sub.answered / maxAnswered) * 88)) : 7}px`,
+                      opacity: sub.answered > 0 ? 0.45 + 0.55 * (sub.accuracy / 100) : 1,
+                    }}
+                  />
+                  <span className="text-[9px] font-bold text-slate-500 truncate max-w-full">{sub.name}</span>
                 </div>
-              </div>
-            ))}
+              ));
+            })()}
           </div>
+          <p className="text-xs text-slate-500 font-medium">
+            Grey means that subject has not been practised this week.
+          </p>
         </div>
-      )}
+      ) : null}
     </div>
   );
 };

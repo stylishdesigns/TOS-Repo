@@ -158,6 +158,7 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
           <div className={practiceView === 'analytics' ? 'animate-in fade-in duration-300' : 'hidden'}>
             <PracticeAnalytics
               student={student}
+              active={practiceView === 'analytics'}
               onStartPractice={() => onPracticeViewChange('practice')}
               onReviewPractice={(record) => {
                 setReviewRequest(record);

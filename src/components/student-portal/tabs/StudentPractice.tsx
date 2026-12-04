@@ -19,6 +19,8 @@ import { programmePicksOf } from '../../../lib/programmeGate';
 import { examMatchesStudent, examKeyOf } from './classes/utils/practice';
 import { ModernSelect } from '../../ui/ModernSelect';
 import type { PracticeReviewRequest } from './practiceReview';
+import { MathText } from './MathText';
+import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -193,7 +195,7 @@ const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boole
         {ok ? 'Correct' : given ? 'Wrong' : 'Not answered'}
       </span>
     </div>
-    <p className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap">{sq.text}</p>
+    <MathText text={sq.text} className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap" />
     {sq.imageLink ? (
       <img
         src={sq.imageLink}
@@ -204,15 +206,24 @@ const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boole
       />
     ) : null}
     <div className="space-y-1 text-xs font-semibold">
-      <p className={ok ? 'text-slate-600' : 'text-red-700'}>
-        Your answer: {given ? `${given}. ${sq.options[given] || ''}` : 'Not answered'}
-      </p>
+      <MathText
+        as="p"
+        className={ok ? 'text-slate-600' : 'text-red-700'}
+        text={given ? `Your answer: ${given}. ${sq.options[given] || ''}` : 'Your answer: Not answered'}
+      />
       {!ok ? (
-        <p className="text-emerald-700">Correct answer: {sq.correct}. {sq.options[sq.correct] || ''}</p>
+        <MathText
+          as="p"
+          className="text-emerald-700"
+          text={`Correct answer: ${sq.correct}. ${sq.options[sq.correct] || ''}`}
+        />
       ) : null}
     </div>
     {sq.explanation ? (
-      <p className="text-xs text-slate-500 leading-relaxed font-medium whitespace-pre-wrap">{sq.explanation}</p>
+      <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 space-y-1">
+        <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Solution</p>
+        <MathText text={sq.explanation} className="text-xs text-slate-600 leading-relaxed font-medium whitespace-pre-wrap" />
+      </div>
     ) : null}
   </div>
 );
@@ -768,12 +779,16 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   // ------------------------------------------------------------------ session
   if (screen === 'session' && q) {
     const endMode = feedbackMode === 'end';
+    // Batch 170: calculation subjects carry a floating calculator during the
+    // session, so maths questions never need scratch paper for powers.
+    const sessionCalc = session.length > 0 && session.every((sq) => isCalculationSubject(sq.subject));
     const selected = endMode ? (answers[q.id] || null) : picked;
     const isCorrect = !endMode && picked !== null && picked === q.correct;
     const optionKeys = Object.keys(q.options).sort();
     const isLast = qIndex + 1 >= session.length;
     return (
       <div className="space-y-4">
+        {sessionCalc ? <PracticeCalculator /> : null}
         {/* Progress */}
         <div className="bg-white rounded-3xl p-4 border border-slate-200/90 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-2">
@@ -804,7 +819,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
 
         {/* Question */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
-          <p className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap">{q.text}</p>
+          <MathText text={q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />
           {q.imageLink ? (
             <img
               src={q.imageLink}
@@ -844,7 +859,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
                 <span className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-xs font-black ${keyCls}`}>
                   {key}
                 </span>
-                <span className="text-[15px] font-semibold leading-snug pt-0.5">{q.options[key]}</span>
+                <span className="text-[15px] font-semibold leading-snug pt-0.5"><MathText as="span" text={q.options[key] || ''} /></span>
                 {!endMode && picked !== null && isAnswer ? <CheckCircle2 className="w-5 h-5 ml-auto shrink-0 text-emerald-500" /> : null}
                 {!endMode && picked !== null && chosen && !isAnswer ? <XCircle className="w-5 h-5 ml-auto shrink-0 text-red-500" /> : null}
                 {endMode && chosen ? <CheckCircle2 className="w-5 h-5 ml-auto shrink-0 text-orange-600" /> : null}
@@ -861,7 +876,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
               {isCorrect ? 'Correct!' : `Not quite. The answer is ${q.correct}.`}
             </div>
             {q.explanation ? (
-              <p className="text-xs text-slate-600 leading-relaxed font-medium whitespace-pre-wrap">{q.explanation}</p>
+              <MathText text={q.explanation} className="text-xs text-slate-600 leading-relaxed font-medium whitespace-pre-wrap" />
             ) : null}
           </div>
         ) : null}

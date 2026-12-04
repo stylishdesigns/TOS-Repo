@@ -64,7 +64,7 @@ ok('console has the non-board removal button', admin.includes('Remove non-board 
 ok('both new panels are dry-run first', admin.split('Nothing has been written yet').length >= 4);
 
 // chain
-ok('the npm test chain ends at batch 169', pkg.includes('npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts"'));
+ok('the npm test chain ends at batch 170', pkg.includes('npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts && npx tsx src/components/tos/batch170.test.ts"'));
 ok('the batch 165 chain check points at 167', readFileSync('src/components/tos/batch165.test.ts', 'utf8').includes('batch168.test.ts'));
 console.log(`batch168: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
