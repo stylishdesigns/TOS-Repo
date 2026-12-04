@@ -618,8 +618,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // Batch 107: academic details are read-only until Edit, the same pattern as
   // personal details.
   const [acadEditing, setAcadEditing] = useState(false);
-  // Batch 125: which ticked programme's subject dropdown is open (edit mode).
-  const [acadOpenProgramme, setAcadOpenProgramme] = useState<string>('');
+  // Batch 175: a ticked programme's subjects are listed out under it, so the
+  // old open-dropdown state is gone.
   // Batch 120: the first programme track is selected by default when the
   // academic details modal opens, so the view always shows a subject list.
   useEffect(() => {
@@ -661,14 +661,13 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [student.id, student.department, student.programmeName, student.programmes, student.subjects, centreProgrammeNames]);
   // BATCH 127: leaving the academic details modal without saving discards the
-  // whole edit session: edit mode closes, the open programme dropdown closes
-  // and every draft resets to the stored record, so reopening always shows
+  // whole edit session: edit mode closes and every draft resets to the
+  // stored record, so reopening always shows
   // the read-only view exactly as it was before the edit began.
   const prevAcadModalRef = useRef(activeModal);
   useEffect(() => {
     if (prevAcadModalRef.current === 'academic_details' && activeModal !== 'academic_details') {
       setAcadEditing(false);
-      setAcadOpenProgramme('');
       setAcadDeptDraft(student.department || '');
       setAcadTrackDraft(programmeTrackLabel || '');
       const picks = baseAcadPicks();
@@ -1622,14 +1621,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   </button>
                 </div>
 
-                {/* Batch 125: the exam-programmes card leads the editor. Each
-                    ticked programme carries its own subject dropdown directly
-                    beneath it, so a programme's subjects and checkmarking sit
-                    together. Save stays pinned at the bottom. */}
+                {/* Batch 175: the exam-programmes card leads the editor. Each
+                    ticked programme now LISTS ITS SUBJECTS OUT beneath the
+                    checkbox row (no dropdown): the student taps the subjects
+                    they sit straight from the visible list. Save stays pinned
+                    at the bottom. */}
                 {acadEditing && centreProgrammeObjs.length > 0 ? (
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
                     <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Exam Programmes</span>
-                    <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then pick its subjects right under it.</p>
+                    <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then pick its subjects from the list under it.</p>
                     <div className="space-y-2">
                       {centreProgrammeObjs.map((p) => {
                         const keyName = p.name.toLowerCase();
@@ -1643,7 +1643,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                               <input
                                 type="checkbox"
                                 checked={ticked}
-                                onChange={() => { setAcadOpenProgramme(''); toggleAcadProgramme(p.name); }}
+                                onChange={() => { toggleAcadProgramme(p.name); }}
                                 className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
                               />
                               <span className="font-bold text-slate-900 leading-tight">
@@ -1655,37 +1655,28 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                               programmeSubjects.length === 0 ? (
                                 <p className="text-[10px] text-slate-400 italic mt-1.5 ml-6">No subjects listed for this programme yet.</p>
                               ) : (
-                                <div className="relative mt-1.5 ml-6">
-                                  <button
-                                    type="button"
-                                    onClick={() => setAcadOpenProgramme((open) => (open === keyName ? '' : keyName))}
-                                    className="w-full min-h-[40px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:border-orange-300 transition-colors"
-                                  >
-                                    <span className={`text-xs font-semibold truncate ${pick && pick.subjects.length > 0 ? 'text-slate-900' : 'text-slate-400'}`}>
-                                      {pick && pick.subjects.length > 0 ? pick.subjects.join(', ') : 'Pick subjects'}
-                                    </span>
+                                <div className="mt-2 ml-6">
+                                  <div className="flex items-center justify-between mb-1.5">
+                                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Pick your subjects</span>
                                     <span className="text-[10px] font-bold text-slate-400 shrink-0">
                                       {cap > 0 ? `${pick ? pick.subjects.length : 0} / ${cap} selected` : `${pick ? pick.subjects.length : 0} selected`}
                                     </span>
-                                  </button>
-                                  {acadOpenProgramme === keyName ? (
-                                    <div className="absolute z-30 left-0 right-0 top-full mt-1 bg-white rounded-xl border border-slate-200 shadow-xl max-h-56 overflow-y-auto p-1.5 space-y-0.5">
-                                      {programmeSubjects.map((sub) => {
-                                        const on = Boolean(pick && pick.subjects.includes(sub));
-                                        return (
-                                          <button
-                                            key={sub}
-                                            type="button"
-                                            onClick={() => toggleAcadSubject(p.name, sub, cap)}
-                                            className={`w-full min-h-[36px] px-2.5 rounded-lg flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer transition-colors ${on ? 'bg-orange-600 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
-                                          >
-                                            <span className="truncate">{sub}</span>
-                                            {on ? <Check className="w-3.5 h-3.5 shrink-0" /> : null}
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  ) : null}
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {programmeSubjects.map((sub) => {
+                                      const on = Boolean(pick && pick.subjects.includes(sub));
+                                      return (
+                                        <button
+                                          key={sub}
+                                          type="button"
+                                          onClick={() => toggleAcadSubject(p.name, sub, cap)}
+                                          className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${on ? 'bg-orange-600 border-orange-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:border-orange-300'}`}
+                                        >
+                                          {on ? <Check className="w-3 h-3" /> : null}{sub}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
                               )
                             ) : null}
@@ -1706,7 +1697,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   <div>
                     <p className="text-sm font-black text-slate-900">Registered Subjects</p>
                     {acadEditing && centreProgrammeObjs.length > 0 ? (
-                      <p className="text-[11px] text-slate-500 font-medium">Each ticked programme above carries its own subject picks under it.</p>
+                      <p className="text-[11px] text-slate-500 font-medium">Each ticked programme above lists its subjects out; tap the ones you sit.</p>
                     ) : (
                       <p className="text-[11px] text-slate-500 font-medium">
                         {registeredNames.length === 0 ? 'None registered yet' : `${registeredNames.length} registered`}

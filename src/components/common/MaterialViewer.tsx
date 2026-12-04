@@ -12,6 +12,8 @@ import { StudyMaterial } from '../../types';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+import { ShieldedVideoPlayer } from './ShieldedVideoPlayer';
+
 interface ViewerFile { url: string; name?: string; kind: 'image' | 'pdf' | 'video' }
 
 export const toEmbedUrl = (raw: string): string | null => {
@@ -274,13 +276,7 @@ export const MaterialViewer: React.FC<{
         )}
         {current.kind === 'video' && (
           toEmbedUrl(current.url) ? (
-            <iframe
-              src={toEmbedUrl(current.url) || undefined}
-              title={material.title}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-              className="w-full aspect-video max-h-full rounded-xl bg-black shadow-2xl border-0"
-            />
+            <ShieldedVideoPlayer embedUrl={toEmbedUrl(current.url) || ''} title={material.title} />
           ) : (
             <div className="text-center space-y-3 p-6">
               <PlayCircle className="w-12 h-12 text-white/70 mx-auto" />

@@ -20,6 +20,7 @@ import { useApp } from '../../../context/AppContext';
 import { useScrollLock } from '../../../hooks/useScrollLock';
 import { uploadStudyMaterialFile } from '../../../lib/studyMaterialUpload';
 import { MaterialViewer, PdfDocumentView, toEmbedUrl } from '../../common/MaterialViewer';
+import { ShieldedVideoPlayer } from '../../common/ShieldedVideoPlayer';
 
 type MaterialType = 'pdf' | 'image' | 'video';
 
@@ -641,10 +642,14 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
                         <Plus className="w-5 h-5 text-slate-400" />
                         <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">Add</span>
                         <UploadCloud className="w-4 h-4 text-slate-300" />
+                        {/* Batch 175: the picker follows the material type, so a PDF
+                            material opens the picker straight on PDF files and an
+                            image material on images - no more mixed picker that
+                            opens on the photo gallery. */}
                         <input
                           type="file"
                           multiple
-                          accept={'.pdf,application/pdf,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif'}
+                          accept={materialType === 'pdf' ? 'application/pdf,.pdf' : '.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif'}
                           className="hidden"
                           onChange={(e) => {
                             const picked = Array.from(e.target.files || []);
@@ -760,14 +765,11 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
 
               <div className="flex-1 overflow-y-auto min-h-0 p-5 space-y-4">
                 {/* Preview of the material itself */}
+                {/* Batch 175: an embeddable video plays here with the shield,
+                    like the video-resources player - never out to the video
+                    site. */}
                 {detailIsVideo && detailsMaterial.videoUrl && (toEmbedUrl(detailsMaterial.videoUrl) ? (
-                  <iframe
-                    src={toEmbedUrl(detailsMaterial.videoUrl) || undefined}
-                    title={detailsMaterial.title}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                    className="w-full aspect-video rounded-2xl bg-black border-0"
-                  />
+                  <ShieldedVideoPlayer embedUrl={toEmbedUrl(detailsMaterial.videoUrl) || ''} title={detailsMaterial.title} />
                 ) : (
                   <a
                     href={detailsMaterial.videoUrl}

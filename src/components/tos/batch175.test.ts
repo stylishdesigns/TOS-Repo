@@ -1,0 +1,63 @@
+/**
+ * Batch 175 checks: the academic-details editor lists a ticked programme's
+ * subjects OUT beneath its checkbox row (no dropdown); the study-material
+ * upload picker follows the material type (a PDF material opens the picker
+ * straight on PDF files, an image material on images) for the tutor portal
+ * AND the admin portal (ResourcesManager shares the same section); and video
+ * links inside study materials play embedded in the app behind the same
+ * shield as the video-resources player, in the student viewer and the tutor
+ * preview, never out to the video site.
+ * Run: npx tsx src/components/tos/batch175.test.ts
+ */
+import { readFileSync } from 'fs';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const read = (p: string) => readFileSync(join(here, p), 'utf8');
+
+let passed = 0;
+function ok(cond: boolean, msg: string) {
+  if (!cond) { console.error('FAIL: ' + msg); process.exit(1); }
+  passed++;
+}
+
+// --- Academic details: subjects listed out, no dropdown ---
+const moreTab = read('../student-portal/tabs/MoreTab.tsx');
+ok(!moreTab.includes('acadOpenProgramme'), 'the subject-dropdown state is gone');
+ok(moreTab.includes('Pick your subjects'), 'each ticked programme lists its subjects out beneath it');
+ok(moreTab.includes("onClick={() => toggleAcadSubject(p.name, sub, cap)}"), 'the listed chips still wire the capped toggle');
+ok(moreTab.includes('Tick each programme you sit, then pick its subjects from the list under it.'), 'the card asks for picks from the list');
+ok(moreTab.includes('Each ticked programme above lists its subjects out; tap the ones you sit.'), 'the registered summary explains the listed-out layout');
+ok(moreTab.includes('>Registered Subjects<'), 'the read-only registered summary card stays as it is');
+ok(moreTab.includes('{on ? <Check className="w-3 h-3" /> : null}{sub}'), 'picked subjects carry the app check chip');
+ok(moreTab.includes('No subjects listed for this programme yet.'), 'a programme with no subjects still says so');
+
+// --- Materials: the picker follows the material type (both portals share this section) ---
+const tutor = read('../tutor-portal/tabs/TutorMaterialsSection.tsx');
+ok(tutor.includes("materialType === 'pdf' ? 'application/pdf,.pdf'"), 'a PDF material opens the picker straight on PDF files');
+ok(!tutor.includes("accept={'.pdf,application/pdf"), 'the old mixed pdf+image picker is gone');
+ok(tutor.includes("'.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,image/jpeg"), 'an image material opens the picker on images');
+ok(tutor.includes("from '../../common/ShieldedVideoPlayer'"), 'the tutor preview plays video links inside the app');
+ok(!tutor.includes('allowFullScreen'), 'the tutor preview never hands fullscreen back to YouTube');
+ok(tutor.includes('Open video link'), 'non-embeddable links keep the open-out fallback');
+
+// --- Materials viewer: embedded playback behind the shield ---
+const mv = read('../common/MaterialViewer.tsx');
+ok(mv.includes('<ShieldedVideoPlayer embedUrl={toEmbedUrl(current.url)'), 'the student viewer plays video links embedded');
+ok(!mv.includes('allowFullScreen'), 'the embedded player owns fullscreen, not YouTube');
+
+const svp = read('../common/ShieldedVideoPlayer.tsx');
+ok(svp.includes("height: '46%'"), 'the shield covers the title and channel row on top');
+ok(svp.includes("height: '25%'"), 'the bottom band covers the copy-link and suggested-video rows');
+ok(svp.includes('enablejsapi=1'), 'the player runs with the YouTube JS API so the end screen is caught');
+ok(svp.includes('Watch again'), 'a finished video gets the Watch again overlay instead of suggested cards');
+ok(svp.includes('FS_ROW_LEFT_GAP'), 'full screen keeps pause/play live with the precise shield');
+ok(svp.includes('video-fs-wrap'), 'full screen stretches the player like the video-resources player');
+ok(svp.includes('rel=0'), 'the player keeps suggested cards to the same channel');
+
+// --- Chain ---
+const pkg = read('../../../package.json');
+ok(pkg.includes('npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts"'), 'the npm test chain ends at batch 175');
+
+console.log(`batch175: ${passed} checks passed`);
