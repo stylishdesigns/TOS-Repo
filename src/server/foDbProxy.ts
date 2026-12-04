@@ -2,7 +2,8 @@ import express from "express";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminDb, adminAuth } from "./firebaseAdmin";
 import { FieldValue } from "firebase-admin/firestore";
-import { buildCounters, examCandidateKeys } from "./questionBankLibrary";
+import { buildCounters, examCandidateKeys, mapKey } from "./questionBankLibrary";
+import { BULK_MAX_ITEMS, bulkPairKey, dedupeBulkItems, planBulkPairs, validateBulkItems } from "../lib/qbBulk";
 
 /**
  * Fo database proxy (read-only, phase 1).
@@ -639,6 +640,138 @@ export function registerFoDbProxy(app: express.Express): void {
     } catch (err: any) {
       console.error("[fo-db-proxy] qb-restore-removed failed:", err?.message || err);
       reject(res, 500, "The restore failed on the server.");
+    }
+  });
+
+  // BATCH 164: user-approved bulk practice-question insert door. Fo authors
+  // the questions and ships them as drafts; the console review screen still
+  // owns the publish. Dry run is the default: without confirm:"BULK-INSERT"
+  // nothing is written. Subjects that already have practice questions are
+  // skipped (skipMode:"any" also skips subjects holding only mock
+  // questions), exams must be registered and MCQ-or-both, and the practice
+  // counters are recounted after a confirmed write.
+  app.post("/api/internal/fs/qb-bulk-insert", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const confirmed = body.confirm === "BULK-INSERT";
+    const skipMode: "practice" | "any" = body.skipMode === "any" ? "any" : "practice";
+    const doRecount = body.recount !== false;
+    try {
+      if (!Array.isArray(body.items) || body.items.length === 0) {
+        return reject(res, 400, "items array is required.");
+      }
+      if (body.items.length > BULK_MAX_ITEMS) {
+        return reject(res, 400, `Too many items (${body.items.length}); split the payload into chunks of ${BULK_MAX_ITEMS} or fewer.`);
+      }
+      const { valid, errors } = validateBulkItems(body.items);
+      if (errors.length > 0) {
+        return res.json({
+          ok: false, errors: errors.slice(0, 50), errorCount: errors.length, validCount: valid.length,
+          note: "Fix the listed items and resend. Nothing was written.",
+        });
+      }
+      const { unique, duplicates } = dedupeBulkItems(valid);
+
+      // Registry: every exam in the payload must be registered and able to
+      // hold objective questions, the same rule the console validator applies.
+      const examSnap = await adminDb.collection("examTypes").get();
+      const wanted = Array.from(new Set(unique.map((q) => q.examType)));
+      for (const key of wanted) {
+        const hit = examSnap.docs.find((d) => mapKey((d.data() as any)?.name || d.id) === key);
+        if (!hit) return reject(res, 400, `Exam "${key}" is not registered. Register it under Exams first.`);
+        const qt = String((hit.data() as any)?.questionType || "mcq").trim().toLowerCase();
+        if (qt === "theory") return reject(res, 400, `${key} is set to theory questions only. Switch it to MCQ or Both in Question types first.`);
+      }
+
+      // Existing questions per subject, one single-field examType query per
+      // exam (no composite index needed), paged, with soft-removed questions
+      // excluded so a trashed subject is treated as empty.
+      const existing: Record<string, { practice: number; any: number }> = {};
+      for (const key of wanted) {
+        const counts = new Map<string, { practice: number; any: number }>();
+        let cursor: any = undefined;
+        for (let page = 0; page < 20; page += 1) {
+          let q: any = adminDb.collection("qbQuestions").where("examType", "==", key).orderBy("__name__").limit(500);
+          if (cursor) q = q.startAfter(cursor);
+          const snap = await q.get();
+          cursor = snap.size ? snap.docs[snap.docs.length - 1] : undefined;
+          for (const d of snap.docs) {
+            const data = d.data() as Record<string, unknown>;
+            if (String(data.status || "") === "removed") continue;
+            const subject = String(data.subject || "").trim().toLowerCase();
+            if (!subject) continue;
+            const entry = counts.get(subject) || { practice: 0, any: 0 };
+            entry.any += 1;
+            if (String(data.kind || "practice") === "practice") entry.practice += 1;
+            counts.set(subject, entry);
+          }
+          if (snap.size < 500) break;
+        }
+        for (const [subject, entry] of counts) existing[`${key}||${subject}`] = entry;
+      }
+
+      const plan = planBulkPairs(unique, existing, skipMode);
+      if (!confirmed) {
+        console.log(`[fo-db-proxy] qb-bulk-insert preview: ${plan.wouldInsert} question(s) across ${plan.pairs.length} pair(s), ${plan.skippedPairs} pair(s) skipped`);
+        return res.json({
+          ok: true, dryRun: true, skipMode, payloadDuplicates: duplicates,
+          pairs: plan.pairs, wouldInsert: plan.wouldInsert, skippedPairs: plan.skippedPairs,
+          note: 'Dry run: nothing written. Call again with confirm:"BULK-INSERT" to insert these as drafts and recount the practice counters.',
+        });
+      }
+      const now = new Date().toISOString();
+      let batch = adminDb.batch();
+      let ops = 0;
+      const flush = async () => { await batch.commit(); batch = adminDb.batch(); ops = 0; };
+      let inserted = 0;
+      for (const item of unique) {
+        const pair = plan.pairs.find((p) => p.key === bulkPairKey(item.examType, item.subject));
+        if (!pair || pair.skipped) continue;
+        if (ops >= 400) await flush();
+        batch.set(adminDb.collection("qbQuestions").doc(), {
+          kind: "practice", examType: item.examType, subject: item.subject, topic: item.topic,
+          klass: item.klass, difficulty: item.difficulty, year: item.year,
+          text: item.text, options: item.options, correct: item.correct,
+          explanation: item.explanation, imageLink: item.imageLink,
+          status: "draft", createdBy: "fo-db-proxy", createdAt: now, updatedAt: now,
+        });
+        ops += 1;
+        inserted += 1;
+      }
+      if (ops > 0) await flush();
+
+      // Recount the practice stream only; the mock stream is untouched.
+      let recounted = false;
+      if (inserted > 0 && doRecount) {
+        const [computed] = await buildCounters("practice");
+        batch = adminDb.batch();
+        ops = 0;
+        batch.set(adminDb.collection("qbCounts").doc("practice"), {
+          kind: "practice", total: computed.total, byStatus: computed.byStatus,
+          changed: computed.changed, byExamType: computed.byExamType,
+          subjects: Object.fromEntries(computed.subjects.map((s: any) => [s.key, { total: s.total, label: s.label }])),
+          setup: { backfilled: true, recounted: true, updatedAt: now },
+          updatedAt: now,
+        });
+        ops += 1;
+        for (const s of computed.subjects) {
+          if (ops >= 400) await flush();
+          const ref = adminDb.collection("qbCounts").doc(`practice__s__${s.key}`);
+          const byTopic: Record<string, unknown> = {};
+          for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
+          batch.set(ref, {
+            kind: "practice", subjectKey: s.key, label: s.label, total: s.total,
+            byStatus: s.byStatus, byExamType: s.byExamType, byTopic, byYear: s.byYear, updatedAt: now,
+          });
+          ops += 1;
+        }
+        await batch.commit();
+        recounted = true;
+      }
+      console.log(`[fo-db-proxy] qb-bulk-insert: inserted ${inserted} draft question(s), recounted=${recounted}`);
+      res.json({ ok: true, inserted, duplicates, recounted, pairs: plan.pairs, wouldInsert: plan.wouldInsert, skippedPairs: plan.skippedPairs });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] qb-bulk-insert failed:", err?.message || err);
+      reject(res, 500, "The bulk insert failed on the server.");
     }
   });
 

@@ -32,6 +32,7 @@
 import express from 'express';
 import { FieldPath } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
+import { collectProgrammeNames } from '../lib/tutorProgrammes';
 import {
   requireMembership,
   getPlatformConfig,
@@ -769,11 +770,12 @@ async function studentContextFor(
           ? stu.subjects.split(",").map((v: string) => v.trim()).filter(Boolean)
           : [];
       if (subs.length) lines.push(`Subjects: ${subs.slice(0, 12).join(", ")}`);
-      const progs: string[] = Array.isArray(stu.programmeNames)
-        ? stu.programmeNames.map((v: any) => String(v)).filter(Boolean)
-        : stu.programmeName
-          ? [String(stu.programmeName)]
-          : [];
+      // Batch 164: the scope line must see every exam the student registered
+      // for, whatever shape the record stores them in (programmeNames,
+      // programmes[], programmeName, examToRegister). Reading only the
+      // single programmeName hid the student's second exam, so the
+      // assistant refused questions about an exam they actually registered.
+      const progs = collectProgrammeNames(stu);
       if (progs.length) lines.push(`Registered exam programme(s): ${progs.slice(0, 6).join(", ")}`);
       if (subs.length || progs.length) {
         const scope = [...subs, ...progs].slice(0, 14).join(", ");
