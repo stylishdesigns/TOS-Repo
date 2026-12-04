@@ -73,18 +73,27 @@ const DURATION_OPTIONS = ['10 min', '20 min', '30 min', '40 min', '50 min'];
  *  button, the suggested-video card and the YouTube logo sit under it and
  *  stop responding, while the band never touches the timeline itself. The
  *  uncovered middle strip keeps play/pause, the timeline, double-tap 10
- *  second skip and the fullscreen button fully live. */
+ *  second skip and the fullscreen button fully live. Batch 172: in full
+ *  screen the bands step aside so the timeline scrubs there too. */
 const ShieldPatches: React.FC<{ ended: boolean; onReplay: () => void; onToggleFullscreen?: () => void; isFullscreen?: boolean }> = ({ ended, onReplay, onToggleFullscreen, isFullscreen }) => (
   <>
-    <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
-    <span aria-hidden className="absolute left-0 bottom-0 w-full" style={{ height: '25%', pointerEvents: 'auto' }} />
+    {/* Batch 172: in full screen the two bands step aside entirely, so the
+        native timeline, volume, settings and everything else work in full
+        screen exactly as they do outside it. The exit button and the
+        Watch-again overlay stay. */}
+    {isFullscreen ? null : (
+      <>
+        <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
+        <span aria-hidden className="absolute left-0 bottom-0 w-full" style={{ height: '25%', pointerEvents: 'auto' }} />
+      </>
+    )}
     {onToggleFullscreen && (
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
         aria-label={isFullscreen ? 'Exit full screen' : 'Open full screen'}
         className="absolute grid place-items-center rounded-lg bg-black/45 text-white/85 hover:text-white transition-colors"
-        style={{ right: '1.5%', bottom: '25.8%', width: '12%', height: '11.5%', pointerEvents: 'auto', minWidth: 34, minHeight: 34 }}
+        style={{ right: '1.5%', bottom: isFullscreen ? '17%' : '25.8%', width: '12%', height: '11.5%', pointerEvents: 'auto', minWidth: 34, minHeight: 34 }}
       >
         {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
       </button>
@@ -114,28 +123,24 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
   const [ended, setEnded] = useState(false);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
-  const shellRef = useRef<HTMLDivElement | null>(null);
   const [isFs, setIsFs] = useState(false);
 
-  // Full screen (batch 45, retargeted batch 170): YouTube's own button pulls
+  // Full screen (batch 45, retargeted batch 172): YouTube's own button pulls
   // ONLY the video out of the page, which leaves the shield behind. So that
-  // button is covered and this one opens full screen on the shell around the
-  // player (video + shield together). Batch 170: the browser force-sizes the
-  // fullscreen ELEMENT itself to the full screen even against author
-  // !important styles, so fullscreening the player box could not keep its
-  // 16:9 shape; the video sat letterboxed in the middle and the shield bands
-  // rode the full screen down onto the timeline, killing scrubbing. The shell
-  // is the fullscreen element instead, so the player box stays a normal child
-  // free to keep its shape: the shield geometry stays exactly where it is
-  // outside full view and the timeline scrubs. Where the browser cannot
-  // fullscreen a plain box (older iPhones), the YouTube button stays
-  // uncovered as a fallback.
+  // button is covered and this one opens full screen on the player box
+  // itself, which then stretches edge to edge like the full-bleed full
+  // screen the user asked to keep: video centred, the native timeline at the
+  // very bottom of the screen and the title at the top. The shield bands do
+  // not render in full screen (batch 172), so nothing rides down onto the
+  // timeline and it scrubs exactly as it does outside full screen. Where the
+  // browser cannot fullscreen a plain box (older iPhones), the YouTube
+  // button stays uncovered as a fallback.
   const fullscreenSupported = typeof document !== 'undefined' && document.fullscreenEnabled !== false;
   const toggleFullscreen = () => {
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     } else {
-      shellRef.current?.requestFullscreen?.().catch(() => {});
+      wrapRef.current?.requestFullscreen?.().catch(() => {});
     }
   };
   useEffect(() => {
@@ -145,12 +150,12 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
       // If the player still manages to grab fullscreen for itself, hand it to
       // our wrapper instead, so the shield keeps protecting the player.
       const fsEl = document.fullscreenElement;
-      if (fsEl && shellRef.current && fsEl !== shellRef.current && shellRef.current.contains(fsEl)) {
+      if (fsEl && wrapRef.current && fsEl !== wrapRef.current && wrapRef.current.contains(fsEl)) {
         document.exitFullscreen().catch(() => {});
-        shellRef.current.requestFullscreen?.().catch(() => {});
+        wrapRef.current.requestFullscreen?.().catch(() => {});
         return;
       }
-      setIsFs(document.fullscreenElement === shellRef.current);
+      setIsFs(document.fullscreenElement === wrapRef.current);
     };
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
@@ -206,7 +211,6 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
             <X className="w-4.5 h-4.5" style={{ width: 18, height: 18 }} />
           </button>
         </div>
-        <div ref={shellRef} className="video-fs-shell relative w-full">
         <div ref={wrapRef} className="video-fs-wrap relative w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-2xl">
           <iframe
             ref={frameRef}
@@ -217,7 +221,6 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
           />
           <ShieldPatches ended={ended} onReplay={replay} onToggleFullscreen={fullscreenSupported ? toggleFullscreen : undefined} isFullscreen={isFs} />
-        </div>
         </div>
         {video.description && (
           <p className={`px-1 pt-2 text-[11px] leading-relaxed ${subTone}`}>{video.description}</p>

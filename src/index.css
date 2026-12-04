@@ -559,28 +559,18 @@ span.text-slate-600:not(.dark-bg-mode *) {
   outline: none !important;
 }
 
-/* Batch 170: the browser force-sizes the fullscreen element itself to the
-   full screen even against author !important styles, so fullscreening the
-   player box could not keep its 16:9 shape: the box stretched over the whole
-   phone, the video sat letterboxed in the middle, and the shield bands rode
-   the full screen down onto the timeline, killing scrubbing. The fix is a
-   shell: we fullscreen the shell, which the browser is welcome to stretch,
-   and the player box stays a normal child inside it, free to keep its 16:9
-   shape, centred. The shield bands are percentages of the player box, so the
-   batch 43 geometry holds in full view and the timeline scrubs. */
-.video-fs-shell:fullscreen,
-.video-fs-shell:-webkit-full-screen {
-  background: #000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.video-fs-shell:fullscreen .video-fs-wrap,
-.video-fs-shell:-webkit-full-screen .video-fs-wrap {
-  width: min(100%, calc(100vh * 16 / 9)) !important;
-  height: auto !important;
+/* Batch 172: the full-bleed full screen the user likes is back: the player
+   box itself goes full screen and stretches edge to edge, with the video
+   centred, the native timeline at the very bottom of the screen and the
+   title at the top. The see-through shield bands no longer render in full
+   screen, so nothing covers the timeline and it scrubs there like it does
+   outside full screen. */
+.video-fs-wrap:fullscreen,
+.video-fs-wrap:-webkit-full-screen {
+  width: 100vw !important;
+  height: 100vh !important;
   border-radius: 0 !important;
 }
-.video-fs-shell:fullscreen::backdrop {
+.video-fs-wrap:fullscreen::backdrop {
   background: #000;
 }

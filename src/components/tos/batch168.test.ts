@@ -37,8 +37,8 @@ ok('the retry button passes topic and duration', student.includes('fetchPage(pag
 
 // fullscreen geometry
 ok('the player wrapper carries the fullscreen class', student.includes('video-fs-wrap'));
-ok('fullscreen keeps the 16:9 shape via the shell', css.includes('.video-fs-shell:fullscreen .video-fs-wrap') && css.includes('min(100%, calc(100vh * 16 / 9))'));
-ok('fullscreen centres the box over the backdrop', css.includes('justify-content: center') && css.includes('.video-fs-shell:fullscreen::backdrop'));
+ok('fullscreen is full-bleed on the player box', css.includes('.video-fs-wrap:fullscreen') && css.includes('width: 100vw') && css.includes('height: 100vh'));
+ok('the fullscreen backdrop is black', css.includes('.video-fs-wrap:fullscreen::backdrop'));
 
 // pager clearance
 ok('the section root clears the floating chat orb', student.includes('space-y-3 pb-16'));
@@ -48,7 +48,7 @@ ok('console has the duration backfill button', admin.includes('Add video duratio
 ok('the durations panel is dry-run first', admin.split('Nothing has been written yet').length >= 2);
 
 // chain
-ok('the npm test chain ends at batch 171', pkg.includes('npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch171.test.ts"'));
+ok('the npm test chain ends at batch 172', pkg.includes('npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch172.test.ts"'));
 ok('the batch 165 chain check points at 167', readFileSync('src/components/tos/batch165.test.ts', 'utf8').includes('batch168.test.ts'));
 console.log(`batch168: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
