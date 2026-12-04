@@ -19,8 +19,8 @@ const pkg = readFileSync('package.json', 'utf8');
 // --- full-screen shield: everything covered, timeline + pause/play live ---
 ok('the step-aside pattern is gone', !student.includes('isFullscreen ? null : ('));
 ok('the full screen branch carries the top band', student.includes("style={{ height: '46%', pointerEvents: 'auto' }}"));
-ok('the buttons-row band is precise, not full-height', student.includes('FS_ROW_BOTTOM') && student.includes('FS_ROW_HEIGHT') && student.includes('FS_ROW_LEFT_GAP'));
-ok('the row band starts after a left gap so pause/play stays live', student.includes('left: `${FS_ROW_LEFT_GAP}%`') && student.includes('bottom: `${FS_ROW_BOTTOM}%`'));
+ok('the full-screen bottom band hugs the bottom edge and stops below the timeline (batch 175 geometry)', student.includes('FS_BOTTOM_STRIP') && student.includes('FS_LEFT_GAP'));
+ok('the bottom band keeps a left gap so pause/play stays live and stops at the edge', student.includes('left: `${FS_LEFT_GAP}%`, right: 0, bottom: 0'));
 ok('the non-fullscreen shield keeps the batch 43 geometry', student.includes("style={{ height: '25%', pointerEvents: 'auto' }}"));
 
 // --- server routes: the shorts library ---
@@ -53,7 +53,7 @@ ok('the Lessons | Shorts toggle exists', student.includes('LessonsShortsToggle')
 ok('the knob slides with the same animation as the chat toggle', student.includes('translateX(${idx * 100}%)') && student.includes('transition-transform duration-300 ease-out'));
 ok('the knob is white, never the brand colour', (() => { const i = student.indexOf('absolute top-1 bottom-1 left-1 rounded-xl'); if (i < 0) return false; const knob = student.slice(i, i + 260); return knob.includes('bg-white') && !knob.includes('orange') && !knob.includes('var(--brand'); })());
 ok('the track is a quiet grey, not the app background', student.includes('bg-slate-200/70') && student.includes('bg-slate-700/50'));
-ok('shorts mode renders the feed', student.includes('ShortsFeed') && student.includes("<ShortsFeed dark={dark} />"));
+ok('shorts mode renders the feed', student.includes('ShortsFeed') && student.includes('<ShortsFeed dark={dark} onHideBottomNav={onHideBottomNav} />'));
 ok('the lessons skeleton never shows behind the shorts feed', student.includes("loading && mode === 'lessons'"));
 
 // --- the feed itself ---
@@ -72,7 +72,7 @@ ok('the feed re-renders from cache on re-entry', feed.includes('let cache'));
 // --- CSS + chain ---
 ok('the shorts feed hides its scrollbar', css.includes('.shorts-feed') && css.includes('::-webkit-scrollbar { display: none;'));
 ok('the full-bleed full-screen CSS stays', css.includes('.video-fs-wrap:fullscreen') && css.includes('width: 100vw'));
-ok('the npm test chain ends at batch 176', pkg.includes('npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts"'));
+ok('the npm test chain ends at batch 177', pkg.includes('npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts"'));
 ok('the batch 172 chain check still points at 172', readFileSync('src/components/tos/batch170.test.ts', 'utf8').includes('batch172.test.ts'));
 
 console.log(`batch174: ${pass} passed, ${fail} failed`);

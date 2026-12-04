@@ -26,7 +26,7 @@ ok('fullscreen targets the player box itself', student.includes('wrapRef.current
 ok('a stray iframe fullscreen is retargeted to the player box', student.includes('wrapRef.current.contains(fsEl)'));
 ok('the fullscreen CSS is full-bleed, edge to edge', css.includes('.video-fs-wrap:fullscreen') && css.includes('width: 100vw') && css.includes('height: 100vh') && css.includes('.video-fs-wrap:fullscreen::backdrop'));
 ok('no letterboxing shell rules remain', !css.includes('video-fs-shell'));
-ok('the full screen shield is precise, not absent (batch 173)', student.includes('isFullscreen ? (') && student.includes('FS_ROW_BOTTOM'));
+ok('the full screen shield covers the bottom strip, not the timeline (batch 175)', student.includes('isFullscreen ? (') && student.includes('FS_BOTTOM_STRIP'));
 ok('the exit button and Watch again stay in full screen', student.includes("bottom: isFullscreen ? '17%'") && student.includes('Watch again'));
 
 // non-board removal dropped
@@ -36,7 +36,7 @@ ok('the console no longer carries the bulk removal button', !admin.includes('Rem
 ok('the durations backfill stays', routes.includes("app.post('/api/tos/video-resources/backfill-durations'") && admin.includes('Add video durations'));
 
 // chain
-ok('the npm test chain now ends at batch 176', pkg.includes('npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts"'));
+ok('the npm test chain now ends at batch 177', pkg.includes('npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts"'));
 ok('the batch 170 chain check points at 172', readFileSync('src/components/tos/batch170.test.ts', 'utf8').includes('batch172.test.ts'));
 console.log(`batch172: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

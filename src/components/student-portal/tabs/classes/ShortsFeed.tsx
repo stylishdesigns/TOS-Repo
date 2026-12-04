@@ -53,15 +53,17 @@ const hashStr = (s: string) => {
   return h >>> 0;
 };
 
-export const ShortsFeed: React.FC<{ dark: boolean }> = ({ dark }) => {
+export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: boolean) => void }> = ({ dark, onHideBottomNav }) => {
   const [shorts, setShorts] = useState<VideoResource[]>(cache || []);
   const [loading, setLoading] = useState(!cache);
   const [err, setErr] = useState('');
   const [active, setActive] = useState(0);
   const [ended, setEnded] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const framesRef = useRef<(HTMLIFrameElement | null)[]>([]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastEndedAt = useRef(0);
+  const activeRef = useRef(0);
 
   const load = useCallback(async () => {
     const user = getAuth().currentUser;
@@ -119,6 +121,10 @@ export const ShortsFeed: React.FC<{ dark: boolean }> = ({ dark }) => {
 
   // End screen: cover it with our own overlay (the shield already sits
   // there), then move to the next short on our own; the last one replays.
+  // Batch 175: the same messages also track whether the short in view is
+  // really playing, so the bottom navigation can hide while it plays and
+  // come back the moment it is paused. Only the slide in view may move
+  // the play state.
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
       try {
@@ -126,7 +132,15 @@ export const ShortsFeed: React.FC<{ dark: boolean }> = ({ dark }) => {
         const state = typeof data?.info?.playerState === 'number'
           ? data.info.playerState
           : (data?.event === 'onStateChange' && typeof data?.info === 'number' ? data.info : undefined);
-        if (state === 0 && Date.now() - lastEndedAt.current > 1500) {
+        if (typeof state !== 'number') return;
+        const activeWin = framesRef.current[activeRef.current]?.contentWindow;
+        if (ev.source && activeWin && ev.source !== activeWin) return;
+        if (state === 1) {
+          setPlaying(true);
+          setEnded(false);
+        } else if (state === 2) {
+          setPlaying(false);
+        } else if (state === 0 && Date.now() - lastEndedAt.current > 1500) {
           lastEndedAt.current = Date.now();
           setEnded(true);
         }
@@ -135,6 +149,7 @@ export const ShortsFeed: React.FC<{ dark: boolean }> = ({ dark }) => {
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
+  useEffect(() => { activeRef.current = active; }, [active]);
 
   useEffect(() => {
     if (!ended) return;
@@ -155,6 +170,15 @@ export const ShortsFeed: React.FC<{ dark: boolean }> = ({ dark }) => {
     }, 1200);
     return () => clearTimeout(t);
   }, [ended, active, shorts.length]);
+
+  // Batch 175: the bottom navigation hides while a short really plays and
+  // comes back the moment it pauses; leaving the feed restores it too.
+  const onHideRef = useRef(onHideBottomNav);
+  onHideRef.current = onHideBottomNav;
+  useEffect(() => {
+    onHideRef.current?.(playing);
+    return () => { onHideRef.current?.(false); };
+  }, [playing]);
 
   const cardBg = dark ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-[#E2E8F0]';
   const textMain = dark ? 'text-white' : 'text-[#0F172A]';

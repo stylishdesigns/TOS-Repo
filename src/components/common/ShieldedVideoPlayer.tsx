@@ -10,10 +10,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Maximize, Minimize, RotateCcw } from 'lucide-react';
 
-// Full-screen shield geometry (same numbers as the video-resources player).
-const FS_ROW_BOTTOM = 12;   // percent from the bottom edge where the buttons row starts
-const FS_ROW_HEIGHT = 9;    // percent of the player the buttons row occupies
-const FS_ROW_LEFT_GAP = 16; // percent kept clear on the left so pause/play stays live
+// Full-screen shield geometry (same numbers as the video-resources player,
+// batch 176): the bottom band hugs the bottom edge and stops just below the
+// timeline, so the copy-link button, the suggested-video card and the
+// YouTube logo are dead while the timeline, play/pause and our own
+// fullscreen button stay live.
+const FS_BOTTOM_STRIP = 12; // percent of the player between the bottom edge and the timeline
+const FS_LEFT_GAP = 16;     // percent kept clear on the left so play/pause stays live
 
 const playerSrc = (embedUrl: string): string => {
   // enablejsapi is what lets this component hear YouTube's own "ended"
@@ -94,7 +97,7 @@ export const ShieldedVideoPlayer: React.FC<{ embedUrl: string; title: string }> 
       {isFs ? (
         <>
           <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
-          <span aria-hidden className="absolute" style={{ left: `${FS_ROW_LEFT_GAP}%`, right: 0, bottom: `${FS_ROW_BOTTOM}%`, height: `${FS_ROW_HEIGHT}%`, pointerEvents: 'auto' }} />
+          <span aria-hidden className="absolute" style={{ left: `${FS_LEFT_GAP}%`, right: 0, bottom: 0, height: `${FS_BOTTOM_STRIP}%`, pointerEvents: 'auto' }} />
         </>
       ) : (
         <>

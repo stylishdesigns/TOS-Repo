@@ -52,12 +52,12 @@ ok(svp.includes("height: '46%'"), 'the shield covers the title and channel row o
 ok(svp.includes("height: '25%'"), 'the bottom band covers the copy-link and suggested-video rows');
 ok(svp.includes('enablejsapi=1'), 'the player runs with the YouTube JS API so the end screen is caught');
 ok(svp.includes('Watch again'), 'a finished video gets the Watch again overlay instead of suggested cards');
-ok(svp.includes('FS_ROW_LEFT_GAP'), 'full screen keeps pause/play live with the precise shield');
+ok(svp.includes('FS_LEFT_GAP'), 'full screen keeps play/pause live with the bottom-strip shield');
 ok(svp.includes('video-fs-wrap'), 'full screen stretches the player like the video-resources player');
 ok(svp.includes('rel=0'), 'the player keeps suggested cards to the same channel');
 
 // --- Chain ---
 const pkg = read('../../../package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts"'), 'the npm test chain ends at batch 176');
+ok(pkg.includes('npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts"'), 'the npm test chain ends at batch 177');
 
 console.log(`batch175: ${passed} checks passed`);

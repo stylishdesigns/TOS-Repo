@@ -65,18 +65,19 @@ const PAGE_SIZE = 10;
  *  minutes; the server filters on the video's durationSeconds. */
 const DURATION_OPTIONS = ['10 min', '20 min', '30 min', '40 min', '50 min'];
 
-/** Batch 173 full-screen band geometry, tuned from the user's own phone
- *  screenshots. The stretched full screen stacks the player controls like
- *  this, top to bottom: the title, the video, the buttons row (pause/play
- *  at its left, then next, time, captions, settings and YouTube's own
- *  fullscreen button), the timestamps, and the seek bar at the very bottom
- *  edge. Only the seek-bar strip must stay uncovered so the timeline
- *  scrubs, plus the pause/play button the user called out as already fine.
- *  If a control slips under a band or a band misses one, nudge these
- *  three numbers; they are percentages of the player height. */
-const FS_ROW_BOTTOM = 12;   // percent from the bottom edge where the buttons row starts
-const FS_ROW_HEIGHT = 9;    // percent of the player the buttons row occupies
-const FS_ROW_LEFT_GAP = 16; // percent kept clear on the left so pause/play stays live
+/** Batch 175 full-screen band geometry. In full screen the player keeps
+ *  everything it owns at the bottom: the timeline sits just above the
+ *  bottom strip, and the strip below it holds the extras the user called
+ *  out (the copy-link button, the More-videos label and the YouTube
+ *  logo). The bottom band runs from the very bottom edge up to just below
+ *  the timeline, the same system as the pop-up player, so those extras
+ *  stop responding while the timeline, pause/play and our own fullscreen
+ *  button stay live. The batch 173/174 buttons-row band sat ON the
+ *  timeline (that was what killed scrubbing) and is gone. If a control
+ *  slips under a band or a band misses one, nudge these two numbers;
+ *  they are percentages of the player height. */
+const FS_BOTTOM_STRIP = 12; // percent of the player between the bottom edge and the timeline
+const FS_LEFT_GAP = 16;     // percent kept clear on the left so pause/play stays live
 
 /** The shield over the YouTube player (batch 43 geometry, from the user's
  *  own phone screenshot): TWO plain see-through bands, not pinpoint boxes.
@@ -88,9 +89,10 @@ const FS_ROW_LEFT_GAP = 16; // percent kept clear on the left so pause/play stay
  *  stop responding, while the band never touches the timeline itself. The
  *  uncovered middle strip keeps play/pause, the timeline, double-tap 10
  *  second skip and the fullscreen button fully live. Batch 173: in full
- *  screen the shield is precise instead of absent - title covered on top,
- *  the buttons row covered at the bottom, the timeline and pause/play
- *  left live. */
+ *  screen the pop-up player's system applies: the bottom band hugs the
+ *  bottom edge and stops just below the timeline, so the copy-link
+ *  button, the More-videos label and the YouTube logo are dead while the
+ *  timeline, pause/play and our own fullscreen button stay live. */
 const ShieldPatches: React.FC<{ ended: boolean; onReplay: () => void; onToggleFullscreen?: () => void; isFullscreen?: boolean }> = ({ ended, onReplay, onToggleFullscreen, isFullscreen }) => (
   <>
     {/* Batch 172: in full screen the two bands step aside entirely, so the
@@ -98,14 +100,15 @@ const ShieldPatches: React.FC<{ ended: boolean; onReplay: () => void; onToggleFu
         screen exactly as they do outside it. The exit button and the
         Watch-again overlay stay. */}
     {isFullscreen ? (
-      /* Batch 173: the precise full-screen shield. The top band stays over
-         the title, and one bottom band covers just the buttons row, set in
-         from the left so pause/play stays live. The seek-bar strip below
-         the row carries NO overlay, so the timeline scrubs exactly as it
-         does outside full screen. */
+      /* Batch 175: the pop-up player's system, brought to full screen.
+         The top band stays over the title, and the bottom band runs from
+         the bottom edge up to just below the timeline, set in from the
+         left so pause/play stays live, so the copy-link button, the
+         More-videos label and the YouTube logo stop responding. The
+         timeline scrubs, pause/play and our own fullscreen button work. */
       <>
         <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
-        <span aria-hidden className="absolute" style={{ left: `${FS_ROW_LEFT_GAP}%`, right: 0, bottom: `${FS_ROW_BOTTOM}%`, height: `${FS_ROW_HEIGHT}%`, pointerEvents: 'auto' }} />
+        <span aria-hidden className="absolute" style={{ left: `${FS_LEFT_GAP}%`, right: 0, bottom: 0, height: `${FS_BOTTOM_STRIP}%`, pointerEvents: 'auto' }} />
       </>
     ) : (
       <>
@@ -307,9 +310,12 @@ interface VideoClassesSectionProps {
   /** The subjects the student is registered for; falls back to the subjects
    *  present on the videos when the parent supplies none. */
   registeredSubjects?: string[];
+  /** Batch 175: the shorts feed hides the bottom navigation while a short
+   *  plays and hands it back when the feed is left. */
+  onHideBottomNav?: (hide: boolean) => void;
 }
 
-export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects }) => {
+export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects, onHideBottomNav }) => {
   const [query, setQuery] = useState('');
   const [internalSubject, setInternalSubject] = useState('All');
   const subjectFilter = subject !== undefined ? subject : internalSubject;
@@ -338,6 +344,13 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   // Batch 173: Lessons (the lesson videos already here) or Shorts (the
   // vertical swipe feed of the platform's shorts).
   const [mode, setMode] = useState<LessonMode>('lessons');
+
+  // Batch 175: leaving the shorts feed (toggling back to Lessons or
+  // leaving the tab) hands the bottom navigation straight back; while the
+  // feed is open the feed itself reports when a short is playing.
+  useEffect(() => {
+    if (mode !== 'shorts') onHideBottomNav?.(false);
+  }, [mode, onHideBottomNav]);
 
   const fetchPage = useCallback(async (nextPage: number, nextSubject: string, nextTopic: string, nextDuration: string, mode: 'full' | 'silent' | 'page') => {
     const user = getAuth().currentUser;
@@ -454,7 +467,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
     <div className="space-y-3 pb-16">
       <LessonsShortsToggle mode={mode} onChange={setMode} dark={dark} />
       {mode === 'shorts' ? (
-        <ShortsFeed dark={dark} />
+        <ShortsFeed dark={dark} onHideBottomNav={onHideBottomNav} />
       ) : (
       <>
       {/* Batch 167: the three filters sit side by side on one row — subjects

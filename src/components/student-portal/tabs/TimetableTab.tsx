@@ -24,6 +24,9 @@ import { dayNameFromDate } from '../../../lib/planner';
 
 interface TimetableTabProps {
   student: Student;
+  /** Batch 175: passed down to the shorts feed so the bottom navigation
+   *  can hide while a short plays. */
+  onHideBottomNav?: (hide: boolean) => void;
 }
 
 const DAYS: ('Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday')[] = [
@@ -36,7 +39,7 @@ const DAYS: ('Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Satur
   'Sunday',
 ];
 
-export const TimetableTab: React.FC<TimetableTabProps> = ({ student }) => {
+export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBottomNav }) => {
   const { timetable, classRatings, bgTheme } = useApp();
   const dark = bgTheme === 'dark';
   const [activeSection, setActiveSection] = useState<'timetable' | 'materials' | 'videos'>('timetable');
@@ -284,6 +287,7 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student }) => {
             subject={learningSubject}
             onSubjectChange={setLearningSubject}
             registeredSubjects={registeredSubjects}
+            onHideBottomNav={onHideBottomNav}
           />
         ) : (
           <StudyMaterialsSection
@@ -448,6 +452,8 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student }) => {
               filteredSlots.map((slot) => {
                 const finished = isFinished(slot.time, slot.date);
                 const nextUp = isNextUp(slot.time, slot.date);
+                // Batch 175: a class in session shows Live, not Later.
+                const live = isInSession(slot.time, slot.date);
                 const rating = ratingsMap[slot.id];
                 const parts = slot.time ? slot.time.split(' - ') : ['', ''];
                 const startTimeOnly = formatTimeAMPM(parseTo24H(parts[0])).replace(' ', '');
@@ -523,6 +529,11 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student }) => {
                             <span>Rate class</span>
                           </button>
                         )
+                      ) : live ? (
+                        <span className="px-3 py-1.5 rounded-xl text-xs font-black font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs flex items-center gap-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          Live
+                        </span>
                       ) : nextUp ? (
                         <span className="px-3 py-1.5 rounded-xl text-xs font-black font-mono bg-orange-50 text-orange-700 border border-orange-200 shadow-2xs">
                           Next
