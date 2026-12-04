@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { withStepTimeout } from '../../lib/stepTimeout';
 import { useApp } from '../../context/AppContext';
 import {
   Calendar,
@@ -47,6 +48,19 @@ export const TimetableManager: React.FC = () => {
     addPlannerReminder,
     removePlannerReminder,
   } = useApp();
+
+  // Batch 191: a timetable action that stalls unfreezes the page and names
+  // the step that stalled, instead of hanging the portal forever.
+  const stallToast = (err: unknown) => {
+    const e = err as { step?: string };
+    addToast({
+      type: 'error',
+      title: 'This took too long',
+      description: e?.step
+        ? `${e.step} The page is free again; check the timetable before trying once more.`
+        : 'The action did not finish. The page is free again; try once more.',
+    });
+  };
 
   const [selectedProgramme, setSelectedProgramme] = useState<string>('All');
   const [selectedDay, setSelectedDay] = useState<string>('All');
@@ -307,7 +321,7 @@ export const TimetableManager: React.FC = () => {
       };
 
       if (editingSession) {
-        await updateTimetableSlot(editingSession.id, slotBase);
+        await withStepTimeout(updateTimetableSlot(editingSession.id, slotBase), 'Saving the class');
       } else {
         const finalSlot = { ...slotBase, status: 'pending_tutor_consent' };
         if (formData.repeatForMonth) {
@@ -330,12 +344,14 @@ export const TimetableManager: React.FC = () => {
             }
             d.setDate(d.getDate() + 1);
           }
-          await addMultipleTimetableSlots(slots);
+          await withStepTimeout(addMultipleTimetableSlots(slots), 'Saving the classes');
         } else {
-          await addTimetableSlot(finalSlot);
+          await withStepTimeout(addTimetableSlot(finalSlot), 'Saving the class');
         }
       }
       setShowAddModal(false);
+    } catch (err) {
+      stallToast(err);
     } finally {
       setIsSaving(false);
     }
@@ -344,10 +360,60 @@ export const TimetableManager: React.FC = () => {
   const handleReinstate = async (sess: TimetableSlot) => {
     setIsSaving(true);
     try {
-      await updateTimetableSlot(sess.id, { status: 'active', postponedNote: undefined, cancellationReason: undefined });
+      await withStepTimeout(
+        updateTimetableSlot(sess.id, { status: 'active', postponedNote: undefined, cancellationReason: undefined }),
+        'Putting the class back on'
+      );
       // Batch 176: the tutor hears the class is back on.
       if (sess.status === 'postponed') notifySchedule('reinstated', sess.id);
       if (sess.status === 'rejected') notifySchedule('reinstated', sess.id, { reason: 'Please review this class again.' });
+    } catch (err) {
+      stallToast(err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Batch 191: the tutor's postponement or rejection is accepted from the
+  // View dialog. Accepting returns the class to pending consent, so the
+  // tutor is asked to review it again and the Modify button returns on the
+  // class card.
+  const handleAcceptDecision = async (sess: TimetableSlot) => {
+    setIsSaving(true);
+    try {
+      await withStepTimeout(
+        updateTimetableSlot(sess.id, { status: 'pending_tutor_consent', postponedNote: undefined, cancellationReason: undefined, rejectionReason: undefined }),
+        "Accepting the tutor's decision"
+      );
+      notifySchedule('reinstated', sess.id, { reason: 'Please review this class again.' });
+      setViewingSession(null);
+      addToast({ type: 'success', title: 'Accepted', description: 'The class is back in front of the tutor for consent.' });
+    } catch (err) {
+      stallToast(err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleApproveReschedule = async (sess: TimetableSlot) => {
+    setIsSaving(true);
+    try {
+      await withStepTimeout(approveTimetableReschedule(sess), 'Approving the new time');
+      setViewingSession(null);
+    } catch (err) {
+      stallToast(err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeclineReschedule = async (sess: TimetableSlot) => {
+    setIsSaving(true);
+    try {
+      await withStepTimeout(declineTimetableReschedule(sess), 'Declining the proposed time');
+      setViewingSession(null);
+    } catch (err) {
+      stallToast(err);
     } finally {
       setIsSaving(false);
     }
@@ -358,9 +424,14 @@ export const TimetableManager: React.FC = () => {
     if (!postponingSession) return;
     setIsSaving(true);
     try {
-      await updateTimetableSlot(postponingSession.id, { status: 'postponed', postponedNote: postponeNote });
+      await withStepTimeout(
+        updateTimetableSlot(postponingSession.id, { status: 'postponed', postponedNote: postponeNote }),
+        'Saving the postponement'
+      );
       setPostponingSession(null);
       setPostponeNote('');
+    } catch (err) {
+      stallToast(err);
     } finally {
       setIsSaving(false);
     }
@@ -597,13 +668,13 @@ export const TimetableManager: React.FC = () => {
                               >
                                 View
                               </button>
-                              {!finished && !inSession && (
+                              {!finished && !inSession && sess.status !== 'postponed' && sess.status !== 'reschedule_requested' && sess.status !== 'rejected' && (
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     handleOpenEdit(sess);
                                   }}
-                                  className="flex-1 md:flex-none px-4 py-2 text-[10px] font-black text-slate-600 bg-white hover:brightness-110 hover:text-white border border-slate-200 hover:border-slate-900 rounded-xl transition-all uppercase tracking-widest"
+                                  className="flex-1 md:flex-none px-4 py-2 text-[10px] font-black text-slate-600 bg-white hover:bg-[#0F172A] hover:border-[#0F172A] hover:text-white border border-slate-200 rounded-xl transition-all uppercase tracking-widest"
                                 >
                                   Modify
                                 </button>
@@ -906,9 +977,26 @@ export const TimetableManager: React.FC = () => {
                             <p className="text-xs font-bold text-slate-600 italic">"{viewingSession.changeRequestReason}"</p>
                          )}
                          <div className="grid grid-cols-2 gap-3">
-                            <button disabled={isSaving} onClick={() => { approveTimetableReschedule(viewingSession).then(() => setViewingSession(null)); }} className="py-3 bg-emerald-600 text-white font-black text-[10px] uppercase tracking-widest rounded-xl shadow-md disabled:opacity-50">Approve new time</button>
-                            <button disabled={isSaving} onClick={() => { declineTimetableReschedule(viewingSession).then(() => setViewingSession(null)); }} className="py-3 bg-slate-200 text-slate-700 font-black text-[10px] uppercase tracking-widest rounded-xl disabled:opacity-50">Decline</button>
+                            <button disabled={isSaving} onClick={() => { void handleApproveReschedule(viewingSession); }} className="py-3 bg-emerald-600 text-white font-black text-[10px] uppercase tracking-widest rounded-xl shadow-md disabled:opacity-50">Approve new time</button>
+                            <button disabled={isSaving} onClick={() => { void handleDeclineReschedule(viewingSession); }} className="py-3 bg-slate-200 text-slate-700 font-black text-[10px] uppercase tracking-widest rounded-xl disabled:opacity-50">Decline</button>
                          </div>
+                      </div>
+                   )}
+                   {(viewingSession.status === 'postponed' || viewingSession.status === 'rejected') && (
+                      <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+                         <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest block">
+                            {viewingSession.status === 'postponed' ? 'The tutor postponed this class' : 'The tutor declined this class'}
+                         </span>
+                         <p className="text-xs font-bold text-slate-600 leading-relaxed">
+                            Accepting puts the class back in front of the tutor for consent, and the Modify button returns on the class card.
+                         </p>
+                         <button
+                            disabled={isSaving}
+                            onClick={() => { void handleAcceptDecision(viewingSession); }}
+                            className="w-full py-3 bg-emerald-600 text-white font-black text-[10px] uppercase tracking-widest rounded-xl shadow-md disabled:opacity-50"
+                         >
+                            Accept
+                         </button>
                       </div>
                    )}
                    {(viewingSession.postponedNote || viewingSession.cancellationReason || viewingSession.rejectionReason) && (
@@ -942,10 +1030,14 @@ export const TimetableManager: React.FC = () => {
         onClose={() => setShowDeleteConfirm(null)}
         onConfirm={async () => {
           if (showDeleteConfirm) {
-            await deleteTimetableSlot(showDeleteConfirm);
-            setShowDeleteConfirm(null);
-            setViewingSession(null);
-            setShowAddModal(false);
+            try {
+              await withStepTimeout(deleteTimetableSlot(showDeleteConfirm), 'Deleting the class');
+              setShowDeleteConfirm(null);
+              setViewingSession(null);
+              setShowAddModal(false);
+            } catch (err) {
+              stallToast(err);
+            }
           }
         }}
         title="Delete Class?"

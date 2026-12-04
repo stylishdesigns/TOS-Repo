@@ -22,6 +22,7 @@ import { TimetableSlot, Tutor } from '../../../types';
 import { useScrollLock } from '../../../hooks/useScrollLock';
 import { TutorMaterialsSection } from './TutorMaterialsSection';
 import { dayNameFromDate, weekRangeFromOffset, mondayOf } from '../../../lib/planner';
+import { withStepTimeout } from '../../../lib/stepTimeout';
 
 interface ScheduleTabProps {
   tutor: Tutor;
@@ -40,8 +41,21 @@ const TIME_OPTIONS = Array.from({ length: 65 }, (_, i) => {
 });
 
 export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection, dark }) => {
-  const { timetable, programmes, settings, consentToTimetableSlot, requestTimetablePostponement, rejectTimetableSlot, updateTimetableSlot, studyMaterials, currentUser, students, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder } = useApp();
+  const { timetable, programmes, settings, consentToTimetableSlot, requestTimetablePostponement, rejectTimetableSlot, updateTimetableSlot, studyMaterials, currentUser, students, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, addToast } = useApp();
   const [activeSection, setActiveSection] = useState<'classes' | 'materials'>(initialSection === 'materials' ? 'materials' : 'classes');
+
+  // Batch 191: a schedule action that stalls unfreezes the page and names
+  // the step that stalled, instead of hanging the portal forever.
+  const stallToast = (err: unknown) => {
+    const e = err as { step?: string };
+    addToast({
+      type: 'error',
+      title: 'This took too long',
+      description: e?.step
+        ? `${e.step} The page is free again; check the schedule before trying once more.`
+        : 'The action did not finish. The page is free again; try once more.',
+    });
+  };
   const [selectedDay, setSelectedDay] = useState<'All' | string>('All');
   const [selectedStatus, setSelectedStatus] = useState<string>('All');
   
@@ -75,14 +89,22 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
     if (!mat || attachedIds.has(mat.id)) return;
     const next = [...(viewingSession.materials || []), { id: mat.id, title: mat.title }];
     setViewingSession({ ...viewingSession, materials: next });
-    await updateTimetableSlot(viewingSession.id, { materials: next });
+    try {
+      await withStepTimeout(updateTimetableSlot(viewingSession.id, { materials: next }), 'Attaching the material');
+    } catch (err) {
+      stallToast(err);
+    }
   };
 
   const handleDetachMaterial = async (materialId: string) => {
     if (!viewingSession) return;
     const next = (viewingSession.materials || []).filter((m) => m.id !== materialId);
     setViewingSession({ ...viewingSession, materials: next });
-    await updateTimetableSlot(viewingSession.id, { materials: next });
+    try {
+      await withStepTimeout(updateTimetableSlot(viewingSession.id, { materials: next }), 'Removing the material');
+    } catch (err) {
+      stallToast(err);
+    }
   };
 
   // Week navigation: a schedule repeated for every <weekday> of the month
@@ -263,10 +285,12 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
     if (!viewingSession || !hasConsented) return;
     setIsProcessing(true);
     try {
-      await consentToTimetableSlot(viewingSession.id, tutorTopic.trim() || undefined);
+      await withStepTimeout(consentToTimetableSlot(viewingSession.id, tutorTopic.trim() || undefined), 'Saving your consent');
       setViewingSession(null);
       setTutorTopic('');
       setHasConsented(false);
+    } catch (err) {
+      stallToast(err);
     } finally {
       setIsProcessing(false);
     }
@@ -279,11 +303,11 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
     try {
       if (actionType === 'postpone') {
         // Batch 176: the tutor proposes the new time; the admin confirms it.
-        await requestTimetablePostponement(viewingSession.id, actionReason, proposedDate, `${proposedStart} - ${proposedEnd}`, viewingSession.status);
+        await withStepTimeout(requestTimetablePostponement(viewingSession.id, actionReason, proposedDate, `${proposedStart} - ${proposedEnd}`, viewingSession.status), 'Sending the postponement request');
       } else if (actionType === 'reject') {
-        await rejectTimetableSlot(viewingSession.id, actionReason, viewingSession.status);
+        await withStepTimeout(rejectTimetableSlot(viewingSession.id, actionReason, viewingSession.status), 'Sending your decline');
       } else {
-        await updateTimetableSlot(viewingSession.id, { status: 'postponed', postponedNote: actionReason });
+        await withStepTimeout(updateTimetableSlot(viewingSession.id, { status: 'postponed', postponedNote: actionReason }), 'Saving the postponement');
       }
       setViewingSession(null);
       setActionReason('');
@@ -291,6 +315,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
       setProposedStart('');
       setProposedEnd('');
       setActionType('none');
+    } catch (err) {
+      stallToast(err);
     } finally {
       setIsProcessing(false);
     }

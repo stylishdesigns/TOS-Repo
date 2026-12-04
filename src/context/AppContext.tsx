@@ -3149,6 +3149,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const notifySchedule = (kind: string, slotId: string, extra?: Record<string, unknown>) => {
     api('/api/schedule/notify', { method: 'POST', body: { centreId: activeCentreId, slotId, kind, ...(extra || {}) } }).then((res: any) => {
       if (res && res.ok === false) throw new Error('not sent');
+      // Batch 191: a saved change whose alert reached nobody says why.
+      if (res && res.ok && res.notified === 0 && res.deadEnd) {
+        addToast({ type: 'info', title: 'Saved, but the alert could not be delivered', description: `The tutor was not notified: ${res.deadEnd}.` });
+      }
     }).catch(() => {
       addToast({ type: 'error', title: 'Schedule alert not sent', description: 'The change was saved, but its notification could not be delivered.' });
     });

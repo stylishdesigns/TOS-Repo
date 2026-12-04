@@ -456,6 +456,9 @@ export function registerNotificationRoutes(app: express.Express): void {
       // carries for older entries.
       let uids: string[] = [];
       let tutorEmails: string[] = [];
+      // Batch 191: when the alert reaches nobody, the response says why, so
+      // the admin sees the reason instead of a silent miss.
+      let deadEnd: string | null = null;
       if (TUTOR_DIRECTED.includes(kind)) {
         const tid = String(slot.tutorId || '').trim();
         const tname = String(slot.tutorName || '').trim().toLowerCase();
@@ -473,6 +476,7 @@ export function registerNotificationRoutes(app: express.Express): void {
         if (!matched.length) {
           // Batch 182: a miss is diagnosable, never silent.
           console.warn('[schedule/notify] no tutor matched', { centreId, slotId, kind, tutorId: tid, tutorName: tname, tutorDocs: tSnap.size });
+          deadEnd = 'no tutor account matched this class';
         }
         uids = [];
         tutorEmails = [];
@@ -506,6 +510,11 @@ export function registerNotificationRoutes(app: express.Express): void {
         tutorEmails = matched
           .map((d) => String((d.data() as Record<string, any>).email || '').trim())
           .filter((e) => e.includes('@'));
+        if (!uids.length && !deadEnd) {
+          deadEnd = matched.length
+            ? "the tutor's login could not be resolved (no email linked on the tutor profile)"
+            : 'no tutor account matched this class';
+        }
       } else {
         const aSnap = await adminDb.collection('admins').where('centreId', '==', centreId).limit(200).get();
         uids = aSnap.docs
@@ -540,7 +549,7 @@ export function registerNotificationRoutes(app: express.Express): void {
           });
         }
       }
-      return res.json({ ok: true, notified: uids.length });
+      return res.json({ ok: true, notified: uids.length, ...(deadEnd ? { deadEnd } : {}) });
     } catch (e) {
       return res.status(errStatus(e)).json({ error: (e as Error).message || 'Could not send the schedule notification.' });
     }

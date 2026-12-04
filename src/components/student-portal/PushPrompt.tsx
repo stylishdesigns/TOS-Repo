@@ -16,6 +16,7 @@ export function PushPrompt({ variant = 'student' }: { variant?: 'student' | 'sta
   const dismissKey = staff ? 'tos:push-dismissed-staff' : DISMISS_KEY;
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState(false);
 
   useEffect(() => {
     if (!pushSupported()) return;
@@ -26,10 +27,23 @@ export function PushPrompt({ variant = 'student' }: { variant?: 'student' | 'sta
     heal();
     const onVis = () => { if (document.visibilityState === 'visible') heal(); };
     document.addEventListener('visibilitychange', onVis);
-    if (localStorage.getItem(dismissKey) === '1') {
+    // Batch 191 (staff): the ask is remembered per browsing session, not
+    // forever, so a tutor who taps Not now is asked again next visit until
+    // they turn alerts on. A browser with notifications blocked gets an
+    // explainer instead of a silent nothing.
+    const asked = (() => {
+      try {
+        return staff
+          ? window.sessionStorage.getItem(dismissKey) === '1'
+          : localStorage.getItem(dismissKey) === '1';
+      } catch { return false; }
+    })();
+    if (asked) {
       return () => document.removeEventListener('visibilitychange', onVis);
     }
-    if (pushPermission() === 'default') setShow(true);
+    const perm = pushPermission();
+    if (perm === 'default') setShow(true);
+    else if (perm === 'denied' && staff) { setBlocked(true); setShow(true); }
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
@@ -51,9 +65,37 @@ export function PushPrompt({ variant = 'student' }: { variant?: 'student' | 'sta
   };
 
   const dismiss = () => {
-    try { localStorage.setItem(dismissKey, '1'); } catch { /* private mode */ }
+    try {
+      if (staff) window.sessionStorage.setItem(dismissKey, '1');
+      else localStorage.setItem(dismissKey, '1');
+    } catch { /* private mode */ }
     setShow(false);
   };
+
+  if (show && blocked) {
+    return (
+      <div className="px-3 pt-2">
+        <div className="bg-white/95 backdrop-blur rounded-2xl border border-slate-200 shadow-sm px-4 py-3 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
+            <BellRing className="w-4 h-4" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[13px] font-black text-slate-900 leading-tight">Notifications are turned off in this browser.</p>
+            <p className="text-[11px] text-slate-500 font-medium leading-snug mt-0.5">
+              {staff ? 'Turn them on in your browser settings to get class and schedule alerts.' : 'Turn them on in your browser settings to get planner reminders.'}
+            </p>
+          </div>
+          <button
+            onClick={dismiss}
+            aria-label="Got it"
+            className="w-8 h-8 rounded-lg text-slate-400 hover:bg-slate-100 flex items-center justify-center transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="px-3 pt-2">
