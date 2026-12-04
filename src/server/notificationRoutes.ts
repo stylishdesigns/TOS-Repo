@@ -6,6 +6,7 @@ import { Caller, httpError, requireMembership } from './tenantService';
 import { sendAtMs, runPushSweep, sendPushNow } from './pushSender';
 import { runCheckInReminderSweep } from './checkInReminders';
 import { runSeatDaysSweep } from './seatDaysSweep';
+import { sendEmail, emailProviderConfigured, WRAP } from './email';
 
 // ============================================================================
 // In-app notifications for the student portal.
@@ -454,21 +455,30 @@ export function registerNotificationRoutes(app: express.Express): void {
       // matched on their stored uid, falling back to the name the slot
       // carries for older entries.
       let uids: string[] = [];
+      let tutorEmails: string[] = [];
       if (TUTOR_DIRECTED.includes(kind)) {
         const tid = String(slot.tutorId || '').trim();
         const tname = String(slot.tutorName || '').trim().toLowerCase();
         const tSnap = await adminDb.collection('tutors').where('centreId', '==', centreId).limit(400).get();
-        uids = tSnap.docs
-          .filter((d) => {
-            const v = d.data() as Record<string, any>;
-            const uid = String(v.uid || '').trim();
-            if (!uid) return false;
-            if (tid && (String(d.id) === tid || uid === tid)) return true;
-            if (tname && String(v.name || '').trim().toLowerCase() === tname) return true;
-            return false;
-          })
-          .map((d) => String((d.data() as Record<string, any>).uid || '').trim())
+        // Batch 179: a tutor doc keyed by uid may leave its uid field empty;
+        // the doc id is then the uid itself (chat threads resolve tutors that
+        // way), so an empty field never disqualifies a match.
+        const matched = tSnap.docs.filter((d) => {
+          const v = d.data() as Record<string, any>;
+          const uid = String(v.uid || '').trim() || d.id;
+          if (tid && (String(d.id) === tid || uid === tid)) return true;
+          if (tname && String(v.name || '').trim().toLowerCase() === tname) return true;
+          return false;
+        });
+        uids = matched
+          .map((d) => String((d.data() as Record<string, any>).uid || '').trim() || d.id)
           .filter(Boolean);
+        // Batch 179: every tutor-directed schedule event also emails the
+        // assigned tutor. Fire and forget: mail never holds back the bell
+        // note and push above.
+        tutorEmails = matched
+          .map((d) => String((d.data() as Record<string, any>).email || '').trim())
+          .filter((e) => e.includes('@'));
       } else {
         const aSnap = await adminDb.collection('admins').where('centreId', '==', centreId).limit(200).get();
         uids = aSnap.docs
@@ -482,6 +492,20 @@ export function registerNotificationRoutes(app: express.Express): void {
       }
       if (uids.length) {
         await sendPushNow({ centreId, uids, title, body, tag: `sched-${slotId}-${kind}-${Date.now()}` });
+      }
+      // Batch 179: the tutor also gets the change by email, for every
+      // tutor-directed event (scheduling, edits, postponements, approvals).
+      // The tutor's own verdicts are addressed to the facility, so no mail
+      // loops back to them.
+      if (TUTOR_DIRECTED.includes(kind) && tutorEmails.length && emailProviderConfigured()) {
+        for (const mailTo of Array.from(new Set(tutorEmails))) {
+          void sendEmail({
+            to: mailTo,
+            subject: title,
+            html: WRAP(title, body),
+            text: `${title}\n\n${body}`,
+          }).catch(() => { /* best-effort mail */ });
+        }
       }
       return res.json({ ok: true, notified: uids.length });
     } catch (e) {

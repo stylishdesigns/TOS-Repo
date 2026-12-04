@@ -22,6 +22,7 @@ import {
   Shield,
   Wallet,
   MessageCircle,
+  CalendarClock,
 } from 'lucide-react';
 import { api } from '../tos/tosShared';
 import { computeNextPayDate, payDueStatus, overdueDays } from '../../lib/staffPay';
@@ -75,7 +76,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
 
   type BellNotification = {
     id: string;
-    kind: 'admission' | 'payment' | 'salary' | 'channel';
+    kind: 'admission' | 'payment' | 'salary' | 'channel' | 'schedule';
     title: string;
     detail: string;
     when: string;
@@ -108,14 +109,55 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
   const [channelSeenAt, setChannelSeenAt] = useState<number>(() => {
     try { return Number(localStorage.getItem(channelSeenKey) || 0); } catch { return 0; }
   });
+  // Batch 179: timetable updates ride the same bell. They arrive through the
+  // notifications feed (the endpoint the tutor bell already reads) and clear
+  // with the same Mark all read button.
+  const scheduleSeenKey = activeUser ? `tos:bell:scheduleSeen:${activeUser.id || activeUser.email}` : '';
+  const [scheduleSeenAt, setScheduleSeenAt] = useState<number>(() => {
+    try { return Number(localStorage.getItem(scheduleSeenKey) || 0); } catch { return 0; }
+  });
+  const [scheduleNotes, setScheduleNotes] = useState<{ id: string; title: string; body: string; at: number }[]>([]);
+  useEffect(() => {
+    if (!isAdminPortal || !activeCentreId) return;
+    let alive = true;
+    const pull = async () => {
+      try {
+        const res = await api('/api/tutor/notifications');
+        const items = (((res as any)?.items as any[]) || [])
+          .filter((x) => x && x.type === 'schedule' && Number(x.at || 0) > Date.now() - 7 * 86400000)
+          .map((x) => ({ id: String(x.id || x.at), title: String(x.title || 'Schedule update'), body: String(x.body || ''), at: Number(x.at || 0) }));
+        if (alive) setScheduleNotes(items);
+      } catch { /* the bell stays quiet when the feed is unreachable */ }
+    };
+    pull();
+    const t = setInterval(pull, 90000);
+    return () => { alive = false; clearInterval(t); };
+  }, [isAdminPortal, activeCentreId]);
+
   const markChannelsRead = () => {
     const now = Date.now();
     try { if (channelSeenKey) localStorage.setItem(channelSeenKey, String(now)); } catch { /* ignore */ }
     setChannelSeenAt(now);
+    try { if (scheduleSeenKey) localStorage.setItem(scheduleSeenKey, String(now)); } catch { /* ignore */ }
+    setScheduleSeenAt(now);
   };
 
   const notifications: BellNotification[] = React.useMemo(() => {
     const list: BellNotification[] = [];
+
+    // 0. Timetable updates (batch 179): schedule changes reach the bell like
+    // every other event, and tapping one opens the timetable.
+    scheduleNotes.forEach((s) => {
+      if (s.at <= scheduleSeenAt) return;
+      list.push({
+        id: `sch-${s.id}`,
+        kind: 'schedule',
+        title: s.title,
+        detail: s.body.length > 90 ? `${s.body.slice(0, 90)}…` : s.body,
+        when: new Date(s.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+        section: 'timetable',
+      });
+    });
 
     // 1. New requests from the landing page
     pendingAdmissions.forEach((a) => list.push({
@@ -173,8 +215,10 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
         section: 'chat',
       }));
 
-    return list.filter((n) => isSectionInList(adminAllowedSections, n.section));
-  }, [pendingAdmissions, payments, admins, channelGroups, channelSeenAt, adminAllowedSections]);
+    // Batch 179: schedule notes bypass the role filter, so a timetable
+    // change always reaches the bell it was sent to.
+    return list.filter((n) => n.kind === 'schedule' || isSectionInList(adminAllowedSections, n.section));
+  }, [pendingAdmissions, payments, admins, channelGroups, channelSeenAt, adminAllowedSections, scheduleNotes, scheduleSeenAt]);
 
   const handleLogout = async () => {
     setShowLogoutConfirm(false);
@@ -311,17 +355,19 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu }) => {
                   <div className="p-6 text-center">
                     <CheckCircle2 className="w-8 h-8 text-slate-200 mx-auto mb-2" />
                     <p className="text-xs font-bold text-slate-700">You're all caught up</p>
-                    <p className="text-[13px] text-slate-700 mt-0.5">New requests, payments, salary dates and channel messages will land here.</p>
+                    <p className="text-[13px] text-slate-700 mt-0.5">New requests, payments, salary dates, timetable updates and channel messages will land here.</p>
                   </div>
                 )}
                 {notifications.map((n) => {
                   const Icon = n.kind === 'admission' ? User
                     : n.kind === 'payment' ? Wallet
                     : n.kind === 'salary' ? Clock
+                    : n.kind === 'schedule' ? CalendarClock
                     : MessageCircle;
                   const tone = n.kind === 'admission' ? 'bg-orange-100 text-orange-600'
                     : n.kind === 'payment' ? 'bg-emerald-100 text-emerald-600'
                     : n.kind === 'salary' ? 'bg-rose-100 text-rose-600'
+                    : n.kind === 'schedule' ? 'bg-amber-100 text-amber-600'
                     : 'bg-indigo-100 text-indigo-600';
                   return (
                     <div

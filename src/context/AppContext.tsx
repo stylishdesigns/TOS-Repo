@@ -3141,7 +3141,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // timetable itself is already live (Firestore snapshots), so this only has
   // to wake the right people: an in-app bell note and a device push each.
   const notifySchedule = (kind: string, slotId: string, extra?: Record<string, unknown>) => {
-    void api('/api/schedule/notify', { method: 'POST', body: { centreId: activeCentreId, slotId, kind, ...(extra || {}) } }).catch(() => {});
+    api('/api/schedule/notify', { method: 'POST', body: { centreId: activeCentreId, slotId, kind, ...(extra || {}) } }).then((res: any) => {
+      if (res && res.ok === false) throw new Error('not sent');
+    }).catch(() => {
+      addToast({ type: 'error', title: 'Schedule alert not sent', description: 'The change was saved, but its notification could not be delivered.' });
+    });
   };
 
   const addTimetableSlot = async (slotData: Omit<TimetableSlot, 'id'>) => {

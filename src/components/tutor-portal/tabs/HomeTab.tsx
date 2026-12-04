@@ -16,7 +16,7 @@ import { formatDateLong } from '../../../lib/paymentDates';
 import { computeNextPayDate, payDueStatus } from '../../../lib/staffPay';
 import { CalendarView } from '../../common/CalendarView';
 import { TutorHistoryView } from './TutorHistoryView';
-import { slotsToActivities } from '../../../lib/planner';
+import { slotsToActivities, dayNameFromDate } from '../../../lib/planner';
 import { useScrollLock } from '../../../hooks/useScrollLock';
 
 interface HomeTabProps {
@@ -35,9 +35,10 @@ const QUICK_ACCESS = [
 export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
   const { timetable, settings, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder } = useApp();
   const [showSchedule, setShowSchedule] = useState(false);
+  const [consentSplash, setConsentSplash] = useState(false);
   const [showRatings, setShowRatings] = useState(false);
   const [showGreeting, setShowGreeting] = useState(false);
-  useScrollLock(showSchedule);
+  useScrollLock(showSchedule || consentSplash);
   useScrollLock(showRatings);
   useScrollLock(showGreeting);
 
@@ -123,6 +124,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
     }
   }
   const pendingCount = myClasses.filter(c => c.status === 'pending_tutor_consent' && !consentExpired(c)).length;
+  // Batch 179: the consent tap needs the classes themselves, not just the count.
+  const pendingClasses = myClasses.filter(c => c.status === 'pending_tutor_consent' && !consentExpired(c));
+  // Batch 179: the consent tap carries the tapped class into the Classes tab,
+  // which opens the week actually holding it.
+  const openConsentClass = (c?: any) => {
+    if (!c) return;
+    setConsentSplash(false);
+    onNavigateTab('classes', c.date ? `class:${c.id}|${c.date}` : undefined);
+  };
 
   const formatTimeAMPM = (time: string) => {
     if (!time) return '';
@@ -295,10 +305,11 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
         </button>
       )}
 
-      {/* 5. Consent needed banner */}
+      {/* 5. Consent needed banner (batch 179: one class opens its week; two or
+          more first show the splash, and a tap there opens that week) */}
       {pendingCount > 0 && (
         <button
-          onClick={() => onNavigateTab('classes')}
+          onClick={() => { if (pendingClasses.length > 1) setConsentSplash(true); else openConsentClass(pendingClasses[0]); }}
           className="w-full flex items-center justify-between p-4 bg-amber-50 border border-amber-200 rounded-2xl group hover:scale-[1.01] transition-all"
         >
           <div className="flex items-center space-x-3 min-w-0">
@@ -447,6 +458,42 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch 179: with two or more classes awaiting consent, list each one
+          here first; tapping one opens its own week on the schedule. */}
+      {consentSplash && (
+        <div className="fixed inset-0 z-50">
+          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={() => setConsentSplash(false)} />
+          <div className="absolute bottom-0 left-0 right-0 bg-white rounded-t-[28px] shadow-2xl animate-in slide-in-from-bottom-4 duration-300 max-h-[70vh] flex flex-col">
+            <div className="px-5 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between shrink-0">
+              <div className="min-w-0">
+                <p className="text-sm font-black text-slate-900">{pendingCount} {pendingCount === 1 ? 'class' : 'classes'} awaiting your consent</p>
+                <p className="text-[11px] font-semibold text-slate-400 mt-0.5">Tap a class to open its week on the schedule</p>
+              </div>
+              <button onClick={() => setConsentSplash(false)} className="p-2 hover:bg-slate-50 rounded-xl transition-all" aria-label="Close">
+                <X strokeWidth={2.5} className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
+              {pendingClasses.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => openConsentClass(c)}
+                  className="w-full text-left p-4 bg-amber-50/60 border border-amber-100 rounded-2xl hover:bg-amber-50 active:scale-[0.99] transition-all flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-black text-slate-900 truncate">{c.subject}</p>
+                    <p className="text-[11px] font-bold text-amber-700 mt-0.5">
+                      {[c.date ? dayNameFromDate(c.date) : '', c.date, c.time].filter(Boolean).join(' · ')}
+                    </p>
+                  </div>
+                  <ChevronRight strokeWidth={2.75} className="w-5 h-5 text-amber-500 shrink-0" />
+                </button>
+              ))}
             </div>
           </div>
         </div>

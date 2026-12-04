@@ -35,8 +35,8 @@ ok('the inactive pill is a quiet label on the track', schedule.includes('text-sl
 ok('the portal passes the theme to the schedule tab', portal.includes("dark={bgTheme === 'dark'}"));
 
 // --- the test chain ---
-ok('the npm test chain ends at batch 179', pkg.includes('npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts"'));
-ok('no test extends beyond batch 179', !pkg.includes('batch179.test.ts &&'));
+ok('the npm test chain ends at batch 180', pkg.includes('npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts"'));
+ok('batch 179 no longer ends the chain (batch 180 rides after it)', pkg.includes('batch179.test.ts &&'));
 
 console.log(`batch179: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

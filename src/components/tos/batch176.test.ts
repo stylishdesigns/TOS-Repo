@@ -60,8 +60,8 @@ ok(ctx.includes('createdIds.push(id)'), 'a month of repeats can send one tutor w
 
 // --- Tutor schedule: propose the new time, reject with a reason ---
 const sched = read('../tutor-portal/tabs/ScheduleTab.tsx');
-ok(sched.includes('type="date"'), 'the postponement form asks for the new date');
-ok(sched.includes('type="time"'), 'the postponement form asks for the new start and end times');
+ok(sched.includes('<BrandDatePicker value={proposedDate}'), 'the postponement form asks for the new date with the branded picker (batch 179 took the native inputs out)');
+ok(sched.includes('options={TIME_OPTIONS}'), 'the postponement form asks for the new start and end times with branded dropdowns (batch 179)');
 ok(sched.includes('Reject this class'), 'the tutor can reject a class');
 ok(sched.includes("id: 'reschedule_requested', label: 'Reschedule'"), 'the schedule filter shows requested moves');
 ok(sched.includes("id: 'rejected', label: 'Rejected'"), 'the schedule filter shows rejections');
@@ -81,7 +81,7 @@ ok(tm.includes("notifySchedule('reinstated', sess.id"), 'reinstating a class wak
 
 // --- Chain ---
 const pkg = read('../../../package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts"'), 'the npm test chain ends at batch 179');
-ok(!pkg.includes('batch179.test.ts &&'), 'batch 179 ends the chain');
+ok(pkg.includes('npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts"'), 'the npm test chain ends at batch 180');
+ok(pkg.includes('batch179.test.ts &&'), 'batch 179 no longer ends the chain (batch 180 rides after it)');
 
 console.log(`batch176: ${passed} checks passed`);

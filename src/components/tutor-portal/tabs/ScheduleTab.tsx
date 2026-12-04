@@ -17,10 +17,11 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { ModernSelect } from '../../ui/ModernSelect';
+import { BrandDatePicker } from '../../ui/BrandDatePicker';
 import { TimetableSlot, Tutor } from '../../../types';
 import { useScrollLock } from '../../../hooks/useScrollLock';
 import { TutorMaterialsSection } from './TutorMaterialsSection';
-import { dayNameFromDate, weekRangeFromOffset } from '../../../lib/planner';
+import { dayNameFromDate, weekRangeFromOffset, mondayOf } from '../../../lib/planner';
 
 interface ScheduleTabProps {
   tutor: Tutor;
@@ -29,6 +30,14 @@ interface ScheduleTabProps {
       Lessons/Shorts toggle's light and dark looks exactly. */
   dark?: boolean;
 }
+
+// Branded time dropdown options (batch 180): 15-minute steps from 06:00 to
+// 22:00, matching the stored HH:MM slot times exactly.
+const TIME_OPTIONS = Array.from({ length: 65 }, (_, i) => {
+  const mins = 6 * 60 + i * 15;
+  const v = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  return { value: v, label: v };
+});
 
 export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection, dark }) => {
   const { timetable, programmes, settings, consentToTimetableSlot, requestTimetablePostponement, rejectTimetableSlot, updateTimetableSlot, studyMaterials, currentUser, students, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder } = useApp();
@@ -85,6 +94,27 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
     () => weekRangeFromOffset(new Date(), weekOffset),
     [weekOffset]
   );
+
+  // Batch 179: a homepage consent tap lands on the week actually holding
+  // that class (focus is `class:<slotId>|<YYYY-MM-DD>`) and flashes its card.
+  const [highlightSlot, setHighlightSlot] = useState('');
+  useEffect(() => {
+    if (!initialSection || !initialSection.startsWith('class:')) return;
+    const ref = initialSection.slice('class:'.length);
+    const [slotId, dateStr] = ref.split('|');
+    if (dateStr) {
+      const target = new Date(`${dateStr}T00:00:00`);
+      if (!isNaN(target.getTime())) {
+        setWeekOffset(Math.round((mondayOf(target).getTime() - mondayOf(new Date()).getTime()) / (7 * 86400000)));
+      }
+    }
+    if (slotId) {
+      setHighlightSlot(slotId);
+      const t = window.setTimeout(() => setHighlightSlot(''), 6000);
+      return () => window.clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const getWeekDateForDay = (targetDay: string) => {
     const dayIndexMap: Record<string, number> = {
@@ -419,7 +449,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
           </div>
           <div className="space-y-3">
             {pendingClasses.map((cls) => (
-              <div key={cls.id} onClick={() => { setViewingSession(cls); setTutorTopic(cls.topic || ''); setActionType('none'); setHasConsented(false); }} className="bg-amber-50/50 rounded-2xl border border-amber-100 p-5 relative overflow-hidden group hover:bg-amber-50 transition-all cursor-pointer shadow-sm active:scale-[0.99]">
+              <div key={cls.id} onClick={() => { setViewingSession(cls); setTutorTopic(cls.topic || ''); setActionType('none'); setHasConsented(false); }} className={`bg-amber-50/50 rounded-2xl border border-amber-100 p-5 relative overflow-hidden group hover:bg-amber-50 transition-all cursor-pointer shadow-sm active:scale-[0.99]${highlightSlot === cls.id ? ' ring-2 ring-amber-400 ring-offset-2' : ''}`}>
                  <div className="flex items-start justify-between gap-3">
                     <div className="flex-1">
                        <div className="flex items-center space-x-2 mb-1.5">
@@ -479,7 +509,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
                             </div>
                           </div>
                         )}
-                        <div key={cls.id} onClick={() => { setViewingSession(cls); setTutorTopic(cls.topic || ''); setActionType('none'); }} className="relative bg-white rounded-[24px] border border-slate-200 shadow-sm overflow-hidden group active:scale-[0.98] transition-all cursor-pointer">
+                        <div key={cls.id} onClick={() => { setViewingSession(cls); setTutorTopic(cls.topic || ''); setActionType('none'); }} className={`relative bg-white rounded-[24px] border border-slate-200 shadow-sm overflow-hidden group active:scale-[0.98] transition-all cursor-pointer${highlightSlot === cls.id ? ' ring-2 ring-amber-400 ring-offset-2' : ''}`}>
                           {/* Top Right Status Tags (Tutor Only) */}
                           {!finished && (inSession || isNextUp(cls.time, cls.date)) && (
                             <div className="absolute top-4 right-4 flex items-center space-x-1">
@@ -726,15 +756,15 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
                            {actionType === 'postpone' && (
                               <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 space-y-3">
                                  <label className="block text-[9px] font-black text-amber-700 uppercase tracking-widest">Proposed new date</label>
-                                 <input type="date" value={proposedDate} onChange={(e) => setProposedDate(e.target.value)} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-amber-500" />
+                                 <BrandDatePicker value={proposedDate} onChange={setProposedDate} placeholder="Select new date" ariaLabel="Proposed new date" />
                                  <div className="grid grid-cols-2 gap-3">
                                     <div>
                                        <label className="block text-[9px] font-black text-amber-700 uppercase tracking-widest mb-2">New start</label>
-                                       <input type="time" value={proposedStart} onChange={(e) => setProposedStart(e.target.value)} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-amber-500" />
+                                       <ModernSelect value={proposedStart} onChange={(v: string) => setProposedStart(v)} options={TIME_OPTIONS} placeholder="Select start" />
                                     </div>
                                     <div>
                                        <label className="block text-[9px] font-black text-amber-700 uppercase tracking-widest mb-2">New end</label>
-                                       <input type="time" value={proposedEnd} onChange={(e) => setProposedEnd(e.target.value)} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-amber-500" />
+                                       <ModernSelect value={proposedEnd} onChange={(v: string) => setProposedEnd(v)} options={TIME_OPTIONS} placeholder="Select end" />
                                     </div>
                                  </div>
                                  <p className="text-[10px] font-bold text-amber-700">The facility confirms this proposed time before the class moves.</p>
