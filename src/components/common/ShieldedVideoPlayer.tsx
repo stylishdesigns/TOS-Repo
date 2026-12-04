@@ -10,13 +10,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Maximize, Minimize, RotateCcw } from 'lucide-react';
 
-// Full-screen shield geometry (same numbers as the video-resources player,
-// batch 176): the bottom band hugs the bottom edge and stops just below the
-// timeline, so the copy-link button, the suggested-video card and the
-// YouTube logo are dead while the timeline, play/pause and our own
-// fullscreen button stay live.
-const FS_BOTTOM_STRIP = 12; // percent of the player between the bottom edge and the timeline
-const FS_LEFT_GAP = 16;     // percent kept clear on the left so play/pause stays live
+// Full-screen shield geometry (batch 183): in full screen the bands close
+// in around the player so the copy-link button is dead there too (the
+// shorts action rail sits on the right edge in the band between the top
+// and bottom bars). Top: the title, share and copy-link bar. Bottom: a
+// full-width band over the taller full-screen bar, timeline, watermark and
+// YouTube logo. Right: the action-rail column. Only the play/pause tap
+// area and our own fullscreen button stay live.
 
 const playerSrc = (embedUrl: string): string => {
   // enablejsapi is what lets this component hear YouTube's own "ended"
@@ -91,13 +91,15 @@ export const ShieldedVideoPlayer: React.FC<{ embedUrl: string; title: string }> 
         className="w-full h-full"
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
       />
-      {/* Two see-through bands (batch 43 geometry). In full screen the bands
-          step aside to the precise shield, so the native timeline keeps
-          scrubbing exactly as it does outside full screen. */}
+      {/* Two see-through bands (batch 43 geometry). In full screen they
+          close in around the player (batch 183), so the copy-link button
+          and the shorts action rail are dead too and only play/pause stays
+          live, alongside our own fullscreen button. */}
       {isFs ? (
         <>
           <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
-          <span aria-hidden className="absolute" style={{ left: `${FS_LEFT_GAP}%`, right: 0, bottom: 0, height: `${FS_BOTTOM_STRIP}%`, pointerEvents: 'auto' }} />
+          <span aria-hidden className="absolute left-0 bottom-0 w-full" style={{ height: '30%', pointerEvents: 'auto' }} />
+          <span aria-hidden className="absolute" style={{ top: '46%', height: '24%', right: 0, width: '24%', pointerEvents: 'auto' }} />
         </>
       ) : (
         <>
@@ -111,7 +113,7 @@ export const ShieldedVideoPlayer: React.FC<{ embedUrl: string; title: string }> 
           onClick={(e) => { e.stopPropagation(); toggleFullscreen(); }}
           aria-label={isFs ? 'Exit full screen' : 'Open full screen'}
           className="absolute grid place-items-center rounded-lg bg-black/45 text-white/85 hover:text-white transition-colors"
-          style={{ right: '1.5%', bottom: isFs ? '17%' : '25.8%', width: '12%', height: '11.5%', pointerEvents: 'auto', minWidth: 34, minHeight: 34 }}
+          style={{ right: '1.5%', bottom: isFs ? '32%' : '25.8%', width: '12%', height: '11.5%', pointerEvents: 'auto', minWidth: 34, minHeight: 34 }}
         >
           {isFs ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
         </button>

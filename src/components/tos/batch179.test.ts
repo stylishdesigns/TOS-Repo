@@ -23,7 +23,7 @@ ok('youtu.be links still embed as before', viewer.includes("u.hostname === 'yout
 
 // --- the bottom nav is gone for the whole shorts feed ---
 ok('the section hides the navigation for the whole shorts mode', student.includes("onHideBottomNav?.(mode === 'shorts');"));
-ok('leaving shorts hands the navigation straight back', student.includes('}, [mode, onHideBottomNav]);'));
+ok('leaving shorts hands the navigation straight back', student.includes('}, [mode, onHideBottomNav, onHideToggles]);'));
 ok('the feed holds the navigation hidden while it is mounted', feed.includes('onHideRef.current?.(true);'));
 ok('leaving the feed restores the navigation', feed.includes('return () => { onHideRef.current?.(false); };'));
 
@@ -35,7 +35,7 @@ ok('the inactive pill is a quiet label on the track', schedule.includes('text-sl
 ok('the portal passes the theme to the schedule tab', portal.includes("dark={bgTheme === 'dark'}"));
 
 // --- the test chain ---
-ok('the npm test chain ends at batch 182', pkg.includes('npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts"'));
+ok('the npm test chain ends at batch 183', pkg.includes('npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts"'));
 ok('batch 179 no longer ends the chain (batch 180 rides after it)', pkg.includes('batch179.test.ts &&'));
 
 console.log(`batch179: ${pass} passed, ${fail} failed`);

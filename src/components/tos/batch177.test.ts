@@ -30,7 +30,7 @@ ok('the feed tracks real playback state', feed.includes('setPlaying(true)') && f
 ok('only the slide in view may move the play state', feed.includes('ev.source !== activeWin'));
 ok('the feed holds the navigation hidden for the whole feed', feed.includes('onHideRef.current?.(true)'));
 ok('leaving the feed hands the navigation back', feed.includes('onHideRef.current?.(false)'));
-ok('the section passes the callback down to the feed', student.includes('<ShortsFeed dark={dark} onHideBottomNav={onHideBottomNav} />'));
+ok('the section passes the callback down to the feed', student.includes('<ShortsFeed dark={dark} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} />'));
 ok('toggling back to Lessons restores the navigation', student.includes("onHideBottomNav?.(mode === 'shorts');"));
 ok('the timetable tab carries the callback to the section', tt.includes('<VideoClassesSection') && tt.includes('onHideBottomNav={onHideBottomNav}'));
 ok('the classes wrapper passes the callback to the timetable', wrapper.includes('<TimetableTab student={student} onHideBottomNav={onHideBottomNav} />'));
@@ -41,7 +41,7 @@ ok('the list tags a class in session Live', tt.includes(': live ? (') && tt.incl
 ok('Live is checked before Next and Later', tt.indexOf(': live ? (') < tt.indexOf(': nextUp ? ('));
 
 // --- the test chain ---
-ok('the npm test chain ends at batch 182', pkg.includes('npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts"'));
+ok('the npm test chain ends at batch 183', pkg.includes('npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts"'));
 
 console.log(`batch177: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

@@ -53,7 +53,7 @@ const hashStr = (s: string) => {
   return h >>> 0;
 };
 
-export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: boolean) => void }> = ({ dark, onHideBottomNav }) => {
+export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: boolean) => void; onHideToggles?: (hide: boolean) => void }> = ({ dark, onHideBottomNav, onHideToggles }) => {
   const [shorts, setShorts] = useState<VideoResource[]>(cache || []);
   const [loading, setLoading] = useState(!cache);
   const [err, setErr] = useState('');
@@ -180,6 +180,13 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
   useEffect(() => {
     onHideRef.current?.(true);
     return () => { onHideRef.current?.(false); };
+  }, []);
+  // Batch 183: the Classes tab's section toggles hide with the feed too.
+  const onHideTogglesRef = useRef(onHideToggles);
+  onHideTogglesRef.current = onHideToggles;
+  useEffect(() => {
+    onHideTogglesRef.current?.(true);
+    return () => { onHideTogglesRef.current?.(false); };
   }, []);
 
   const cardBg = dark ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-[#E2E8F0]';

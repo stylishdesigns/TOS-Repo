@@ -2851,6 +2851,28 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // Batch 183: students read the same switch the TOS console sets, so the
+  // Classes tab can drop the Video classes toggle entirely when a facility
+  // turns the library off. Read-only; no writes, no rules changes.
+  app.get('/api/student/video-classes-status', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const stu = await adminDb.collection('students').where('uid', '==', caller.uid).limit(20).get();
+      let centreId = '';
+      stu.forEach((d) => {
+        const row = d.data() as Record<string, any>;
+        if (!centreId && row.centreId) centreId = String(row.centreId);
+      });
+      if (!centreId) return res.json({ success: true, enabled: true });
+      const cs = await adminDb.collection('centres').doc(centreId).get();
+      return res.json({ success: true, enabled: !cs.exists || (cs.data() as any)?.videoClassesEnabled !== false });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[video-classes-status] read failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not read the video-classes setting.' });
+    }
+  });
+
   app.post('/api/centre/video-classes', async (req, res) => {
     try {
       const caller = getCaller(req);

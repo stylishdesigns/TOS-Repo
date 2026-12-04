@@ -313,9 +313,13 @@ interface VideoClassesSectionProps {
   /** Batch 175: the shorts feed hides the bottom navigation while a short
    *  plays and hands it back when the feed is left. */
   onHideBottomNav?: (hide: boolean) => void;
+  /** Batch 183: the Classes tab hides its three section toggles for the
+   *  whole shorts feed too, exactly like the bottom navigation; only the
+   *  Lessons/Shorts pill stays visible. */
+  onHideToggles?: (hide: boolean) => void;
 }
 
-export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects, onHideBottomNav }) => {
+export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects, onHideBottomNav, onHideToggles }) => {
   const [query, setQuery] = useState('');
   const [internalSubject, setInternalSubject] = useState('All');
   const subjectFilter = subject !== undefined ? subject : internalSubject;
@@ -352,7 +356,8 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   // not only while a short is playing, and comes straight back on leaving.
   useEffect(() => {
     onHideBottomNav?.(mode === 'shorts');
-  }, [mode, onHideBottomNav]);
+    onHideToggles?.(mode === 'shorts');
+  }, [mode, onHideBottomNav, onHideToggles]);
 
   const fetchPage = useCallback(async (nextPage: number, nextSubject: string, nextTopic: string, nextDuration: string, mode: 'full' | 'silent' | 'page') => {
     const user = getAuth().currentUser;
@@ -469,7 +474,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
     <div className="space-y-3 pb-16">
       <LessonsShortsToggle mode={mode} onChange={setMode} dark={dark} />
       {mode === 'shorts' ? (
-        <ShortsFeed dark={dark} onHideBottomNav={onHideBottomNav} />
+        <ShortsFeed dark={dark} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} />
       ) : (
       <>
       {/* Batch 167: the three filters sit side by side on one row — subjects

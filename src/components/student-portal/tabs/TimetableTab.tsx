@@ -20,6 +20,7 @@ import { VideoClassesSection } from './classes/VideoClassesSection';
 import { ClassRatingSheet } from './classes/ClassRatingSheet';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../../../firebase';
+import { getAuth } from 'firebase/auth';
 import { dayNameFromDate } from '../../../lib/planner';
 
 interface TimetableTabProps {
@@ -39,10 +40,47 @@ const DAYS: ('Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Satur
   'Sunday',
 ];
 
+// Batch 183: one cached read of the facility's video-classes switch. The
+// Classes tab shows all three toggles until the facility's answer says
+// otherwise, and the cached answer keeps it to one quiet request per visit.
+let videoClassesStatusCache: boolean | null = null;
+
 export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBottomNav }) => {
   const { timetable, classRatings, bgTheme } = useApp();
   const dark = bgTheme === 'dark';
   const [activeSection, setActiveSection] = useState<'timetable' | 'materials' | 'videos'>('timetable');
+  // Batch 183: the facility's video-classes switch decides whether the
+  // Video classes toggle exists at all; the three toggles step aside for
+  // the whole shorts feed, exactly like the bottom navigation.
+  const [videoClassesOn, setVideoClassesOn] = useState<boolean>(videoClassesStatusCache ?? true);
+  const [togglesHidden, setTogglesHidden] = useState(false);
+  const effectiveSection: 'timetable' | 'materials' | 'videos' = !videoClassesOn && activeSection === 'videos' ? 'timetable' : activeSection;
+
+  useEffect(() => {
+    if (videoClassesStatusCache !== null) return;
+    let live = true;
+    (async () => {
+      try {
+        const user = getAuth().currentUser;
+        if (!user) return;
+        const token = await user.getIdToken();
+        const res = await fetch('/api/student/video-classes-status', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data: any = await res.json().catch(() => null);
+        if (res.ok && data?.success) {
+          videoClassesStatusCache = !!data.enabled;
+          if (live) setVideoClassesOn(!!data.enabled);
+        }
+      } catch { /* the row keeps showing until a later read succeeds */ }
+    })();
+    return () => { live = false; };
+  }, []);
+  // A facility turning the library off while a student sits in the videos
+  // section folds them back to the timetable instantly.
+  useEffect(() => {
+    if (!videoClassesOn && activeSection === 'videos') setActiveSection('timetable');
+  }, [videoClassesOn, activeSection]);
 
   // Batch 43: ONE subject dropdown for the whole of Learning Resources. The
   // value lives here so Study materials and Video classes always show the
@@ -241,13 +279,16 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
     <div className="space-y-4 px-4 py-3 max-w-lg mx-auto animate-in fade-in duration-300">
       {/* 1. Switch at top (batch 45): one toggle for the three views.
           Timetable | Study materials | Video classes. The old second toggle
-          and the Study Materials title are gone. */}
-      <div className={`${dark ? 'bg-slate-800/90 p-1 border border-slate-700 shadow-2xs grid grid-cols-3 gap-1' : 'bg-white rounded-[14px] p-1 border border-[#E2E8F0] shadow-2xs grid grid-cols-3 gap-1'}`}>
+          and the Study Materials title are gone. Batch 183: the row steps
+          aside for the whole shorts feed, and a facility that turned video
+          classes off loses the Video classes toggle entirely. */}
+      {!togglesHidden && (
+      <div className={`${dark ? 'bg-slate-800/90 p-1 border border-slate-700 shadow-2xs grid gap-1' : 'bg-white rounded-[14px] p-1 border border-[#E2E8F0] shadow-2xs grid gap-1'} ${videoClassesOn ? 'grid-cols-3' : 'grid-cols-2'}`}>
         <button
           type="button"
           onClick={() => setActiveSection('timetable')}
           className={`h-10 rounded-[10px] text-[11px] font-extrabold transition-all flex items-center justify-center cursor-pointer ${
-            activeSection === 'timetable'
+            effectiveSection === 'timetable'
               ? 'bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] shadow-xs'
               : dark ? 'text-slate-300' : 'text-[#64748B] hover:text-[#0F172A]'
           }`}
@@ -259,7 +300,7 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
           type="button"
           onClick={() => setActiveSection('materials')}
           className={`h-10 rounded-[10px] text-[11px] font-extrabold transition-all flex items-center justify-center cursor-pointer ${
-            activeSection === 'materials'
+            effectiveSection === 'materials'
               ? 'bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] shadow-xs'
               : dark ? 'text-slate-300' : 'text-[#64748B] hover:text-[#0F172A]'
           }`}
@@ -267,27 +308,31 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
           Study materials
         </button>
 
+        {videoClassesOn && (
         <button
           type="button"
           onClick={() => setActiveSection('videos')}
           className={`h-10 rounded-[10px] text-[11px] font-extrabold transition-all flex items-center justify-center cursor-pointer ${
-            activeSection === 'videos'
+            effectiveSection === 'videos'
               ? 'bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] shadow-xs'
               : dark ? 'text-slate-300' : 'text-[#64748B] hover:text-[#0F172A]'
           }`}
         >
           Video classes
         </button>
+        )}
       </div>
+      )}
 
-      {activeSection !== 'timetable' ? (
-        activeSection === 'videos' ? (
+      {effectiveSection !== 'timetable' ? (
+        effectiveSection === 'videos' ? (
           <VideoClassesSection
             dark={dark}
             subject={learningSubject}
             onSubjectChange={setLearningSubject}
             registeredSubjects={registeredSubjects}
             onHideBottomNav={onHideBottomNav}
+            onHideToggles={setTogglesHidden}
           />
         ) : (
           <StudyMaterialsSection
