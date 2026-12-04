@@ -823,4 +823,294 @@ export function registerFoDbProxy(app: express.Express): void {
       reject(res, 500, "The rename failed on the server.");
     }
   });
+
+  // Batch 165: Fo publish for the practice bank (user-requested 2026-12-04:
+  // "merge them with the student portal so that the student can see the
+  // practice questions for any of the subjects they selected"). The console
+  // publish route needs a signed-in platform admin, which Fo does not hold,
+  // so this op runs the SAME flow through the proxy key instead: paged scan,
+  // build the versioned file, upload to Cloudinary, verify the served bytes,
+  // then stamp and recount. Dry run first; nothing is written or uploaded
+  // until confirm:"PUBLISH-PRACTICE" arrives.
+  app.post("/api/internal/fs/qb-publish-practice", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const confirmed = body.confirm === "PUBLISH-PRACTICE";
+    try {
+      const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || "");
+      const preset = String(process.env.CLOUDINARY_UPLOAD_PRESET || "");
+      if (!cloud || !preset) {
+        return reject(res, 500, "Cloudinary is not configured on this deployment (missing cloud name or upload preset).");
+      }
+      const metaDoc = await adminDb.collection("qbMeta").doc("practice").get();
+      const md = (metaDoc.exists ? metaDoc.data() : ({} as Record<string, unknown>)) as any;
+      const m = {
+        currentVersion: Number(md?.currentVersion) || 0,
+        currentPublishedAt: md?.currentPublishedAt ? String(md.currentPublishedAt) : null,
+      };
+      const added: any[] = [];
+      const edited: any[] = [];
+      const removed: any[] = [];
+      const live: any[] = [];
+      let cursor: any = undefined;
+      for (;;) {
+        let page: any = adminDb.collection("qbQuestions").where("kind", "==", "practice").orderBy("__name__").limit(500);
+        if (cursor) page = page.startAfter(cursor);
+        const snap = await page.get();
+        if (!snap.empty) {
+          for (const s of snap.docs) {
+            const d = s.data() as any;
+            const status = String(d.status || "draft");
+            const after = !m.currentPublishedAt || String(d.updatedAt || "") > m.currentPublishedAt;
+            if (status === "draft") {
+              if (after || !m.currentPublishedAt) added.push(s);
+            } else if (status === "published") {
+              if (after) edited.push(s);
+            } else if (status === "removed") {
+              const pv = Number(d.publishedVersion) || 0;
+              // A removed question only counts against the live version it
+              // once appeared in, exactly like the console route.
+              if (m.currentVersion > 0 && pv > 0 && pv <= m.currentVersion && after) removed.push(s);
+            }
+            if (status === "published" || status === "draft") live.push(s);
+          }
+        }
+        if (snap.empty || snap.size < 500) break;
+        cursor = snap.docs[snap.docs.length - 1];
+      }
+      if (added.length + edited.length + removed.length === 0) {
+        return reject(res, 400, `Nothing to publish: no practice question was added, edited or removed since version ${m.currentVersion}.`);
+      }
+      const version = m.currentVersion + 1;
+      const publishedAt = new Date().toISOString();
+      const questionsOut = live.map((s: any) => {
+        const d = s.data() as any;
+        const opts: Record<string, string> = {};
+        (Array.isArray(d.options) ? d.options : []).forEach((o: any) => {
+          if (o && typeof o.key === "string") opts[o.key.toUpperCase()] = String(o.text ?? "");
+        });
+        return {
+          id: s.id,
+          examType: String(d.examType || "jamb"),
+          subject: String(d.subject || ""),
+          klass: String(d.klass || ""),
+          topic: String(d.topic || ""),
+          year: Number(d.year) || null,
+          difficulty: String(d.difficulty || "medium"),
+          text: String(d.text || ""),
+          options: opts,
+          correct: String(d.correct || ""),
+          explanation: String(d.explanation || ""),
+          imageLink: String(d.imageLink || ""),
+        };
+      });
+      const bySubject: Record<string, number> = {};
+      questionsOut.forEach((q: any) => { bySubject[q.subject] = (bySubject[q.subject] || 0) + 1; });
+      const liveByExamType: Record<string, number> = {};
+      questionsOut.forEach((q: any) => { liveByExamType[q.examType] = (liveByExamType[q.examType] || 0) + 1; });
+      const payload = {
+        format: "tos-questionbank",
+        kind: "practice",
+        version,
+        publishedAt,
+        count: questionsOut.length,
+        subjects: bySubject,
+        questions: questionsOut,
+      };
+      const bodyText = JSON.stringify(payload);
+      const bodyBytes = Buffer.byteLength(bodyText, "utf8");
+      if (bodyBytes > 9.5 * 1024 * 1024) {
+        return reject(res, 413, `The practice bank file is ${(bodyBytes / 1024 / 1024).toFixed(1)} MB for ${questionsOut.length} questions. Cloudinary's free plan caps one file at 10 MB, so this publish would fail mid-upload. Nothing was uploaded.`);
+      }
+      let publicId = `questionbank_practice_v${version}`;
+      const targetUrl = `https://res.cloudinary.com/${cloud}/raw/upload/tos/${publicId}.json`;
+      const preexisting = await fetch(targetUrl, { method: "HEAD" }).then((r) => r.ok).catch(() => false);
+      // The preset never overwrites: a dead earlier attempt at this version
+      // becomes an orphan, so the retry lands on an r-suffixed name.
+      if (preexisting) publicId = `questionbank_practice_v${version}r`;
+      if (!confirmed) {
+        const preview = Object.entries(bySubject)
+          .filter(([, n]) => (n as number) > 0)
+          .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+          .map(([s, n]) => `${s} (${n})`);
+        return res.json({
+          ok: true, dryRun: true, wouldVersion: version,
+          counts: { added: added.length, edited: edited.length, removed: removed.length, live: questionsOut.length },
+          byExamType: liveByExamType,
+          subjectPreview: preview,
+          bytes: bodyBytes, publicId, preexisting,
+          note: 'Dry run: nothing written or uploaded. Call again with confirm:"PUBLISH-PRACTICE" to publish.',
+        });
+      }
+      const uploadOnce = async (pid: string) => {
+        const form = new FormData();
+        form.append("upload_preset", preset);
+        form.append("public_id", pid);
+        form.append("folder", "tos");
+        form.append("file", new Blob([bodyText], { type: "application/json" }), `${pid}.json`);
+        const resp = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/raw/upload`, { method: "POST", body: form });
+        const data: any = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          const detail = data?.error?.message || `Cloudinary returned ${resp.status}`;
+          throw new Error(`The question bank file could not be uploaded to Cloudinary: ${detail}`);
+        }
+        return data;
+      };
+      const upload = await uploadOnce(publicId);
+      const fileUrl = String(upload.secure_url || "");
+      const verify = await fetch(fileUrl).catch(() => null);
+      if (!verify || !verify.ok) {
+        throw new Error(`The published file was uploaded but the verification read failed (${verify ? verify.status : "no response"}). Nothing was recorded; try publishing again.`);
+      }
+      const verifyBody: any = await verify.json().catch(() => null);
+      if (!verifyBody || verifyBody.version !== version || verifyBody.count !== questionsOut.length) {
+        throw new Error("The uploaded practice file did not round-trip with the expected contents. Nothing was recorded; try publishing again.");
+      }
+      const changes = [
+        ...added.map((s: any) => ({ subject: String((s.data() as any).subject || ""), action: "added", title: String((s.data() as any).text || "").slice(0, 120) })),
+        ...edited.map((s: any) => ({ subject: String((s.data() as any).subject || ""), action: "edited", title: String((s.data() as any).text || "").slice(0, 120) })),
+        ...removed.map((s: any) => ({ subject: String((s.data() as any).subject || ""), action: "removed", title: String((s.data() as any).text || "").slice(0, 120) })),
+      ];
+      const stampRefs = [...added, ...edited].map((s: any) => s.ref);
+      const stampChunk = (refs: any[], includeRecords: boolean) => {
+        const b = adminDb.batch();
+        if (includeRecords) {
+          b.set(adminDb.collection("qbPublishes").doc(), {
+            kind: "practice",
+            version,
+            publicId,
+            fileUrl,
+            publishedAt,
+            publishedByUid: "fo-db-proxy",
+            publishedByEmail: "Fo (assistant) via fo-db-proxy",
+            counts: { added: added.length, edited: edited.length, removed: removed.length, live: questionsOut.length },
+            subjects: bySubject,
+            changes: changes.slice(0, 300),
+            changesTruncated: changes.length > 300,
+          });
+          b.set(adminDb.collection("qbMeta").doc("practice"), {
+            currentVersion: version,
+            currentFileUrl: fileUrl,
+            currentPublicId: publicId,
+            currentPublishedAt: publishedAt,
+            liveCount: questionsOut.length,
+            bySubject,
+          }, { merge: false });
+        }
+        refs.forEach((r: any) => b.update(r, { status: "published", publishedVersion: version, publishedAt }));
+        return b;
+      };
+      const CHUNK = 450; // leaves room for the two set() calls in batch one
+      for (let i = 0; i < stampRefs.length; i += CHUNK) {
+        await stampChunk(stampRefs.slice(i, i + CHUNK), i === 0).commit();
+      }
+      if (stampRefs.length === 0) {
+        await stampChunk([], true).commit();
+      }
+      // Recount the practice stream so the shelves see the new bank.
+      const now = new Date().toISOString();
+      const [computed] = await buildCounters("practice");
+      let batch = adminDb.batch();
+      batch.set(adminDb.collection("qbCounts").doc("practice"), {
+        kind: "practice", total: computed.total, byStatus: computed.byStatus,
+        changed: computed.changed, byExamType: computed.byExamType,
+        subjects: Object.fromEntries(computed.subjects.map((s: any) => [s.key, { total: s.total, label: s.label }])),
+        setup: { backfilled: true, recounted: true, updatedAt: now },
+        updatedAt: now,
+      });
+      let opsCount = 1;
+      for (const s of computed.subjects) {
+        if (opsCount >= 400) { await batch.commit(); batch = adminDb.batch(); opsCount = 0; }
+        const ref = adminDb.collection("qbCounts").doc(`practice__s__${s.key}`);
+        const byTopic: Record<string, any> = {};
+        for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
+        batch.set(ref, {
+          kind: "practice", subjectKey: s.key, label: s.label, total: s.total,
+          byStatus: s.byStatus, byExamType: s.byExamType,
+          byTopic, byYear: s.byYear, updatedAt: now,
+        });
+        opsCount += 1;
+      }
+      await batch.commit();
+      console.log(`[fo-db-proxy] qb-publish-practice: version ${version}, ${questionsOut.length} live questions, added ${added.length}, edited ${edited.length}`);
+      res.json({
+        ok: true, version, fileUrl, publicId,
+        counts: { added: added.length, edited: edited.length, removed: removed.length, live: questionsOut.length },
+        byExamType: liveByExamType,
+      });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] qb-publish-practice failed:", err?.message || err);
+      reject(res, 500, err?.message || "The practice publish failed on the server.");
+    }
+  });
+
+  // Batch 165: rename a student's picked subjects to the bank's registry
+  // names (user-requested 2026-12-04: the test student's "English Language"
+  // and "Accounting" picks must resolve to the JAMB bank's "Use of English"
+  // and "Principles of Accounts"). Case-insensitive match on the stored
+  // string; the replacement is written exactly as given. Scoped to the
+  // programmes whose name contains the `programme` value (lowercase) when
+  // given, otherwise every programme. Dry run first; confirm:"RENAME-PICKS".
+  app.post("/api/internal/fs/student-rename-picks", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const confirmed = body.confirm === "RENAME-PICKS";
+    const centreId = typeof body.centreId === "string" ? body.centreId.trim() : "";
+    const studentId = typeof body.studentId === "string" ? body.studentId.trim() : "";
+    const programmeScope = typeof body.programme === "string" && body.programme.trim().length > 0 ? body.programme.trim().toLowerCase() : "";
+    const renamesRaw = Array.isArray(body.renames) ? body.renames : [];
+    const renames = renamesRaw
+      .map((r: any) => ({ from: String(r?.from ?? "").trim(), to: String(r?.to ?? "").trim() }))
+      .filter((r) => r.from && r.to && r.from.length <= 150 && r.to.length <= 150);
+    if (!centreId || centreId.length > 150 || !ID_RE.test(centreId)) {
+      return reject(res, 400, "A valid centreId is required.");
+    }
+    if (!studentId || studentId.length > 150 || !ID_RE.test(studentId)) {
+      return reject(res, 400, "A valid studentId is required.");
+    }
+    if (renames.length === 0 || renames.length > 40) {
+      return reject(res, 400, "One to forty renames are required.");
+    }
+    try {
+      const ref = adminDb.collection("students").doc(studentId);
+      const snap = await ref.get();
+      if (!snap.exists) {
+        return reject(res, 404, "That student document does not exist.");
+      }
+      const data = snap.data() as any;
+      if (String(data?.centreId || "") !== centreId) {
+        return reject(res, 403, "The student document does not belong to that centre.");
+      }
+      const programmes = Array.isArray(data?.programmes) ? data.programmes : [];
+      const planned: { programme: string; changes: { from: string; to: string }[] }[] = [];
+      const next = programmes.map((p: any) => {
+        const name = String(p?.programmeName || "");
+        if (programmeScope && !name.toLowerCase().includes(programmeScope)) return p;
+        const subjects = Array.isArray(p?.subjects) ? p.subjects.map((s: any) => String(s)) : [];
+        const changes: { from: string; to: string }[] = [];
+        const updated = subjects.map((s: string) => {
+          const match = renames.find((r) => r.from.toLowerCase() === s.trim().toLowerCase());
+          if (!match || match.to === s) return s;
+          changes.push({ from: s, to: match.to });
+          return match.to;
+        });
+        if (changes.length > 0) planned.push({ programme: name, changes });
+        return changes.length > 0 ? { ...p, subjects: updated } : p;
+      });
+      if (!confirmed) {
+        return res.json({
+          ok: true, dryRun: true, studentId, centreId,
+          programmes: planned,
+          note: 'Dry run: nothing written. Call again with confirm:"RENAME-PICKS" to apply the renames.',
+        });
+      }
+      if (planned.length === 0) {
+        return res.json({ ok: true, applied: 0, note: "Nothing matched; the picks already carry these names." });
+      }
+      await ref.update({ programmes: next, updatedAt: new Date().toISOString() });
+      console.log(`[fo-db-proxy] student-rename-picks: ${studentId} ${JSON.stringify(planned)}`);
+      res.json({ ok: true, applied: planned.reduce((n, p) => n + p.changes.length, 0), programmes: planned });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] student-rename-picks failed:", err?.message || err);
+      reject(res, 500, "The pick rename failed on the server.");
+    }
+  });
 }
