@@ -250,7 +250,6 @@ async function applySeatFloor(centreId: string, ctx: SeedContext): Promise<void>
         studentName,
         assignedAt: nowIso,
         startedAt: nowIso,
-        aiCreditsSeedToken: '',
         history,
       },
       { merge: true }
@@ -337,7 +336,6 @@ export async function reconcileSeatOrder(centreId: string): Promise<{ moved: num
       studentName: String(s.studentName || ''),
       assignedAt: nowIso,
       startedAt: nowIso,
-      aiCreditsSeedToken: '',
       daysUsedBase: 0,
       runMs: 0,
     });
@@ -754,6 +752,10 @@ export async function provisionSeats(
       studentUid: '',
       studentName: '',
       assignedAt: null,
+      // Batch 162: a payment renews the seat's AI credits. This is the only
+      // path that refills a pool, and locked seats are paid seats: free
+      // seats never lock, so a free seat's credits are spent once for good.
+      aiCreditsSeedToken: '',
       reopenedAt: nowIso,
       expiryNoticeSentAt: null,
     });

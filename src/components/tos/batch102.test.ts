@@ -2,8 +2,8 @@
 // 1. A chat photo opens full size: the full upload is stored (chunked) and
 //    served owner-only; older photos fall back to their stored thumbnail.
 // 2. The AI credit balance survives sign-out and sign-in: a fresh pool is
-//    seeded only when the seat has never carried credits or a seat reopening
-//    cleared the marker, never from seat field churn or a fresh sign-in.
+//    seeded only when the seat has never carried credits or a payment
+//    reopened the seat, never from seat field churn or a fresh sign-in.
 // 3. A running-low banner shows in the AI chat once the balance reaches the
 //    threshold (default 10, TOS-console override tutorAiLowCreditsThreshold).
 // 4. The Tutor AI header no longer shows the facility name; it stays "Tutor AI"
@@ -30,8 +30,8 @@ check('ai header: reads Tutor AI with a constant subtitle', chat.includes('>Tuto
 check('credits: freshness no longer derives from seat field churn', !ai.includes('seatCreditToken'));
 check('credits: fresh only when the seat was never seeded', ai.includes("!seat || !String(seat.aiCreditsSeedToken || '')"));
 check('credits: every response carries the threshold', ai.includes('lowAt: credits.lowAt') && ai.split('lowAt: credits.lowAt').length >= 3);
-check('credits: reopen clears the seed marker (seatDays)', seatDays.split("aiCreditsSeedToken: ''").length >= 3);
-check('credits: reopen clears the seed marker (tenantService)', tenant.split("aiCreditsSeedToken: ''").length >= 4);
+check('credits: only a payment reopen clears the seed marker (seatDays)', seatDays.split("aiCreditsSeedToken: ''").length === 2);
+check('credits: assignment and switching never clear the seed marker (tenantService)', tenant.split("aiCreditsSeedToken: ''").length === 1);
 check('credits: the spend writes the seed marker back', ai.includes('aiCreditsSeedToken: AI_CREDITS_SEED_TOKEN'));
 
 // 3. Running-low banner

@@ -1181,7 +1181,6 @@ async function activateStudentTransactional(params: {
         studentName,
         assignedAt: nowIso,
         startedAt: nowIso,
-        aiCreditsSeedToken: '',
       },
       { merge: true }
     );
@@ -1513,7 +1512,7 @@ export async function setSeatSwitchService(params: {
   // Switch on: this seat is being brought back with its student on it, so the
   // daily count starts now.
   await seatRef.set(
-    { status: 'active', startedAt: nowIso, switchedOnAt: nowIso, aiCreditsSeedToken: '' },
+    { status: 'active', startedAt: nowIso, switchedOnAt: nowIso },
     { merge: true }
   );
   const fresh = (await seatRef.get()).data() as any;
@@ -1635,7 +1634,7 @@ export async function assignStudentToSeatService(params: {
         studentUid: params.studentUid,
         studentName,
         assignedAt: nowIso,
-        ...(wasAvailable ? { startedAt: nowIso, aiCreditsSeedToken: '' } : {}),
+        ...(wasAvailable ? { startedAt: nowIso } : {}),
       },
       { merge: true }
     );

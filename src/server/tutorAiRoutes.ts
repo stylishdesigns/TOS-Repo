@@ -252,8 +252,8 @@ async function planAllowanceFor(centreId: string): Promise<number> {
 }
 
 // Students spend from their seat; every other member from their own monthly
-// pool. A student whose seat cannot be found falls back to the monthly pool
-// rather than being locked out of the assistant.
+// pool. Batch 162: a student with no seat on file has no pool at all, so a
+// missing seat can never hand back fresh credits.
 async function memberRoleFor(centreId: string, caller: Caller): Promise<'student' | 'staff'> {
   try {
     const stu = await adminDb.collection('students').doc(caller.uid).get();
@@ -288,7 +288,7 @@ function seatCreditNumbers(
 }
 
 interface CreditState {
-  kind: 'seat' | 'monthly';
+  kind: 'seat' | 'monthly' | 'none';
   allowance: number;
   remaining: number;
   lowAt: number;
@@ -312,8 +312,8 @@ async function creditBalance(centreId: string, caller: Caller): Promise<CreditSt
       if (!q.empty) {
         const seat = q.docs[0].data() as any;
         // Batch 102: fresh only when the seat has never carried AI credits
-        // (or a seat reopening cleared the marker). A fresh sign-in, a
-        // re-stamped startedAt or field churn can never refill the pool.
+        // (or a payment reopened the seat). A fresh sign-in, a re-stamped
+        // startedAt or field churn can never refill the pool.
         // Batch 110: the math is NaN-safe (see seatCreditNumbers).
         const m = seatCreditNumbers(seat, allowance);
         return {
@@ -324,7 +324,13 @@ async function creditBalance(centreId: string, caller: Caller): Promise<CreditSt
           seatRef: q.docs[0].ref,
         };
       }
-    } catch { /* fall back to the monthly pool below */ }
+      // Batch 162: a student's credits come from their seat alone. No seat
+      // on file, no pool: the old monthly fallback handed a fresh pool to a
+      // student whose seat had gone missing, which was a free renewal.
+      return { kind: 'none', allowance, lowAt, remaining: 0 };
+    } catch {
+      return { kind: 'none', allowance, lowAt, remaining: 0 };
+    }
   }
   try {
     const usage = await adminDb.collection('tutorAiUsage').doc(`${centreId}__${caller.uid}`).get();
@@ -1062,13 +1068,16 @@ export function registerTutorAiRoutes(app: express.Express) {
       let history: Array<{ role: 'user' | 'ai'; text: string }> = [];
       let remaining = 0;
       let expiredImgIds: string[] = [];
-      let creditsKind: 'seat' | 'monthly' = 'monthly';
+      let creditsKind: 'seat' | 'monthly' | 'none' = 'none';
       let allowance = 0;
       let seatRef: import('firebase-admin/firestore').DocumentReference | null = null;
       const credits = await creditBalance(centreId, caller);
       allowance = credits.allowance;
       creditsKind = credits.kind;
       seatRef = credits.seatRef || null;
+      if (creditsKind === 'none') {
+        throw httpError(403, 'Your AI credits come with your seat, and no seat is on your account right now. Ask your facility admin to check your seat.');
+      }
       await adminDb.runTransaction(async (tx) => {
         const usageRef = adminDb.collection('tutorAiUsage').doc(`${centreId}__${caller.uid}`);
         const usageSnap = await tx.get(usageRef);
@@ -1082,7 +1091,15 @@ export function registerTutorAiRoutes(app: express.Express) {
           const seat = (seatSnap.exists ? seatSnap.data() : null) as any;
           const m = seatCreditNumbers(seat, allowance);
           if (m.remaining < cost) {
-            throw httpError(429, 'Your AI credits are used up for this period. They come back fresh when your seat renews.');
+            // Batch 162: a free seat's credits never renew; a paid seat's
+            // come back when a payment reopens the seat.
+            const spentSeatKind = String((seat as any)?.kind || 'paid');
+            throw httpError(
+              429,
+              spentSeatKind === 'free'
+                ? 'Your AI credits are used up. Credits on a free seat do not renew.'
+                : 'Your AI credits are used up for this period. They come back fresh when your seat renews with a new payment.'
+            );
           }
           remaining = m.remaining - cost;
         } else {
