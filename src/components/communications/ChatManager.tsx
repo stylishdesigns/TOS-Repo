@@ -1013,12 +1013,12 @@ const fmtVvTime = (n: number): string => {
 function roleChip(role: string): string {
   if (role === 'admin') return 'Admin';
   if (role === 'tutor') return 'Tutor';
-  if (role === 'tos') return 'TOS';
+  if (role === 'tos') return 'Admin';
   return 'Student';
 }
 
 function roleChipClass(role: string): string {
-  if (role === 'tos') return 'bg-violet-100 text-violet-700';
+  if (role === 'tos') return 'bg-orange-100 text-orange-600';
   if (role === 'admin') return 'bg-orange-100 text-orange-600';
   if (role === 'tutor') return 'bg-amber-100 text-amber-700';
   return 'bg-slate-100 text-slate-500';
@@ -1089,19 +1089,45 @@ const ThreadPanel: React.FC<{
   const load = useCallback(async () => {
     try {
       const res = await api(`/api/centre/chat/groups/${group.id}/messages?centreId=${encodeURIComponent(centreId)}`);
-      const d = res as { messages?: ThreadMsg[] };
+      const d = res as { messages?: ThreadMsg[]; head?: string };
       setMessages(d.messages || []);
       threadCache.set(group.id, d.messages || []);
       setLoadErr('');
+      return d;
     } catch (e: any) {
       setLoadErr(String(e?.message || 'The chat could not be loaded.'));
+      return null;
     }
   }, [group.id, centreId]);
 
   useEffect(() => {
-    load();
-    const t = setInterval(load, 15000);
-    return () => clearInterval(t);
+    let alive = true;
+    let ticks = 0;
+    let lastHead = '';
+    const pull = async () => {
+      const d = await load();
+      if (d && typeof d.head === 'string') lastHead = String(d.head);
+    };
+    (async () => { await pull(); })();
+    // Batch 161: live delivery. While the thread is open and the tab is
+    // visible, a one-read head check runs every two seconds and a changed
+    // head pulls the real messages, so a new post lands almost immediately.
+    // A full refresh still runs every ten ticks to catch edits and reactions.
+    const tick = async () => {
+      if (!alive || document.hidden) return;
+      ticks += 1;
+      try {
+        const h: any = await api(`/api/centre/chat/groups/${group.id}/messages?centreId=${encodeURIComponent(centreId)}&headOnly=1`);
+        const head = String((h && h.head) || '');
+        if (head && head !== lastHead) { await pull(); return; }
+      } catch { /* the periodic full refresh keeps the thread fresh */ }
+      if (ticks % 10 === 0) await pull();
+    };
+    const t = setInterval(tick, 2000);
+    const wake = () => { if (alive && !document.hidden) pull(); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', wake); window.removeEventListener('focus', wake); };
   }, [load]);
 
   // Older pages load behind the current view with the same before-cursor the
@@ -1465,14 +1491,14 @@ const ThreadPanel: React.FC<{
           <div key={m.id} className={`flex flex-col ${m.mine ? 'items-end' : 'items-start'} px-1`}>
             <div className="flex items-center gap-1.5 mb-0.5">
               {!m.mine && group.kind !== 'personal' && (
-                <span className="w-4 h-4 rounded-full bg-slate-100 border border-slate-200 text-[6px] font-black text-slate-500 flex items-center justify-center overflow-hidden shrink-0 uppercase">
+                <span className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 text-[9px] font-black text-slate-500 flex items-center justify-center overflow-hidden shrink-0 uppercase">
                   {senderAvatar(m.uid)
                     ? <img src={senderAvatar(m.uid)} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                     : m.role === 'tos' ? 'Admin' : (m.username || '').slice(0, 2).toUpperCase()}
                 </span>
               )}
-              <span className="text-[10px] font-black" style={!m.mine && group.kind !== 'personal' ? { color: nameColor } : undefined}>{m.mine ? 'You' : m.username}</span>
-              {!m.mine && m.role && m.role !== 'student' && (
+              <span className="text-[10px] font-black" style={!m.mine && group.kind !== 'personal' ? { color: nameColor } : undefined}>{m.mine ? 'You' : m.role === 'tos' ? 'Admin' : m.username}</span>
+              {!m.mine && m.role && m.role !== 'student' && m.role !== 'tos' && (
                 <span className={`text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full ${roleChipClass(m.role)}`}>{roleChip(m.role)}</span>
               )}
             </div>

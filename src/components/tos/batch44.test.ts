@@ -49,7 +49,7 @@ check('resources: reuses the tutor materials uploader', resources.includes('Tuto
 
 // 4. Access-code switch
 check('server: access-code require route', server.includes('/api/centre/access-code/require'));
-check('server: centre-by-slug carries the flag', server.includes('accessCodeRequired: data.accessCodeRequired !== false'));
+check('server: centre-by-slug carries the flag', server.includes('accessCodeRequired: data.accessCodeRequired === true'));
 check('app: app skips the gate when the code is off', app.includes('facility.accessCodeRequired === false'));
 check('settings: toggle saves through the route', accessCode.includes('/api/centre/access-code/require'));
 

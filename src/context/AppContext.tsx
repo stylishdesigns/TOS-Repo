@@ -904,6 +904,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'settings',
       'account',
       'staff-roles',
+      // Batch 161: the sections the refresh restore used to drop back to the
+      // overview. Every admin section must restore from the hash and the
+      // saved section, so a refresh in Subjects or Chat stays there.
+      'subjects',
+      'resources',
+      'website',
+      'staff-pay',
+      'chat',
       'parent-portal',
       'student-portal',
       'tutor-portal',
@@ -1060,6 +1068,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'settings',
       'account',
       'staff-roles',
+      // Batch 161: the sections the refresh restore used to drop back to the
+      // overview. Every admin section must restore from the hash and the
+      // saved section, so a refresh in Subjects or Chat stays there.
+      'subjects',
+      'resources',
+      'website',
+      'staff-pay',
+      'chat',
       'parent-portal',
       'student-portal',
       'tutor-portal',

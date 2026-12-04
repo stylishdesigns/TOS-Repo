@@ -394,7 +394,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         welcomeImageUrl: typeof data.welcomeImageUrl === 'string' ? data.welcomeImageUrl : '',
         // Batch 44: a facility that switched its access code off tells the
         // app here, so the gate never shows and sign-in follows the splash.
-        accessCodeRequired: data.accessCodeRequired !== false,
+        accessCodeRequired: data.accessCodeRequired === true,
       });
     } catch (error: any) {
       console.error('[centre-by-slug] failed:', error?.message || error);
@@ -2460,7 +2460,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         const regenerated = await regenerateAccessCode(centreId, caller.uid, 'owner');
         accessCode = regenerated.accessCode;
       }
-      res.json({ success: true, accessCode, accessCodeRequired: (cDoc.data() as any)?.accessCodeRequired !== false });
+      res.json({ success: true, accessCode, accessCodeRequired: (cDoc.data() as any)?.accessCodeRequired === true });
     } catch (error: any) {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       console.error('[access-code] read failed:', error?.message || error);

@@ -59,7 +59,7 @@ ok('the card fetches the member-profile route', chatTab.includes('/api/student/c
 ok('the card offers the friend-request button', chatTab.includes('Send friend request'));
 ok('the card explains a locked request', chatTab.includes('not accepting friend requests'));
 ok('the card offers Accept/Reject on a received request', chatTab.includes("respond('accept'") && chatTab.includes("respond('decline'"));
-ok('the card opens the chat through the personal route', chatTab.includes('/api/student/chat/personal'));
+ok('the member card no longer opens a chat', !chatTab.includes('p.canChat') && chatTab.includes('const MemberProfileCard: React.FC<{ uid: string; onClose: () => void }>'));
 ok('the card shows the best mock score row', chatTab.includes('Best mock score'));
 
 // --- the new-chat sheet lists friends ---
@@ -68,7 +68,7 @@ ok('the sheet has a friends-at-other-facilities section', personalChat.includes(
 ok('a friend row opens their chat directly', personalChat.includes('onOpenChat(f.chatId, f.username)'));
 
 // --- the test chain keeps growing ---
-ok('the npm test chain runs batch 156 through 161', pkg.includes('batch160.test.ts && npx tsx src/components/tos/batch161.test.ts"'));
+ok('the npm test chain runs batch 156 through 162', pkg.includes('batch161.test.ts && npx tsx src/components/tos/batch162.test.ts"'));
 
 console.log(`batch156: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

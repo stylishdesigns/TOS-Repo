@@ -2149,6 +2149,13 @@ export function registerChatRoutes(app: express.Express): void {
     try {
       const caller = getCaller(req);
       const ctx = await studentGroupContext(caller, String(req.params.id || ''), false);
+      // Batch 161: the live head check. One read of the room's meta node
+      // tells the app whether anything changed, so a new message lands in
+      // about two seconds without re-reading every message on each tick.
+      if (req.query.headOnly === '1') {
+        const meta = await readMeta(ctx.group.id);
+        return res.json({ ok: true, head: meta.msgCount + ':' + meta.pruned });
+      }
       const tosChat = await getTosChat();
       const limit = clampInt(req.query.limit, 1, MAX_PAGE, DEFAULT_PAGE);
       const before = Math.floor(Number(req.query.before) || 0);
@@ -2203,6 +2210,7 @@ export function registerChatRoutes(app: express.Express): void {
       const read = await lastReadCount(ctx.group.id, caller.uid);
       res.json({
         ok: true,
+        head: meta.msgCount + ':' + meta.pruned,
         locked: ctx.lock.locked,
         useGate: ctx.lock.useGate,
         thresholdPercent: ctx.lock.thresholdPercent,
@@ -3480,6 +3488,11 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const caller = getCaller(req);
       const centreId = cleanStr(String(req.query.centreId || ''), 120);
       const ctx = await staffGroupContext(caller, centreId, String(req.params.id || ''));
+      // Batch 161: the live head check, same one-read shape as the student room.
+      if (req.query.headOnly === '1') {
+        const meta = await readMeta(ctx.group.id);
+        return res.json({ ok: true, head: meta.msgCount + ':' + meta.pruned });
+      }
       const tosChat = await getTosChat();
       const limit = clampInt(req.query.limit, 1, MAX_PAGE, DEFAULT_PAGE);
       const before = Math.floor(Number(req.query.before) || 0);
@@ -3517,8 +3530,10 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const otherUids = (ctx.group.members || []).filter((u: string) => u !== caller.uid);
       messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids); });
       const isChannel = ctx.group.kind === 'tos_channel';
+      const meta = await readMeta(ctx.group.id);
       res.json({
         ok: true,
+        head: meta.msgCount + ':' + meta.pruned,
         groupName: ctx.group.name,
         kind: ctx.group.kind,
         role: ctx.membership.role,
@@ -4150,6 +4165,19 @@ async function staffStatusContext(caller: Caller, centreId: string) {
   // Batch 148: the console uploads a channel's profile picture through
   // here (same unsigned Cloudinary preset and size cap as chat photos), so
   // the create and update routes only ever store a hosted https URL.
+  app.get('/api/tos/chat/upload-config', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
+      const preset = String(process.env.CLOUDINARY_UPLOAD_PRESET || '');
+      if (!cloud || !preset) throw httpError(500, 'File hosting is not configured on this deployment.');
+      res.json({ ok: true, cloud, preset, folder: 'tos/chat' });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] tos upload config failed');
+    }
+  });
+
   app.post('/api/tos/chat/channel-photo', async (req, res) => {
     try {
       const caller = getCaller(req);
@@ -4270,6 +4298,11 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       }
       if (snap.empty) return res.json({ ok: true, channel: null, messages: [] });
       const group = loadGroupFromDoc(snap.docs[0] as any);
+      // Batch 161: the live head check for the console view.
+      if (req.query.headOnly === '1') {
+        const meta = await readMeta(group.id);
+        return res.json({ ok: true, head: meta.msgCount + ':' + meta.pruned });
+      }
       const tosChat = await getTosChat();
       const limit = clampInt(req.query.limit, 1, MAX_PAGE, MAX_PAGE);
       await pruneOld(group, tosChat.retentionDays);
@@ -4283,6 +4316,11 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           username: cleanStr(v.username, 16),
           role: cleanStr(v.role, 20),
           text: String(v.text ?? '').slice(0, tosChat.messageMaxChars),
+          photoUrl: typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null,
+          fileUrl: typeof v.fileUrl === 'string' ? v.fileUrl.slice(0, MAX_PHOTO_URL_CHARS) : null,
+          fileName: typeof v.fileName === 'string' ? cleanStr(v.fileName, 120) : null,
+          fileKind: typeof v.fileKind === 'string' ? cleanStr(v.fileKind, 20) : null,
+          fileSize: Math.max(0, Math.round(Number(v.fileSize) || 0)) || null,
           at: Number(v.at) || 0,
           removed: Boolean(v.removed),
           forwardedFrom: typeof v.forwardedFrom === 'string' ? cleanStr(v.forwardedFrom, 80) : null,
@@ -4291,7 +4329,8 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           mine: v.uid === caller.uid,
         });
       });
-      res.json({ ok: true, channel: group, messages: messages.reverse(), meta: await readMeta(group.id) });
+      const meta = await readMeta(group.id);
+      res.json({ ok: true, channel: group, messages: messages.reverse(), meta, head: meta.msgCount + ':' + meta.pruned });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] channel read failed');
     }
@@ -4313,11 +4352,34 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         group = loadGroupFromDoc(snap.docs[0]);
       }
       const tosChat = await getTosChat();
-      const text = String(req.body?.text ?? '').replace(/\s+$/g, '');
-      if (!text) throw httpError(400, 'Write a message first.');
+      const body = req.body || {};
+      const text = String(body.text ?? '').replace(/\s+$/g, '');
+      // Batch 161: the console can attach a photo, a video or any file to a
+      // channel post. The browser uploads the file itself and posts the
+      // hosted URL, so the server only checks where it points and its size.
+      const photoUrl = typeof body.photoUrl === 'string' && body.photoUrl.trim()
+        ? body.photoUrl.trim().slice(0, MAX_PHOTO_URL_CHARS)
+        : null;
+      if (photoUrl && !photoUrl.startsWith('https://res.cloudinary.com/' + String(process.env.CLOUDINARY_CLOUD_NAME || '') + '/')) throw httpError(400, 'Upload the picture through this app first.');
+      let fileUrl: string | null = null;
+      let fileName: string | null = null;
+      let fileKind: string | null = null;
+      let fileSize: number | null = null;
+      if (typeof body.fileUrl === 'string' && body.fileUrl.trim()) {
+        const url = body.fileUrl.trim().slice(0, MAX_PHOTO_URL_CHARS);
+        const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
+        if (!cloud || !url.startsWith('https://res.cloudinary.com/' + cloud + '/')) throw httpError(400, 'Upload the file through this app first.');
+        await verifyChatFileSize(url, 25);
+        fileUrl = url;
+        fileName = cleanStr(String(body.fileName ?? ''), 120) || 'File';
+        fileKind = cleanStr(String(body.fileKind ?? ''), 20) || 'file';
+        fileSize = Math.max(0, Math.round(Number(body.fileSize) || 0)) || null;
+      }
+      if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
-      const replyTo = await buildReplyTo(group.id, req.body?.replyTo);
-      await writeMessage(group, { uid: caller.uid, username: 'TOS', role: 'tos' }, text.slice(0, tosChat.messageMaxChars), null, replyTo ? { replyTo } : undefined);
+      const replyTo = await buildReplyTo(group.id, body.replyTo);
+      const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
+      await writeMessage(group, { uid: caller.uid, username: 'Admin', role: 'tos' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras });
       res.json({ ok: true });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] tos post failed');

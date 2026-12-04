@@ -70,6 +70,7 @@ interface ChatGroupSummary {
   mySubjects: number;
   lastMessage: { text: string; at: number; removed: boolean; role: string; fileKind?: string | null } | null;
   canPost: boolean;
+  commentsEnabled?: boolean;
 }
 
 interface ChatOverview {
@@ -136,6 +137,7 @@ interface StarredItem {
 }
 
 interface MessagesResp {
+  head?: string;
   ok?: boolean;
   locked?: boolean;
   groupName?: string;
@@ -324,6 +326,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
   if (activeGroupId) {
     return (
       <GroupRoom
+        key={activeGroupId}
         groupId={activeGroupId}
         group={activeGroup}
         videosAllowed={overview?.videosAllowed ?? false}
@@ -826,12 +829,36 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
 
   useEffect(() => {
     let alive = true;
+    let ticks = 0;
+    let lastHead = '';
+    const pull = async () => {
+      const r = await loadLatest();
+      if (r && typeof r.head === 'string') lastHead = String(r.head);
+    };
     (async () => {
-      await loadLatest();
+      await pull();
       if (alive) setLoading(false);
     })();
-    const t = setInterval(() => { if (alive) loadLatest(); }, 15000);
-    return () => { alive = false; clearInterval(t); };
+    // Batch 161: live delivery. While the room is open and the tab is
+    // visible, a one-read head check runs every two seconds and a changed
+    // head pulls the real messages, so a new message lands almost
+    // immediately. A full refresh still runs every ten ticks to catch edits,
+    // reactions and comment counts.
+    const tick = async () => {
+      if (!alive || document.hidden) return;
+      ticks += 1;
+      try {
+        const h: any = await api(`/api/student/chat/groups/${groupId}/messages?headOnly=1`);
+        const head = String((h && h.head) || '');
+        if (head && head !== lastHead) { await pull(); return; }
+      } catch { /* the periodic full refresh keeps the room fresh */ }
+      if (ticks % 10 === 0) await pull();
+    };
+    const t = setInterval(tick, 2000);
+    const wake = () => { if (alive && !document.hidden) pull(); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', wake); window.removeEventListener('focus', wake); };
   }, [loadLatest]);
 
   const loadOlder = useCallback(async () => {
@@ -1275,14 +1302,14 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
           {!m.mine && (m.username || chip) && (
             <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
               {!isPersonal && (
-                <span className="w-4 h-4 rounded-full bg-slate-100 border border-slate-200 text-[6px] font-black text-slate-500 flex items-center justify-center overflow-hidden shrink-0 uppercase">
+                <span className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 text-[9px] font-black text-slate-500 flex items-center justify-center overflow-hidden shrink-0 uppercase">
                   {senderAvatar(m.uid)
                     ? <img src={senderAvatar(m.uid)} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                     : m.role === 'tos' ? 'Admin' : ((m.username || '').slice(0, 2).toUpperCase() || <User className="w-2.5 h-2.5" />)}
                 </span>
               )}
               {m.username && (m.role === 'tos' ? (
-                <span className="text-[10px] font-black" style={isPersonal ? undefined : { color: nameColor }}>{m.username}</span>
+                <span className="text-[10px] font-black" style={isPersonal ? undefined : { color: nameColor }}>Admin</span>
               ) : (
                 <button
                   type="button"
@@ -1293,7 +1320,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                   {m.username}
                 </button>
               ))}
-              {chip && (
+              {chip && m.role !== 'tos' && (
                 <span className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full ${chipStyle(m)}`}>
                   {chip}
                 </span>
@@ -1372,7 +1399,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             <ReactionChips reactions={m.reactions} mineUid={myUid} onToggle={(emoji) => doReact(m, emoji)} />
           </div>
         )}
-        {!m.removed && resp?.kind === 'tos_channel' && resp.commentsEnabled === true && (
+        {!m.removed && (resp?.kind || (group as any)?.kind) === 'tos_channel' && (resp?.commentsEnabled !== undefined ? resp.commentsEnabled === true : (group as any)?.commentsEnabled === true) && (
           <button
             onClick={() => openComments(m)}
             className="mt-1 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-orange-50 border border-orange-100 text-[10px] font-black text-orange-700 active:scale-95 transition"
@@ -1602,7 +1629,9 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             ) : (
               <div className="bg-slate-50 rounded-2xl p-3.5 space-y-2">
                 <div className="flex items-center gap-2">
-                  {groupIcon(resp?.kind || 'custom', 'w-4 h-4 text-orange-600')}
+                  <span className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center overflow-hidden shrink-0">
+                    {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" /> : groupIcon(resp?.kind || 'custom', 'w-5 h-5')}
+                  </span>
                   <p className="text-sm font-black text-slate-900">{resp?.groupName || group?.name}</p>
                 </div>
                 <p className="text-[11px] text-slate-500 font-medium">{kindLabel}{group?.subject ? ` · ${group.subject}` : ''}</p>
@@ -1808,7 +1837,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
       )}
 
       {profileCardUid && (
-        <MemberProfileCard uid={profileCardUid} onClose={() => setProfileCardUid(null)} onOpenChat={onOpenChat} />
+        <MemberProfileCard uid={profileCardUid} onClose={() => setProfileCardUid(null)} />
       )}
 
       {commentsFor && (
@@ -2159,7 +2188,7 @@ interface MemberProfile {
   canChat: boolean;
 }
 
-const MemberProfileCard: React.FC<{ uid: string; onClose: () => void; onOpenChat: (chatId: string, name: string) => void }> = ({ uid, onClose, onOpenChat }) => {
+const MemberProfileCard: React.FC<{ uid: string; onClose: () => void }> = ({ uid, onClose }) => {
   const [p, setP] = useState<MemberProfile | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -2200,20 +2229,6 @@ const MemberProfileCard: React.FC<{ uid: string; onClose: () => void; onOpenChat
       await load();
     } catch (e: any) {
       setNote(String(e?.message || 'The request could not be sent.'));
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const openChat = async () => {
-    if (!p) return;
-    setBusy('chat');
-    setNote('');
-    try {
-      const r: any = await api('/api/student/chat/personal', { method: 'POST', body: { uid: p.uid } });
-      onOpenChat(r.chatId, r.name || p.displayName);
-    } catch (e: any) {
-      setNote(String(e?.message || 'That chat could not be opened.'));
     } finally {
       setBusy('');
     }
@@ -2261,25 +2276,6 @@ const MemberProfileCard: React.FC<{ uid: string; onClose: () => void; onOpenChat
 
           {p && p.relation !== 'self' && (
             <div className="flex items-center gap-2">
-              {p.canChat ? (
-                <button
-                  onClick={openChat}
-                  disabled={busy === 'chat'}
-                  className="flex-1 px-4 py-3 rounded-2xl bg-orange-600 text-white text-xs font-black flex items-center justify-center gap-2 active:scale-95 transition disabled:opacity-60"
-                >
-                  {busy === 'chat' ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                  Chat
-                </button>
-              ) : p.role === 'student' ? (
-                <button
-                  disabled
-                  className="flex-1 px-4 py-3 rounded-2xl bg-white text-slate-400 border border-slate-200 text-xs font-black cursor-not-allowed"
-                  title="You become friends first"
-                >
-                  Chat
-                </button>
-              ) : null}
-
               {p.role === 'student' && p.relation === 'request_received' && (
                 <>
                   <button
