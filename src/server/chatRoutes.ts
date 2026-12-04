@@ -1,6 +1,6 @@
 import express from 'express';
 import { ServerValue } from 'firebase-admin/database';
-import { DocumentData, FieldValue, QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { DocumentData, FieldPath, FieldValue, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { adminDb, adminRtdb } from './firebaseAdmin';
 import {
   Caller,
@@ -70,12 +70,12 @@ const START_CENTRE_CHAT: CentreChatSettings = {
   defaultThresholdPercent: 0,
   minAnswers: 10,
   // Facility groups gate on the facility's own assessments, not practice.
-  assessmentThresholdPercent: 0,
-  assessmentMinSubjects: 0,
+  assessmentThresholdPercent: 40,
+  assessmentMinSubjects: 1,
   videosAllowed: false,
   tutorsCanRemove: true,
   paused: false,
-  muteDayOptions: [1, 3, 7],
+  muteDayOptions: [1, 3, 7, 30],
   // The cap for generic chat attachments (video, PDF, anything a photo is
   // not). Stored, not hard-coded, like every other chat cap.
   filesMaxMb: 25,
@@ -217,6 +217,13 @@ function mergeCentreChat(raw: any): CentreChatSettings {
     const rawList: number[] = raw.muteDayOptions.map((x: unknown) => clampInt(x, 1, 365, 0));
     const opts: number[] = Array.from(new Set<number>(rawList.filter((n: number) => n > 0))).sort((a: number, b: number) => a - b);
     if (opts.length > 0) s.muteDayOptions = opts.slice(0, 5);
+    // Batch 160: every facility mutes with 30 days on the table by default,
+    // including ones that saved their options before 30 existed. The admin
+    // can still change the list in chat settings.
+    if (!s.muteDayOptions.includes(30)) {
+      const kept = s.muteDayOptions.slice(0, 4);
+      s.muteDayOptions = [...kept, 30].sort((x, y) => x - y);
+    }
   }
   if (typeof raw.updatedAt === 'string') s.updatedAt = raw.updatedAt;
   return s;
@@ -304,12 +311,12 @@ function gateFor(group: GroupDoc, centreChat: CentreChatSettings, tosChat: TosCh
   // tutor CBT writes), never on TOS practice.
   const mode = group.access?.mode || 'centre_default';
   if (mode === 'none') return { useGate: false, thresholdPercent: 0, minSubjects: 0, source: 'none' };
-  const m = clampInt(centreChat.assessmentMinSubjects, 0, 10, 0);
+  const m = clampInt(centreChat.assessmentMinSubjects, 0, 10, 1);
   if (mode === 'custom') {
     const t = clampInt(group.access?.thresholdPercent, 0, 100, 0);
     return { useGate: t > 0 || m > 0, thresholdPercent: t, minSubjects: m, source: 'assessment' };
   }
-  const t = clampInt(centreChat.assessmentThresholdPercent, 0, 100, 0);
+  const t = clampInt(centreChat.assessmentThresholdPercent, 0, 100, 40);
   return { useGate: t > 0 || m > 0, thresholdPercent: t, minSubjects: m, source: 'assessment' };
 }
 
@@ -558,21 +565,28 @@ async function studentChatBase(caller: Caller): Promise<{ student: any; centreId
 }
 
 /** Open (or return) the one-to-one chat between the caller and one target.
- *  Same centre: open to everyone, no request of any kind. Across centres:
- *  students only, and only when an accepted friend request links them. Staff
- *  callers never reach past their own centre. */
+ *  Same centre: open to everyone unless the target closed their messages
+ *  (batch 157); staff members can always reach a student of their own
+ *  facility. Across centres: students only, and only when an accepted friend
+ *  request links them. Staff callers never reach past their own centre. */
 /** ---------------------------------------------------------------------------
- * Student chat privacy settings (the Friends and privacy screen). One doc per
- * student in the chatSettings collection; the server reads them wherever a
- * friend request is sent or a cross-centre chat is opened, so the choices are
- * enforced here, never only in the screens.
+ * Personal chat privacy settings (the Friends and privacy screen). Batch 157:
+ * one doc per MEMBER in the chatSettings collection, students, tutors and
+ * admins alike, each person carrying their own two choices. The server reads
+ * them wherever a friend request is sent or a one-to-one chat is opened, so
+ * the choices are enforced here, never only in the screens.
+ *
+ * The choices narrowed to Everyone or Nobody. Stored values from the older
+ * wider set migrate on read: the centre/class friend-request choices tighten
+ * to Nobody, and the friends-only messaging choices open to Everyone (a
+ * cross-centre chat still needs an accepted friendship, so nothing that was
+ * gated opens up). autoAccept is retired: every request is answered by hand.
  * ------------------------------------------------------------------------- */
-const CHAT_SETTINGS_DEFAULTS = { friendRequests: 'everyone', messages: 'friends', autoAccept: 'ask' };
-const CHAT_FRIEND_REQUEST_CHOICES = ['everyone', 'centre', 'class', 'nobody'];
-const CHAT_MESSAGE_CHOICES = ['friends', 'friends_class', 'nobody'];
-const CHAT_AUTO_ACCEPT_CHOICES = ['ask', 'auto'];
+const CHAT_SETTINGS_DEFAULTS = { friendRequests: 'everyone', messages: 'everyone' };
+const CHAT_FRIEND_REQUEST_CHOICES = ['everyone', 'nobody'];
+const CHAT_MESSAGE_CHOICES = ['everyone', 'nobody'];
 
-type ChatSettings = { friendRequests: string; messages: string; autoAccept: string };
+type ChatSettings = { friendRequests: string; messages: string };
 
 async function chatSettingsFor(uid: string): Promise<ChatSettings> {
   try {
@@ -580,15 +594,33 @@ async function chatSettingsFor(uid: string): Promise<ChatSettings> {
     const v = (snap.data() || {}) as any;
     const fr = cleanStr(v.friendRequests, 16);
     const ms = cleanStr(v.messages, 16);
-    const aa = cleanStr(v.autoAccept, 16);
-    return {
-      friendRequests: CHAT_FRIEND_REQUEST_CHOICES.includes(fr) ? fr : CHAT_SETTINGS_DEFAULTS.friendRequests,
-      messages: CHAT_MESSAGE_CHOICES.includes(ms) ? ms : CHAT_SETTINGS_DEFAULTS.messages,
-      autoAccept: CHAT_AUTO_ACCEPT_CHOICES.includes(aa) ? aa : CHAT_SETTINGS_DEFAULTS.autoAccept,
-    };
+    const frNext = fr === 'centre' || fr === 'class' ? 'nobody'
+      : CHAT_FRIEND_REQUEST_CHOICES.includes(fr) ? fr : CHAT_SETTINGS_DEFAULTS.friendRequests;
+    const msNext = ms === 'friends' || ms === 'friends_class' ? 'everyone'
+      : CHAT_MESSAGE_CHOICES.includes(ms) ? ms : CHAT_SETTINGS_DEFAULTS.messages;
+    return { friendRequests: frNext, messages: msNext };
   } catch {
     return { ...CHAT_SETTINGS_DEFAULTS };
   }
+}
+
+/** Batch 157: which of these members chose "Nobody" for messaging. Reads only
+ *  the chatSettings docs that exist, in Firestore's 10-key chunks, so a
+ *  facility where nobody saved a choice costs no reads at all. A failed
+ *  lookup never locks anyone; the open route still re-checks in full. */
+async function chatNobodySet(uids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (let i = 0; i < uids.length; i += 10) {
+    const chunk = uids.slice(i, i + 10);
+    try {
+      const snap = await adminDb.collection('chatSettings')
+        .where(FieldPath.documentId(), 'in', chunk).get();
+      snap.forEach((d) => {
+        if (cleanStr((d.data() as any)?.messages, 16) === 'nobody') out.add(d.id);
+      });
+    } catch { /* a failed lookup never locks anyone */ }
+  }
+  return out;
 }
 
 async function openPersonalCore(caller: Caller, opts: { role: 'student' | 'staff'; centreId: string; targetUid: string }): Promise<Record<string, unknown>> {
@@ -607,12 +639,6 @@ async function openPersonalCore(caller: Caller, opts: { role: 'student' | 'staff
     if (!(await friendshipAccepted(caller.uid, targetUid))) {
       throw httpError(403, 'You can only chat with students from other facilities after you become friends. Send a friend request from the leaderboard.');
     }
-    // The target's own choice: "nobody" closes new cross-centre chats even
-    // for existing friends. Chats already opened are untouched.
-    const targetSettings = await chatSettingsFor(targetUid);
-    if (targetSettings.messages === 'nobody') {
-      throw httpError(403, `${target.username} is not opening new chats right now.`);
-    }
   }
 
   if (!staffRole && target.isStudent && sameCentre) {
@@ -624,6 +650,17 @@ async function openPersonalCore(caller: Caller, opts: { role: 'student' | 'staff
 
   const chatId = pairId('dm', caller.uid, targetUid);
   const snap = await adminDb.collection('chatGroups').doc(chatId).get();
+
+  // Batch 157 + 161: the target's own "Who can message me" choice closes NEW
+  // one-to-one chats with everyone, except staff members reaching a student
+  // of their own facility (an admin or tutor can always message a student).
+  // A conversation that already exists always opens: the choice locks the
+  // door to new chats, never one already going, so anyone who has chatted
+  // the student before keeps chatting them.
+  const targetSettings = await chatSettingsFor(targetUid);
+  if (!snap.exists && !(staffRole && target.isStudent) && targetSettings.messages === 'nobody') {
+    throw httpError(403, `${target.username} is not opening new chats right now.`);
+  }
   const now = new Date().toISOString();
   const memberCentres: Record<string, string> = { [caller.uid]: opts.centreId };
   memberCentres[targetUid] = sameCentre ? opts.centreId : (target.centres.find((c) => c !== opts.centreId) || '');
@@ -690,7 +727,11 @@ async function friendsListFor(caller: Caller): Promise<Record<string, unknown>> 
   inSnap.forEach(handle);
   const centreNames = await centreNamesFor(centreIds);
   const withCentre = (x: any) => ({ ...x, centreName: centreNames.get(x.centreId) || x.centreId });
-  return { ok: true, incoming: incoming.map(withCentre), outgoing: outgoing.map(withCentre), friends: friends.map(withCentre) };
+  // Batch 157: a friend who closed their messages shows a locked Chat button;
+  // the open route re-checks anyway.
+  const friendNobody = await chatNobodySet(friends.map((f) => f.uid));
+  const lockedFriends = friends.map((f) => (friendNobody.has(f.uid) ? { ...f, chatLocked: true } : f));
+  return { ok: true, incoming: incoming.map(withCentre), outgoing: outgoing.map(withCentre), friends: lockedFriends.map(withCentre) };
 }
 
 /** Batch 155: the small profile card the student app opens when a name is
@@ -761,10 +802,15 @@ async function memberProfileFor(caller: Caller, rawUid: string): Promise<Record<
     } catch { /* no row when the facility never runs mocks */ }
   }
   const targetSettings = await chatSettingsFor(id);
-  // Requests only ever run across centres, so only "everyone" accepts one.
+  // Requests only ever run across centres, so only "everyone" accepts one;
+  // the retired centre/class choices migrated to "nobody" on read.
   const acceptsRequests = role === 'student' && !sameCentre && targetSettings.friendRequests === 'everyone';
+  // Batch 157: the target's messaging choice governs new same-centre chats
+  // too. The caller on this route is always a student, so the staff pass
+  // never applies here; the card only previews what the open route will
+  // enforce again.
   const canChat = id === caller.uid ? false
-    : sameCentre ? true
+    : sameCentre ? targetSettings.messages !== 'nobody'
     : relation === 'friends' && target.isStudent && targetSettings.messages !== 'nobody';
   return {
     ok: true, uid: id, role, displayName: personDisplayName(target),
@@ -1780,7 +1826,7 @@ export function registerChatRoutes(app: express.Express): void {
       await staffStatusContext(caller, centreId);
       const ownerUid = cleanStr(req.params?.uid, 64);
       if (!ownerUid) throw httpError(400, 'Which status is this?');
-      res.json(await statusUserCore(caller, centreId, ownerUid, await staffDisplayName(caller), ''));
+      res.json(await statusUserCore(caller, centreId, ownerUid, await staffDisplayName(caller), '', { callerIsStaff: true }));
     } catch (error: any) {
       handleRouteError(res, error, '[chat] staff status user failed');
     }
@@ -1878,26 +1924,73 @@ export function registerChatRoutes(app: express.Express): void {
       const body = req.body || {};
       const friendRequests = cleanStr(body.friendRequests, 16);
       const messages = cleanStr(body.messages, 16);
-      const autoAccept = cleanStr(body.autoAccept, 16);
       if (friendRequests && !CHAT_FRIEND_REQUEST_CHOICES.includes(friendRequests)) {
         throw httpError(400, 'That friend-request choice is not one of the options.');
       }
       if (messages && !CHAT_MESSAGE_CHOICES.includes(messages)) {
         throw httpError(400, 'That messaging choice is not one of the options.');
       }
-      if (autoAccept && !CHAT_AUTO_ACCEPT_CHOICES.includes(autoAccept)) {
-        throw httpError(400, 'That request-handling choice is not one of the options.');
-      }
       const current = await chatSettingsFor(caller.uid);
       const next: ChatSettings = {
         friendRequests: friendRequests || current.friendRequests,
         messages: messages || current.messages,
-        autoAccept: autoAccept || current.autoAccept,
       };
       await adminDb.collection('chatSettings').doc(caller.uid).set({ ...next, updatedAt: new Date().toISOString() }, { merge: true });
       res.json({ ok: true, settings: next });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] settings save failed');
+    }
+  });
+
+  // Batch 157: staff members (facility admins and tutors) carry the same two
+  // personal chat choices as students, stored on their own record in the same
+  // chatSettings collection, so each person's choice is theirs alone. Their
+  // choices govern who may open a chat WITH them; the pass that lets staff
+  // message their facility's students is a separate rule, not a setting.
+  app.get('/api/staff/chat/settings', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = cleanStr(req.query.centreId, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
+      const entitlements = await getCentreEntitlements(centreId);
+      if (entitlements.chat !== true) {
+        throw httpError(403, 'Chat is not part of your facility\u2019s plan yet.');
+      }
+      res.json({ ok: true, settings: await chatSettingsFor(caller.uid) });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] staff settings read failed');
+    }
+  });
+
+  app.post('/api/staff/chat/settings', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const body = req.body || {};
+      const centreId = cleanStr(body.centreId, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
+      const entitlements = await getCentreEntitlements(centreId);
+      if (entitlements.chat !== true) {
+        throw httpError(403, 'Chat is not part of your facility\u2019s plan yet.');
+      }
+      const friendRequests = cleanStr(body.friendRequests, 16);
+      const messages = cleanStr(body.messages, 16);
+      if (friendRequests && !CHAT_FRIEND_REQUEST_CHOICES.includes(friendRequests)) {
+        throw httpError(400, 'That friend-request choice is not one of the options.');
+      }
+      if (messages && !CHAT_MESSAGE_CHOICES.includes(messages)) {
+        throw httpError(400, 'That messaging choice is not one of the options.');
+      }
+      const current = await chatSettingsFor(caller.uid);
+      const next: ChatSettings = {
+        friendRequests: friendRequests || current.friendRequests,
+        messages: messages || current.messages,
+      };
+      await adminDb.collection('chatSettings').doc(caller.uid).set({ ...next, updatedAt: new Date().toISOString() }, { merge: true });
+      res.json({ ok: true, settings: next });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] staff settings save failed');
     }
   });
 
@@ -1921,11 +2014,11 @@ export function registerChatRoutes(app: express.Express): void {
         throw httpError(400, 'You can already chat with students in your facility. Start a chat with them instead.');
       }
       // The target's own privacy choice decides whether this request may
-      // even be sent, checked here on the server.
+      // even be sent, checked here on the server. Batch 157: only "everyone"
+      // accepts a request; the retired centre/class choices migrated to
+      // "nobody" on read, so this one check covers every stored value.
       const targetSettings = await chatSettingsFor(targetUid);
-      const acceptsRequests = targetSettings.friendRequests === 'everyone'
-        || (['centre', 'class'].includes(targetSettings.friendRequests) && targetCentre === centreId);
-      if (!acceptsRequests) {
+      if (targetSettings.friendRequests === 'nobody') {
         throw httpError(403, `${target.username} is not accepting friend requests right now.`);
       }
       const docRef = adminDb.collection('chatFriendRequests').doc(pairId('fr', caller.uid, targetUid));
@@ -1950,11 +2043,11 @@ export function registerChatRoutes(app: express.Express): void {
         toUid: targetUid,
         toCentreId: targetCentre,
         toUsername: target.username,
-        status: targetSettings.autoAccept === 'auto' ? 'accepted' : 'pending',
+        status: 'pending',
         createdAt: existing.exists ? cleanStr((existing.data() as any)?.createdAt, 40) || now : now,
-        respondedAt: targetSettings.autoAccept === 'auto' ? now : null,
+        respondedAt: null,
       }, { merge: true });
-      res.json({ ok: true, status: targetSettings.autoAccept === 'auto' ? 'accepted' : 'pending' });
+      res.json({ ok: true, status: 'pending' });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] friend request failed');
     }
@@ -2046,7 +2139,7 @@ export function registerChatRoutes(app: express.Express): void {
       if (entitlements.chat !== true) {
         throw httpError(403, 'Chat is not part of your facility\u2019s plan yet.');
       }
-      res.json(await chatDirectoryFor(centreId, caller.uid));
+      res.json(await chatDirectoryFor(centreId, caller.uid, { staffCaller: true }));
     } catch (error: any) {
       handleRouteError(res, error, '[chat] staff directory failed');
     }
@@ -2056,6 +2149,13 @@ export function registerChatRoutes(app: express.Express): void {
     try {
       const caller = getCaller(req);
       const ctx = await studentGroupContext(caller, String(req.params.id || ''), false);
+      // Batch 161: the live head check. One read of the room's meta node
+      // tells the app whether anything changed, so a new message lands in
+      // about two seconds without re-reading every message on each tick.
+      if (req.query.headOnly === '1') {
+        const meta = await readMeta(ctx.group.id);
+        return res.json({ ok: true, head: meta.msgCount + ':' + meta.pruned });
+      }
       const tosChat = await getTosChat();
       const limit = clampInt(req.query.limit, 1, MAX_PAGE, DEFAULT_PAGE);
       const before = Math.floor(Number(req.query.before) || 0);
@@ -2110,6 +2210,7 @@ export function registerChatRoutes(app: express.Express): void {
       const read = await lastReadCount(ctx.group.id, caller.uid);
       res.json({
         ok: true,
+        head: meta.msgCount + ':' + meta.pruned,
         locked: ctx.lock.locked,
         useGate: ctx.lock.useGate,
         thresholdPercent: ctx.lock.thresholdPercent,
@@ -2208,6 +2309,12 @@ export function registerChatRoutes(app: express.Express): void {
       const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
       const saved = await writeMessage(ctx.group, { uid: caller.uid, username, role: 'student' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(extras || {}), ...fileExtras });
       const meta = await readMeta(ctx.group.id);
+      // Batch 160: the saved message rides back with its real tick, so the
+      // composer never paints a double tick for a message nobody has received
+      // yet. An offline reader stays single-tick from the first paint.
+      const savedStates = await loadReadStates(ctx.group.id);
+      const savedOthers = (ctx.group.members || []).filter((u: string) => u && u !== caller.uid);
+      const savedStatus = tickFor(saved.at, savedStates, caller.uid, savedOthers);
       // Batch 109: the saved message rides back with the response, so the
       // composer swaps its optimistic copy for the real one instead of
       // re-merging the page with the optimistic copy still in the list
@@ -2229,6 +2336,7 @@ export function registerChatRoutes(app: express.Express): void {
           at: saved.at,
           removed: false,
           mine: true,
+          status: savedStatus,
         },
       });
     } catch (error: any) {
@@ -2624,7 +2732,7 @@ async function statusNamesFor(uids: string[]): Promise<Map<string, { name: strin
 /** One centre's chat directory: students by username, staff by staff name.
  *  This is what a new-chat picker lists, so the platform's chat-name rule
  *  holds there too. */
-async function chatDirectoryFor(centreId: string, excludeUid: string): Promise<Record<string, unknown>> {
+async function chatDirectoryFor(centreId: string, excludeUid: string, opts?: { staffCaller?: boolean }): Promise<Record<string, unknown>> {
   const stuSnap = await adminDb.collection('students').where('centreId', '==', centreId).limit(200).get();
   const uids: string[] = [];
   stuSnap.forEach((d) => {
@@ -2687,7 +2795,29 @@ async function chatDirectoryFor(centreId: string, excludeUid: string): Promise<R
     .map((x) => (x.name === 'Staff' ? { ...x, name: 'Staff member' } : x))
     .sort((a, b) => a.name.localeCompare(b.name))
     .slice(0, 50);
-  return { ok: true, students, staff };
+  // Batch 157: members who chose "Nobody" for messaging show a locked Chat
+  // button in the pickers. For a staff caller the pass covers their own
+  // facility's students, so only staff targets stay locked there.
+  const nobodySet = await chatNobodySet([...students.map((x) => x.uid), ...staff.map((x) => x.uid)]);
+  const staffCaller = !!opts?.staffCaller;
+  // Batch 161: a person the caller already shares a personal chat with is
+  // never locked in the pickers, whatever their choice says; the choice
+  // closes only NEW chats, and their existing conversation keeps working
+  // both ways.
+  const mineChatSnap = await adminDb.collection('chatGroups').where('members', 'array-contains', excludeUid).limit(200).get();
+  const chatPartners = new Set<string>();
+  mineChatSnap.forEach((d) => {
+    const v = d.data() as any;
+    if (cleanStr(v?.kind, 12) !== 'personal') return;
+    const members: any[] = Array.isArray(v?.members) ? v.members : [];
+    members.forEach((m) => {
+      const u = cleanStr(m, 64);
+      if (u && u !== excludeUid) chatPartners.add(u);
+    });
+  });
+  const withLock = (x: { uid: string; role?: string }) =>
+    nobodySet.has(x.uid) && !chatPartners.has(x.uid) && !(staffCaller && x.role === 'student') ? { ...x, chatLocked: true } : x;
+  return { ok: true, students: students.map(withLock), staff: staff.map(withLock) };
 }
 
 // Reserved centre id for the platform's own status feed. TOS staff post
@@ -2871,7 +3001,7 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
   };
 }
 
-async function statusUserCore(caller: Caller, centreId: string, ownerUid: string, ownName: string, ownUsername: string): Promise<Record<string, unknown>> {
+async function statusUserCore(caller: Caller, centreId: string, ownerUid: string, ownName: string, ownUsername: string, opts?: { callerIsStaff?: boolean }): Promise<Record<string, unknown>> {
   const st = (await getTosChat()).status;
   if (!st.enabled) return { ok: true, enabled: false, statuses: [] };
 
@@ -2951,10 +3081,24 @@ async function statusUserCore(caller: Caller, centreId: string, ownerUid: string
     }
   }
 
+  // Batch 161: the payload says whether the owner's messaging choice has
+  // replies switched off, so the viewer can lock its reply box without a
+  // second read. The owner's own viewer is never locked.
+  let repliesLocked = false;
+  if (centreId !== TOS_STATUS_CENTRE && ownerUid !== caller.uid) {
+    const ownerSettings = await chatSettingsFor(ownerUid);
+    if (ownerSettings.messages === 'nobody') {
+      const owner = await chatTargetInfo(ownerUid);
+      const staffPass = !!owner && owner.isStudent && !!opts?.callerIsStaff;
+      repliesLocked = !staffPass;
+    }
+  }
+
   const ownerName = ownerUid === caller.uid ? ownName : (await statusOwnerName(ownerUid)) || '';
   return {
     ok: true,
     owner: { uid: ownerUid, name: cleanStr(ownerName, MAX_NAME_CHARS), username: ownerUid === caller.uid ? ownUsername : await usernameFor(ownerUid) },
+    repliesLocked,
     statuses,
   };
 }
@@ -3181,6 +3325,24 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
     throw httpError(404, 'That status is gone.');
   }
 
+  // Batch 161: a member who locked messaging to Nobody closes replies on
+  // their statuses too, so the choice means the same thing everywhere.
+  // Loves and likes stay open. Staff keep the same pass as chats: an admin
+  // or tutor replying a student of their own facility still gets through.
+  // The platform's own feed has no member owner, so it is never locked.
+  if (centreId !== TOS_STATUS_CENTRE) {
+    const ownerSettings = await chatSettingsFor(ownerUid);
+    if (ownerSettings.messages === 'nobody') {
+      const owner = await chatTargetInfo(ownerUid);
+      const staffPass = !!owner && owner.isStudent && cleanStr(identity.role, 20) !== 'student';
+      if (!staffPass) {
+        throw httpError(403, owner && owner.username
+          ? `Replies to ${owner.username}'s statuses are switched off.`
+          : 'Replies are switched off on this status.');
+      }
+    }
+  }
+
   const ref = adminRtdb.ref(`chat/statusReplies/${centreId}/${statusId}`).push();
   const reply = {
     uid: caller.uid,
@@ -3326,6 +3488,11 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const caller = getCaller(req);
       const centreId = cleanStr(String(req.query.centreId || ''), 120);
       const ctx = await staffGroupContext(caller, centreId, String(req.params.id || ''));
+      // Batch 161: the live head check, same one-read shape as the student room.
+      if (req.query.headOnly === '1') {
+        const meta = await readMeta(ctx.group.id);
+        return res.json({ ok: true, head: meta.msgCount + ':' + meta.pruned });
+      }
       const tosChat = await getTosChat();
       const limit = clampInt(req.query.limit, 1, MAX_PAGE, DEFAULT_PAGE);
       const before = Math.floor(Number(req.query.before) || 0);
@@ -3363,8 +3530,10 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const otherUids = (ctx.group.members || []).filter((u: string) => u !== caller.uid);
       messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids); });
       const isChannel = ctx.group.kind === 'tos_channel';
+      const meta = await readMeta(ctx.group.id);
       res.json({
         ok: true,
+        head: meta.msgCount + ':' + meta.pruned,
         groupName: ctx.group.name,
         kind: ctx.group.kind,
         role: ctx.membership.role,
@@ -3649,7 +3818,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         .map((g) => loadGroupFromDoc(g))
         .filter((g) => g.active && g.kind !== 'personal')
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((g) => ({ id: g.id, name: g.name, kind: g.kind, subject: g.subject, access: g.access, createdAt: g.createdAt } as any));
+        .map((g) => ({ id: g.id, name: g.name, kind: g.kind, subject: g.subject, photoUrl: g.photoUrl || null, access: g.access, createdAt: g.createdAt } as any));
       // TOS channels for this role's audience: tutors get tutor channels,
       // centre admins get centre-admin channels, always read-only.
       const wantedAudience: ChannelAudience = membership.role === 'tutor' ? 'tutors' : 'centre_admins';
@@ -3996,6 +4165,19 @@ async function staffStatusContext(caller: Caller, centreId: string) {
   // Batch 148: the console uploads a channel's profile picture through
   // here (same unsigned Cloudinary preset and size cap as chat photos), so
   // the create and update routes only ever store a hosted https URL.
+  app.get('/api/tos/chat/upload-config', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      if (!caller.tos) throw httpError(403, 'Not allowed.');
+      const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
+      const preset = String(process.env.CLOUDINARY_UPLOAD_PRESET || '');
+      if (!cloud || !preset) throw httpError(500, 'File hosting is not configured on this deployment.');
+      res.json({ ok: true, cloud, preset, folder: 'tos/chat' });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] tos upload config failed');
+    }
+  });
+
   app.post('/api/tos/chat/channel-photo', async (req, res) => {
     try {
       const caller = getCaller(req);
@@ -4116,6 +4298,11 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       }
       if (snap.empty) return res.json({ ok: true, channel: null, messages: [] });
       const group = loadGroupFromDoc(snap.docs[0] as any);
+      // Batch 161: the live head check for the console view.
+      if (req.query.headOnly === '1') {
+        const meta = await readMeta(group.id);
+        return res.json({ ok: true, head: meta.msgCount + ':' + meta.pruned });
+      }
       const tosChat = await getTosChat();
       const limit = clampInt(req.query.limit, 1, MAX_PAGE, MAX_PAGE);
       await pruneOld(group, tosChat.retentionDays);
@@ -4129,6 +4316,11 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           username: cleanStr(v.username, 16),
           role: cleanStr(v.role, 20),
           text: String(v.text ?? '').slice(0, tosChat.messageMaxChars),
+          photoUrl: typeof v.photoUrl === 'string' ? v.photoUrl.slice(0, MAX_PHOTO_URL_CHARS) : null,
+          fileUrl: typeof v.fileUrl === 'string' ? v.fileUrl.slice(0, MAX_PHOTO_URL_CHARS) : null,
+          fileName: typeof v.fileName === 'string' ? cleanStr(v.fileName, 120) : null,
+          fileKind: typeof v.fileKind === 'string' ? cleanStr(v.fileKind, 20) : null,
+          fileSize: Math.max(0, Math.round(Number(v.fileSize) || 0)) || null,
           at: Number(v.at) || 0,
           removed: Boolean(v.removed),
           forwardedFrom: typeof v.forwardedFrom === 'string' ? cleanStr(v.forwardedFrom, 80) : null,
@@ -4137,7 +4329,8 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           mine: v.uid === caller.uid,
         });
       });
-      res.json({ ok: true, channel: group, messages: messages.reverse(), meta: await readMeta(group.id) });
+      const meta = await readMeta(group.id);
+      res.json({ ok: true, channel: group, messages: messages.reverse(), meta, head: meta.msgCount + ':' + meta.pruned });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] channel read failed');
     }
@@ -4159,11 +4352,34 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         group = loadGroupFromDoc(snap.docs[0]);
       }
       const tosChat = await getTosChat();
-      const text = String(req.body?.text ?? '').replace(/\s+$/g, '');
-      if (!text) throw httpError(400, 'Write a message first.');
+      const body = req.body || {};
+      const text = String(body.text ?? '').replace(/\s+$/g, '');
+      // Batch 161: the console can attach a photo, a video or any file to a
+      // channel post. The browser uploads the file itself and posts the
+      // hosted URL, so the server only checks where it points and its size.
+      const photoUrl = typeof body.photoUrl === 'string' && body.photoUrl.trim()
+        ? body.photoUrl.trim().slice(0, MAX_PHOTO_URL_CHARS)
+        : null;
+      if (photoUrl && !photoUrl.startsWith('https://res.cloudinary.com/' + String(process.env.CLOUDINARY_CLOUD_NAME || '') + '/')) throw httpError(400, 'Upload the picture through this app first.');
+      let fileUrl: string | null = null;
+      let fileName: string | null = null;
+      let fileKind: string | null = null;
+      let fileSize: number | null = null;
+      if (typeof body.fileUrl === 'string' && body.fileUrl.trim()) {
+        const url = body.fileUrl.trim().slice(0, MAX_PHOTO_URL_CHARS);
+        const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
+        if (!cloud || !url.startsWith('https://res.cloudinary.com/' + cloud + '/')) throw httpError(400, 'Upload the file through this app first.');
+        await verifyChatFileSize(url, 25);
+        fileUrl = url;
+        fileName = cleanStr(String(body.fileName ?? ''), 120) || 'File';
+        fileKind = cleanStr(String(body.fileKind ?? ''), 20) || 'file';
+        fileSize = Math.max(0, Math.round(Number(body.fileSize) || 0)) || null;
+      }
+      if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
-      const replyTo = await buildReplyTo(group.id, req.body?.replyTo);
-      await writeMessage(group, { uid: caller.uid, username: 'TOS', role: 'tos' }, text.slice(0, tosChat.messageMaxChars), null, replyTo ? { replyTo } : undefined);
+      const replyTo = await buildReplyTo(group.id, body.replyTo);
+      const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
+      await writeMessage(group, { uid: caller.uid, username: 'Admin', role: 'tos' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras });
       res.json({ ok: true });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] tos post failed');
@@ -4307,6 +4523,10 @@ function loadGroupFromDoc(doc: QueryDocumentSnapshot<DocumentData>): GroupDoc {
     name: cleanStr(d.name, MAX_NAME_CHARS),
     kind: d.kind,
     subject: d.subject ? cleanStr(d.subject, MAX_SUBJECT_CHARS) : null,
+    // Batch 158: the channel's profile picture travels with every read, so
+    // the student and staff lists and room headers can show the photo that
+    // was uploaded instead of falling back to the icon.
+    photoUrl: typeof d.photoUrl === 'string' && d.photoUrl.startsWith('https://') ? d.photoUrl.slice(0, 2000) : null,
     access: d.access && typeof d.access === 'object' ? d.access : { mode: 'centre_default' },
     audience: channelAudienceOf(d.audience),
     createdBy: cleanStr(d.createdBy, 64),

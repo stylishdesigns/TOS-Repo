@@ -19,7 +19,7 @@ check('no app flag remains on the binding lookup',
 check('no tier gate or locked reply remains on the public lookup',
   !server.includes('locked: true') && !server.includes('isAppLookup'));
 check('the public lookup still answers the real payload',
-  server.includes('centreId: doc.id') && server.includes('accessCodeRequired: data.accessCodeRequired !== false,'));
+  server.includes('centreId: doc.id') && server.includes('accessCodeRequired: data.accessCodeRequired === true,'));
 check('the app binding lookup is a plain centre fetch',
   app.includes('centre-by-slug?centre=${encodeURIComponent(slug)}`'));
 check('the locked screen stays in the app as a fallback',

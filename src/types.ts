@@ -257,11 +257,15 @@ export interface TimetableSlot {
   programmeName?: string;
   room?: string; // Optional
   roomId?: string;
-  status: 'pending_tutor_consent' | 'active' | 'reschedule_requested' | 'postponed' | 'cancelled';
+  status: 'pending_tutor_consent' | 'active' | 'reschedule_requested' | 'postponed' | 'rejected' | 'cancelled';
   changeRequestType?: 'reschedule' | 'postponement' | 'cancellation';
   changeRequestReason?: string;
   postponedNote?: string;
   cancellationReason?: string;
+  rejectionReason?: string; // batch 176: why the tutor declined the class
+  proposedDate?: string; // batch 176: the tutor's proposed new date (YYYY-MM-DD)
+  proposedTime?: string; // batch 176: the tutor's proposed new time, "HH:MM - HH:MM"
+  prevStatus?: TimetableSlot['status']; // batch 176: the status before a change request
   materials?: { id: string; title: string }[];
 }
 

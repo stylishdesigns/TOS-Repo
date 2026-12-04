@@ -25,10 +25,13 @@ import { dayNameFromDate, weekRangeFromOffset } from '../../../lib/planner';
 interface ScheduleTabProps {
   tutor: Tutor;
   initialSection?: string | null;
+  /** Batch 179: the portal's theme, so the status pills can wear the
+      Lessons/Shorts toggle's light and dark looks exactly. */
+  dark?: boolean;
 }
 
-export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection }) => {
-  const { timetable, programmes, settings, consentToTimetableSlot, updateTimetableSlot, studyMaterials, currentUser, students, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder } = useApp();
+export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection, dark }) => {
+  const { timetable, programmes, settings, consentToTimetableSlot, requestTimetablePostponement, rejectTimetableSlot, updateTimetableSlot, studyMaterials, currentUser, students, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder } = useApp();
   const [activeSection, setActiveSection] = useState<'classes' | 'materials'>(initialSection === 'materials' ? 'materials' : 'classes');
   const [selectedDay, setSelectedDay] = useState<'All' | string>('All');
   const [selectedStatus, setSelectedStatus] = useState<string>('All');
@@ -37,7 +40,12 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
   const [hasConsented, setHasConsented] = useState(false);
   const [tutorTopic, setTutorTopic] = useState('');
   const [actionReason, setActionReason] = useState('');
-  const [actionType, setActionType] = useState<'none' | 'postpone'>('none');
+  const [actionType, setActionType] = useState<'none' | 'postpone' | 'reject'>('none');
+  // Batch 176: the postponement proposal — the tutor proposes the new time,
+  // the facility confirms it before the class moves.
+  const [proposedDate, setProposedDate] = useState('');
+  const [proposedStart, setProposedStart] = useState('');
+  const [proposedEnd, setProposedEnd] = useState('');
   useScrollLock(!!viewingSession);
 
   // Materials this tutor has already uploaded. Attaching a material to a
@@ -236,11 +244,22 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
 
   const handleStatusAction = async () => {
     if (!viewingSession || !actionReason.trim() || actionType === 'none') return;
+    if (actionType === 'postpone' && (!proposedDate.trim() || !proposedStart.trim() || !proposedEnd.trim())) return;
     setIsProcessing(true);
     try {
-      await updateTimetableSlot(viewingSession.id, { status: 'postponed', postponedNote: actionReason });
+      if (actionType === 'postpone') {
+        // Batch 176: the tutor proposes the new time; the admin confirms it.
+        await requestTimetablePostponement(viewingSession.id, actionReason, proposedDate, `${proposedStart} - ${proposedEnd}`, viewingSession.status);
+      } else if (actionType === 'reject') {
+        await rejectTimetableSlot(viewingSession.id, actionReason, viewingSession.status);
+      } else {
+        await updateTimetableSlot(viewingSession.id, { status: 'postponed', postponedNote: actionReason });
+      }
       setViewingSession(null);
       setActionReason('');
+      setProposedDate('');
+      setProposedStart('');
+      setProposedEnd('');
       setActionType('none');
     } finally {
       setIsProcessing(false);
@@ -285,16 +304,21 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
         <>
 
       {/* Status Filter Pills (All Exam filter removed per user instructions) */}
-      <div className="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between overflow-hidden">
+      {/* Batch 179: the toggled-on pill wears the Lessons/Shorts toggle's
+          look from the student portal: a white knob with dark text on a
+          quiet grey track, never the dark or facility brand fill. */}
+      <div className={`p-1.5 rounded-2xl flex items-center justify-between overflow-hidden ${dark ? 'bg-slate-700/50' : 'bg-slate-200/70'}`}>
         <div className="flex flex-nowrap overflow-x-auto gap-1 scrollbar-none w-full">
-          {[{ id: 'All', label: 'All Classes' }, { id: 'active', label: 'Approved' }, { id: 'pending_tutor_consent', label: 'Pending' }, { id: 'postponed', label: 'Postponed' }, { id: 'expired_consent', label: 'Not Consented' }].map((status) => (
+          {[{ id: 'All', label: 'All Classes' }, { id: 'active', label: 'Approved' }, { id: 'pending_tutor_consent', label: 'Pending' }, { id: 'postponed', label: 'Postponed' }, { id: 'reschedule_requested', label: 'Reschedule' }, { id: 'rejected', label: 'Rejected' }, { id: 'expired_consent', label: 'Not Consented' }].map((status) => (
             <button
               key={status.id}
               onClick={() => setSelectedStatus(status.id)}
               className={`flex-1 min-w-[76px] px-2.5 py-2 text-[9px] font-black uppercase tracking-wider rounded-xl border transition-all text-center whitespace-nowrap cursor-pointer ${
                 selectedStatus === status.id
-                  ? 'bg-slate-900 border-slate-900 text-white shadow-xs'
-                  : 'bg-white border-slate-100 text-slate-500 hover:bg-slate-50'
+                  ? 'bg-white border-black/5 text-[#0F172A] shadow-md'
+                  : dark
+                    ? 'bg-transparent border-transparent text-slate-400 hover:text-slate-200'
+                    : 'bg-transparent border-transparent text-slate-500 hover:text-slate-700'
               }`}
             >
               {status.label}
@@ -344,12 +368,12 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
             onClick={() => setSelectedDay('All')}
             className={`px-3 py-2 text-[10px] font-black rounded-xl transition-all uppercase tracking-wider whitespace-nowrap border-2 cursor-pointer flex flex-col items-center justify-center min-w-[68px] ${
               selectedDay === 'All'
-                ? 'bg-slate-900 border-slate-900 text-white shadow-sm'
+                ? 'bg-white border-black/5 text-[#0F172A] shadow-md'
                 : 'bg-white border-slate-100 text-slate-500 hover:border-slate-200'
             }`}
           >
             <span>All</span>
-            <span className={`text-[9px] font-bold mt-0.5 ${selectedDay === 'All' ? 'text-slate-300' : 'text-slate-400'}`}>
+            <span className={`text-[9px] font-bold mt-0.5 ${selectedDay === 'All' ? 'text-slate-500' : 'text-slate-400'}`}>
               Week
             </span>
           </button>
@@ -364,17 +388,17 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
                 onClick={() => setSelectedDay(day)}
                 className={`px-2.5 py-2 rounded-xl transition-all border-2 cursor-pointer flex flex-col items-center justify-between min-w-[62px] ${
                   isSelected
-                    ? 'bg-orange-500 border-orange-500 text-white shadow-md shadow-orange-100'
+                    ? 'bg-white border-black/5 shadow-md'
                     : 'bg-white border-slate-100 text-slate-600 hover:border-slate-200'
                 }`}
               >
-                <span className={`text-[9px] font-bold uppercase tracking-wider ${isSelected ? 'text-orange-100' : 'text-slate-400'}`}>
+                <span className={`text-[9px] font-bold uppercase tracking-wider ${isSelected ? 'text-slate-500' : 'text-slate-400'}`}>
                   {day.slice(0, 3)}
                 </span>
-                <span className={`text-sm font-black font-mono my-0.5 ${isSelected ? 'text-white' : 'text-slate-900'}`}>
+                <span className={`text-sm font-black font-mono my-0.5 ${isSelected ? 'text-[#0F172A]' : 'text-slate-900'}`}>
                   {dateNum}
                 </span>
-                <span className={`text-[8px] font-extrabold uppercase ${isSelected ? 'text-orange-100' : 'text-slate-400'}`}>
+                <span className={`text-[8px] font-extrabold uppercase ${isSelected ? 'text-slate-500' : 'text-slate-400'}`}>
                   {daySessionsCount} {daySessionsCount === 1 ? 'Period' : 'Periods'}
                 </span>
               </button>
@@ -600,6 +624,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
                             finished ? 'bg-slate-400 border-slate-300 text-white' : 
                             isNextUp(viewingSession.time, viewingSession.date) ? 'bg-blue-600 border-blue-500 text-white' : 
                             viewingSession.status === 'pending_tutor_consent' ? 'bg-amber-500 border-amber-400 text-white' : 
+                            viewingSession.status === 'reschedule_requested' ? 'bg-amber-600 border-amber-500 text-white' : 
+                            viewingSession.status === 'rejected' ? 'bg-rose-600 border-rose-500 text-white' : 
                             'bg-orange-600 border-orange-500 text-white'
                          }`}>
                             <div className="flex items-center space-x-2">
@@ -611,6 +637,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
                                   finished ? 'Completed' : 
                                   isNextUp(viewingSession.time, viewingSession.date) ? 'Next Up' : 
                                   viewingSession.status === 'pending_tutor_consent' ? 'Pending Consent' : 
+                                  viewingSession.status === 'reschedule_requested' ? 'Reschedule Requested' : 
+                                  viewingSession.status === 'rejected' ? 'Rejected' : 
                                   'Postponed'}
                                </span>
                             </div>
@@ -686,15 +714,35 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
                                 {isProcessing ? 'Processing...' : 'Approve Class'}
                               </button>
                            ) : !inSession ? (
-                              <button disabled={isProcessing} onClick={() => setActionType('postpone')} className="w-full py-3 bg-amber-50 border border-amber-200 text-amber-700 font-black text-[10px] uppercase tracking-widest rounded-xl hover:bg-amber-100 transition-all">Request for a postponement</button>
+                              <div className="grid grid-cols-2 gap-3">
+                                 <button disabled={isProcessing} onClick={() => setActionType('postpone')} className="py-3 bg-amber-50 border border-amber-200 text-amber-700 font-black text-[10px] uppercase tracking-widest rounded-xl hover:bg-amber-100 transition-all">Request a postponement</button>
+                                 <button disabled={isProcessing} onClick={() => setActionType('reject')} className="py-3 bg-rose-50 border border-rose-200 text-rose-700 font-black text-[10px] uppercase tracking-widest rounded-xl hover:bg-rose-100 transition-all">Reject this class</button>
+                              </div>
                            ) : null}
                         </div>
                      )}
                      {actionType !== 'none' && (
                         <div className="space-y-4 animate-in slide-in-from-top-2">
+                           {actionType === 'postpone' && (
+                              <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 space-y-3">
+                                 <label className="block text-[9px] font-black text-amber-700 uppercase tracking-widest">Proposed new date</label>
+                                 <input type="date" value={proposedDate} onChange={(e) => setProposedDate(e.target.value)} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-amber-500" />
+                                 <div className="grid grid-cols-2 gap-3">
+                                    <div>
+                                       <label className="block text-[9px] font-black text-amber-700 uppercase tracking-widest mb-2">New start</label>
+                                       <input type="time" value={proposedStart} onChange={(e) => setProposedStart(e.target.value)} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-amber-500" />
+                                    </div>
+                                    <div>
+                                       <label className="block text-[9px] font-black text-amber-700 uppercase tracking-widest mb-2">New end</label>
+                                       <input type="time" value={proposedEnd} onChange={(e) => setProposedEnd(e.target.value)} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-amber-500" />
+                                    </div>
+                                 </div>
+                                 <p className="text-[10px] font-bold text-amber-700">The facility confirms this proposed time before the class moves.</p>
+                              </div>
+                           )}
                            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
-                              <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Reason for postponement <span className="text-rose-500">*</span></label>
-                              <textarea value={actionReason || ''} onChange={(e) => setActionReason(e.target.value)} placeholder="Why are you requesting for a postponement?" className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs font-bold focus:outline-none focus:border-orange-500 h-24" />
+                              <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">{actionType === 'reject' ? 'Reason for rejection' : 'Reason for postponement'} <span className="text-rose-500">*</span></label>
+                              <textarea value={actionReason || ''} onChange={(e) => setActionReason(e.target.value)} placeholder={actionType === 'reject' ? 'Why are you rejecting this class?' : 'Why are you requesting for a postponement?'} className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs font-bold focus:outline-none focus:border-orange-500 h-24" />
                            </div>
                            <div className="grid grid-cols-2 gap-3">
                               <button onClick={() => setActionType('none')} className="py-3 text-slate-400 font-black text-[10px] uppercase tracking-widest">Back</button>

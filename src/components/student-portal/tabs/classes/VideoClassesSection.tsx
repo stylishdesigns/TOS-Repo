@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import type { VideoResource } from '../../../../types';
 import { SubjectDropdown } from './SubjectDropdown';
+import { ShortsFeed } from './ShortsFeed';
 
 /**
  * Video classes (batch 42): the student side of the platform video library.
@@ -56,9 +57,27 @@ const playerUrl = (id: string) =>
 /** One cached page: the videos the server sent for one subject at one
  *  page number, plus whether a next page exists. Pagination is decided on
  *  the server (batch 45); the browser only shows the page it was given. */
-interface VideoCache { page: number; subject: string; videos: VideoResource[]; hidden: number; hasMore: boolean; }
+interface VideoCache { page: number; subject: string; topic: string; duration: string; topics: string[]; videos: VideoResource[]; hidden: number; hasMore: boolean; }
 let cache: VideoCache | null = null;
 const PAGE_SIZE = 10;
+
+/** Batch 167: the duration filter options. A pick means "up to" those
+ *  minutes; the server filters on the video's durationSeconds. */
+const DURATION_OPTIONS = ['10 min', '20 min', '30 min', '40 min', '50 min'];
+
+/** Batch 175 full-screen band geometry. In full screen the player keeps
+ *  everything it owns at the bottom: the timeline sits just above the
+ *  bottom strip, and the strip below it holds the extras the user called
+ *  out (the copy-link button, the More-videos label and the YouTube
+ *  logo). The bottom band runs from the very bottom edge up to just below
+ *  the timeline, the same system as the pop-up player, so those extras
+ *  stop responding while the timeline, pause/play and our own fullscreen
+ *  button stay live. The batch 173/174 buttons-row band sat ON the
+ *  timeline (that was what killed scrubbing) and is gone. If a control
+ *  slips under a band or a band misses one, nudge these two numbers;
+ *  they are percentages of the player height. */
+const FS_BOTTOM_STRIP = 12; // percent of the player between the bottom edge and the timeline
+const FS_LEFT_GAP = 16;     // percent kept clear on the left so pause/play stays live
 
 /** The shield over the YouTube player (batch 43 geometry, from the user's
  *  own phone screenshot): TWO plain see-through bands, not pinpoint boxes.
@@ -69,18 +88,41 @@ const PAGE_SIZE = 10;
  *  button, the suggested-video card and the YouTube logo sit under it and
  *  stop responding, while the band never touches the timeline itself. The
  *  uncovered middle strip keeps play/pause, the timeline, double-tap 10
- *  second skip and the fullscreen button fully live. */
+ *  second skip and the fullscreen button fully live. Batch 173: in full
+ *  screen the pop-up player's system applies: the bottom band hugs the
+ *  bottom edge and stops just below the timeline, so the copy-link
+ *  button, the More-videos label and the YouTube logo are dead while the
+ *  timeline, pause/play and our own fullscreen button stay live. */
 const ShieldPatches: React.FC<{ ended: boolean; onReplay: () => void; onToggleFullscreen?: () => void; isFullscreen?: boolean }> = ({ ended, onReplay, onToggleFullscreen, isFullscreen }) => (
   <>
-    <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
-    <span aria-hidden className="absolute left-0 bottom-0 w-full" style={{ height: '25%', pointerEvents: 'auto' }} />
+    {/* Batch 172: in full screen the two bands step aside entirely, so the
+        native timeline, volume, settings and everything else work in full
+        screen exactly as they do outside it. The exit button and the
+        Watch-again overlay stay. */}
+    {isFullscreen ? (
+      /* Batch 175: the pop-up player's system, brought to full screen.
+         The top band stays over the title, and the bottom band runs from
+         the bottom edge up to just below the timeline, set in from the
+         left so pause/play stays live, so the copy-link button, the
+         More-videos label and the YouTube logo stop responding. The
+         timeline scrubs, pause/play and our own fullscreen button work. */
+      <>
+        <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
+        <span aria-hidden className="absolute" style={{ left: `${FS_LEFT_GAP}%`, right: 0, bottom: 0, height: `${FS_BOTTOM_STRIP}%`, pointerEvents: 'auto' }} />
+      </>
+    ) : (
+      <>
+        <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
+        <span aria-hidden className="absolute left-0 bottom-0 w-full" style={{ height: '25%', pointerEvents: 'auto' }} />
+      </>
+    )}
     {onToggleFullscreen && (
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
         aria-label={isFullscreen ? 'Exit full screen' : 'Open full screen'}
         className="absolute grid place-items-center rounded-lg bg-black/45 text-white/85 hover:text-white transition-colors"
-        style={{ right: '1.5%', bottom: '25.8%', width: '12%', height: '11.5%', pointerEvents: 'auto', minWidth: 34, minHeight: 34 }}
+        style={{ right: '1.5%', bottom: isFullscreen ? '17%' : '25.8%', width: '12%', height: '11.5%', pointerEvents: 'auto', minWidth: 34, minHeight: 34 }}
       >
         {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
       </button>
@@ -112,12 +154,16 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [isFs, setIsFs] = useState(false);
 
-  // Full screen (batch 45): YouTube's own button pulls ONLY the video out of
-  // the page, which leaves the shield behind. So that button is covered and
-  // this one opens full screen on the whole player box (video + shield
-  // together), keeping the overlay working in full view. Where the browser
-  // cannot fullscreen a plain box (older iPhones), the YouTube button stays
-  // uncovered as a fallback.
+  // Full screen (batch 45, retargeted batch 172): YouTube's own button pulls
+  // ONLY the video out of the page, which leaves the shield behind. So that
+  // button is covered and this one opens full screen on the player box
+  // itself, which then stretches edge to edge like the full-bleed full
+  // screen the user asked to keep: video centred, the native timeline at the
+  // very bottom of the screen and the title at the top. The shield bands do
+  // not render in full screen (batch 172), so nothing rides down onto the
+  // timeline and it scrubs exactly as it does outside full screen. Where the
+  // browser cannot fullscreen a plain box (older iPhones), the YouTube
+  // button stays uncovered as a fallback.
   const fullscreenSupported = typeof document !== 'undefined' && document.fullscreenEnabled !== false;
   const toggleFullscreen = () => {
     if (document.fullscreenElement) {
@@ -194,7 +240,7 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
             <X className="w-4.5 h-4.5" style={{ width: 18, height: 18 }} />
           </button>
         </div>
-        <div ref={wrapRef} className="relative w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-2xl">
+        <div ref={wrapRef} className="video-fs-wrap relative w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-2xl">
           <iframe
             ref={frameRef}
             key={video.videoId}
@@ -213,6 +259,47 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
   );
 };
 
+/** Batch 173: the Lessons / Shorts mode toggle. The same sliding-pill
+ *  animation as the chat mode toggle in the portals, but the knob is plain
+ *  white on a quiet grey track by the user's instruction: never the facility
+ *  brand colour, never the app background, so the slide always reads. */
+type LessonMode = 'lessons' | 'shorts';
+const LessonsShortsToggle: React.FC<{ mode: LessonMode; onChange: (m: LessonMode) => void; dark: boolean }> = ({ mode, onChange, dark }) => {
+  const items: { key: LessonMode; label: string }[] = [
+    { key: 'lessons', label: 'Lessons' },
+    { key: 'shorts', label: 'Shorts' },
+  ];
+  const idx = Math.max(0, items.findIndex((it) => it.key === mode));
+  return (
+    <div role="tablist" aria-label="Lessons or shorts" className={`relative w-full rounded-2xl p-1 flex ${dark ? 'bg-slate-700/50' : 'bg-slate-200/70'}`}>
+      <div
+        aria-hidden="true"
+        className="absolute top-1 bottom-1 left-1 rounded-xl bg-white shadow-md border border-black/5 transition-transform duration-300 ease-out"
+        style={{ width: 'calc((100% - 0.5rem) / 2)', transform: `translateX(${idx * 100}%)` }}
+      />
+      {items.map((it) => {
+        const active = mode === it.key;
+        return (
+          <button
+            key={it.key}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(it.key)}
+            className={`relative z-10 flex-1 flex items-center justify-center gap-1.5 h-9 rounded-xl text-xs font-black transition-colors duration-200 cursor-pointer ${
+              active
+                ? dark ? 'text-white' : 'text-[#0F172A]'
+                : dark ? 'text-slate-400 hover:text-slate-200' : 'text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            {it.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
 interface VideoClassesSectionProps {
   dark: boolean;
   /** Batch 43: the subject filter is one dropdown shared with Study
@@ -223,13 +310,24 @@ interface VideoClassesSectionProps {
   /** The subjects the student is registered for; falls back to the subjects
    *  present on the videos when the parent supplies none. */
   registeredSubjects?: string[];
+  /** Batch 175: the shorts feed hides the bottom navigation while a short
+   *  plays and hands it back when the feed is left. */
+  onHideBottomNav?: (hide: boolean) => void;
 }
 
-export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects }) => {
+export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects, onHideBottomNav }) => {
   const [query, setQuery] = useState('');
   const [internalSubject, setInternalSubject] = useState('All');
   const subjectFilter = subject !== undefined ? subject : internalSubject;
-  const seed = cache && cache.subject === subjectFilter ? cache : null;
+
+  // Batch 163: the topic dropdown builds itself from the topics present on
+  // the videos the student can watch for this subject; the server sends it.
+  const seed = cache && cache.subject === subjectFilter && cache.topic === 'All' && cache.duration === 'All' ? cache : null;
+  const [topicFilter, setTopicFilter] = useState('All');
+  // Batch 167: the third filter, "up to N minutes". 'All' or a
+  // DURATION_OPTIONS label.
+  const [durationFilter, setDurationFilter] = useState('All');
+  const [topics, setTopics] = useState<string[]>(seed?.topics || []);
   const [videos, setVideos] = useState<VideoResource[]>(seed?.videos || []);
   const [hiddenCount, setHiddenCount] = useState<number>(seed?.hidden || 0);
   const [page, setPage] = useState<number>(seed?.page || 1);
@@ -237,12 +335,26 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   const [loading, setLoading] = useState(!seed);
   const [paging, setPaging] = useState(false);
   const [err, setErr] = useState('');
-  const setSubjectFilter = (next: string) =>
+  const setSubjectFilter = (next: string) => {
+    setTopicFilter('All');
     onSubjectChange ? onSubjectChange(next) : setInternalSubject(next);
+  };
   const [watching, setWatching] = useState<VideoResource | null>(null);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  // Batch 173: Lessons (the lesson videos already here) or Shorts (the
+  // vertical swipe feed of the platform's shorts).
+  const [mode, setMode] = useState<LessonMode>('lessons');
 
-  const fetchPage = useCallback(async (nextPage: number, nextSubject: string, mode: 'full' | 'silent' | 'page') => {
+  // Batch 175: leaving the shorts feed (toggling back to Lessons or
+  // leaving the tab) hands the bottom navigation straight back; while the
+  // feed is open the feed itself reports when a short is playing.
+  // Batch 179: the bottom navigation stays hidden for the whole shorts feed,
+  // not only while a short is playing, and comes straight back on leaving.
+  useEffect(() => {
+    onHideBottomNav?.(mode === 'shorts');
+  }, [mode, onHideBottomNav]);
+
+  const fetchPage = useCallback(async (nextPage: number, nextSubject: string, nextTopic: string, nextDuration: string, mode: 'full' | 'silent' | 'page') => {
     const user = getAuth().currentUser;
     if (!user) {
       if (mode !== 'silent') setErr('You are signed out. Sign in again to continue.');
@@ -256,6 +368,8 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
       const token = await user.getIdToken();
       const qs = new URLSearchParams({ page: String(nextPage), limit: String(PAGE_SIZE) });
       if (nextSubject && nextSubject !== 'All') qs.set('subject', nextSubject);
+      if (nextTopic && nextTopic !== 'All') qs.set('topic', nextTopic);
+      if (nextDuration && nextDuration !== 'All') qs.set('maxDuration', String(Number.parseInt(nextDuration, 10) || ''));
       const res = await fetch(`/api/student/video-resources?${qs.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -263,7 +377,9 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
       const data: any = await res.json().catch(() => null);
       const list = Array.isArray(data?.videos) ? data.videos : [];
       const hasMoreNext = !!data?.hasMore;
-      cache = { page: nextPage, subject: nextSubject, videos: list, hidden: Number(data?.hidden || 0), hasMore: hasMoreNext };
+      const topicList = Array.isArray(data?.topics) ? (data.topics as string[]) : [];
+      cache = { page: nextPage, subject: nextSubject, topic: nextTopic, duration: nextDuration, topics: topicList, videos: list, hidden: Number(data?.hidden || 0), hasMore: hasMoreNext };
+      setTopics(topicList);
       setVideos(list);
       setHiddenCount(cache.hidden);
       setPage(nextPage);
@@ -283,16 +399,16 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   useEffect(() => {
     if (firstRun.current) {
       firstRun.current = false;
-      if (cache && cache.subject === subjectFilter) void fetchPage(cache.page, subjectFilter, 'silent');
-      else void fetchPage(1, subjectFilter, 'full');
+      if (cache && cache.subject === subjectFilter && cache.topic === topicFilter && cache.duration === durationFilter) void fetchPage(cache.page, subjectFilter, topicFilter, durationFilter, 'silent');
+      else void fetchPage(1, subjectFilter, topicFilter, durationFilter, 'full');
       return;
     }
-    void fetchPage(1, subjectFilter, cache && cache.subject === subjectFilter ? 'silent' : 'full');
-  }, [subjectFilter, fetchPage]);
+    void fetchPage(1, subjectFilter, topicFilter, durationFilter, cache && cache.subject === subjectFilter && cache.topic === topicFilter && cache.duration === durationFilter ? 'silent' : 'full');
+  }, [subjectFilter, topicFilter, durationFilter, fetchPage]);
 
   const gotoPage = (next: number) => {
     if (next < 1 || paging) return;
-    void fetchPage(next, subjectFilter, 'page');
+    void fetchPage(next, subjectFilter, topicFilter, durationFilter, 'page');
   };
 
   const subjects = useMemo(
@@ -311,10 +427,11 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
     const q = query.trim().toLowerCase();
     return videos.filter((v) => {
       if (subjectFilter !== 'All' && v.subject !== subjectFilter) return false;
+      if (topicFilter !== 'All' && v.topic !== topicFilter) return false;
       if (!q) return true;
       return `${v.topic || ''} ${v.subject} ${(v.examTypes || []).join(' ')} ${v.description || ''}`.toLowerCase().includes(q);
     });
-  }, [videos, query, subjectFilter]);
+  }, [videos, query, subjectFilter, topicFilter]);
 
   const toggleDetails = (id: string) => {
     setOpenIds((prev) => {
@@ -332,7 +449,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   // Branded skeleton: straight blocks in the facility colour family, never a
   // circular spinner. Only shown the very first time; afterwards the cached
   // list renders instantly.
-  if (loading) {
+  if (loading && mode === 'lessons') {
     return (
       <div className="space-y-3">
         {[0, 1, 2].map((i) => (
@@ -349,10 +466,44 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   }
 
   return (
-    <div className="space-y-3">
-      {/* Subject dropdown (batch 43): the shared, app-branded filter that
-          Study materials and Video classes keep in lockstep. */}
-      <SubjectDropdown dark={dark} subjects={dropdownSubjects} value={subjectFilter} onChange={setSubjectFilter} />
+    <div className="space-y-3 pb-16">
+      <LessonsShortsToggle mode={mode} onChange={setMode} dark={dark} />
+      {mode === 'shorts' ? (
+        <ShortsFeed dark={dark} onHideBottomNav={onHideBottomNav} />
+      ) : (
+      <>
+      {/* Batch 167: the three filters sit side by side on one row — subjects
+          on the left, topics in the middle, duration on the right. The
+          subject dropdown is still the shared one that Study materials and
+          Video classes keep in lockstep. When the subject has no topics yet
+          the middle slot holds a quiet placeholder so the duration filter
+          keeps its right-hand place. */}
+      <div className="grid grid-cols-3 gap-2">
+        <SubjectDropdown dark={dark} subjects={dropdownSubjects} value={subjectFilter} onChange={setSubjectFilter} />
+        {topics.length > 0 ? (
+          <SubjectDropdown
+            dark={dark}
+            subjects={topics}
+            value={topicFilter}
+            onChange={setTopicFilter}
+            allLabel="All topics"
+            ariaLabel="Choose a topic"
+          />
+        ) : (
+          <div aria-hidden className={`h-11 px-3 rounded-[14px] border flex items-center gap-1.5 ${cardBg}`}>
+            <span className={`text-xs font-extrabold truncate ${textSub}`}>All topics</span>
+            <ChevronDown className={`w-4 h-4 shrink-0 ml-auto ${textSub}`} />
+          </div>
+        )}
+        <SubjectDropdown
+          dark={dark}
+          subjects={DURATION_OPTIONS}
+          value={durationFilter}
+          onChange={setDurationFilter}
+          allLabel="All durations"
+          ariaLabel="Choose a duration"
+        />
+      </div>
       <div className="relative">
         <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textSub}`} />
         <input
@@ -373,7 +524,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
           <WifiOff className={`w-5 h-5 mx-auto mb-2 ${textSub}`} />
           <p className={`text-xs font-bold ${textMain}`}>{err}</p>
           <button
-            onClick={() => fetchPage(page, subjectFilter, 'page')}
+            onClick={() => fetchPage(page, subjectFilter, topicFilter, durationFilter, 'page')}
             className="mt-3 inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] text-xs font-extrabold"
           >
             <RefreshCw className="w-3.5 h-3.5" /> Try again
@@ -503,6 +654,8 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
 
       {watching && (
         <VideoPlayerModal video={watching} dark={dark} onClose={() => setWatching(null)} />
+      )}
+      </>
       )}
     </div>
   );

@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import { useFirebase } from '../../../context/FirebaseContext';
 import { CheckCircle, ChevronDown, Sparkles, TrendingUp } from 'lucide-react';
+import type { Student } from '../../../types';
+import type { PracticeReviewRequest } from './practiceReview';
 import { flushPendingPracticeSummaries, localDay, PRACTISE_NOW_KEY } from '../practiceSummaryClient';
 
 // Practice Analytics (Prompt P5b). Shows the student their OWN practice
@@ -27,6 +29,9 @@ interface Summary {
   totals: { answered: number; correct: number; sessions: number };
   days: Record<string, boolean>;
   subjects: Record<string, SubjectStats>;
+  // Batch 168: per-subject per-day counts (server keeps a 60-day window),
+  // keyed by the server's normalised subject key.
+  dailySubjects?: Record<string, Record<string, { answered: number; correct: number }>>;
   recent: Array<{
     at: string;
     examType?: string;
@@ -43,6 +48,21 @@ const CACHE_KEY = 'TOS_practice_last_summary';
 function pct(correct: number, answered: number): number {
   if (!answered || answered <= 0) return 0;
   return Math.round((correct / answered) * 100);
+}
+
+/** Batch 168: client copy of the server's field-path-safe subject key, so
+ * the weekly per-subject map can be matched back to a registered subject. */
+function normKeyClient(raw: string): string {
+  const key = encodeURIComponent(raw)
+    .replace(/%/g, '_p')
+    .replace(/\./g, '_d')
+    .replace(/~/g, '_t')
+    .replace(/\*/g, '_s')
+    .replace(/!/g, '_x')
+    .replace(/'/g, '_q')
+    .replace(/\(/g, '_o')
+    .replace(/\)/g, '_c');
+  return (key || 'unknown').slice(0, 100);
 }
 
 function dayKeyFor(offset: number): string {
@@ -116,20 +136,18 @@ function collectSubjects(s: Summary): SubjectRow[] {
 
 const WEEKDAY_LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
-function shortWeekday(iso: string | undefined): string {
-  try {
-    if (!iso) return '';
-    return new Date(iso).toLocaleDateString('en-GB', { weekday: 'short' });
-  } catch {
-    return '';
-  }
-}
-
 interface PracticeAnalyticsProps {
   onStartPractice: () => void;
+  // Batch 168: the student's registered subjects feed the Last 7 days graph;
+  // the review callback hands a stored session to the practice screen.
+  student?: Student | null;
+  onReviewPractice?: (record: PracticeReviewRequest) => void;
+  // Batch 170: true while the student is actually looking at this screen, so
+  // the summary refetches on every visit instead of only on first mount.
+  active?: boolean;
 }
 
-export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPractice }) => {
+export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPractice, student, onReviewPractice, active }) => {
   const { activeCentre } = useApp();
   const { user } = useFirebase();
   const centreId = activeCentre?.id || '';
@@ -167,11 +185,79 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
     }
   }, [user, centreId]);
 
+  // Batch 170: batch 169 keeps this screen mounted while the student
+  // practises, so a load that only ran on mount never saw the practices
+  // finished afterwards. Refetch every time the student actually opens
+  // Analytics; load() flushes any pending session summary first, so a
+  // just-finished practice lands in the same read.
   useEffect(() => {
-    void load();
-  }, [load, attempt]);
+    if (active === undefined || active) void load();
+  }, [active, load, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+
+  // Batch 168: which "Worth another look" row has its actions open.
+  const [openRow, setOpenRow] = useState<string>('');
+
+  // Latest stored session for a subject+topic that actually carries the
+  // student's answers (sessions saved before batch 168 carry none).
+  const reviewFor = useCallback((subject: string, topic: string): PracticeReviewRequest | null => {
+    const s = String(subject || '').trim().toLowerCase();
+    const tp = String(topic || '').trim().toLowerCase();
+    const list = (summary?.recent || []) as any[];
+    const hit = list.find((r) => r
+      && String(r.subject || '').trim().toLowerCase() === s
+      && String(r.topic || '').trim().toLowerCase() === tp
+      && r.answers && typeof r.answers === 'object'
+      && Object.keys(r.answers).length > 0);
+    if (!hit) return null;
+    return {
+      sessionId: String(hit.sessionId || ''),
+      subject: String(hit.subject || subject),
+      topic: String(hit.topic || topic),
+      examType: hit.examType,
+      mode: hit.mode,
+      answered: typeof hit.answered === 'number' ? hit.answered : undefined,
+      correct: typeof hit.correct === 'number' ? hit.correct : undefined,
+      at: typeof hit.at === 'number' ? hit.at : undefined,
+      answers: hit.answers as Record<string, string>,
+    };
+  }, [summary]);
+
+  // Batch 168: one bar per registered subject (the union of the programme
+  // picks, falling back to the subject list), with this week's activity.
+  const graphRows = useMemo(() => {
+    if (!summary) return [];
+    const picks: string[] = [];
+    const push = (v: unknown) => {
+      const t = String(v ?? '').trim();
+      if (t && !picks.some((n) => n.toLowerCase() === t.toLowerCase())) picks.push(t);
+    };
+    (((student as any)?.programmes || []) as Array<{ subjects?: string[] }>).forEach((p) => (p?.subjects || []).forEach(push));
+    (((student as any)?.subjects || []) as string[]).forEach(push);
+    if (picks.length === 0) return [];
+    const daily = summary.dailySubjects && typeof summary.dailySubjects === 'object' ? summary.dailySubjects : {};
+    const nameByKey: Record<string, string> = {};
+    const subjectEntries = Object.entries((summary.subjects || {}) as Record<string, SubjectStats>);
+    subjectEntries.forEach(([k, v]) => {
+      if (v && typeof v === 'object' && v.name) nameByKey[String(v.name).trim().toLowerCase()] = k;
+    });
+    const weekKeys = new Set(Array.from({ length: 7 }, (_, i) => dayKeyFor(-i)));
+    return picks.map((name) => {
+      const direct = normKeyClient(name);
+      const key = Object.keys(daily).some((day) => daily[day]?.[direct])
+        ? direct
+        : (nameByKey[name.toLowerCase()] || direct);
+      let answered = 0;
+      let correct = 0;
+      Object.keys(daily).forEach((day) => {
+        if (!weekKeys.has(day)) return;
+        const cell = daily[day]?.[key];
+        if (cell) { answered += Number(cell.answered) || 0; correct += Number(cell.correct) || 0; }
+      });
+      return { name, answered, correct, accuracy: pct(correct, answered) };
+    });
+  }, [summary, student]);
 
   const startTopic = useCallback((subject: string, topic: string) => {
     try {
@@ -324,23 +410,67 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-needs-work">
           <h4 className="text-sm font-extrabold text-slate-900">Worth another look</h4>
           <div className="space-y-2">
-            {view.needsWork.map((r) => (
-              <div key={`${r.subject}__${r.topic}`} className="flex items-center gap-3 bg-slate-50 rounded-2xl px-3 py-2.5">
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-slate-900 truncate">{r.topic}</p>
-                  <p className="text-xs text-slate-500 font-medium truncate">
-                    {r.subject} · {r.correct} of {r.answered} correct
-                  </p>
+            {view.needsWork.map((r) => {
+              const rowKey = `${r.subject}__${r.topic}`;
+              const open = openRow === rowKey;
+              const rec = reviewFor(r.subject, r.topic);
+              return (
+                <div key={rowKey} className="bg-slate-50 rounded-2xl px-3 py-2.5 space-y-2">
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-slate-900 truncate">{r.topic}</p>
+                      <p className="text-xs text-slate-500 font-medium truncate">
+                        {r.subject} · {r.correct} of {r.answered} correct
+                      </p>
+                    </div>
+                    {/* Batch 171: while the row's dropdown is open the
+                        dropdown already carries Practise this, so the
+                        always-visible one steps aside and returns on close. */}
+                    {!open ? (
+                      <button
+                        type="button"
+                        onClick={() => startTopic(r.subject, r.topic)}
+                        className="shrink-0 h-11 px-3.5 rounded-full bg-orange-600 text-white text-xs font-extrabold shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
+                      >
+                        Practise this
+                      </button>
+                    ) : null}
+                    {/* Batch 168: the per-topic dropdown. Open it and Review
+                        and Practise this appear under the topic, so review
+                        data only loads when a student actually asks. */}
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-label={open ? 'Hide actions' : 'Show review and practice actions'}
+                      onClick={() => setOpenRow(open ? '' : rowKey)}
+                      className="shrink-0 w-9 h-11 rounded-full bg-white border border-[#E2E8F0] flex items-center justify-center cursor-pointer hover:border-[#CBD5E1]"
+                    >
+                      <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+                    </button>
+                  </div>
+                  {open ? (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={!rec}
+                        title={rec ? 'Review what you did in this practice' : 'Reviews start from your next practice'}
+                        onClick={() => { if (rec) onReviewPractice?.(rec); }}
+                        className="flex-1 h-10 rounded-full bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] text-xs font-extrabold shadow-sm active:scale-[0.98] transition-transform cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        Review
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startTopic(r.subject, r.topic)}
+                        className="flex-1 h-10 rounded-full bg-white border border-[#E2E8F0] text-[#0F172A] text-xs font-extrabold cursor-pointer hover:border-[#CBD5E1]"
+                      >
+                        Practise this
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => startTopic(r.subject, r.topic)}
-                  className="shrink-0 h-11 px-3.5 rounded-full bg-orange-600 text-white text-xs font-extrabold shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
-                >
-                  Practise this
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -404,7 +534,8 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
         </div>
       )}
 
-      {/* Last 7 days + streak */}
+      {/* Last 7 days: the day strip and the streak line are back (batch 170
+          restores what batch 168 had swapped for the subject graph). */}
       <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-week">
         <h4 className="text-sm font-extrabold text-slate-900">Last 7 days</h4>
         <div className="flex items-center gap-1.5">
@@ -428,26 +559,42 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
         </p>
       </div>
 
-      {/* Recent sessions */}
-      {view.recent.length > 0 && (
-        <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-recent">
-          <h4 className="text-sm font-extrabold text-slate-900">Recent practice</h4>
-          <div className="space-y-2">
-            {view.recent.map((r, i) => (
-              <div key={`${r.at}__${i}`} className="flex items-center gap-3 bg-slate-50 rounded-2xl px-3 py-2.5">
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-slate-900 truncate">
-                    {r.subject || 'Practice'}{r.topic && r.topic !== 'All topics' ? ` · ${r.topic}` : ''}
-                  </p>
-                  <p className="text-xs text-slate-500 font-medium truncate">
-                    {typeof r.answered === 'number' ? `${r.correct || 0} of ${r.answered} correct` : ''} · {shortWeekday(r.at)}
-                  </p>
+      {/* Batch 170: the per-subject graph sits below the day strip and
+          replaces the old Recent practice list at the bottom. A subject
+          practised this week carries the facility colour with a heat depth by
+          accuracy; one not practised stays grey. */}
+      {graphRows.length > 0 ? (
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-subject-graph">
+          <h4 className="text-sm font-extrabold text-slate-900">Last 7 days by subject</h4>
+          <div className="flex items-end gap-1.5">
+            {(() => {
+              const maxAnswered = Math.max(1, ...graphRows.map((sub) => sub.answered));
+              return graphRows.map((sub) => (
+                <div
+                  key={sub.name}
+                  className="flex-1 min-w-0 flex flex-col items-center gap-1"
+                  title={sub.answered > 0
+                    ? `${sub.name}: ${sub.correct} of ${sub.answered} correct this week`
+                    : `${sub.name}: not practised this week`}
+                >
+                  <span className="text-[10px] font-extrabold text-slate-500">{sub.answered > 0 ? sub.answered : ''}</span>
+                  <div
+                    className={`w-full max-w-[26px] rounded-t-md ${sub.answered > 0 ? 'bg-[var(--brand,#0F172A)]' : 'bg-slate-200'}`}
+                    style={{
+                      height: `${sub.answered > 0 ? Math.max(12, Math.round((sub.answered / maxAnswered) * 88)) : 7}px`,
+                      opacity: sub.answered > 0 ? 0.45 + 0.55 * (sub.accuracy / 100) : 1,
+                    }}
+                  />
+                  <span className="text-[9px] font-bold text-slate-500 truncate max-w-full">{sub.name}</span>
                 </div>
-              </div>
-            ))}
+              ));
+            })()}
           </div>
+          <p className="text-xs text-slate-500 font-medium">
+            Grey means that subject has not been practised this week.
+          </p>
         </div>
-      )}
+      ) : null}
     </div>
   );
 };

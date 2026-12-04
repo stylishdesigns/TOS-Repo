@@ -20,6 +20,7 @@ import { useApp } from '../../../context/AppContext';
 import { useScrollLock } from '../../../hooks/useScrollLock';
 import { uploadStudyMaterialFile } from '../../../lib/studyMaterialUpload';
 import { MaterialViewer, PdfDocumentView, toEmbedUrl } from '../../common/MaterialViewer';
+import { ShieldedVideoPlayer } from '../../common/ShieldedVideoPlayer';
 
 type MaterialType = 'pdf' | 'image' | 'video';
 
@@ -183,6 +184,10 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
     } else if (files.length === 0) {
       return setFormError(`Choose at least one ${materialType === 'pdf' ? 'PDF' : 'image'} to upload.`);
     }
+    // Batch 178: a video link is optional on file materials, but a bad link is still refused.
+    if (materialType !== 'video' && videoUrl.trim() && !/^https?:\/\//i.test(videoUrl.trim())) {
+      return setFormError('Paste the full video link, starting with https://');
+    }
 
     setUploading(true);
     try {
@@ -216,7 +221,7 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
         downloadUrl: url,
         files: uploadedFiles,
         type: materialType,
-        videoUrl: materialType === 'video' ? videoUrl.trim() : undefined,
+        videoUrl: materialType === 'video' ? videoUrl.trim() : (videoUrl.trim() || undefined),
         fileName: fileName || undefined,
         classId: classCtx?.id,
         classDate: classCtx?.date,
@@ -335,7 +340,8 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
     setTitle(m.title || '');
     setSubject(m.subject || '');
     setDescription(m.description || '');
-    setVideoUrl(m.type === 'video' ? m.videoUrl || '' : '');
+    // Batch 178: file materials can carry a video link too, so load it for every type.
+    setVideoUrl(m.videoUrl || '');
     setFiles([]);
     setExistingFiles(
       m.files && m.files.length > 0
@@ -357,6 +363,9 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
     }
     if (materialType !== 'video' && files.length === 0 && existingFiles.length === 0) {
       return setFormError('Keep at least one file on this material. Delete the material instead if it should go away.');
+    }
+    if (materialType !== 'video' && videoUrl.trim() && !/^https?:\/\//i.test(videoUrl.trim())) {
+      return setFormError('Paste the full video link, starting with https://');
     }
     setUploading(true);
     try {
@@ -408,6 +417,8 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
           downloadUrl: combined[0].url,
           fileName: combined.length > 1 ? `${combined.length} files` : (combined[0].name || 'file'),
           fileSize,
+          // Batch 178: an empty string clears a previously saved link.
+          videoUrl: videoUrl.trim(),
         } as any);
       }
       // Keep the edited material visible if the active filter no longer matches.
@@ -641,10 +652,14 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
                         <Plus className="w-5 h-5 text-slate-400" />
                         <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">Add</span>
                         <UploadCloud className="w-4 h-4 text-slate-300" />
+                        {/* Batch 175: the picker follows the material type, so a PDF
+                            material opens the picker straight on PDF files and an
+                            image material on images - no more mixed picker that
+                            opens on the photo gallery. */}
                         <input
                           type="file"
                           multiple
-                          accept={'.pdf,application/pdf,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif'}
+                          accept={materialType === 'pdf' ? 'application/pdf,.pdf' : '.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif'}
                           className="hidden"
                           onChange={(e) => {
                             const picked = Array.from(e.target.files || []);
@@ -657,6 +672,28 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
                     </div>
                     <p className="text-[10px] text-slate-400 font-medium mt-1.5">
                       {editId ? 'Tap X to remove a file. Saved files are dropped when you save.' : 'Tap X on a file to remove it before uploading.'}
+                    </p>
+                  </div>
+                )}
+
+                {/* Batch 178: a video link can ride along with the files. */}
+                {materialType !== 'video' && (
+                  <div>
+                    <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
+                      Video link <span className="text-slate-300 normal-case font-bold">(optional, goes with the files)</span>
+                    </label>
+                    <div className="relative">
+                      <Link2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="url"
+                        value={videoUrl}
+                        onChange={(e) => setVideoUrl(e.target.value)}
+                        placeholder="https://youtube.com/shorts/..."
+                        className="w-full h-11 pl-10 pr-4 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-[var(--brand,#EA580C)]"
+                      />
+                    </div>
+                    <p className="text-[10px] text-slate-400 font-medium mt-1.5">
+                      Paste a video that goes with this material and students get a Video tag for it.
                     </p>
                   </div>
                 )}
@@ -760,14 +797,12 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
 
               <div className="flex-1 overflow-y-auto min-h-0 p-5 space-y-4">
                 {/* Preview of the material itself */}
-                {detailIsVideo && detailsMaterial.videoUrl && (toEmbedUrl(detailsMaterial.videoUrl) ? (
-                  <iframe
-                    src={toEmbedUrl(detailsMaterial.videoUrl) || undefined}
-                    title={detailsMaterial.title}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                    className="w-full aspect-video rounded-2xl bg-black border-0"
-                  />
+                {/* Batch 175: an embeddable video plays here with the shield,
+                    like the video-resources player - never out to the video
+                    site. */}
+                {/* Batch 178: any material with a video link shows the video, files or not. */}
+                {detailsMaterial.videoUrl && (toEmbedUrl(detailsMaterial.videoUrl) ? (
+                  <ShieldedVideoPlayer embedUrl={toEmbedUrl(detailsMaterial.videoUrl) || ''} title={detailsMaterial.title} />
                 ) : (
                   <a
                     href={detailsMaterial.videoUrl}

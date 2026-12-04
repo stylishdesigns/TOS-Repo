@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Loader2, MessageCircle, User, X } from 'lucide-react';
+import { Loader2, Lock, MessageCircle, User, X } from 'lucide-react';
 import { api } from '../../tos/tosShared';
 
 // The new-chat sheet for personal (one-to-one) chats. It lists everyone under
@@ -7,10 +7,13 @@ import { api } from '../../tos/tosShared';
 // name and a Chat button. The server enforces every rule; this sheet only
 // shows what it returns.
 
-interface StudentEntry { uid: string; name: string; username?: string; avatar?: string }
-interface StaffEntry { uid: string; name: string; role?: string; avatar?: string }
+interface StudentEntry { uid: string; name: string; username?: string; avatar?: string; chatLocked?: boolean }
+interface StaffEntry { uid: string; name: string; role?: string; avatar?: string; chatLocked?: boolean }
 // Batch 155: friends at other facilities, from the friend-request system.
-interface FriendEntry { uid: string; username: string; centreName?: string; chatId?: string }
+interface FriendEntry { uid: string; username: string; centreName?: string; chatId?: string; chatLocked?: boolean }
+
+// Batch 157: a member who chose "Nobody" for messaging shows a locked Chat
+// button here; the server sets the flag and re-checks every open anyway.
 
 export const PersonalNewChatSheet: React.FC<{
   onClose: () => void;
@@ -89,11 +92,11 @@ export const PersonalNewChatSheet: React.FC<{
                       </div>
                       <button
                         onClick={() => f.chatId && onOpenChat(f.chatId, f.username)}
-                        disabled={!f.chatId}
-                        className="w-9 h-9 rounded-xl bg-orange-600 text-white flex items-center justify-center active:scale-95 transition disabled:opacity-50 shrink-0"
-                        aria-label={`Chat with ${f.username}`}
+                        disabled={!f.chatId || f.chatLocked}
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center active:scale-95 transition disabled:opacity-50 shrink-0 ${f.chatLocked ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white'}`}
+                        aria-label={f.chatLocked ? `${f.username} is not open to new chats` : `Chat with ${f.username}`}
                       >
-                        <MessageCircle className="w-4 h-4" />
+                        {f.chatLocked ? <Lock className="w-4 h-4" /> : <MessageCircle className="w-4 h-4" />}
                       </button>
                     </div>
                   ))}
@@ -118,11 +121,11 @@ export const PersonalNewChatSheet: React.FC<{
                   </div>
                   <button
                     onClick={() => openWith(s.uid)}
-                    disabled={busyUid === s.uid}
-                    className="shrink-0 px-3.5 py-2 rounded-xl bg-orange-600 text-white text-[11px] font-black flex items-center gap-1.5 active:scale-95 transition disabled:opacity-50"
-                    aria-label={`Chat with ${s.name}`}
+                    disabled={busyUid === s.uid || s.chatLocked}
+                    className={`shrink-0 px-3.5 py-2 rounded-xl text-[11px] font-black flex items-center gap-1.5 active:scale-95 transition disabled:opacity-50 ${s.chatLocked ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white'}`}
+                    aria-label={s.chatLocked ? `${s.name} is not open to new chats` : `Chat with ${s.name}`}
                   >
-                    {busyUid === s.uid ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageCircle className="w-3.5 h-3.5" />} Chat
+                    {busyUid === s.uid ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : s.chatLocked ? <Lock className="w-3.5 h-3.5" /> : <MessageCircle className="w-3.5 h-3.5" />} {s.chatLocked ? 'Locked' : 'Chat'}
                   </button>
                 </div>
               ))}
@@ -147,11 +150,11 @@ export const PersonalNewChatSheet: React.FC<{
                   </div>
                   <button
                     onClick={() => openWith(s.uid)}
-                    disabled={busyUid === s.uid}
-                    className="shrink-0 px-3.5 py-2 rounded-xl bg-orange-600 text-white text-[11px] font-black flex items-center gap-1.5 active:scale-95 transition disabled:opacity-50"
-                    aria-label={`Chat with ${s.name}`}
+                    disabled={busyUid === s.uid || s.chatLocked}
+                    className={`shrink-0 px-3.5 py-2 rounded-xl text-[11px] font-black flex items-center gap-1.5 active:scale-95 transition disabled:opacity-50 ${s.chatLocked ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white'}`}
+                    aria-label={s.chatLocked ? `${s.name} is not open to new chats` : `Chat with ${s.name}`}
                   >
-                    {busyUid === s.uid ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageCircle className="w-3.5 h-3.5" />} Chat
+                    {busyUid === s.uid ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : s.chatLocked ? <Lock className="w-3.5 h-3.5" /> : <MessageCircle className="w-3.5 h-3.5" />} {s.chatLocked ? 'Locked' : 'Chat'}
                   </button>
                 </div>
               ))}

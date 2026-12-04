@@ -1,6 +1,7 @@
 /**
  * Batch 125 checks: the academic-details editor leads with the exam
- * programmes and every ticked programme carries its own subject dropdown
+ * programmes and every ticked programme lists its own subjects out beneath
+ * its checkbox row (batch 175: the dropdown became a listed-out chip list)
  * (subjects + checkmarking together, registered summary below); the practice
  * session gets Previous at the left edge, Next at the right edge, a floating
  * answered/unanswered question dropdown between them, a back button, no
@@ -21,20 +22,22 @@ function ok(cond: boolean, msg: string) {
   passed++;
 }
 
-// --- Academic details: programmes first, dropdowns under each tick ---
+// --- Academic details: programmes first, subjects LISTED OUT under each
+//     tick (batch 175 realignment: the dropdown became an always-visible
+//     list of chips) ---
 const moreTab = read('../student-portal/tabs/MoreTab.tsx');
-ok(moreTab.includes('Tick each programme you sit, then pick its subjects right under it.'), 'programmes card asks for picks right under each tick');
-ok(moreTab.indexOf('Tick each programme you sit, then pick its subjects right under it.') < moreTab.indexOf('>Registered Subjects<'), 'programmes card renders above the registered summary card');
-ok(moreTab.includes("setAcadOpenProgramme((open) => (open === keyName ? '' : keyName))"), 'each programme has its own subject dropdown');
-ok(moreTab.includes('onClick={() => toggleAcadSubject(p.name, sub, cap)}'), 'dropdown rows wire the capped toggle');
-ok(moreTab.includes("pick.subjects.join(', ')"), 'the dropdown button shows the picked subjects');
-ok(moreTab.includes('${pick ? pick.subjects.length : 0} / ${cap} selected'), 'the dropdown shows the live count against the cap');
-ok(moreTab.includes("setAcadOpenProgramme(''); toggleAcadProgramme(p.name)"), 'unticking a programme closes its dropdown');
+ok(moreTab.includes('Tick each programme you sit, then pick its subjects from the list under it.'), 'programmes card asks for picks from the list under each tick');
+ok(moreTab.indexOf('Tick each programme you sit, then pick its subjects from the list under it.') < moreTab.indexOf('>Registered Subjects<'), 'programmes card renders above the registered summary card');
+ok(moreTab.includes('Pick your subjects'), 'each ticked programme lists its subjects out beneath it');
+ok(!moreTab.includes('acadOpenProgramme'), 'the dropdown state is gone, subjects are listed out');
+ok(moreTab.includes('onClick={() => toggleAcadSubject(p.name, sub, cap)}'), 'the listed chips wire the capped toggle');
+ok(moreTab.includes('${pick ? pick.subjects.length : 0} / ${cap} selected'), 'the list shows the live count against the cap');
+ok(moreTab.includes("onChange={() => { toggleAcadProgramme(p.name); }}"), 'unticking a programme removes its subject list');
 ok(!moreTab.includes('onClick={() => toggleAcadSubject(pk.programmeName, sub, cap)}'), 'the registered summary card is read-only, no chip toggles');
 ok(!moreTab.includes('Tick each programme you sit, then pick its subjects on the Registered Subjects card above.'), 'the old pick-on-the-card-above flow is gone');
-ok(moreTab.includes('Each ticked programme above carries its own subject picks under it.'), 'the registered card explains the new layout');
-ok(moreTab.includes("const [acadOpenProgramme, setAcadOpenProgramme] = useState<string>('');"), 'the open-dropdown state exists');
-ok(moreTab.includes('No subjects listed for this programme yet.'), 'a programme with no subjects says so instead of a dead dropdown');
+ok(moreTab.includes('Each ticked programme above lists its subjects out; tap the ones you sit.'), 'the registered card explains the listed-out layout');
+ok(moreTab.includes('bg-orange-600 border-orange-600 text-white'), 'picked subjects show the app check chip');
+ok(moreTab.includes('No subjects listed for this programme yet.'), 'a programme with no subjects says so instead of a dead list');
 
 // --- Practice: previous / next / floating dropdown / back / submit ---
 const sp = read('../student-portal/tabs/StudentPractice.tsx');

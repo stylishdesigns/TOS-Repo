@@ -3,7 +3,7 @@ import { createHash } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
 import { Caller, httpError, requireMembership } from './tenantService';
-import { sendAtMs, runPushSweep } from './pushSender';
+import { sendAtMs, runPushSweep, sendPushNow } from './pushSender';
 import { runCheckInReminderSweep } from './checkInReminders';
 import { runSeatDaysSweep } from './seatDaysSweep';
 
@@ -372,6 +372,120 @@ export function registerNotificationRoutes(app: express.Express): void {
       return res.json({ ok: true });
     } catch (e) {
       return res.status(errStatus(e)).json({ error: (e as Error).message || 'Could not mark notifications read.' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Batch 176: schedule changes travel to the people they concern, on time.
+  // An admin assigning or editing a class wakes the assigned tutor (bell +
+  // device push); the tutor's verdict on a class (approved, postponement
+  // requested with a proposed new time, rejected) wakes the facility's
+  // admins; and the admin's verdict on a postponement goes back to the
+  // tutor. The timetable itself is already live (Firestore snapshots), so
+  // the bell and push are the "on time" half.
+  // ---------------------------------------------------------------------------
+  const SCHEDULE_KINDS = ['assigned', 'updated', 'accepted', 'postponed_request', 'rejected', 'postpone_approved', 'postpone_declined', 'admin_postponed', 'reinstated'];
+  const TUTOR_DIRECTED = ['assigned', 'updated', 'postpone_approved', 'postpone_declined', 'admin_postponed', 'reinstated'];
+  app.post('/api/schedule/notify', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = cleanStr(req.body?.centreId, 120);
+      const slotId = cleanStr(req.body?.slotId, 160);
+      const kind = cleanStr(req.body?.kind, 40);
+      if (!centreId || !slotId) return res.status(400).json({ error: 'A facility id and a schedule entry are required.' });
+      if (!SCHEDULE_KINDS.includes(kind)) return res.status(400).json({ error: 'Unknown schedule event.' });
+      const membership = await requireMembership(caller, centreId);
+      const role = String((membership as any)?.role || '');
+      if (!STAFF_ROLES.includes(role)) {
+        return res.status(403).json({ error: 'Only facility staff can send schedule notifications.' });
+      }
+      const slotSnap = await adminDb.collection('timetable').doc(slotId).get();
+      const slot = (slotSnap.data() || {}) as Record<string, any>;
+      if (String(slot.centreId || '') !== centreId) return res.status(404).json({ error: 'That schedule entry could not be found.' });
+
+      const reason = cleanStr(req.body?.reason, 300);
+      const proposedDate = cleanStr(req.body?.proposedDate, 10);
+      const proposedTime = cleanStr(req.body?.proposedTime, 40);
+      const subject = String(slot.subject || 'Class').trim();
+      const day = String(slot.day || '').trim();
+      const niceDate = (d: string) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || '').trim());
+        if (!m) return String(d || '');
+        const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        return dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      };
+      const when = [day, slot.date ? niceDate(String(slot.date)) : '', String(slot.time || '')].filter(Boolean).join(' ') || 'the scheduled time';
+      const tutor = String(slot.tutorName || 'The tutor').trim();
+      let title = '';
+      let body = '';
+      if (kind === 'assigned') {
+        title = 'New class scheduled for you';
+        body = `${subject} — ${when}. Open Schedule to approve it or request a change.`;
+      } else if (kind === 'updated') {
+        title = 'Class schedule changed';
+        body = `${subject} — now ${when}.`;
+      } else if (kind === 'accepted') {
+        title = 'Class approved by tutor';
+        body = `${tutor} approved ${subject} — ${when}.`;
+      } else if (kind === 'postponed_request') {
+        title = 'Postponement requested';
+        body = `${tutor} asked to move ${subject} (${when}) to ${proposedDate ? niceDate(proposedDate) : 'another day'}${proposedTime ? ' at ' + proposedTime : ''}.${reason ? ' Reason: ' + reason : ''}`;
+      } else if (kind === 'rejected') {
+        title = 'Class rejected by tutor';
+        body = `${tutor} declined ${subject} — ${when}.${reason ? ' Reason: ' + reason : ''}`;
+      } else if (kind === 'postpone_approved') {
+        title = 'Postponement approved';
+        body = `${subject} now holds at ${[slot.date ? niceDate(String(slot.date)) : '', String(slot.time || '')].filter(Boolean).join(' ')}.`;
+      } else if (kind === 'postpone_declined') {
+        title = 'Postponement declined';
+        body = `${subject} stays at ${when}.${reason ? ' Note: ' + reason : ''}`;
+      } else if (kind === 'admin_postponed') {
+        title = 'Class postponed';
+        body = `${subject} — ${when} is postponed.${reason ? ' Reason: ' + reason : ''}`;
+      } else {
+        title = 'Class reinstated';
+        body = `${subject} is back on — ${when}.${reason ? ' Note: ' + reason : ''}`;
+      }
+      title = title.slice(0, 120);
+      body = body.slice(0, 400);
+
+      // Recipients: tutor-directed events wake the assigned tutor; the
+      // tutor's verdicts wake every admin of the facility. Tutors are
+      // matched on their stored uid, falling back to the name the slot
+      // carries for older entries.
+      let uids: string[] = [];
+      if (TUTOR_DIRECTED.includes(kind)) {
+        const tid = String(slot.tutorId || '').trim();
+        const tname = String(slot.tutorName || '').trim().toLowerCase();
+        const tSnap = await adminDb.collection('tutors').where('centreId', '==', centreId).limit(400).get();
+        uids = tSnap.docs
+          .filter((d) => {
+            const v = d.data() as Record<string, any>;
+            const uid = String(v.uid || '').trim();
+            if (!uid) return false;
+            if (tid && (String(d.id) === tid || uid === tid)) return true;
+            if (tname && String(v.name || '').trim().toLowerCase() === tname) return true;
+            return false;
+          })
+          .map((d) => String((d.data() as Record<string, any>).uid || '').trim())
+          .filter(Boolean);
+      } else {
+        const aSnap = await adminDb.collection('admins').where('centreId', '==', centreId).limit(200).get();
+        uids = aSnap.docs
+          .map((d) => String((d.data() as Record<string, any>)?.uid || '').trim() || d.id)
+          .filter(Boolean);
+      }
+      uids = Array.from(new Set(uids)).filter((u) => u !== caller.uid);
+      for (const uid of uids) {
+        // One bell note per person, addressed to them alone.
+        await pushNotification({ centreId, type: 'schedule', title, body, audienceUid: uid });
+      }
+      if (uids.length) {
+        await sendPushNow({ centreId, uids, title, body, tag: `sched-${slotId}-${kind}-${Date.now()}` });
+      }
+      return res.json({ ok: true, notified: uids.length });
+    } catch (e) {
+      return res.status(errStatus(e)).json({ error: (e as Error).message || 'Could not send the schedule notification.' });
     }
   });
 

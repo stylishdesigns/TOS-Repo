@@ -40,7 +40,7 @@ export const ClassesTabWrapper: React.FC<ClassesTabWrapperProps> = ({
   const { bgTheme } = useApp();
   const dark = bgTheme === 'dark';
   if (subPage === 'timetable') {
-    return <TimetableTab student={student} />;
+    return <TimetableTab student={student} onHideBottomNav={onHideBottomNav} />;
   }
 
   const renderToggle = () => (

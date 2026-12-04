@@ -135,6 +135,21 @@ export function registerPracticeStatsRoutes(app: express.Express): void {
         })
         .filter(Boolean) as { subject: string; topic: string; answered: number; correct: number }[];
 
+      // Batch 168: the student's own answer per question id, stored on the
+      // session's recent entry so the Analytics Review button can reopen the
+      // review page later. Capped and validated like every other field.
+      const answersRaw = body.answers && typeof body.answers === 'object' && !Array.isArray(body.answers) ? body.answers : null;
+      let answers: Record<string, string> | undefined;
+      if (answersRaw) {
+        const cleaned: Record<string, string> = {};
+        Object.keys(answersRaw).slice(0, 400).forEach((k) => {
+          const id = cleanStr(k, 120);
+          const v = cleanStr(answersRaw[k], 1).toUpperCase();
+          if (id && /^[A-E]$/.test(v)) cleaned[id] = v;
+        });
+        if (Object.keys(cleaned).length > 0) answers = cleaned;
+      }
+
       try {
         await consumeSummaryRateLimit(`${caller.uid}__${centreId}`);
       } catch (err: any) {
@@ -237,7 +252,9 @@ export function registerPracticeStatsRoutes(app: express.Express): void {
           bumpSubjectDay(subject, answered, correct);
         }
 
-        recent.unshift({ at, sessionId, subject, topic, examType, mode, answered, correct });
+        const entry: Record<string, unknown> = { at, sessionId, subject, topic, examType, mode, answered, correct };
+        if (answers) entry.answers = answers; // batch 168
+        recent.unshift(entry);
         while (recent.length > MAX_RECENT) recent.pop();
 
         tx.set(docRef, {
@@ -281,6 +298,8 @@ export function registerPracticeStatsRoutes(app: express.Express): void {
           days: d?.days && typeof d.days === 'object' ? d.days : {},
           subjects: d?.subjects && typeof d.subjects === 'object' ? d.subjects : {},
           recent: Array.isArray(d?.recent) ? d.recent : [],
+          // Batch 168: per-subject per-day counts for the Last 7 days graph.
+          dailySubjects: d?.dailySubjects && typeof d.dailySubjects === 'object' ? d.dailySubjects : {},
         },
       });
     } catch (error: any) {

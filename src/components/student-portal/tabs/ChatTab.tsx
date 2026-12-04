@@ -33,6 +33,8 @@ import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
 import { splitGroupsAndChannels, totalUnread } from './chatNav';
 import { PersonalNewChatSheet } from './PersonalChat';
 import { copyText, EmojiText, isEmojiOnly, makeLongPress, MessageActionSheet, ReactionChips } from '../../communications/chatActions';
+import { useApp } from '../../../context/AppContext';
+import { senderNameColor, readTickColor } from '../../../lib/chatColors';
 
 // The one line a chat list row shows under the name: the message itself, or
 // what the media is when the last message carried none.
@@ -68,6 +70,7 @@ interface ChatGroupSummary {
   mySubjects: number;
   lastMessage: { text: string; at: number; removed: boolean; role: string; fileKind?: string | null } | null;
   canPost: boolean;
+  commentsEnabled?: boolean;
 }
 
 interface ChatOverview {
@@ -134,6 +137,7 @@ interface StarredItem {
 }
 
 interface MessagesResp {
+  head?: string;
   ok?: boolean;
   locked?: boolean;
   groupName?: string;
@@ -322,6 +326,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
   if (activeGroupId) {
     return (
       <GroupRoom
+        key={activeGroupId}
         groupId={activeGroupId}
         group={activeGroup}
         videosAllowed={overview?.videosAllowed ?? false}
@@ -343,17 +348,6 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
     return <StarredScreen onBack={() => setStarredOpen(false)} />;
   }
 
-  if (requestsOpen) {
-    return (
-      <FriendRequestsScreen
-        onBack={() => {
-          setRequestsOpen(false);
-          refreshFriendRequests();
-        }}
-        onCount={setPendingCount}
-      />
-    );
-  }
 
   if (showRules) {
     return (
@@ -392,6 +386,22 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
 
   return (
     <div className="p-4 sm:p-5 max-w-lg mx-auto space-y-4 animate-in fade-in duration-300">
+      {/* Batch 158: friend requests open as a splash pop-up over the chat
+          screen instead of a separate page. */}
+      {requestsOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center">
+          <button onClick={() => setRequestsOpen(false)} className="absolute inset-0 bg-black/50" aria-label="Close friend requests" />
+          <div className="relative w-full sm:max-w-lg bg-[#FFF3E7] rounded-t-3xl sm:rounded-3xl max-h-[85vh] overflow-y-auto shadow-2xl animate-in slide-in-from-bottom-4 duration-300">
+            <FriendRequestsScreen
+              onBack={() => {
+                setRequestsOpen(false);
+                refreshFriendRequests();
+              }}
+              onCount={setPendingCount}
+            />
+          </div>
+        </div>
+      )}
       <div className="pt-1 flex items-end justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <div className="min-w-0">
@@ -409,7 +419,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
             className="relative w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 active:scale-95 transition"
             aria-label="Friend requests"
           >
-            <UserPlus className="w-4 h-4" />
+            <UserPlus className={`w-4 h-4 ${pendingCount > 0 ? 'fo-blink' : ''}`} />
             {pendingCount > 0 && (
               <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-orange-600 text-white text-[9px] font-black flex items-center justify-center">
                 {pendingCount}
@@ -581,6 +591,8 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
               ) : (
                 <span className="text-xs font-black">{initialsOf(g.name) || <User className="w-5 h-5" />}</span>
               )
+            ) : g.photoUrl ? (
+              <img src={g.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
             ) : groupIcon(g.kind, 'w-5 h-5')}
           </div>
           <div className="flex-1 min-w-0">
@@ -671,6 +683,21 @@ interface GroupRoomProps {
 }
 
 const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, onBack, onGoToPractice, onHideBottomNav, onOpenChat, postableGroups }) => {
+  // Batch 160: the facility's brand colours for sender names and read ticks,
+  // and the roster that resolves a sender's photo for group avatars.
+  const { brandAccent, students } = useApp();
+  const accent = String(brandAccent || '');
+  const nameColor = senderNameColor(accent);
+  const tickColor = readTickColor(accent);
+  const senderAvatar = (uid: string): string => {
+    if (!uid) return '';
+    const s = (students as Array<{ uid?: string; id?: string; avatar?: string; photoUrl?: string }> || []).find((x) => (x?.uid || x?.id) === uid);
+    const url = String(s?.avatar || s?.photoUrl || '');
+    if (!/^https?:\/\//.test(url) && !url.startsWith('data:')) return '';
+    // The enrolment placeholders are stock faces, not real photos; the initials tile covers them.
+    if (url.includes('photo-1534528741775') || url.includes('photo-1517841905240')) return '';
+    return url;
+  };
   const [resp, setResp] = useState<MessagesResp | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(() => roomCacheGet(groupId));
   const [loading, setLoading] = useState(() => !roomCacheHas(groupId));
@@ -802,12 +829,36 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
 
   useEffect(() => {
     let alive = true;
+    let ticks = 0;
+    let lastHead = '';
+    const pull = async () => {
+      const r = await loadLatest();
+      if (r && typeof r.head === 'string') lastHead = String(r.head);
+    };
     (async () => {
-      await loadLatest();
+      await pull();
       if (alive) setLoading(false);
     })();
-    const t = setInterval(() => { if (alive) loadLatest(); }, 15000);
-    return () => { alive = false; clearInterval(t); };
+    // Batch 161: live delivery. While the room is open and the tab is
+    // visible, a one-read head check runs every two seconds and a changed
+    // head pulls the real messages, so a new message lands almost
+    // immediately. A full refresh still runs every ten ticks to catch edits,
+    // reactions and comment counts.
+    const tick = async () => {
+      if (!alive || document.hidden) return;
+      ticks += 1;
+      try {
+        const h: any = await api(`/api/student/chat/groups/${groupId}/messages?headOnly=1`);
+        const head = String((h && h.head) || '');
+        if (head && head !== lastHead) { await pull(); return; }
+      } catch { /* the periodic full refresh keeps the room fresh */ }
+      if (ticks % 10 === 0) await pull();
+    };
+    const t = setInterval(tick, 2000);
+    const wake = () => { if (alive && !document.hidden) pull(); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', wake); window.removeEventListener('focus', wake); };
   }, [loadLatest]);
 
   const loadOlder = useCallback(async () => {
@@ -1112,18 +1163,38 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
     }
   }, [commentsFor, commentText, postingComment, groupId, showToast]);
 
+  const kindLabel = resp?.kind === 'personal' ? 'Personal' : resp?.kind === 'announcements' ? 'Announcements' : resp?.kind === 'tos_channel' ? ((group as any)?.subject ? 'Subject channel' : 'Channel') : resp?.kind === 'subject' ? 'Subject group' : 'Group';
+  const isPersonal = resp?.kind === 'personal' || group?.kind === 'personal';
+  // Batch 152: the channel's own picture in the header, drawn locally when the
+  // channel has no stored photo yet (subject tiles, same scheme as the console).
+  const channelPhoto: string | null = (group as any)?.subject ? channelPhotoOrTile(String((group as any).subject), (group as any)?.photoUrl) : (((group as any)?.photoUrl as string | null) || null);
+
   if (loading) {
-    // The room paints as the room the instant it is tapped: header and
-    // background first, the messages settle in underneath. No blank card.
+    // Batch 158: the header paints whole the instant the room is tapped: the
+    // centred picture and name with the back and info buttons, while the
+    // messages settle in underneath. The name no longer sits beside the back
+    // button while the history loads.
     return (
       <div className="fixed inset-0 z-40 flex flex-col bg-[#FFF3E7] animate-in fade-in duration-300" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <div className="px-3 sm:px-5 py-3.5 flex items-center gap-2 bg-orange-600 shadow-sm shrink-0">
           <button onClick={onBack} className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition shrink-0" aria-label="Back">
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <div className="flex-1 min-w-0">
-            <p className="text-base font-black text-white truncate">{group?.name || 'Chat'}</p>
+          <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
+            {isPersonal ? (
+              <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
+                {(resp as any)?.peerAvatar || group?.peerAvatar ? <img src={((resp as any)?.peerAvatar || group?.peerAvatar) as string} alt="" className="w-full h-full object-cover" /> : initialsOf(resp?.groupName || group?.name || '')}
+              </span>
+            ) : (
+              <span className="w-9 h-9 rounded-xl bg-white/20 text-white flex items-center justify-center overflow-hidden shrink-0">
+                {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon((resp?.kind || (group as any)?.kind || 'custom') as 'custom', 'w-5 h-5')}
+              </span>
+            )}
+            <p className="text-base font-black text-white truncate">{resp?.groupName || group?.name}</p>
           </div>
+          <button onClick={() => setShowInfo(true)} className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition shrink-0" aria-label="Group info">
+            <Info className="w-4 h-4" />
+          </button>
         </div>
         <div className="flex-1 flex items-center justify-center">
           <Loader2 className="w-5 h-5 animate-spin text-orange-600" />
@@ -1132,11 +1203,6 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
     );
   }
 
-  const kindLabel = resp?.kind === 'personal' ? 'Personal' : resp?.kind === 'announcements' ? 'Announcements' : resp?.kind === 'tos_channel' ? ((group as any)?.subject ? 'Subject channel' : 'Channel') : resp?.kind === 'subject' ? 'Subject group' : 'Group';
-  const isPersonal = resp?.kind === 'personal' || group?.kind === 'personal';
-  // Batch 152: the channel's own picture in the header, drawn locally when the
-  // channel has no stored photo yet (subject tiles, same scheme as the console).
-  const channelPhoto: string | null = (group as any)?.subject ? channelPhotoOrTile(String((group as any).subject), (group as any)?.photoUrl) : (((group as any)?.photoUrl as string | null) || null);
 
   const canPost = resp?.canPost !== false;
 
@@ -1235,18 +1301,26 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
           )}
           {!m.mine && (m.username || chip) && (
             <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+              {!isPersonal && (
+                <span className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 text-[9px] font-black text-slate-500 flex items-center justify-center overflow-hidden shrink-0 uppercase">
+                  {senderAvatar(m.uid)
+                    ? <img src={senderAvatar(m.uid)} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    : m.role === 'tos' ? 'Admin' : ((m.username || '').slice(0, 2).toUpperCase() || <User className="w-2.5 h-2.5" />)}
+                </span>
+              )}
               {m.username && (m.role === 'tos' ? (
-                <span className="text-[10px] font-black text-slate-500">{m.username}</span>
+                <span className="text-[10px] font-black" style={isPersonal ? undefined : { color: nameColor }}>Admin</span>
               ) : (
                 <button
                   type="button"
                   onClick={() => setProfileCardUid(m.uid)}
-                  className="text-[10px] font-black text-slate-500 hover:underline"
+                  className={`text-[10px] font-black hover:underline ${isPersonal ? 'text-slate-500' : ''}`}
+                  style={isPersonal ? undefined : { color: nameColor }}
                 >
                   {m.username}
                 </button>
               ))}
-              {chip && (
+              {chip && m.role !== 'tos' && (
                 <span className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full ${chipStyle(m)}`}>
                   {chip}
                 </span>
@@ -1312,10 +1386,10 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             {m.mine && !m.removed && (
               m.pending ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
-              ) : m.status === 'sent' ? (
-                <Check className="w-3.5 h-3.5" />
+              ) : m.status === 'delivered' || m.status === 'seen' ? (
+                <CheckCheck className="w-3.5 h-3.5" style={m.status === 'seen' ? { color: tickColor } : undefined} />
               ) : (
-                <CheckCheck className={`w-3.5 h-3.5 ${m.status === 'seen' ? 'text-amber-300' : ''}`} />
+                <Check className="w-3.5 h-3.5" />
               )
             )}
           </div>
@@ -1325,7 +1399,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             <ReactionChips reactions={m.reactions} mineUid={myUid} onToggle={(emoji) => doReact(m, emoji)} />
           </div>
         )}
-        {!m.removed && resp?.kind === 'tos_channel' && resp.commentsEnabled === true && (
+        {!m.removed && (resp?.kind || (group as any)?.kind) === 'tos_channel' && (resp?.commentsEnabled !== undefined ? resp.commentsEnabled === true : (group as any)?.commentsEnabled === true) && (
           <button
             onClick={() => openComments(m)}
             className="mt-1 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-orange-50 border border-orange-100 text-[10px] font-black text-orange-700 active:scale-95 transition"
@@ -1555,12 +1629,15 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             ) : (
               <div className="bg-slate-50 rounded-2xl p-3.5 space-y-2">
                 <div className="flex items-center gap-2">
-                  {groupIcon(resp?.kind || 'custom', 'w-4 h-4 text-orange-600')}
+                  <span className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center overflow-hidden shrink-0">
+                    {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" /> : groupIcon(resp?.kind || 'custom', 'w-5 h-5')}
+                  </span>
                   <p className="text-sm font-black text-slate-900">{resp?.groupName || group?.name}</p>
                 </div>
                 <p className="text-[11px] text-slate-500 font-medium">{kindLabel}{group?.subject ? ` · ${group.subject}` : ''}</p>
               </div>
             )}
+            {!isPersonal && (
             <div className="space-y-1.5 text-[11px] text-slate-600 font-medium">
               <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? (resp?.canPost ? 'Everyone can post here.' : 'Posting is closed in this channel. Everyone can read.') : 'Everyone in this group can post.'}</p>
               {gateLine && (
@@ -1573,6 +1650,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                 <p>• Your facility can remove messages and mute accounts that break the house rules.</p>
               )}
             </div>
+            )}
           </div>
         </div>
       )}
@@ -1660,7 +1738,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               onChange={(e) => setAttachCaption(e.target.value)}
               placeholder="Add a caption (optional)"
               aria-label="Caption for the attachment"
-              className="w-full bg-white/10 border border-white/20 rounded-full px-4 py-3 text-[13px] text-white placeholder:text-white/50 font-medium outline-none focus:border-orange-600/60"
+              className="tos-attach-caption w-full rounded-full px-4 py-3 text-[13px] font-medium outline-none"
             />
           </div>
           <div className="p-4 flex justify-end gap-3">
@@ -1751,15 +1829,15 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
 
       {imageViewerUrl && (
         <div className="fixed inset-0 z-[60] bg-black flex items-center justify-center">
-          <button onClick={() => setImageViewerUrl('')} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition" aria-label="Back">
-            <ChevronLeft className="w-5 h-5" />
+          <button onClick={() => setImageViewerUrl('')} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white text-slate-900 shadow-lg flex items-center justify-center active:scale-95 transition" aria-label="Close photo">
+            <X className="w-5 h-5" />
           </button>
           <img src={imageViewerUrl} alt="Shared photo" className="max-h-full max-w-full object-contain" />
         </div>
       )}
 
       {profileCardUid && (
-        <MemberProfileCard uid={profileCardUid} onClose={() => setProfileCardUid(null)} onOpenChat={onOpenChat} />
+        <MemberProfileCard uid={profileCardUid} onClose={() => setProfileCardUid(null)} />
       )}
 
       {commentsFor && (
@@ -2110,7 +2188,7 @@ interface MemberProfile {
   canChat: boolean;
 }
 
-const MemberProfileCard: React.FC<{ uid: string; onClose: () => void; onOpenChat: (chatId: string, name: string) => void }> = ({ uid, onClose, onOpenChat }) => {
+const MemberProfileCard: React.FC<{ uid: string; onClose: () => void }> = ({ uid, onClose }) => {
   const [p, setP] = useState<MemberProfile | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -2151,20 +2229,6 @@ const MemberProfileCard: React.FC<{ uid: string; onClose: () => void; onOpenChat
       await load();
     } catch (e: any) {
       setNote(String(e?.message || 'The request could not be sent.'));
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const openChat = async () => {
-    if (!p) return;
-    setBusy('chat');
-    setNote('');
-    try {
-      const r: any = await api('/api/student/chat/personal', { method: 'POST', body: { uid: p.uid } });
-      onOpenChat(r.chatId, r.name || p.displayName);
-    } catch (e: any) {
-      setNote(String(e?.message || 'That chat could not be opened.'));
     } finally {
       setBusy('');
     }
@@ -2212,25 +2276,6 @@ const MemberProfileCard: React.FC<{ uid: string; onClose: () => void; onOpenChat
 
           {p && p.relation !== 'self' && (
             <div className="flex items-center gap-2">
-              {p.canChat ? (
-                <button
-                  onClick={openChat}
-                  disabled={busy === 'chat'}
-                  className="flex-1 px-4 py-3 rounded-2xl bg-orange-600 text-white text-xs font-black flex items-center justify-center gap-2 active:scale-95 transition disabled:opacity-60"
-                >
-                  {busy === 'chat' ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                  Chat
-                </button>
-              ) : p.role === 'student' ? (
-                <button
-                  disabled
-                  className="flex-1 px-4 py-3 rounded-2xl bg-white text-slate-400 border border-slate-200 text-xs font-black cursor-not-allowed"
-                  title="You become friends first"
-                >
-                  Chat
-                </button>
-              ) : null}
-
               {p.role === 'student' && p.relation === 'request_received' && (
                 <>
                   <button
@@ -2288,28 +2333,23 @@ const MemberProfileCard: React.FC<{ uid: string; onClose: () => void; onOpenChat
   );
 };
 
-// Chat settings (Friends and privacy). One screen, three choices, stored per
-// student on the server; the server checks them wherever a friend request is
-// sent or a cross-centre chat is opened, so these are real rules, not
+// Chat settings (Friends and privacy). One screen, two choices, stored per
+// person on the server; the server checks them wherever a friend request is
+// sent or a one-to-one chat is opened, so these are real rules, not
 // decoration. Defaults come from the server, never from this screen.
+// Batch 157: the choices narrowed to Everyone or Nobody, and the automatic
+// acceptance section is gone; every request is answered by hand now.
 // ---------------------------------------------------------------------------
 
-type ChatSettingsValues = { friendRequests: string; messages: string; autoAccept: string };
+type ChatSettingsValues = { friendRequests: string; messages: string };
 
 const FRIEND_REQUEST_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'everyone', label: 'Everyone on Tutorial OS' },
-  { value: 'centre', label: 'Students in my facility' },
-  { value: 'class', label: 'Students in my class' },
   { value: 'nobody', label: 'Nobody' },
 ];
 const MESSAGE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'friends', label: 'Friends only' },
-  { value: 'friends_class', label: 'Friends and my class' },
+  { value: 'everyone', label: 'Everyone' },
   { value: 'nobody', label: 'Nobody' },
-];
-const AUTO_ACCEPT_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'ask', label: 'Ask me each time' },
-  { value: 'auto', label: 'Accept automatically' },
 ];
 
 // The saved settings are fetched once per app session and reused, so the
@@ -2355,7 +2395,7 @@ const ChatSettingsSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   };
   const changedKeys = (): Array<keyof ChatSettingsValues> => {
     if (!values || !saved) return [];
-    return (['friendRequests', 'messages', 'autoAccept'] as Array<keyof ChatSettingsValues>).filter((k) => values[k] !== saved[k]);
+    return (['friendRequests', 'messages'] as Array<keyof ChatSettingsValues>).filter((k) => values[k] !== saved[k]);
   };
   const dirty = changedKeys().length > 0;
 
@@ -2427,8 +2467,7 @@ const ChatSettingsSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         {values ? (
           <>
             {group('Who can send me a friend request', 'Requests only come from students at other facilities.', 'friendRequests', FRIEND_REQUEST_OPTIONS)}
-            {group('Who can message me', 'Students in your facility can always message you. This decides new chats from other facilities.', 'messages', MESSAGE_OPTIONS)}
-            {group('When I get a friend request', 'Automatic acceptance still only accepts students at other facilities.', 'autoAccept', AUTO_ACCEPT_OPTIONS)}
+            {group('Who can message me', 'Your choice covers new chats from anyone, in your facility and outside. Admins and tutors at your facility can always message you.', 'messages', MESSAGE_OPTIONS)}
             <button
               onClick={save}
               disabled={!dirty || saving}

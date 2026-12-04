@@ -19,12 +19,14 @@ import {
   Send,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   User,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { senderNameColor, readTickColor } from '../../lib/chatColors';
 import { api } from '../tos/tosShared';
 import { copyText, EmojiText, isEmojiOnly, makeLongPress, MessageActionSheet, ReactionChips } from './chatActions';
 import { loadLastGood, saveLastGood } from '../../lib/lastGood';
@@ -49,6 +51,7 @@ interface ChatGroup {
   peerUsername?: string;
   peerName?: string;
   peerAvatar?: string;
+  photoUrl?: string | null;
   subject: string | null;
   access: ChatAccess;
   createdAt: string;
@@ -167,6 +170,7 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
   const [loading, setLoading] = useState(() => !cachedBoot);
   const [error, setError] = useState('');
   const [view, setView] = useState<'personal' | 'groups' | 'channels' | 'settings' | 'reports'>('personal');
+  const [privacyOpen, setPrivacyOpen] = useState(false);
 
   const isAdmin = !!data && data.role !== 'tutor';
 
@@ -233,8 +237,16 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
       <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-5 pb-10">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">Chat</h1>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setPrivacyOpen(true)}
+              aria-label="My chat privacy"
+              className="w-9 h-9 rounded-xl flex items-center justify-center transition bg-white text-slate-500 border border-slate-200 active:scale-95"
+            >
+              <ShieldCheck className="w-4 h-4" />
+            </button>
           {isAdmin && (
-            <div className="flex items-center gap-1.5">
+            <>
               <button
                 onClick={() => setView('settings')}
                 aria-label="Settings"
@@ -258,8 +270,9 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
                   </span>
                 )}
               </button>
-            </div>
+            </>
           )}
+          </div>
         </div>
 
         {tabs.length > 1 && (
@@ -281,6 +294,9 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
         {(view === 'personal' || view === 'groups' || view === 'channels') && data && <GroupsSection data={data} setData={setData} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} onThreadOpenChange={onThreadOpenChange} staffFilter={view} />}
         {view === 'settings' && data && <SettingsSection data={data} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} />}
         {view === 'reports' && data && <ReportsSection data={data} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} />}
+        {privacyOpen && activeCentreId && activeCentreId !== 'none' && (
+          <StaffChatPrivacySheet onClose={() => setPrivacyOpen(false)} centreId={activeCentreId} />
+        )}
       </div>
     </div>
   );
@@ -584,6 +600,10 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                 >
                   {g.peerAvatar ? <img src={g.peerAvatar} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : (initialsOf(g.name) || <User className="w-5 h-5" />)}
                 </span>
+              ) : g.photoUrl ? (
+                <span onClick={(e) => { e.stopPropagation(); setListImage(String(g.photoUrl)); }} className="w-10 h-10 rounded-xl overflow-hidden shrink-0 cursor-pointer">
+                  <img src={g.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                </span>
               ) : (
                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
                   g.kind === 'announcements' ? 'bg-amber-50 border-amber-100 text-amber-600' : 'bg-orange-50 border-orange-100 text-orange-600'
@@ -624,7 +644,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
       )}
       {(listImage || listImageName) && (
         <div className="fixed inset-0 z-[60] bg-black flex items-center justify-center">
-          <button onClick={() => { setListImage(''); setListImageName(''); }} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition" aria-label="Back">
+          <button onClick={() => { setListImage(''); setListImageName(''); }} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white text-slate-900 shadow-lg flex items-center justify-center active:scale-95 transition" aria-label="Back">
             <ChevronLeft className="w-5 h-5" />
           </button>
           {listImage ? (
@@ -726,12 +746,18 @@ const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToa
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
         <p className="text-xs font-black text-slate-800 uppercase tracking-wider">Access defaults</p>
         <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
-          <input
-            type="number" min={0} max={100} value={threshold}
+          <select
+            value={threshold}
             onChange={(e) => setThreshold(e.target.value)}
-            className="w-16 bg-transparent text-sm font-black text-slate-800 focus:outline-none"
-          />
-          <span className="text-xs font-bold text-slate-500">% assessment average for new groups on facility default</span>
+            className="bg-transparent text-sm font-black text-slate-800 focus:outline-none"
+            aria-label="Assessment average needed to post in groups"
+          >
+            <option value="0">Off</option>
+            {[20, 40, 60, 80, 100].map((n) => (
+              <option key={n} value={n}>{n}%</option>
+            ))}
+          </select>
+          <span className="text-xs font-bold text-slate-500">assessment average for new groups on facility default</span>
         </div>
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs font-bold text-slate-700">Subjects a student must be assessed in</span>
@@ -755,7 +781,7 @@ const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToa
         <div className="pt-2">
           <p className="text-xs font-bold text-slate-700 mb-1.5">Mute lengths tutors can offer</p>
           <div className="flex gap-2">
-            {[1, 3, 7].map((d) => (
+            {[1, 3, 7, 30].map((d) => (
               <button
                 key={d}
                 onClick={() => setDay(d, !s.muteDayOptions.includes(d))}
@@ -877,12 +903,14 @@ const ReportsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToas
                   {busyId === r.id && <Loader2 className="w-3 h-3 animate-spin" />} Remove message
                 </button>
               )}
-              {isAdmin && data.settings.muteDayOptions.map((d) => (
+              {/* Batch 160: 30 days is the default mute length for facility admins; the
+                  shorter lengths stay one tap away. */}
+              {isAdmin && [...data.settings.muteDayOptions].sort((x, y) => y - x).map((d) => (
                 <button
                   key={d}
                   onClick={() => act(r, 'mute', d)}
                   disabled={!!busyId}
-                  className="px-3 py-2 rounded-xl bg-amber-500 text-white text-[11px] font-black active:scale-95 transition disabled:opacity-50"
+                  className={`px-3 py-2 rounded-xl text-[11px] font-black active:scale-95 transition disabled:opacity-50 ${d === 30 ? 'bg-amber-500 text-white' : 'bg-amber-100 text-amber-700'}`}
                 >
                   Mute {d}d
                 </button>
@@ -985,12 +1013,12 @@ const fmtVvTime = (n: number): string => {
 function roleChip(role: string): string {
   if (role === 'admin') return 'Admin';
   if (role === 'tutor') return 'Tutor';
-  if (role === 'tos') return 'TOS';
+  if (role === 'tos') return 'Admin';
   return 'Student';
 }
 
 function roleChipClass(role: string): string {
-  if (role === 'tos') return 'bg-violet-100 text-violet-700';
+  if (role === 'tos') return 'bg-orange-100 text-orange-600';
   if (role === 'admin') return 'bg-orange-100 text-orange-600';
   if (role === 'tutor') return 'bg-amber-100 text-amber-700';
   return 'bg-slate-100 text-slate-500';
@@ -1009,6 +1037,20 @@ const ThreadPanel: React.FC<{
   addToast: (msg: string, kind?: string) => void;
   onBack: () => void;
 }> = ({ group, centreId, messageMaxChars, videosAllowed, forwardOptions, addToast, onBack }) => {
+  // Batch 160: facility brand colours for sender names and read ticks, the
+  // roster that resolves a sender's photo, and the clock under each message.
+  const { brandAccent, students } = useApp();
+  const nameColor = senderNameColor(String(brandAccent || ''));
+  const tickColor = readTickColor(String(brandAccent || ''));
+  const fmtClock = (at: number): string => (at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+  const senderAvatar = (uid: string): string => {
+    if (!uid) return '';
+    const s = (students as Array<{ uid?: string; id?: string; avatar?: string; photoUrl?: string }> || []).find((x) => (x?.uid || x?.id) === uid);
+    const url = String(s?.avatar || s?.photoUrl || '');
+    if (!/^https?:\/\//.test(url) && !url.startsWith('data:')) return '';
+    if (url.includes('photo-1534528741775') || url.includes('photo-1517841905240')) return '';
+    return url;
+  };
   const [messages, setMessages] = useState<ThreadMsg[] | null>(() => threadCache.get(group.id) || null);
   const [text, setText] = useState('');
   const [attachPreview, setAttachPreview] = useState('');
@@ -1047,19 +1089,45 @@ const ThreadPanel: React.FC<{
   const load = useCallback(async () => {
     try {
       const res = await api(`/api/centre/chat/groups/${group.id}/messages?centreId=${encodeURIComponent(centreId)}`);
-      const d = res as { messages?: ThreadMsg[] };
+      const d = res as { messages?: ThreadMsg[]; head?: string };
       setMessages(d.messages || []);
       threadCache.set(group.id, d.messages || []);
       setLoadErr('');
+      return d;
     } catch (e: any) {
       setLoadErr(String(e?.message || 'The chat could not be loaded.'));
+      return null;
     }
   }, [group.id, centreId]);
 
   useEffect(() => {
-    load();
-    const t = setInterval(load, 15000);
-    return () => clearInterval(t);
+    let alive = true;
+    let ticks = 0;
+    let lastHead = '';
+    const pull = async () => {
+      const d = await load();
+      if (d && typeof d.head === 'string') lastHead = String(d.head);
+    };
+    (async () => { await pull(); })();
+    // Batch 161: live delivery. While the thread is open and the tab is
+    // visible, a one-read head check runs every two seconds and a changed
+    // head pulls the real messages, so a new post lands almost immediately.
+    // A full refresh still runs every ten ticks to catch edits and reactions.
+    const tick = async () => {
+      if (!alive || document.hidden) return;
+      ticks += 1;
+      try {
+        const h: any = await api(`/api/centre/chat/groups/${group.id}/messages?centreId=${encodeURIComponent(centreId)}&headOnly=1`);
+        const head = String((h && h.head) || '');
+        if (head && head !== lastHead) { await pull(); return; }
+      } catch { /* the periodic full refresh keeps the thread fresh */ }
+      if (ticks % 10 === 0) await pull();
+    };
+    const t = setInterval(tick, 2000);
+    const wake = () => { if (alive && !document.hidden) pull(); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', wake); window.removeEventListener('focus', wake); };
   }, [load]);
 
   // Older pages load behind the current view with the same before-cursor the
@@ -1358,11 +1426,15 @@ const ThreadPanel: React.FC<{
           <ChevronLeft className="w-4 h-4" />
         </button>
         <div className="flex-1 min-w-0 flex items-center gap-2.5">
-          {group.kind === 'personal' && (
+          {group.kind === 'personal' ? (
             <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
               {group.peerAvatar ? <img src={group.peerAvatar} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : (initialsOf(group.name) || <User className="w-5 h-5" />)}
             </span>
-          )}
+          ) : group.photoUrl ? (
+            <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center overflow-hidden shrink-0">
+              <img src={group.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+            </span>
+          ) : null}
           <p className="text-base font-black text-white truncate">{group.name}</p>
         </div>
         <button
@@ -1418,11 +1490,17 @@ const ThreadPanel: React.FC<{
           return (
           <div key={m.id} className={`flex flex-col ${m.mine ? 'items-end' : 'items-start'} px-1`}>
             <div className="flex items-center gap-1.5 mb-0.5">
-              <span className="text-[10px] font-black text-slate-500">{m.mine ? 'You' : m.username}</span>
-              {!m.mine && m.role && m.role !== 'student' && (
+              {!m.mine && group.kind !== 'personal' && (
+                <span className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 text-[9px] font-black text-slate-500 flex items-center justify-center overflow-hidden shrink-0 uppercase">
+                  {senderAvatar(m.uid)
+                    ? <img src={senderAvatar(m.uid)} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    : m.role === 'tos' ? 'Admin' : (m.username || '').slice(0, 2).toUpperCase()}
+                </span>
+              )}
+              <span className="text-[10px] font-black" style={!m.mine && group.kind !== 'personal' ? { color: nameColor } : undefined}>{m.mine ? 'You' : m.role === 'tos' ? 'Admin' : m.username}</span>
+              {!m.mine && m.role && m.role !== 'student' && m.role !== 'tos' && (
                 <span className={`text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full ${roleChipClass(m.role)}`}>{roleChip(m.role)}</span>
               )}
-              <span className="text-[9px] text-slate-400">{m.at ? fmtDateTime(new Date(m.at).toISOString()) : ''}</span>
             </div>
             {m.forwardedFrom && (
               <p className={`text-[9px] font-bold italic ${m.mine ? 'text-orange-100' : 'text-slate-400'}`}>Forwarded from {m.forwardedFrom}</p>
@@ -1490,14 +1568,17 @@ const ThreadPanel: React.FC<{
                 </div>
               )}
               {m.removed ? <span className="italic opacity-70">Message removed</span> : emojiOnly ? <span className="block text-3xl leading-snug whitespace-pre-wrap break-words">{m.text}</span> : <EmojiText text={m.text} mine={m.mine && !emojiOnly} className="whitespace-pre-wrap break-words" />}
-              {m.mine && (
+            </div>
+            {/* Batch 160: the time sits under the message, and the ticks with
+                it, instead of a date stamp above every message. */}
+            <div className={`flex items-center justify-end gap-1 mt-0.5 ${m.mine ? '' : 'text-slate-400'}`}>
+              <span className="text-[9px] font-bold text-slate-400">{fmtClock(m.at)}</span>
+              {m.mine && !m.removed && (
                 m.pending ? (
-                  <span className="flex items-center justify-end mt-0.5">
-                    <Loader2 className="w-3 h-3 animate-spin opacity-70" />
-                  </span>
+                  <Loader2 className="w-3 h-3 animate-spin text-slate-400" />
                 ) : (
-                  <span className={`flex items-center justify-end mt-0.5 ${m.status === 'seen' ? 'text-amber-300' : 'text-orange-100/70'}`}>
-                    {m.status === 'sent' ? <Check className="w-3.5 h-3.5" /> : <CheckCheck className="w-3.5 h-3.5" />}
+                  <span className="inline-flex text-slate-400" style={m.status === 'seen' ? { color: tickColor } : undefined}>
+                    {m.status === 'delivered' || m.status === 'seen' ? <CheckCheck className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
                   </span>
                 )
               )}
@@ -1595,7 +1676,7 @@ const ThreadPanel: React.FC<{
               onChange={(e) => setAttachCaption(e.target.value)}
               placeholder="Add a caption (optional)"
               aria-label="Caption for the attachment"
-              className="w-full bg-white/10 border border-white/20 rounded-full px-4 py-3 text-[13px] text-white placeholder:text-white/50 font-medium outline-none focus:border-orange-600/60"
+              className="tos-attach-caption w-full rounded-full px-4 py-3 text-[13px] font-medium outline-none"
             />
           </div>
           <div className="p-4 flex justify-end gap-3">
@@ -1699,7 +1780,7 @@ const ThreadPanel: React.FC<{
 
       {videoViewerUrl && (
         <div className="fixed inset-0 z-[60] bg-black flex flex-col">
-          <button onClick={() => { setVideoViewerUrl(''); setVvAt(0); setVvDur(0); }} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition" aria-label="Back">
+          <button onClick={() => { setVideoViewerUrl(''); setVvAt(0); setVvDur(0); }} className="absolute top-3 left-3 z-10 w-10 h-10 rounded-xl bg-white text-slate-900 shadow-lg flex items-center justify-center active:scale-95 transition" aria-label="Back">
             <ChevronLeft className="w-5 h-5" />
           </button>
           <div className="flex-1 w-full flex items-center justify-center cursor-pointer relative" onClick={() => { const v = viewerVideoRef.current; if (v) { if (v.paused) { v.play().catch(() => {}); } else { v.pause(); } } }} aria-label={videoPaused ? 'Play video' : 'Pause video'}>
@@ -1808,8 +1889,8 @@ const ThreadPanel: React.FC<{
 
       {imageViewerUrl && (
         <div className="fixed inset-0 z-[70] bg-black/95 flex items-center justify-center">
-          <button onClick={() => setImageViewerUrl('')} className="absolute top-4 left-4 w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white" aria-label="Close photo">
-            <ChevronLeft className="w-5 h-5" />
+          <button onClick={() => setImageViewerUrl('')} className="absolute top-4 left-4 z-10 w-10 h-10 rounded-full bg-white text-slate-900 shadow-lg flex items-center justify-center active:scale-95 transition" aria-label="Close photo">
+            <X className="w-5 h-5" />
           </button>
           <img src={imageViewerUrl} alt="Photo" className="max-w-full max-h-full object-contain" />
         </div>
@@ -2014,6 +2095,142 @@ const StaffNewChatSheet: React.FC<{
             </div>
           )}
         </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Batch 157: My chat privacy (staff). Admins and tutors carry the same two
+// personal choices as students, stored on their own record, so a staff
+// member's choice is theirs alone and never touches anyone else's. The
+// server checks the other person's choice on every friend request and every
+// one-to-one chat open; this sheet only collects the choices.
+// ---------------------------------------------------------------------------
+
+type StaffPrivacyValues = { friendRequests: string; messages: string };
+
+const STAFF_FRIEND_REQUEST_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'everyone', label: 'Everybody' },
+  { value: 'nobody', label: 'Nobody' },
+];
+const STAFF_MESSAGE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'everyone', label: 'Everybody' },
+  { value: 'nobody', label: 'Nobody' },
+];
+
+export const StaffChatPrivacySheet: React.FC<{ onClose: () => void; centreId: string }> = ({ onClose, centreId }) => {
+  const [values, setValues] = useState<StaffPrivacyValues | null>(null);
+  const [saved, setSaved] = useState<StaffPrivacyValues | null>(null);
+  const [err, setErr] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const d: any = await api(`/api/staff/chat/settings?centreId=${encodeURIComponent(centreId)}`);
+        if (!alive) return;
+        if (d && d.ok) {
+          setValues(d.settings);
+          setSaved(d.settings);
+        } else setErr(String(d?.error || 'Your chat settings could not load.'));
+      } catch (e: any) {
+        if (alive) setErr(String(e?.message || 'Your chat settings could not load.'));
+      }
+    })();
+    return () => { alive = false; };
+  }, [centreId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const pick = (key: keyof StaffPrivacyValues, value: string) => {
+    if (!values) return;
+    setValues({ ...values, [key]: value });
+  };
+  const changed = !!values && !!saved && (values.friendRequests !== saved.friendRequests || values.messages !== saved.messages);
+
+  const save = async () => {
+    if (!values) return;
+    setSaving(true);
+    setErr('');
+    try {
+      const d: any = await api('/api/staff/chat/settings', { method: 'POST', body: { centreId, ...values } });
+      if (d && d.ok) {
+        setSaved(d.settings);
+        setValues(d.settings);
+        onClose();
+      } else {
+        setErr(String(d?.error || 'That change could not be saved.'));
+      }
+    } catch (e: any) {
+      setErr(String(e?.message || 'That change could not be saved.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const group = (title: string, hint: string, key: keyof StaffPrivacyValues, options: Array<{ value: string; label: string }>) => (
+    <div className="space-y-1">
+      <p className="text-xs font-black text-slate-900">{title}</p>
+      <p className="text-[10px] text-slate-500 font-medium">{hint}</p>
+      <div className="flex flex-wrap gap-2 pt-0.5">
+        {options.map((o) => {
+          const active = values?.[key] === o.value;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              disabled={!values || saving}
+              onClick={() => pick(key, o.value)}
+              className={`px-3.5 min-h-[40px] rounded-full text-xs font-black transition ${active ? 'bg-orange-600 text-white' : 'bg-white border border-slate-200 text-slate-600'} ${values && !saving ? 'cursor-pointer' : 'opacity-60'}`}
+            >
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="My chat privacy">
+      <div className="absolute inset-0 bg-slate-950/50 animate-in fade-in duration-100" onClick={onClose} aria-hidden="true" />
+      <div className="relative w-full max-w-lg bg-slate-50 rounded-t-3xl shadow-2xl max-h-[85vh] overflow-y-auto animate-in slide-in-from-bottom-2 fade-in duration-150 p-5 pb-8 space-y-4">
+        <div className="w-10 h-1.5 rounded-full bg-slate-300 mx-auto" />
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-black text-[#0F172A] tracking-tight">My chat privacy</h3>
+            <p className="text-[11px] text-slate-500 font-medium">Your choices, for you alone</p>
+          </div>
+          <button
+            onClick={onClose}
+            className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 active:scale-95 transition shrink-0"
+            aria-label="Close my chat privacy"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        {err && <p className="text-[11px] text-red-600 font-bold">{err}</p>}
+        {values ? (
+          <>
+            {group('Who can send me a friend request', 'Requests only ever come from students at other facilities.', 'friendRequests', STAFF_FRIEND_REQUEST_OPTIONS)}
+            {group('Who can message me', 'Your choice covers new chats from anyone. Students at your facility can always reach you while it says Everybody.', 'messages', STAFF_MESSAGE_OPTIONS)}
+            <button
+              onClick={save}
+              disabled={!changed || saving}
+              className={`w-full py-3.5 rounded-2xl text-sm font-black tracking-wide shadow-sm transition ${changed && !saving ? 'bg-orange-600 text-white cursor-pointer active:scale-[0.99]' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`}
+            >
+              {saving ? 'Saving…' : changed ? 'Save changes' : 'Saved'}
+            </button>
+          </>
+        ) : (
+          !err && <p className="text-xs text-slate-400 font-medium">Loading your settings…</p>
+        )}
       </div>
     </div>
   );

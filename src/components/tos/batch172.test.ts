@@ -1,0 +1,42 @@
+import { readFileSync, existsSync } from 'fs';
+let pass = 0; let fail = 0; const ok = (m: string, c: boolean) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
+// Batch 172: the full-bleed full screen is back (the player box itself
+// fullscreens and stretches edge to edge, like the look the user liked), and
+// in full screen the shield bands step aside so the timeline scrubs there
+// as of batch 173 the full screen carries precise bands instead: title
+// covered on top, the buttons row covered at the bottom, timeline and
+// pause/play left live. Keeps batch 171's timetable-row
+// rename and the dropped bulk non-board removal.
+const portal = readFileSync('src/components/student-portal/StudentPortal.tsx', 'utf8');
+const student = readFileSync('src/components/student-portal/tabs/classes/VideoClassesSection.tsx', 'utf8');
+const css = readFileSync('src/index.css', 'utf8');
+const routes = readFileSync('src/server/extendedRoutes.ts', 'utf8');
+const admin = readFileSync('src/components/tos/TosVideos.tsx', 'utf8');
+const pkg = readFileSync('package.json', 'utf8');
+
+// classes sheet row
+ok('the timetable sheet row is renamed to Timetable and resources', portal.includes("title: 'Timetable and resources'"));
+ok('the Schedule badge is gone', !portal.includes("badge: 'Schedule'"));
+ok('the subtitle names videos and study materials', portal.includes('Your classes, videos and study materials'));
+ok('the assessment row keeps its Tests & Scores badge', portal.includes("badge: 'Tests & Scores'"));
+
+// fullscreen: full-bleed restored, bands step aside in full screen
+ok('no shell wrapper remains around the player box', !student.includes('shellRef') && !student.includes('video-fs-shell'));
+ok('fullscreen targets the player box itself', student.includes('wrapRef.current?.requestFullscreen') && student.includes('document.fullscreenElement === wrapRef.current'));
+ok('a stray iframe fullscreen is retargeted to the player box', student.includes('wrapRef.current.contains(fsEl)'));
+ok('the fullscreen CSS is full-bleed, edge to edge', css.includes('.video-fs-wrap:fullscreen') && css.includes('width: 100vw') && css.includes('height: 100vh') && css.includes('.video-fs-wrap:fullscreen::backdrop'));
+ok('no letterboxing shell rules remain', !css.includes('video-fs-shell'));
+ok('the full screen shield covers the bottom strip, not the timeline (batch 175)', student.includes('isFullscreen ? (') && student.includes('FS_BOTTOM_STRIP'));
+ok('the exit button and Watch again stay in full screen', student.includes("bottom: isFullscreen ? '17%'") && student.includes('Watch again'));
+
+// non-board removal dropped
+ok('the board-teaching review data file is gone', !existsSync('src/server/data/boardTeachingReview.ts'));
+ok('the removal route is gone from the server', !routes.includes('remove-non-board') && !routes.includes('NON_BOARD_VIDEOS'));
+ok('the console no longer carries the bulk removal button', !admin.includes('Remove non-board videos') && !admin.includes('runRemoveDry') && !admin.includes('confirmRemove'));
+ok('the durations backfill stays', routes.includes("app.post('/api/tos/video-resources/backfill-durations'") && admin.includes('Add video durations'));
+
+// chain
+ok('the npm test chain now ends at batch 179', pkg.includes('npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts"'));
+ok('the batch 170 chain check points at 172', readFileSync('src/components/tos/batch170.test.ts', 'utf8').includes('batch172.test.ts'));
+console.log(`batch172: ${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

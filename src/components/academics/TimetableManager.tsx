@@ -39,6 +39,9 @@ export const TimetableManager: React.FC = () => {
     addMultipleTimetableSlots,
     updateTimetableSlot,
     deleteTimetableSlot,
+    approveTimetableReschedule,
+    declineTimetableReschedule,
+    notifySchedule,
     addToast,
     plannerReminders,
     addPlannerReminder,
@@ -342,6 +345,9 @@ export const TimetableManager: React.FC = () => {
     setIsSaving(true);
     try {
       await updateTimetableSlot(sess.id, { status: 'active', postponedNote: undefined, cancellationReason: undefined });
+      // Batch 176: the tutor hears the class is back on.
+      if (sess.status === 'postponed') notifySchedule('reinstated', sess.id);
+      if (sess.status === 'rejected') notifySchedule('reinstated', sess.id, { reason: 'Please review this class again.' });
     } finally {
       setIsSaving(false);
     }
@@ -418,6 +424,8 @@ export const TimetableManager: React.FC = () => {
               { id: 'active', label: 'Approved' },
               { id: 'pending_tutor_consent', label: 'Pending' },
               { id: 'postponed', label: 'Postpone' },
+              { id: 'reschedule_requested', label: 'Reschedule' },
+              { id: 'rejected', label: 'Rejected' },
             ].map((status) => (
               <button
                 key={status.id}
@@ -494,7 +502,9 @@ export const TimetableManager: React.FC = () => {
                                         inSession ? 'bg-emerald-600' :
                                         sess.status === 'active' ? 'bg-emerald-600' :
                                         sess.status === 'pending_tutor_consent' ? 'bg-amber-500' :
-                                        sess.status === 'postponed' ? 'bg-orange-600' : 'bg-slate-400';
+                                        sess.status === 'postponed' ? 'bg-orange-600' :
+                                        sess.status === 'reschedule_requested' ? 'bg-amber-600' :
+                                        sess.status === 'rejected' ? 'bg-rose-600' : 'bg-slate-400';
 
                       return (
                       <React.Fragment key={sess.id}>
@@ -519,7 +529,9 @@ export const TimetableManager: React.FC = () => {
                                 <span className="px-2 py-0.5 rounded bg-white/20 border border-white/30 text-[8px] font-black uppercase text-white tracking-widest">
                                   {sess.status === 'active' ? 'Approval' : 
                                    sess.status === 'pending_tutor_consent' ? 'Pending' : 
-                                   sess.status === 'postponed' ? 'Postpone' : 'Status'}
+                                   sess.status === 'postponed' ? 'Postpone' : 
+                                   sess.status === 'reschedule_requested' ? 'Reschedule' : 
+                                   sess.status === 'rejected' ? 'Rejected' : 'Status'}
                                 </span>
                               )}
                               <h4 className="text-[10px] font-black text-white uppercase tracking-widest">{day} Class</h4>
@@ -863,6 +875,8 @@ export const TimetableManager: React.FC = () => {
                           finished ? 'bg-slate-400 border-slate-300 text-white' :
                           isNextUp(viewingSession.time, viewingSession.date) ? 'bg-blue-600 border-blue-500 text-white' :
                           viewingSession.status === 'pending_tutor_consent' ? 'bg-amber-500 border-amber-400 text-white' :
+                          viewingSession.status === 'reschedule_requested' ? 'bg-amber-600 border-amber-500 text-white' :
+                          viewingSession.status === 'rejected' ? 'bg-rose-600 border-rose-500 text-white' :
                           'bg-orange-600 border-orange-500 text-white'
                        }`}>
                           <div className="flex items-center space-x-2">
@@ -874,17 +888,34 @@ export const TimetableManager: React.FC = () => {
                                 finished ? 'Completed' : 
                                 isNextUp(viewingSession.time, viewingSession.date) ? 'Next Up' :
                                 viewingSession.status === 'pending_tutor_consent' ? 'Pending Consent' : 
+                                viewingSession.status === 'reschedule_requested' ? 'Reschedule Requested' : 
+                                viewingSession.status === 'rejected' ? 'Rejected' : 
                                 'Postponed'}
                              </span>
                           </div>
                        </div>
                    </div>
 
-                   {(viewingSession.postponedNote || viewingSession.cancellationReason) && (
+                   {viewingSession.status === 'reschedule_requested' && (
+                      <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl space-y-3">
+                         <span className="text-[9px] font-black text-amber-700 uppercase tracking-widest block">Postponement requested</span>
+                         <p className="text-xs font-bold text-amber-800 leading-relaxed">
+                            The tutor proposes moving this class to <span className="font-black">{viewingSession.proposedDate || 'a new date'}{viewingSession.proposedTime ? ' at ' + viewingSession.proposedTime : ''}</span>.
+                         </p>
+                         {viewingSession.changeRequestReason && (
+                            <p className="text-xs font-bold text-slate-600 italic">"{viewingSession.changeRequestReason}"</p>
+                         )}
+                         <div className="grid grid-cols-2 gap-3">
+                            <button disabled={isSaving} onClick={() => { approveTimetableReschedule(viewingSession).then(() => setViewingSession(null)); }} className="py-3 bg-emerald-600 text-white font-black text-[10px] uppercase tracking-widest rounded-xl shadow-md disabled:opacity-50">Approve new time</button>
+                            <button disabled={isSaving} onClick={() => { declineTimetableReschedule(viewingSession).then(() => setViewingSession(null)); }} className="py-3 bg-slate-200 text-slate-700 font-black text-[10px] uppercase tracking-widest rounded-xl disabled:opacity-50">Decline</button>
+                         </div>
+                      </div>
+                   )}
+                   {(viewingSession.postponedNote || viewingSession.cancellationReason || viewingSession.rejectionReason) && (
                       <div className="p-4 bg-rose-50 border border-rose-100 rounded-2xl">
                          <span className="text-[9px] font-black text-rose-400 uppercase tracking-widest block mb-1">Reason / Note</span>
                          <p className="text-xs font-bold text-rose-700 leading-relaxed italic">
-                            "{viewingSession.postponedNote || viewingSession.cancellationReason}"
+                            "{viewingSession.postponedNote || viewingSession.cancellationReason || viewingSession.rejectionReason}"
                          </p>
                       </div>
                    )}

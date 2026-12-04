@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { loadLastGood, saveLastGood } from '../../lib/lastGood';
 import { channelPhotoOrTile } from '../../lib/subjectTile';
-import { Loader2, RefreshCw, Send, Ban, Check, Plus, Megaphone, Settings2, ShieldAlert, Users, X, Camera } from 'lucide-react';
+import { Loader2, RefreshCw, Send, Ban, Check, Plus, Megaphone, Settings2, ShieldAlert, Users, X, Camera, Paperclip } from 'lucide-react';
 import { copyText, makeLongPress, MessageActionSheet, ReactionChips } from '../communications/chatActions';
 import { api, Json } from './tosShared';
 import { ModernSelect } from '../ui/ModernSelect';
@@ -47,6 +47,11 @@ type ChannelMessage = {
   username: string;
   role: string;
   text: string;
+  photoUrl?: string | null;
+  fileUrl?: string | null;
+  fileName?: string | null;
+  fileKind?: string | null;
+  fileSize?: number | null;
   at: number;
   removed: any;
   forwardedFrom?: string | null;
@@ -120,6 +125,9 @@ async function shrinkChannelPhoto(file: File): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 
+// Batch 161: the cached upload config for console attachments.
+let tosUploadCfg: { cloud: string; preset: string; folder: string; at: number } | null = null;
+
 const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const [state, setState] = useState<ChannelState | null>(() => lastChannelState || loadLastGood<ChannelState>('tos:chat:state'));
   const [loading, setLoading] = useState(() => !(lastChannelState || loadLastGood<ChannelState>('tos:chat:state')));
@@ -157,6 +165,12 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const [planRows, setPlanRows] = useState<string[]>([]);
   const [planAction, setPlanAction] = useState<'' | 'create' | 'cleanup'>('');
   const [planBusy, setPlanBusy] = useState<'' | 'preview' | 'run' | 'cleanup-preview' | 'cleanup-run'>('');
+  // Batch 161: the console can attach a photo, a video or any file to a post.
+  const [attachFile, setAttachFile] = useState<File | null>(null);
+  const [attachUploading, setAttachUploading] = useState(false);
+  const [attachProgress, setAttachProgress] = useState(0);
+  const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const headRef = useRef('');
 
   const loadChannel = useCallback(async (channelId?: string) => {
     try {
@@ -165,6 +179,7 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
         : await api('/api/tos/chat/channel');
       if (r && r.ok) {
         lastChannelState = r as unknown as ChannelState;
+        if ((r as any).head) headRef.current = String((r as any).head);
         saveLastGood('tos:chat:state', lastChannelState);
         setState(r as unknown as ChannelState);
       }
@@ -194,6 +209,59 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const selectChannel = async (channelId: string) => {
     await loadChannel(channelId);
   };
+
+  // Batch 161: one attachment upload. The browser uploads straight to the
+  // file host, with a percentage riding along, and posts the hosted URL.
+  const uploadAttach = useCallback(async (file: File): Promise<string> => {
+    let cached = tosUploadCfg && Date.now() - tosUploadCfg.at < 10 * 60 * 1000 ? tosUploadCfg : null;
+    if (!cached) {
+      const cfg = await api('/api/tos/chat/upload-config');
+      cached = { cloud: String((cfg as any)?.cloud || ''), preset: String((cfg as any)?.preset || ''), folder: String((cfg as any)?.folder || 'tos/chat'), at: Date.now() };
+      tosUploadCfg = cached;
+    }
+    const { cloud, preset, folder } = cached;
+    if (!cloud || !preset) throw new Error('File hosting is not configured. Try again later.');
+    const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') || file.type.startsWith('audio/') ? 'video' : 'raw';
+    const form = new FormData();
+    form.append('upload_preset', preset);
+    form.append('folder', folder);
+    form.append('file', file);
+    setAttachProgress(1);
+    return await new Promise<string>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `https://api.cloudinary.com/v1_1/${cloud}/${kind}/upload`);
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) setAttachProgress(Math.max(1, Math.round((e.loaded / e.total) * 100))); };
+      xhr.onload = () => {
+        try {
+          const data = JSON.parse(xhr.responseText || '{}');
+          if (xhr.status >= 200 && xhr.status < 300 && data.secure_url) resolve(String(data.secure_url));
+          else reject(new Error((data && data.error && data.error.message) || 'The file could not be uploaded. Try again.'));
+        } catch { reject(new Error('The file could not be uploaded. Try again.')); }
+      };
+      xhr.onerror = () => reject(new Error('The file could not be uploaded. Try again.'));
+      xhr.send(form);
+    });
+  }, []);
+
+  // Batch 161: live delivery. While the console is open and the tab visible,
+  // a one-read head check runs every two seconds and a changed head pulls the
+  // real messages, so a new post lands almost immediately.
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      const cid = lastChannelState?.channel?.id;
+      if (!alive || document.hidden || !cid) return;
+      try {
+        const h: any = await api(`/api/tos/chat/channel?channelId=${encodeURIComponent(cid)}&headOnly=1`);
+        const head = String((h && h.head) || '');
+        if (head && head !== headRef.current) await loadChannel(cid);
+      } catch { /* the next tick tries again */ }
+    };
+    const t = setInterval(tick, 2000);
+    const wake = () => { const cid = lastChannelState?.channel?.id; if (alive && !document.hidden && cid) loadChannel(cid); };
+    document.addEventListener('visibilitychange', wake);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', wake); };
+  }, [loadChannel]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -383,16 +451,28 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
 
   const post = async () => {
     const text = draft.trim();
-    if (!text) return;
+    if (!text && !attachFile) return;
     setPosting(true);
     setError('');
     try {
-      const r: Json = await api('/api/tos/chat/channel/messages', { method: 'POST', body: { text, channelId: state?.channel?.id, replyTo: replyTo ? replyTo.id : undefined } });
-      if (r && r.ok) { setDraft(''); setReplyTo(null); await load(); }
+      const body: Record<string, unknown> = { text, channelId: state?.channel?.id, replyTo: replyTo ? replyTo.id : undefined };
+      if (attachFile) {
+        setAttachUploading(true);
+        const url = await uploadAttach(attachFile);
+        if (attachFile.type.startsWith('image/')) body.photoUrl = url;
+        else {
+          body.fileUrl = url;
+          body.fileName = attachFile.name.slice(0, 120);
+          body.fileKind = attachFile.type.startsWith('video/') ? 'video' : 'file';
+          body.fileSize = attachFile.size;
+        }
+      }
+      const r: Json = await api('/api/tos/chat/channel/messages', { method: 'POST', body });
+      if (r && r.ok) { setDraft(''); setReplyTo(null); setAttachFile(null); await loadChannel(state?.channel?.id || undefined); }
       else setError((r && (r as any).error) || 'Could not post.');
     } catch (e: any) {
       setError(e?.message || 'Could not post.');
-    } finally { setPosting(false); }
+    } finally { setPosting(false); setAttachUploading(false); setAttachProgress(0); }
   };
 
   const myUid = (state?.messages || []).find((m) => m.mine)?.uid || '';
@@ -651,8 +731,8 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
             return (
               <div key={m.id} className={`rounded-xl px-3 py-2 border ${removed ? 'border-red-400/20 bg-red-500/5' : m.role === 'tos' ? 'border-orange-400/25 bg-orange-500/10' : 'border-white/10 bg-slate-950/40'}`}>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-bold text-slate-100">{m.username || 'Member'}</span>
-                  {m.role === 'tos' && <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300">TOS</span>}
+                  <span className="text-xs font-bold text-slate-100">{m.role === 'tos' ? 'Admin' : (m.username || 'Member')}</span>
+                  {m.role === 'tos' && <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300">Admin</span>}
                   <span className="text-[10px] text-slate-500">{fmtWhen(m.at)}</span>
                 </div>
                 {m.forwardedFrom && <p className="text-[10px] font-bold italic text-slate-500 mt-1">Forwarded from {m.forwardedFrom}</p>}
@@ -666,7 +746,19 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
                           <p className="text-[10px] truncate text-slate-400">{m.replyTo.excerpt}</p>
                         </div>
                       )}
-                      <p className="text-xs text-slate-200 mt-1 whitespace-pre-wrap break-words">{m.text}</p>
+                      {(m.photoUrl || m.fileUrl) && (
+                        <div className="mt-1.5">
+                          {m.photoUrl && <img src={m.photoUrl} alt="Attached photo" className="rounded-lg max-h-64 w-auto max-w-full block cursor-pointer" onClick={() => window.open(m.photoUrl as string, '_blank', 'noopener')} />}
+                          {!m.photoUrl && m.fileUrl && m.fileKind === 'video' && <video src={m.fileUrl as string} controls className="rounded-lg max-h-72 w-auto max-w-full block" />}
+                          {!m.photoUrl && m.fileUrl && m.fileKind !== 'video' && (
+                            <a href={m.fileUrl as string} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-2.5 py-2 text-[11px] font-bold text-slate-200 hover:border-white/30">
+                              <Paperclip className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+                              <span className="truncate">{m.fileName || 'File'}</span>
+                            </a>
+                          )}
+                        </div>
+                      )}
+                      {m.text && <p className="text-xs text-slate-200 mt-1 whitespace-pre-wrap break-words">{m.text}</p>}
                     </div>
                   )}
                 {!removed && (
@@ -687,9 +779,27 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
             </button>
           </div>
         )}
+        {attachFile && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-orange-400/30 bg-orange-500/10 px-3 py-2">
+            <Paperclip className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+            <span className="text-[11px] text-slate-300 truncate flex-1">{attachFile.name}</span>
+            {attachUploading && <span className="text-[10px] font-black text-orange-300">{attachProgress}%</span>}
+            <button onClick={() => setAttachFile(null)} disabled={attachUploading} className="rounded-full p-1 text-slate-400 hover:bg-white/10 disabled:opacity-40" aria-label="Remove attachment"><X className="w-3.5 h-3.5" /></button>
+          </div>
+        )}
         <div className="mt-3 flex items-end gap-2">
+          <input ref={attachInputRef} type="file" className="hidden" onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) { setAttachFile(f); setError(''); } }} />
+          <button
+            onClick={() => { if (attachInputRef.current) attachInputRef.current.click(); }}
+            disabled={posting || attachUploading}
+            className="shrink-0 w-10 h-10 rounded-xl border border-white/15 bg-slate-950/40 text-slate-300 hover:border-white/30 hover:text-white flex items-center justify-center disabled:opacity-40"
+            title="Attach a photo, video or file"
+            aria-label="Attach a photo, video or file"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
           <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} placeholder="Write to every facility..." className={inputCls + ' resize-none'} />
-          <button onClick={post} disabled={posting || !draft.trim()} className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600 disabled:opacity-40">
+          <button onClick={post} disabled={posting || (!draft.trim() && !attachFile)} className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600 disabled:opacity-40">
             {posting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Post
           </button>
         </div>

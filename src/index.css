@@ -534,3 +534,48 @@ span.text-slate-600:not(.dark-bg-mode *) {
 .tos-canvas-dark .bg-orange-50\/40, .tos-canvas-dark .bg-orange-50\/50, .tos-canvas-dark .bg-orange-50\/60, .tos-canvas-dark .bg-orange-50\/70, .tos-canvas-dark .bg-orange-50\/80 { background-color: #fff7ed; }
 .tos-canvas-dark .bg-amber-50\/50, .tos-canvas-dark .bg-amber-50\/60, .tos-canvas-dark .bg-amber-50\/70, .tos-canvas-dark .bg-amber-50\/80 { background-color: #fffbeb; }
 .tos-canvas-dark .bg-white\/50, .tos-canvas-dark .bg-white\/60, .tos-canvas-dark .bg-white\/70, .tos-canvas-dark .bg-white\/90, .tos-canvas-dark .bg-white\/95 { background-color: #ffffff; }
+
+/* Batch 158: the friend-request bell blinks while requests are waiting. */
+@keyframes foBlink {
+  50% { opacity: 0.25; }
+}
+.fo-blink { animation: foBlink 1.1s ease-in-out infinite; }
+
+/* ----------------------------------------------------------------------------
+   Batch 159: the attachment caption field keeps light-on-dark colours in
+   every theme. The pop-up sits on its own dark backdrop inside both portals,
+   so the field pins its palette and no theme remap can dim what is typed.
+   ------------------------------------------------------------------------- */
+.tos-attach-caption {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+  color: #f8fafc !important;
+}
+.tos-attach-caption::placeholder {
+  color: rgba(248, 250, 252, 0.7) !important;
+}
+.tos-attach-caption:focus {
+  border-color: rgba(249, 115, 22, 0.65) !important;
+  outline: none !important;
+}
+
+/* Batch 172: the full-bleed full screen the user likes is back: the player
+   box itself goes full screen and stretches edge to edge, with the video
+   centred, the native timeline at the very bottom of the screen and the
+   title at the top. The see-through shield bands no longer render in full
+   screen, so nothing covers the timeline and it scrubs there like it does
+   outside full screen. */
+.video-fs-wrap:fullscreen,
+.video-fs-wrap:-webkit-full-screen {
+  width: 100vw !important;
+  height: 100vh !important;
+  border-radius: 0 !important;
+}
+.video-fs-wrap:fullscreen::backdrop {
+  background: #000;
+}
+
+/* Batch 173: the shorts feed hides its scrollbar for the TikTok look.
+   The swipe itself is the scroll. */
+.shorts-feed { scrollbar-width: none; -ms-overflow-style: none; }
+.shorts-feed::-webkit-scrollbar { display: none; width: 0; height: 0; }

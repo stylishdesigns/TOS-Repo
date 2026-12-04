@@ -12,6 +12,8 @@ import { StudyMaterial } from '../../types';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+import { ShieldedVideoPlayer } from './ShieldedVideoPlayer';
+
 interface ViewerFile { url: string; name?: string; kind: 'image' | 'pdf' | 'video' }
 
 export const toEmbedUrl = (raw: string): string | null => {
@@ -20,6 +22,10 @@ export const toEmbedUrl = (raw: string): string | null => {
     if (u.hostname.includes('youtube.com')) {
       const v = u.searchParams.get('v');
       if (v) return `https://www.youtube.com/embed/${v}`;
+      // Batch 179: YouTube Shorts links are ordinary videos with a /shorts/
+      // path; without this they fell through to the open-on-source fallback.
+      const sm = u.pathname.match(/^\/shorts\/([A-Za-z0-9_-]{5,25})/);
+      if (sm) return `https://www.youtube.com/embed/${sm[1]}`;
       if (u.pathname.startsWith('/embed/')) return raw;
     }
     if (u.hostname === 'youtu.be') return `https://www.youtube.com/embed${u.pathname}`;
@@ -161,19 +167,27 @@ export const MaterialViewer: React.FC<{
 
   const files = useMemo<ViewerFile[]>(() => {
     if (!material) return [];
-    if (material.type === 'video' && material.videoUrl) {
-      return [{ url: material.videoUrl, kind: 'video', name: material.fileName }];
-    }
-    const list = material.files && material.files.length > 0
-      ? material.files
-      : material.downloadUrl
-        ? [{ url: material.downloadUrl, name: material.fileName }]
-        : [];
-    return list.map((f) => ({
+    // A video-type material has no files of its own; its pasted link is the
+    // video. File materials keep their files and get the video in front.
+    const raw = material.type === 'video'
+      ? []
+      : (material.files && material.files.length > 0
+          ? material.files
+          : material.downloadUrl
+            ? [{ url: material.downloadUrl, name: material.fileName }]
+            : []);
+    const mapped = raw.map((f) => ({
       url: f.url,
       name: f.name,
       kind: looksPdf(f, material.type) ? 'pdf' : 'image',
     }));
+    // Batch 178: a pasted video link rides along with the files. It becomes
+    // the first page of the viewer, so the video plays in-app under the shield
+    // and the PDFs and images stay openable right behind it.
+    if (material.videoUrl) {
+      return [{ url: material.videoUrl, kind: 'video', name: material.fileName || 'Video' }, ...mapped];
+    }
+    return mapped;
   }, [material]);
 
   if (!material || files.length === 0) return null;
@@ -274,13 +288,7 @@ export const MaterialViewer: React.FC<{
         )}
         {current.kind === 'video' && (
           toEmbedUrl(current.url) ? (
-            <iframe
-              src={toEmbedUrl(current.url) || undefined}
-              title={material.title}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-              className="w-full aspect-video max-h-full rounded-xl bg-black shadow-2xl border-0"
-            />
+            <ShieldedVideoPlayer embedUrl={toEmbedUrl(current.url) || ''} title={material.title} />
           ) : (
             <div className="text-center space-y-3 p-6">
               <PlayCircle className="w-12 h-12 text-white/70 mx-auto" />

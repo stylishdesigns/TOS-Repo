@@ -1,6 +1,7 @@
 import express from 'express';
 import * as crypto from 'crypto';
 import { STARTING_CONFIG } from './platformDefaults';
+import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT, MATH_VIDEO_DURATIONS } from './data/mathStarterPack';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
@@ -394,7 +395,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         welcomeImageUrl: typeof data.welcomeImageUrl === 'string' ? data.welcomeImageUrl : '',
         // Batch 44: a facility that switched its access code off tells the
         // app here, so the gate never shows and sign-in follows the splash.
-        accessCodeRequired: data.accessCodeRequired !== false,
+        accessCodeRequired: data.accessCodeRequired === true,
       });
     } catch (error: any) {
       console.error('[centre-by-slug] failed:', error?.message || error);
@@ -809,6 +810,27 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // Study-material list read for staff portals (batch 178): the same
+  // Admin-SDK read the student route does, scoped to one centre, so the tutor
+  // and admin lists can heal themselves from the server whenever the browser's
+  // live stream is slow or denied by an older rules release.
+  app.get('/api/centre/study-materials', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.query.centreId || '').trim().slice(0, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
+      const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
+      const materials = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+        .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+      res.json({ ok: true, materials });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Study-material list failed.' });
+    }
+  });
+
   app.post('/api/centre/study-materials', async (req, res) => {
     try {
       const caller = getCaller(req);
@@ -954,6 +976,92 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // MATH STARTER PACK (batch 166): one-tap import of the curated mathematics
+  // lesson library (video-harvest, every link validated live) into
+  // videoResources. Dry-run writes NOTHING: it reads the existing videoIds and
+  // reports what a confirm would add, skip as duplicates, and the topics the
+  // students will see. Only a call with { dryRun: false } writes, and the TOS
+  // console drives both steps, so nothing lands without the admin's confirm.
+  app.post('/api/tos/video-resources/bulk-import', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const dryRun = req.body?.dryRun !== false;
+      const subject = MATH_STARTER_PACK_SUBJECT;
+      const snap = await adminDb.collection('videoResources').get();
+      const existing = new Set<string>(snap.docs.map((d) => String((d.data() as any)?.videoId || '')));
+      const fresh = MATH_STARTER_PACK.filter((v) => !existing.has(v.videoId));
+      const skipped = MATH_STARTER_PACK.length - fresh.length;
+      if (dryRun) {
+        const topics: Record<string, number> = {};
+        for (const v of fresh) topics[v.topic] = (topics[v.topic] || 0) + 1;
+        return res.json({ ok: true, dryRun: true, total: MATH_STARTER_PACK.length, toAdd: fresh.length, skipped, topics });
+      }
+      const now = new Date().toISOString();
+      let written = 0;
+      for (let i = 0; i < fresh.length; i += 400) {
+        const slice = fresh.slice(i, i + 400);
+        const batch = adminDb.batch();
+        for (const v of slice) {
+          const id = 'vid-' + crypto.randomBytes(6).toString('hex');
+          batch.set(adminDb.collection('videoResources').doc(id), JSON.parse(JSON.stringify({
+            id, subject, topic: v.topic, description: v.description, examTypes: v.examTypes,
+            videoId: v.videoId, youtubeUrl: `https://www.youtube.com/watch?v=${v.videoId}`,
+            ...(typeof MATH_VIDEO_DURATIONS[v.videoId] === 'number' && MATH_VIDEO_DURATIONS[v.videoId] > 0 ? { durationSeconds: MATH_VIDEO_DURATIONS[v.videoId] } : {}),
+            addedAt: now, addedBy: String(caller.email || caller.uid || ''), updatedAt: now,
+          })));
+        }
+        await batch.commit();
+        written += slice.length;
+      }
+      res.json({ ok: true, written, skipped, total: MATH_STARTER_PACK.length });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Import failed.' });
+    }
+  });
+
+  // DURATION BACKFILL (batch 167): writes durationSeconds onto the library
+  // videos that lack one, from the measured lengths stored with the starter
+  // pack. Dry-run writes NOTHING: it reports how many would be updated, how
+  // many already carry a duration and how many have none available yet. Only
+  // a call with { dryRun: false } writes, from the TOS console, so nothing
+  // lands without the admin's confirm.
+  app.post('/api/tos/video-resources/backfill-durations', async (req, res) => {
+    try {
+      requireTos(req);
+      const dryRun = req.body?.dryRun !== false;
+      const snap = await adminDb.collection('videoResources').get();
+      const planned: { id: string; videoId: string; durationSeconds: number }[] = [];
+      let already = 0;
+      let noneAvailable = 0;
+      for (const d of snap.docs) {
+        const v = d.data() as Record<string, any>;
+        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')];
+        if (typeof v.durationSeconds === 'number' && v.durationSeconds > 0) { already += 1; continue; }
+        if (typeof sec === 'number' && sec > 0) planned.push({ id: d.id, videoId: String(v.videoId), durationSeconds: sec });
+        else noneAvailable += 1;
+      }
+      if (dryRun) {
+        return res.json({ ok: true, dryRun: true, wouldUpdate: planned.length, alreadyHave: already, noneAvailable });
+      }
+      const now = new Date().toISOString();
+      let written = 0;
+      for (let i = 0; i < planned.length; i += 400) {
+        const slice = planned.slice(i, i + 400);
+        const batch = adminDb.batch();
+        for (const p of slice) {
+          batch.update(adminDb.collection('videoResources').doc(p.id), JSON.parse(JSON.stringify({ durationSeconds: p.durationSeconds, updatedAt: now })));
+        }
+        await batch.commit();
+        written += slice.length;
+      }
+      res.json({ ok: true, written, noneAvailable });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'The duration backfill failed.' });
+    }
+  });
+
   app.patch('/api/tos/video-resources/:id', async (req, res) => {
     try {
       requireTos(req);
@@ -1079,12 +1187,216 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const rows = subjectQ && subjectQ !== 'all'
         ? videos.filter((v) => String(v.subject || '').trim().toLowerCase() === subjectQ)
         : videos;
-      const total = rows.length;
-      const paged = rows.slice((page - 1) * limit, page * limit);
-      res.json({ ok: true, videos: paged, hidden, page, limit, hasMore: page * limit < total, total });
+      // Batch 165: the topic dropdown the student sees is built from the
+      // topics actually present on the videos THEY can watch (same subject,
+      // same exam filtering), so a topic with nothing watchable never shows.
+      const topics = Array.from(new Set(rows.map((v) => String(v.topic || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+      const topicQ = String(req.query.topic || '').trim().toLowerCase();
+      let finalRows = topicQ && topicQ !== 'all'
+        ? rows.filter((v) => String(v.topic || '').trim().toLowerCase() === topicQ)
+        : rows;
+      // Batch 167 duration filter: maxDuration is a whole number of minutes.
+      // A video counts when its durationSeconds is known and at or under the
+      // cap; videos with no duration on file stay out of a capped list until
+      // the console's "Add video durations" backfill fills them.
+      const maxDur = Number.parseInt(String(req.query.maxDuration || ''), 10);
+      if (Number.isFinite(maxDur) && maxDur > 0 && maxDur <= 600) {
+        finalRows = finalRows.filter((v) => {
+          const sec = Number(v.durationSeconds);
+          return Number.isFinite(sec) && sec > 0 && sec <= maxDur * 60;
+        });
+      }
+      const total = finalRows.length;
+      const paged = finalRows.slice((page - 1) * limit, page * limit);
+      res.json({ ok: true, videos: paged, hidden, page, limit, hasMore: page * limit < total, total, topics });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Video list failed.' });
+    }
+  });
+
+  // SHORTS (batch 173): platform-level vertical shorts for the student
+  // shorts feed. The shortResources collection is written ONLY here, by TOS
+  // staff routes, and read through the student route below with the Admin
+  // SDK, so no Firestore rules release is needed for any of this to work.
+  // A short is shaped like a video resource with one extra visibility rule:
+  // subject 'Generic' means the short is for EVERY student on the exam
+  // programme it is tagged with, whatever subjects they registered.
+  app.get('/api/tos/short-resources', async (req, res) => {
+    try {
+      requireTos(req);
+      const snap = await adminDb.collection('shortResources').get();
+      const shorts = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      res.json({ ok: true, shorts });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Shorts list failed.' });
+    }
+  });
+
+  app.post('/api/tos/short-resources', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const videoId = parseYoutubeId(String(req.body?.youtubeUrl || req.body?.link || ''));
+      if (!videoId) throw httpError(400, 'That link is not a YouTube video link. Paste a link like https://www.youtube.com/watch?v=... or a youtube.com/shorts/... link.');
+      // Subject 'Generic' is allowed and means every student under the
+      // programme; any other subject is a real subject students register.
+      const subject = String(req.body?.subject || '').trim().slice(0, 120);
+      if (!subject) throw httpError(400, 'Pick a subject, or pick Generic.');
+      const examTypes = Array.isArray(req.body?.examTypes)
+        ? Array.from(new Set((req.body.examTypes as any[]).map((x) => String(x).trim().toUpperCase().slice(0, 40)).filter(Boolean)))
+        : [];
+      if (!examTypes.length) throw httpError(400, 'Pick at least one exam type for this short.');
+      const topic = String(req.body?.topic || '').trim().slice(0, 160);
+      if (!topic) throw httpError(400, 'Topic is required. It is the name students see on the short.');
+      const description = String(req.body?.description || '').trim().slice(0, 280);
+      // One copy of each short inside the shorts library; the same video can
+      // still be a lesson video too, the two libraries are separate.
+      const dup = await adminDb.collection('shortResources').where('videoId', '==', videoId).limit(1).get();
+      if (!dup.empty) throw httpError(409, 'This short is already in the shorts library. Find it in the list and edit it instead of adding it again.');
+      const id = 'sho-' + crypto.randomBytes(6).toString('hex');
+      const now = new Date().toISOString();
+      const payload: Record<string, any> = {
+        id, subject, topic, description, examTypes, videoId,
+        youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        addedAt: now,
+        addedBy: String(caller.email || caller.uid || ''),
+        updatedAt: now,
+      };
+      await adminDb.collection('shortResources').doc(id).set(JSON.parse(JSON.stringify(payload)));
+      res.json({ ok: true, id, short: payload });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Adding the short failed.' });
+    }
+  });
+
+  app.patch('/api/tos/short-resources/:id', async (req, res) => {
+    try {
+      requireTos(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw httpError(400, 'A valid short id is required.');
+      const ref = adminDb.collection('shortResources').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) throw httpError(404, 'This short no longer exists.');
+      const patch: Record<string, any> = {};
+      if (req.body?.youtubeUrl !== undefined) {
+        const videoId = parseYoutubeId(String(req.body.youtubeUrl));
+        if (!videoId) throw httpError(400, 'That link is not a YouTube video link.');
+        patch.videoId = videoId;
+        patch.youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`;
+      }
+      if (req.body?.examTypes !== undefined) {
+        const examTypes = Array.isArray(req.body.examTypes)
+          ? Array.from(new Set((req.body.examTypes as any[]).map((x) => String(x).trim().toUpperCase().slice(0, 40)).filter(Boolean)))
+          : [];
+        if (!examTypes.length) throw httpError(400, 'Pick at least one exam type for this short.');
+        patch.examTypes = examTypes;
+      }
+      if (req.body?.subject !== undefined) {
+        const subject = String(req.body.subject).trim().slice(0, 120);
+        if (!subject) throw httpError(400, 'Subject cannot be empty. Pick a subject, or pick Generic.');
+        patch.subject = subject;
+      }
+      if (req.body?.topic !== undefined) {
+        const topic = String(req.body.topic).trim().slice(0, 160);
+        if (!topic) throw httpError(400, 'Topic cannot be empty. It is the name students see on the short.');
+        patch.topic = topic;
+      }
+      if (req.body?.description !== undefined) patch.description = String(req.body.description).trim().slice(0, 280);
+      patch.updatedAt = new Date().toISOString();
+      await ref.set(patch, { merge: true });
+      res.json({ ok: true });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Short update failed.' });
+    }
+  });
+
+  app.delete('/api/tos/short-resources/:id', async (req, res) => {
+    try {
+      requireTos(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw httpError(400, 'A valid short id is required.');
+      await adminDb.collection('shortResources').doc(id).delete();
+      res.json({ ok: true });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Short delete failed.' });
+    }
+  });
+
+  // Student-side read for the shorts feed: any verified caller. Visibility
+  // per short: programme match first (batch 42 keyword logic, untagged
+  // shorts and callers without an exam see everything), then subject - a
+  // short tagged Generic shows to everyone under the programme, a short
+  // tagged a real subject only to students who registered that subject.
+  // The batch 44 video-classes switch gates the shorts feed the same way it
+  // gates the lesson library. Non-student callers (tutors, centre admins)
+  // see everything.
+  app.get('/api/student/short-resources', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const snap = await adminDb.collection('shortResources').get();
+      const all = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      let examStrings: string[] = [];
+      let subjects: string[] = [];
+      let callerCentreId = '';
+      let foundStudent = false;
+      try {
+        const stu = await adminDb.collection('students').where('uid', '==', caller.uid).limit(20).get();
+        for (const d of stu.docs) {
+          foundStudent = true;
+          const row = d.data() as Record<string, any>;
+          if (!callerCentreId && row.centreId) callerCentreId = String(row.centreId);
+          for (const key of ['examToRegister', 'programmeName']) {
+            const v = String(row?.[key] || '').trim().toUpperCase();
+            if (v && !examStrings.includes(v)) examStrings.push(v);
+          }
+          if (Array.isArray(row.programmes)) {
+            for (const p of row.programmes) {
+              const v = String(p?.programmeName || '').trim().toUpperCase();
+              if (v && !examStrings.includes(v)) examStrings.push(v);
+            }
+          }
+          // Subjects are plain strings on the student record.
+          if (Array.isArray(row.subjects)) {
+            for (const sub of row.subjects) {
+              const v = String(sub || '').trim();
+              if (v && !subjects.some((x) => x.toLowerCase() === v.toLowerCase())) subjects.push(v);
+            }
+          }
+        }
+      } catch { examStrings = []; }
+      let shortsOff = false;
+      if (callerCentreId) {
+        try {
+          const cs = await adminDb.collection('centres').doc(callerCentreId).get();
+          shortsOff = cs.exists && (cs.data() as any)?.videoClassesEnabled === false;
+        } catch { shortsOff = false; }
+      }
+      const shorts = shortsOff ? [] : all.filter((v) => {
+        const tags: string[] = Array.isArray(v.examTypes)
+          ? (v.examTypes as any[]).map((x) => String(x).trim().toUpperCase()).filter(Boolean)
+          : [];
+        if (tags.length && examStrings.length) {
+          const hit = examStrings.some((s) => tags.some((t) => s.includes(t) || t.includes(s)));
+          if (!hit) return false;
+        }
+        const subj = String(v.subject || '').trim();
+        if (!subj || subj.toLowerCase() === 'generic') return true;
+        // A real subject: only students who registered it see the short.
+        if (!foundStudent || !subjects.length) return false;
+        return subjects.some((s) => s.toLowerCase() === subj.toLowerCase());
+      }).slice(0, 300);
+      res.json({ ok: true, shorts });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Shorts list failed.' });
     }
   });
 
@@ -2460,7 +2772,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         const regenerated = await regenerateAccessCode(centreId, caller.uid, 'owner');
         accessCode = regenerated.accessCode;
       }
-      res.json({ success: true, accessCode, accessCodeRequired: (cDoc.data() as any)?.accessCodeRequired !== false });
+      res.json({ success: true, accessCode, accessCodeRequired: (cDoc.data() as any)?.accessCodeRequired === true });
     } catch (error: any) {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       console.error('[access-code] read failed:', error?.message || error);

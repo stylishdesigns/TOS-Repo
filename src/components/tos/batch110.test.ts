@@ -42,7 +42,7 @@ ok('no raw seed-allowance arithmetic is left in the route file',
 ok('the spend transaction gates the 429 on the helper\u2019s remaining',
   tutorAi.includes('if (m.remaining < cost) {'));
 ok('the spend transaction still refuses a spent-out pool with the renewal message',
-  tutorAi.includes('They come back fresh when your seat renews.'));
+  tutorAi.includes('renews with a new payment.') && tutorAi.includes('Credits on a free seat do not renew.'));
 ok('the charge write uses the helper\u2019s finite numbers, so Firestore never rejects NaN',
   tutorAi.includes('aiCreditsLeft: Math.max(0, m.remaining - cost)') &&
   tutorAi.includes('aiCreditsSeedAllowance: m.seedAllowance'));

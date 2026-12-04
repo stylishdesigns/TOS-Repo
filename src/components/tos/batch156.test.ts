@@ -37,7 +37,7 @@ ok('the card distinguishes request sent from request received', chatRoutes.inclu
 ok('the pending card carries the request id so the answer buttons work', chatRoutes.includes('requestId = fr.exists ? fr.id : null'));
 ok('requests only run across centres', chatRoutes.includes("!sameCentre && targetSettings.friendRequests === 'everyone'"));
 ok('chat across centres needs friendship first', chatRoutes.includes("relation === 'friends' && target.isStudent && targetSettings.messages !== 'nobody'"));
-ok('same-facility members can always chat from the card', chatRoutes.includes(': sameCentre ? true'));
+ok('same-facility chats follow the target\u2019s messaging choice (batch 157)', chatRoutes.includes(": sameCentre ? targetSettings.messages !== 'nobody'"));
 ok('the card is info only and previews the rules', chatRoutes.includes('this card only previews them'));
 
 // --- the requests inbox ---
@@ -59,7 +59,7 @@ ok('the card fetches the member-profile route', chatTab.includes('/api/student/c
 ok('the card offers the friend-request button', chatTab.includes('Send friend request'));
 ok('the card explains a locked request', chatTab.includes('not accepting friend requests'));
 ok('the card offers Accept/Reject on a received request', chatTab.includes("respond('accept'") && chatTab.includes("respond('decline'"));
-ok('the card opens the chat through the personal route', chatTab.includes('/api/student/chat/personal'));
+ok('the member card no longer opens a chat', !chatTab.includes('p.canChat') && chatTab.includes('const MemberProfileCard: React.FC<{ uid: string; onClose: () => void }>'));
 ok('the card shows the best mock score row', chatTab.includes('Best mock score'));
 
 // --- the new-chat sheet lists friends ---
@@ -68,7 +68,6 @@ ok('the sheet has a friends-at-other-facilities section', personalChat.includes(
 ok('a friend row opens their chat directly', personalChat.includes('onOpenChat(f.chatId, f.username)'));
 
 // --- the test chain keeps growing ---
-ok('the npm test chain runs batch 156', pkg.includes('batch155.test.ts && npx tsx src/components/tos/batch156.test.ts"'));
-
+ok('the npm test chain runs batch 156 through 179', pkg.includes('batch165.test.ts && npx tsx src/components/tos/batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts"'));
 console.log(`batch156: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

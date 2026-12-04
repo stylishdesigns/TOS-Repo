@@ -35,7 +35,7 @@ export const AccessCodeSettings: React.FC = () => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not load the access code.');
       setCode(data.accessCode || '');
-      setRequired(data.accessCodeRequired !== false);
+      setRequired(data.accessCodeRequired === true);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -57,7 +57,7 @@ export const AccessCodeSettings: React.FC = () => {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not save the setting.');
-      setRequired(data.accessCodeRequired !== false);
+      setRequired(data.accessCodeRequired === true);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -119,14 +119,14 @@ export const AccessCodeSettings: React.FC = () => {
         <button
           type="button"
           role="switch"
-          aria-checked={required !== false}
+          aria-checked={required}
           aria-label="Access code required"
           disabled={required === null || savingReq}
-          onClick={() => saveRequired(!(required !== false))}
-          className={`relative w-11 h-6 rounded-full transition-colors shrink-0 mt-0.5 ${required !== false ? '' : 'bg-slate-300'}`}
-          style={required !== false ? { background: 'var(--brand, #F97316)' } : undefined}
+          onClick={() => saveRequired(!required)}
+          className={`relative w-11 h-6 rounded-full transition-colors shrink-0 mt-0.5 ${required ? '' : 'bg-slate-300'}`}
+          style={required ? { background: 'var(--brand, #F97316)' } : undefined}
         >
-          <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${required !== false ? 'translate-x-5' : ''}`} />
+          <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${required ? 'translate-x-5' : ''}`} />
           {savingReq && <Loader2 className="w-3 h-3 text-white animate-spin absolute inset-0 m-auto" />}
         </button>
       </div>

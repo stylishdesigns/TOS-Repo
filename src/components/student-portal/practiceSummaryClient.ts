@@ -23,6 +23,9 @@ export interface PracticeSummaryPayload {
   at: number;
   day: string;
   topics: PracticeTopicSplit[];
+  /** Batch 168: question id -> the option letter the student chose, so the
+   * Analytics Review button can reopen this session's review page. */
+  answers?: Record<string, string>;
 }
 
 export interface SummaryQuestionInput {
@@ -94,7 +97,7 @@ export function buildSummaryPayload(args: {
     if (ok) e.correct += 1;
     perTopic.set(key, e);
   }
-  return {
+  const payload: PracticeSummaryPayload = {
     sessionId: newSessionId(),
     centreId,
     examType: args.examType || 'jamb',
@@ -107,6 +110,17 @@ export function buildSummaryPayload(args: {
     day: localDay(),
     topics: [...perTopic.values()],
   };
+  // Batch 168: only questions the student actually answered travel, keyed by
+  // question id with a single option letter, same shape the server validates.
+  const answers: Record<string, string> = {};
+  for (const q of args.questions || []) {
+    const given = args.answers?.[q.id];
+    const id = String(q.id || '').trim().slice(0, 120);
+    const v = String(given || '').trim().toUpperCase().slice(0, 1);
+    if (id && /^[A-E]$/.test(v)) answers[id] = v;
+  }
+  if (Object.keys(answers).length > 0) payload.answers = answers;
+  return payload;
 }
 
 export type SummarySendResult = 'sent' | 'offline' | 'rejected';

@@ -229,6 +229,11 @@ interface AppContextType {
   updateTimetableSlot: (id: string, slot: Partial<TimetableSlot>) => Promise<void>;
   deleteTimetableSlot: (id: string) => Promise<void>;
   consentToTimetableSlot: (id: string) => Promise<void>;
+  requestTimetablePostponement: (id: string, reason: string, proposedDate: string, proposedTime: string, prevStatus?: string) => Promise<void>;
+  rejectTimetableSlot: (id: string, reason: string, prevStatus?: string) => Promise<void>;
+  approveTimetableReschedule: (slot: TimetableSlot) => Promise<void>;
+  declineTimetableReschedule: (slot: TimetableSlot) => Promise<void>;
+  notifySchedule: (kind: string, slotId: string, extra?: Record<string, unknown>) => void;
 
   classRatings: ClassRating[];
   addClassRating: (rating: Omit<ClassRating, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
@@ -904,6 +909,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'settings',
       'account',
       'staff-roles',
+      // Batch 161: the sections the refresh restore used to drop back to the
+      // overview. Every admin section must restore from the hash and the
+      // saved section, so a refresh in Subjects or Chat stays there.
+      'subjects',
+      'resources',
+      'website',
+      'staff-pay',
+      'chat',
       'parent-portal',
       'student-portal',
       'tutor-portal',
@@ -1060,6 +1073,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'settings',
       'account',
       'staff-roles',
+      // Batch 161: the sections the refresh restore used to drop back to the
+      // overview. Every admin section must restore from the hash and the
+      // saved section, so a refresh in Subjects or Chat stays there.
+      'subjects',
+      'resources',
+      'website',
+      'staff-pay',
+      'chat',
       'parent-portal',
       'student-portal',
       'tutor-portal',
@@ -2470,6 +2491,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // with the copy hydrated from localStorage. Merge the server view with
     // locally-added entries (mat- ids) until the server stream carries them;
     // once rules allow the write, the doc arrives in the stream and dedupes.
+    // Server backfill (batch 178): one straight read of the centre's materials
+    // through the staff route, so the tutor and admin lists self-heal from the
+    // server whenever the live stream is slow or denied by an older rules
+    // release. The student list already reads a server route.
+    const backfillStudyMaterials = async () => {
+      if (!activeCentreId) return;
+      try {
+        const res: any = await api(`/api/centre/study-materials?centreId=${encodeURIComponent(activeCentreId)}`);
+        const docs: StudyMaterial[] = Array.isArray(res?.materials) ? res.materials : [];
+        if (!docs.length) return;
+        setStudyMaterials((prev) => {
+          const deleted = recentlyDeletedMaterialsRef.current;
+          const byId = new Map(prev.map((m) => [m.id, m] as const));
+          for (const d of docs) {
+            const del = deleted.get(d.id);
+            if (del && ((d as any).updatedAt || 0) <= del) continue;
+            const local = byId.get(d.id);
+            if (!local || (((local as any).updatedAt || 0) <= ((d as any).updatedAt || 0))) byId.set(d.id, d);
+          }
+          return Array.from(byId.values()).sort((a, b) => String((b as any).uploadedAt || '').localeCompare(String((a as any).uploadedAt || '')));
+        });
+      } catch (e: any) {
+        console.warn('Study material server backfill failed:', e?.message || e);
+      }
+    };
+    void backfillStudyMaterials();
+
     const unsubStudyMaterials = !activeCentreId ? null : onSnapshot(centreQuery('studyMaterials'), (snapshot) => {
       const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudyMaterial)));
       setStudyMaterials((prev) => {
@@ -2495,7 +2543,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const localOnly = prev.filter(m => !serverIds.has(m.id) && typeof m.id === 'string' && m.id.startsWith('mat-') && (m as any).centreId === activeCentreId);
         return [...localOnly, ...guarded];
       });
-    }, (error) => console.warn('studyMaterials snapshot error:', error));
+    }, (error) => {
+      console.warn('studyMaterials snapshot error:', error);
+      // The stream failed: heal the list from the server route instead.
+      void backfillStudyMaterials();
+    });
 
     return () => {
       unsubStudents();
@@ -3085,6 +3137,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // Batch 176: schedule changes travel to the people they concern. The
+  // timetable itself is already live (Firestore snapshots), so this only has
+  // to wake the right people: an in-app bell note and a device push each.
+  const notifySchedule = (kind: string, slotId: string, extra?: Record<string, unknown>) => {
+    void api('/api/schedule/notify', { method: 'POST', body: { centreId: activeCentreId, slotId, kind, ...(extra || {}) } }).catch(() => {});
+  };
+
   const addTimetableSlot = async (slotData: Omit<TimetableSlot, 'id'>) => {
     try {
       const id = `tt-${Date.now()}`;
@@ -3098,6 +3157,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       Object.keys(newSlot).forEach(key => newSlot[key] === undefined && delete newSlot[key]);
 
       await setDoc(doc(db, 'timetable', id), tenantWrite(newSlot));
+      // Batch 176: the assigned tutor hears about the new class right away.
+      if (newSlot.tutorId || newSlot.tutorName) notifySchedule('assigned', id);
       // Students taking this subject get a notification about the new class.
       void api('/api/notifications/push', { method: 'POST', body: {
         centreId: newSlot.centreId || activeCentreId,
@@ -3124,6 +3185,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addMultipleTimetableSlots = async (slotsData: Omit<TimetableSlot, 'id'>[]) => {
     try {
+      const createdIds: string[] = [];
       for (const slotData of slotsData) {
         const id = `tt-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
         const newSlot: any = {
@@ -3135,6 +3197,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         Object.keys(newSlot).forEach(key => newSlot[key] === undefined && delete newSlot[key]);
 
         await setDoc(doc(db, 'timetable', id), tenantWrite(newSlot));
+        createdIds.push(id);
       // Students taking this subject get a notification about the new class.
       void api('/api/notifications/push', { method: 'POST', body: {
         centreId: newSlot.centreId || activeCentreId,
@@ -3144,6 +3207,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         subjects: [newSlot.subject],
       } }).catch(() => {});
       }
+      // Batch 176: one tutor wake-up for the whole batch, never one per slot.
+      const firstSlot: any = slotsData[0] as any;
+      if (createdIds[0] && firstSlot && (firstSlot.tutorId || firstSlot.tutorName)) notifySchedule('assigned', createdIds[0]);
       addToast({
         type: 'success',
         title: 'Multiple Classes Scheduled',
@@ -3166,10 +3232,109 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (topic) updateData.topic = topic;
       
       await updateDoc(doc(db, 'timetable', id), updateData);
+      // Batch 176: the facility's admins hear the tutor approved the class.
+      notifySchedule('accepted', id);
       addToast({
         type: 'success',
         title: 'Class Confirmed',
         description: 'You have successfully consented to this class.',
+      });
+    } catch (e) {
+      handleFirestoreError(e, OperationType.UPDATE, 'timetable');
+    }
+  };
+
+  // Batch 176: the tutor asks to move a class instead of silently
+  // postponing it. The slot parks as reschedule_requested and carries the
+  // proposed date and time; the admins decide, and the tutor hears the
+  // verdict either way.
+  const requestTimetablePostponement = async (id: string, reason: string, proposedDate: string, proposedTime: string, prevStatus?: string) => {
+    try {
+      await updateDoc(doc(db, 'timetable', id), {
+        status: 'reschedule_requested',
+        changeRequestType: 'postponement',
+        changeRequestReason: reason,
+        proposedDate,
+        proposedTime,
+        prevStatus: (prevStatus || 'pending_tutor_consent') as TimetableSlot['status'],
+      });
+      notifySchedule('postponed_request', id, { reason, proposedDate, proposedTime });
+      addToast({
+        type: 'success',
+        title: 'Postponement requested',
+        description: 'The facility will confirm your proposed time.',
+      });
+    } catch (e) {
+      handleFirestoreError(e, OperationType.UPDATE, 'timetable');
+    }
+  };
+
+  const rejectTimetableSlot = async (id: string, reason: string, prevStatus?: string) => {
+    try {
+      await updateDoc(doc(db, 'timetable', id), {
+        status: 'rejected',
+        rejectionReason: reason,
+        prevStatus: (prevStatus || 'pending_tutor_consent') as TimetableSlot['status'],
+      });
+      notifySchedule('rejected', id, { reason });
+      addToast({
+        type: 'info',
+        title: 'Class rejected',
+        description: 'The facility has been notified.',
+      });
+    } catch (e) {
+      handleFirestoreError(e, OperationType.UPDATE, 'timetable');
+    }
+  };
+
+  // The admin's verdict on a postponement request. Approving moves the class
+  // to the proposed time; declining puts the slot back the way it was.
+  const approveTimetableReschedule = async (slot: TimetableSlot) => {
+    try {
+      const date = String(slot.proposedDate || '');
+      const time = String(slot.proposedTime || '');
+      const parts = time.split(' - ').map((s) => s.trim());
+      const start = parts[0] || '';
+      const end = parts[1] || '';
+      const day = date ? new Date(`${date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long' }) : slot.day;
+      const patch: any = { status: 'active' };
+      if (date) { patch.date = date; patch.day = day; }
+      if (start) patch.startTime = start;
+      if (end) patch.endTime = end;
+      if (start && end) patch.time = `${start} - ${end}`;
+      patch.changeRequestType = undefined;
+      patch.changeRequestReason = undefined;
+      patch.proposedDate = undefined;
+      patch.proposedTime = undefined;
+      patch.prevStatus = undefined;
+      patch.rejectionReason = undefined;
+      await updateTimetableSlot(slot.id, patch);
+      notifySchedule('postpone_approved', slot.id, { centreId: (slot as any).centreId || activeCentreId });
+      addToast({
+        type: 'success',
+        title: 'Postponement approved',
+        description: 'The class has been moved to the proposed time.',
+      });
+    } catch (e) {
+      handleFirestoreError(e, OperationType.UPDATE, 'timetable');
+    }
+  };
+
+  const declineTimetableReschedule = async (slot: TimetableSlot) => {
+    try {
+      await updateTimetableSlot(slot.id, {
+        status: (slot.prevStatus || 'pending_tutor_consent') as TimetableSlot['status'],
+        changeRequestType: undefined,
+        changeRequestReason: undefined,
+        proposedDate: undefined,
+        proposedTime: undefined,
+        prevStatus: undefined,
+      });
+      notifySchedule('postpone_declined', slot.id, { centreId: (slot as any).centreId || activeCentreId });
+      addToast({
+        type: 'info',
+        title: 'Postponement declined',
+        description: 'The class keeps its original time.',
       });
     } catch (e) {
       handleFirestoreError(e, OperationType.UPDATE, 'timetable');
@@ -3213,6 +3378,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       Object.keys(cleanData).forEach(key => cleanData[key] === undefined && delete cleanData[key]);
 
       await updateDoc(slotRef, cleanData);
+      // Batch 176: an admin edit or an admin postponement reaches the
+      // assigned tutor without them refreshing anything.
+      if (isAdmin) {
+        if (!slotData.status) {
+          notifySchedule('updated', id);
+        } else if (slotData.status === 'postponed') {
+          notifySchedule('admin_postponed', id, { reason: slotData.postponedNote || '' });
+        }
+      }
       addToast({
         type: 'success',
         title: 'Timetable Updated',
@@ -3885,6 +4059,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateTimetableSlot,
         deleteTimetableSlot,
         consentToTimetableSlot,
+        requestTimetablePostponement,
+        rejectTimetableSlot,
+        approveTimetableReschedule,
+        declineTimetableReschedule,
+        notifySchedule,
         classRatings,
         addClassRating,
         getTutorRatingStats,
