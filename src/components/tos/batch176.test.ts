@@ -81,7 +81,7 @@ ok(tm.includes("notifySchedule('reinstated', sess.id"), 'reinstating a class wak
 
 // --- Chain ---
 const pkg = read('../../../package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts"'), 'the npm test chain ends at batch 180');
+ok(pkg.includes('npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts"'), 'the npm test chain ends at batch 181');
 ok(pkg.includes('batch179.test.ts &&'), 'batch 179 no longer ends the chain (batch 180 rides after it)');
 
 console.log(`batch176: ${passed} checks passed`);

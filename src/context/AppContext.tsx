@@ -660,6 +660,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         uploadedAt: new Date().toISOString(),
         updatedAt: Date.now(),
       };
+      // Batch 181: stamp the uploader's uid on tutor uploads so the
+      // tutor-only visibility filter holds on the direct-write fallback
+      // path too (the server route already stamps it on the main path).
+      if (String((activeUser as any)?.role || '') === 'Tutor' && activeUser?.id && !String((newMaterial as any).tutorId || '')) {
+        (newMaterial as any).tutorId = activeUser.id;
+      }
       setStudyMaterials((prev) => [newMaterial, ...prev]);
 
       try {

@@ -1,0 +1,60 @@
+/**
+ * Batch 181 checks: study-material privacy. A tutor sees only the materials
+ * they uploaded themselves (server route filter plus the tutor portal's own
+ * list filter, with a name fallback for legacy uploads that carry no uid);
+ * admins and owners keep seeing everything; students keep seeing everything
+ * through the student route; and tutor uploads are stamped with the
+ * uploader's uid on the direct-write fallback path too.
+ * Run: npx tsx src/components/tos/batch181.test.ts
+ */
+import { readFileSync } from 'fs';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const read = (p: string) => readFileSync(join(here, p), 'utf8');
+
+let passed = 0;
+function ok(cond: boolean, msg: string) {
+  if (!cond) { console.error('FAIL: ' + msg); process.exit(1); }
+  passed++;
+}
+
+// --- Server: the staff list route filters tutor lists ---
+const routes = read('../../server/extendedRoutes.ts');
+ok(routes.includes("if (String(membership.role || '') === 'tutor')"), 'the staff list route filters tutor lists server-side');
+ok(routes.includes("String(m.tutorId || '') === caller.uid"), 'a tutor matches materials by their own uid');
+ok(routes.includes("String(m.tutorName || '').trim().toLowerCase() === myName"), 'legacy uploads stay visible to their tutor by name match');
+ok(routes.includes("collection('tutors').where('uid', '==', caller.uid)"), 'the name fallback reads the tutor doc for this uid');
+ok(routes.includes("res.json({ ok: true, materials: mine })"), 'the tutor gets only their own materials');
+
+// The plain (admin) branch still returns everything, and the student route
+// is untouched so students keep seeing all centre materials.
+ok(routes.includes("res.json({ ok: true, materials });"), 'admins and owners still get the full centre list');
+const studentRoute = routes.slice(routes.indexOf('/api/student/study-materials'), routes.indexOf('/api/centre/study-materials'));
+ok(!studentRoute.includes("membership.role"), 'the student route stays unfiltered');
+
+// --- Client: the tutor portal filters its own list too ---
+const sec = read('../tutor-portal/tabs/TutorMaterialsSection.tsx');
+ok(sec.includes("String((activeUser as any)?.role || '') === 'Tutor'"), 'the tutor portal gates the filter on the Tutor role');
+ok(sec.includes('const visibleMaterials = useMemo('), 'the portal builds a tutor-scoped material list');
+ok(sec.includes("String((m as any).tutorId || '') === myId"), 'the portal filter matches the tutor uid');
+ok(sec.includes('filterBy(visibleMaterials)'), 'the shown list reads the scoped list');
+ok(sec.includes('visibleMaterials.map((m) => String(m.subject'), 'the subject filter chips build from the scoped list');
+ok(sec.includes('visibleMaterials.find((m) => m.id === detailsId)'), 'the details sheet opens from the scoped list');
+ok(sec.includes('visibleMaterials.find((m) => m.id === editId)'), 'the edit sheet opens from the scoped list');
+
+// --- Client: tutor uploads carry the uploader uid on the fallback path too ---
+const ctx = read('../../context/AppContext.tsx');
+ok(ctx.includes("String((activeUser as any)?.role || '') === 'Tutor' && activeUser?.id"), 'tutor uploads are stamped with the uploader uid');
+ok(ctx.includes('(newMaterial as any).tutorId = activeUser.id;'), 'the stamp lands on the direct-write payload');
+
+// --- Chain: the npm test chain ends at batch 181 ---
+const pkg = read('../../../package.json');
+ok(pkg.includes('npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts"'), 'the npm test chain ends at batch 181');
+ok(!pkg.includes('batch181.test.ts &&'), 'no test extends beyond batch 181');
+for (const f of ['batch155.test.ts', 'batch165.test.ts', 'batch168.test.ts', 'batch175.test.ts', 'batch176.test.ts']) {
+  ok(read(f).includes('batch181.test.ts"'), `${f} points the chain at batch 181`);
+}
+
+console.log(`batch181: ${passed} checks passed`);

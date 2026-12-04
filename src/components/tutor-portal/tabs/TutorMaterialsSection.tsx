@@ -65,7 +65,20 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
   addForClass,
   onClassHandled,
 }) => {
-  const { studyMaterials = [], addStudyMaterial, updateStudyMaterial, deleteStudyMaterial, activeCentreId } = useApp();
+  const { studyMaterials = [], addStudyMaterial, updateStudyMaterial, deleteStudyMaterial, activeCentreId, activeUser } = useApp();
+
+  // Batch 181: study-material privacy. A tutor sees only the materials they
+  // uploaded themselves; admins and owners see everything, and students keep
+  // seeing everything in the student portal. Legacy uploads that carry only
+  // the uploader's name stay visible to that tutor by name match.
+  const isTutorView = String((activeUser as any)?.role || '') === 'Tutor';
+  const visibleMaterials = useMemo(() => {
+    if (!isTutorView) return studyMaterials;
+    const myId = String((activeUser as any)?.id || '');
+    const myName = String((tutor as any)?.name || '').trim().toLowerCase();
+    return studyMaterials.filter((m) => String((m as any).tutorId || '') === myId
+      || (!String((m as any).tutorId || '') && myName && String(m.tutorName || '').trim().toLowerCase() === myName));
+  }, [isTutorView, studyMaterials, activeUser, tutor]);
 
   const [searchQuery, setSearchQuery] = useState('');
   // Subject filter under the search bar; '' shows every subject. The subject
@@ -157,19 +170,19 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
   };
 
   const filterSubjects = useMemo(
-    () => Array.from(new Set<string>(studyMaterials.map((m) => String(m.subject || '').trim()).filter(Boolean)))
+    () => Array.from(new Set<string>(visibleMaterials.map((m) => String(m.subject || '').trim()).filter(Boolean)))
       .sort((a, b) => a.localeCompare(b)),
-    [studyMaterials],
+    [visibleMaterials, isTutorView],
   );
 
   const shownMaterials = useMemo(
-    () => filterBy(studyMaterials)
+    () => filterBy(visibleMaterials)
       .filter((m) => !subjectFilter || (m.subject || '').trim() === subjectFilter)
       .sort(
         (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime(),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [studyMaterials, searchQuery, subjectFilter],
+    [visibleMaterials, searchQuery, subjectFilter],
   );
 
   const handleSubmit = async () => {
@@ -303,8 +316,8 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
   // Details (info) sheet: shows the material, its details, an edit mode and
   // a delete action at the bottom.
   const detailsMaterial = useMemo(
-    () => studyMaterials.find((m) => m.id === detailsId) || null,
-    [studyMaterials, detailsId],
+    () => visibleMaterials.find((m) => m.id === detailsId) || null,
+    [visibleMaterials, detailsId],
   );
   const detailFiles: Array<{ url: string; name?: string }> = detailsMaterial
     ? detailsMaterial.files && detailsMaterial.files.length > 0
@@ -330,8 +343,8 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
   // material. Files show in the same tile grid, each removable, and newly
   // picked files upload on save.
   const editingMaterial = useMemo(
-    () => (editId ? studyMaterials.find((m) => m.id === editId) || null : null),
-    [studyMaterials, editId],
+    () => (editId ? visibleMaterials.find((m) => m.id === editId) || null : null),
+    [visibleMaterials, editId],
   );
   const openEdit = (m: StudyMaterial) => {
     setDetailsId(null);

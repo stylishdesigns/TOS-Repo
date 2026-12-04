@@ -819,11 +819,26 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const caller = getCaller(req);
       const centreId = String(req.query.centreId || '').trim().slice(0, 120);
       if (!centreId) throw httpError(400, 'centreId is required.');
-      await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
+      const membership = await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
       const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
       const materials = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
         .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+      // Batch 181: study-material privacy. A tutor sees only the materials
+      // they uploaded themselves; admins and owners see everything, and
+      // students keep seeing everything through the student route. Older
+      // uploads carry only the uploader's name, so a tutor's own legacy
+      // materials stay visible through a name match.
+      if (String(membership.role || '') === 'tutor') {
+        let myName = '';
+        try {
+          const tSnap = await adminDb.collection('tutors').where('uid', '==', caller.uid).limit(1).get();
+          if (!tSnap.empty) myName = String(tSnap.docs[0].data()?.name || '').trim().toLowerCase();
+        } catch { /* the name fallback stays off when the lookup fails */ }
+        const mine = materials.filter((m) => String(m.tutorId || '') === caller.uid
+          || (!String(m.tutorId || '') && myName && String(m.tutorName || '').trim().toLowerCase() === myName));
+        return res.json({ ok: true, materials: mine });
+      }
       res.json({ ok: true, materials });
     } catch (error: any) {
       const status = Number(error?.status || 500);
