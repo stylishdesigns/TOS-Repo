@@ -27,5 +27,6 @@
       "vite/client",
       "vite-plugin-pwa/client"
     ]
-  }
+  },
+  "exclude": ["functions"]
 }

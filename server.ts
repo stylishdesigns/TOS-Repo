@@ -1828,7 +1828,7 @@ RULES:
     });
   }
 
-  if (process.env.NETLIFY === "true") {
+  if (process.env.NETLIFY === "true" || process.env.CLOUD_FUNCTIONS === "true") {
     // Running inside a Netlify Function: never bind a port, just return the app.
     return app;
   }
@@ -1838,7 +1838,7 @@ RULES:
   });
 }
 
-if (process.env.NETLIFY !== "true") {
+if (process.env.NETLIFY !== "true" && process.env.CLOUD_FUNCTIONS !== "true") {
   startServer().catch(err => {
     console.error("CRITICAL: Failed to start server:", err);
     process.exit(1);

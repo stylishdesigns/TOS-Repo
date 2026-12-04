@@ -51,8 +51,8 @@ ok(ctx.includes('(newMaterial as any).tutorId = activeUser.id;'), 'the stamp lan
 
 // --- Chain: the npm test chain ends at batch 182 ---
 const pkg = read('../../../package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts && npx tsx src/components/tos/batch184.test.ts"'), 'the npm test chain ends at batch 184');
-ok(!pkg.includes('batch184.test.ts &&'), 'no test extends beyond batch 184');
+ok(pkg.includes('npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts && npx tsx src/components/tos/batch184.test.ts && npx tsx src/components/tos/batch185.test.ts"'), 'the npm test chain ends at batch 185');
+ok(!pkg.includes('batch185.test.ts &&'), 'no test extends beyond batch 185');
 for (const f of ['batch155.test.ts', 'batch165.test.ts', 'batch168.test.ts', 'batch175.test.ts', 'batch176.test.ts']) {
   ok(read(f).includes('batch184.test.ts"'), `${f} points the chain at batch 184`);
 }

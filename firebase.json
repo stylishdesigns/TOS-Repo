@@ -1,5 +1,21 @@
 {
   "firestore": {
     "indexes": "firestore.indexes.json"
-  }
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "tos",
+      "runtime": "nodejs22",
+      "predeploy": [
+        "npm --prefix functions run build"
+      ],
+      "ignore": [
+        "node_modules",
+        ".git",
+        "*.md",
+        "firebase-debug.log"
+      ]
+    }
+  ]
 }
