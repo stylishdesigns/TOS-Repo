@@ -72,8 +72,8 @@ ok(sched.includes("'Reschedule Requested'"), 'a requested move reads as its own 
 // --- Admin timetable: see the request, approve or decline ---
 const tm = read('../academics/TimetableManager.tsx');
 ok(tm.includes('Postponement requested'), 'the sheet shows the tutor proposal');
-ok(tm.includes('approveTimetableReschedule(viewingSession)'), 'the sheet can approve the proposed time');
-ok(tm.includes('declineTimetableReschedule(viewingSession)'), 'the sheet can decline the proposal');
+ok(tm.includes('approveTimetableReschedule(viewingSession)') || tm.includes('withStepTimeout(approveTimetableReschedule('), 'the sheet can approve the proposed time');
+ok(tm.includes('declineTimetableReschedule(viewingSession)') || tm.includes('withStepTimeout(declineTimetableReschedule('), 'the sheet can decline the proposal');
 ok(tm.includes("sess.status === 'reschedule_requested' ? 'bg-amber-600'"), 'requested moves get their own status colour');
 ok(tm.includes("sess.status === 'rejected' ? 'bg-rose-600'"), 'rejections get their own status colour');
 ok(tm.includes('viewingSession.rejectionReason'), 'the sheet shows why a tutor rejected a class');
@@ -81,7 +81,7 @@ ok(tm.includes("notifySchedule('reinstated', sess.id"), 'reinstating a class wak
 
 // --- Chain ---
 const pkg = read('../../../package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts && npx tsx src/components/tos/batch184.test.ts && npx tsx src/components/tos/batch185.test.ts && npx tsx src/components/tos/batch186.test.ts && npx tsx src/components/tos/batch187.test.ts && npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch190.test.ts"'), 'the npm test chain ends at batch 190');
+ok(pkg.includes('npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts && npx tsx src/components/tos/batch184.test.ts && npx tsx src/components/tos/batch185.test.ts && npx tsx src/components/tos/batch186.test.ts && npx tsx src/components/tos/batch187.test.ts && npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch189.test.ts && npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch192.test.ts"'), 'the npm test chain ends at batch 192');
 ok(pkg.includes('batch179.test.ts &&'), 'batch 179 no longer ends the chain (batch 180 rides after it)');
 
 console.log(`batch176: ${passed} checks passed`);

@@ -31,6 +31,7 @@ import {
 } from './email';
 import { validateStudentInvite, buildStudentInviteDoc, studentInviteFirstLoginClaims } from './studentInvite';
 import { normalizeExamSubjects, defaultSubjectsForExam } from '../lib/examSubjects';
+import { parseTikTokId, isTikTokShortLink } from '../lib/videoLinks';
 import {
   beginStaffFirstLogin,
   completeFirstLogin,
@@ -86,6 +87,36 @@ function parseYoutubeId(raw: string): string | null {
     if (v && idOk(v)) return v;
     const m = u.pathname.match(/\/(?:shorts|embed|live|v)\/([A-Za-z0-9_-]{11})(?:[/?#]|$)/);
     if (m) return m[1];
+  }
+  return null;
+}
+
+// BATCH 192: TikTok joins YouTube in both video registries. resolveVideoLink
+// accepts either platform: a YouTube link parses offline exactly as before,
+// a full TikTok link (tiktok.com/@user/video/ID) parses offline too, and a
+// TikTok share short link (vt.tiktok.com / vm.tiktok.com) is resolved here
+// on the server by following its redirect and reading the /video/<id> it
+// lands on. The canonical url returned is what the record stores, so the
+// id is never lost after the short link expires or changes.
+async function resolveVideoLink(raw: string): Promise<{ kind: 'youtube' | 'tiktok'; id: string; canonical: string } | null> {
+  const url = String(raw || '').trim();
+  if (!url) return null;
+  const yt = parseYoutubeId(url);
+  if (yt) return { kind: 'youtube', id: yt, canonical: `https://www.youtube.com/watch?v=${yt}` };
+  const tt = parseTikTokId(url);
+  if (tt) {
+    let canonical = url;
+    try { const u = new URL(url); canonical = `${u.origin}${u.pathname}`; } catch { /* keep the raw link */ }
+    return { kind: 'tiktok', id: tt, canonical };
+  }
+  if (isTikTokShortLink(url)) {
+    try {
+      const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(8000) });
+      const finalUrl = String((res as any)?.url || '');
+      const m = finalUrl.match(/\/video\/(\d{6,25})/);
+      if (m) return { kind: 'tiktok', id: m[1], canonical: finalUrl.split('?')[0] };
+    } catch { /* network or timeout: treated as unresolvable below */ }
+    return null;
   }
   return null;
 }
@@ -957,8 +988,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   app.post('/api/tos/video-resources', async (req, res) => {
     try {
       const caller = requireTos(req);
-      const videoId = parseYoutubeId(String(req.body?.youtubeUrl || req.body?.link || ''));
-      if (!videoId) throw httpError(400, 'That link is not a YouTube video link. Paste a link like https://www.youtube.com/watch?v=...');
+      const linkInfo = await resolveVideoLink(String(req.body?.youtubeUrl || req.body?.link || ''));
+      if (!linkInfo) throw httpError(400, 'That link is not a YouTube or TikTok video link. Paste a link like https://www.youtube.com/watch?v=... or https://www.tiktok.com/@user/video/...');
+      const videoId = linkInfo.id;
       // Batch 42: the title field is gone. A video carries the exam types it
       // prepares students for (from the TOS exam registry), a subject and the
       // topic students see, which is now required.
@@ -978,7 +1010,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const now = new Date().toISOString();
       const payload: Record<string, any> = {
         id, subject, topic, description, examTypes, videoId,
-        youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        youtubeUrl: linkInfo.kind === 'tiktok' ? linkInfo.canonical : `https://www.youtube.com/watch?v=${videoId}`,
+        videoKind: linkInfo.kind,
+        ...(linkInfo.kind === 'tiktok' ? { tiktokUrl: linkInfo.canonical } : {}),
         addedAt: now,
         addedBy: String(caller.email || caller.uid || ''),
         updatedAt: now,
@@ -1087,10 +1121,12 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (!snap.exists) throw httpError(404, 'This video no longer exists.');
       const patch: Record<string, any> = {};
       if (req.body?.youtubeUrl !== undefined) {
-        const videoId = parseYoutubeId(String(req.body.youtubeUrl));
-        if (!videoId) throw httpError(400, 'That link is not a YouTube video link.');
-        patch.videoId = videoId;
-        patch.youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`;
+        const linkInfo = await resolveVideoLink(String(req.body.youtubeUrl));
+        if (!linkInfo) throw httpError(400, 'That link is not a YouTube or TikTok video link.');
+        patch.videoId = linkInfo.id;
+        patch.videoKind = linkInfo.kind;
+        patch.youtubeUrl = linkInfo.kind === 'tiktok' ? linkInfo.canonical : `https://www.youtube.com/watch?v=${linkInfo.id}`;
+        patch.tiktokUrl = linkInfo.kind === 'tiktok' ? linkInfo.canonical : '';
       }
       if (req.body?.examTypes !== undefined) {
         const examTypes = Array.isArray(req.body.examTypes)
@@ -1254,8 +1290,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   app.post('/api/tos/short-resources', async (req, res) => {
     try {
       const caller = requireTos(req);
-      const videoId = parseYoutubeId(String(req.body?.youtubeUrl || req.body?.link || ''));
-      if (!videoId) throw httpError(400, 'That link is not a YouTube video link. Paste a link like https://www.youtube.com/watch?v=... or a youtube.com/shorts/... link.');
+      const linkInfo = await resolveVideoLink(String(req.body?.youtubeUrl || req.body?.link || ''));
+      if (!linkInfo) throw httpError(400, 'That link is not a YouTube or TikTok video link. Paste a link like https://www.youtube.com/watch?v=..., a youtube.com/shorts/... link or a https://www.tiktok.com/@user/video/... link.');
+      const videoId = linkInfo.id;
       // Subject 'Generic' is allowed and means every student under the
       // programme; any other subject is a real subject students register.
       const subject = String(req.body?.subject || '').trim().slice(0, 120);
@@ -1275,7 +1312,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const now = new Date().toISOString();
       const payload: Record<string, any> = {
         id, subject, topic, description, examTypes, videoId,
-        youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        youtubeUrl: linkInfo.kind === 'tiktok' ? linkInfo.canonical : `https://www.youtube.com/watch?v=${videoId}`,
+        videoKind: linkInfo.kind,
+        ...(linkInfo.kind === 'tiktok' ? { tiktokUrl: linkInfo.canonical } : {}),
         addedAt: now,
         addedBy: String(caller.email || caller.uid || ''),
         updatedAt: now,
@@ -1298,10 +1337,12 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (!snap.exists) throw httpError(404, 'This short no longer exists.');
       const patch: Record<string, any> = {};
       if (req.body?.youtubeUrl !== undefined) {
-        const videoId = parseYoutubeId(String(req.body.youtubeUrl));
-        if (!videoId) throw httpError(400, 'That link is not a YouTube video link.');
-        patch.videoId = videoId;
-        patch.youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`;
+        const linkInfo = await resolveVideoLink(String(req.body.youtubeUrl));
+        if (!linkInfo) throw httpError(400, 'That link is not a YouTube or TikTok video link.');
+        patch.videoId = linkInfo.id;
+        patch.videoKind = linkInfo.kind;
+        patch.youtubeUrl = linkInfo.kind === 'tiktok' ? linkInfo.canonical : `https://www.youtube.com/watch?v=${linkInfo.id}`;
+        patch.tiktokUrl = linkInfo.kind === 'tiktok' ? linkInfo.canonical : '';
       }
       if (req.body?.examTypes !== undefined) {
         const examTypes = Array.isArray(req.body.examTypes)

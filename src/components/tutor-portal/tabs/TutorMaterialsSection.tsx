@@ -701,12 +701,12 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
                         type="url"
                         value={videoUrl}
                         onChange={(e) => setVideoUrl(e.target.value)}
-                        placeholder="https://youtube.com/shorts/..."
+                        placeholder="https://youtube.com/shorts/... or a TikTok video link"
                         className="w-full h-11 pl-10 pr-4 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-[var(--brand,#EA580C)]"
                       />
                     </div>
                     <p className="text-[10px] text-slate-400 font-medium mt-1.5">
-                      Paste a video that goes with this material and students get a Video tag for it.
+                      Paste a video that goes with this material and students get a Video tag for it. YouTube and TikTok video links both work.
                     </p>
                   </div>
                 )}

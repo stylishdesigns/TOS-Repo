@@ -13,6 +13,7 @@ import { StudyMaterial } from '../../types';
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 import { ShieldedVideoPlayer } from './ShieldedVideoPlayer';
+import { parseTikTokId, tiktokPlayerUrl } from '../../lib/videoLinks';
 
 interface ViewerFile { url: string; name?: string; kind: 'image' | 'pdf' | 'video' }
 
@@ -29,6 +30,10 @@ export const toEmbedUrl = (raw: string): string | null => {
       if (u.pathname.startsWith('/embed/')) return raw;
     }
     if (u.hostname === 'youtu.be') return `https://www.youtube.com/embed${u.pathname}`;
+    // Batch 192: TikTok video links embed through TikTok's hosted player,
+    // so a TikTok short pasted into study materials plays inside the app.
+    const tt = parseTikTokId(raw);
+    if (tt) return tiktokPlayerUrl(tt);
     return null;
   } catch {
     return null;

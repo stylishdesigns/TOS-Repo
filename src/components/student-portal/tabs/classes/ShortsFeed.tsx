@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getAuth } from 'firebase/auth';
 import { GraduationCap, RefreshCw, MonitorPlay, RotateCcw } from 'lucide-react';
+import { tiktokPlayerUrl } from '../../../../lib/videoLinks';
 import type { VideoResource } from '../../../../types';
 
 /**
@@ -23,6 +24,16 @@ import type { VideoResource } from '../../../../types';
  *  Fullscreen is deliberately NOT allowed on the shorts player. */
 const shortsPlayerUrl = (id: string) =>
   `https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
+
+/** Batch 192: TikTok shorts play through TikTok's own hosted player, which
+ *  drives itself (no YouTube JS API). The postMessage play/pause below is
+ *  YouTube-only and simply never matches a TikTok frame; the uncovered
+ *  middle strip still pauses or plays a TikTok with a tap, and the shield
+ *  bands cover TikTok's title, caption and control stack exactly as they
+ *  cover YouTube's. The feed still scrolls on by itself when a YouTube
+ *  short ends; a TikTok short waits for the swipe like the feed's manual
+ *  path. */
+const tiktokShortPlayerUrl = (id: string) => tiktokPlayerUrl(id);
 
 /** Batch 173 shield geometry for the vertical player, in percent of the
  *  slide height: the top band covers the title and the channel row, the
@@ -245,7 +256,7 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
             <div key={s.id} className="relative h-full w-full snap-start snap-always bg-black">
               <iframe
                 ref={(el) => { framesRef.current[i] = el; }}
-                src={shortsPlayerUrl(s.videoId)}
+                src={s.videoKind === 'tiktok' ? tiktokShortPlayerUrl(s.videoId) : shortsPlayerUrl(s.videoId)}
                 title={s.topic}
                 className="absolute inset-0 w-full h-full"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
