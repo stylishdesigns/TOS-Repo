@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Batch 187: --force skips the cleanup-policy step that failed in the batch 186 deploy log.
+# Batch 188: after the functions deploy, grant the public invoker role to the tosApi
+# Cloud Run service so the site's /api traffic is not refused 401. Batch 187's --force
+# (cleanup-policy fix) stays.
 # Runs only when DEPLOY_FUNCTIONS=true in the Netlify environment. The service
 # account the server already uses is resolved into the build environment by
 # Netlify's secret store, so no Google sign-in is needed here. Every failure
@@ -24,4 +26,6 @@ node scripts/fn-env.cjs || { echo "[fn-deploy] env generation failed (non-fatal)
 echo "[fn-deploy] deploying functions to excellence-tutorial-b20f7 (predeploy build runs first)..."
 timeout 480 npx --yes firebase-tools@latest deploy --only functions --project excellence-tutorial-b20f7 --force --non-interactive
 echo "[fn-deploy] deploy exit status: $?"
+echo "[fn-invoker] ensuring tosApi allows public invocations (allUsers -> run.invoker)..."
+node scripts/fn-invoker.mjs || echo "[fn-invoker] grant step failed (non-fatal, site build continues)"
 exit 0
