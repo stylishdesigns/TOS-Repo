@@ -22,6 +22,10 @@ export const toEmbedUrl = (raw: string): string | null => {
     if (u.hostname.includes('youtube.com')) {
       const v = u.searchParams.get('v');
       if (v) return `https://www.youtube.com/embed/${v}`;
+      // Batch 179: YouTube Shorts links are ordinary videos with a /shorts/
+      // path; without this they fell through to the open-on-source fallback.
+      const sm = u.pathname.match(/^\/shorts\/([A-Za-z0-9_-]{5,25})/);
+      if (sm) return `https://www.youtube.com/embed/${sm[1]}`;
       if (u.pathname.startsWith('/embed/')) return raw;
     }
     if (u.hostname === 'youtu.be') return `https://www.youtube.com/embed${u.pathname}`;

@@ -348,8 +348,10 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   // Batch 175: leaving the shorts feed (toggling back to Lessons or
   // leaving the tab) hands the bottom navigation straight back; while the
   // feed is open the feed itself reports when a short is playing.
+  // Batch 179: the bottom navigation stays hidden for the whole shorts feed,
+  // not only while a short is playing, and comes straight back on leaving.
   useEffect(() => {
-    if (mode !== 'shorts') onHideBottomNav?.(false);
+    onHideBottomNav?.(mode === 'shorts');
   }, [mode, onHideBottomNav]);
 
   const fetchPage = useCallback(async (nextPage: number, nextSubject: string, nextTopic: string, nextDuration: string, mode: 'full' | 'silent' | 'page') => {

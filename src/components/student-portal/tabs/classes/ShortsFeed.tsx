@@ -175,10 +175,12 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
   // comes back the moment it pauses; leaving the feed restores it too.
   const onHideRef = useRef(onHideBottomNav);
   onHideRef.current = onHideBottomNav;
+  // Batch 179: hold the navigation hidden for the whole feed (paused shorts
+  // included); the section restores it when the feed is left.
   useEffect(() => {
-    onHideRef.current?.(playing);
+    onHideRef.current?.(true);
     return () => { onHideRef.current?.(false); };
-  }, [playing]);
+  }, []);
 
   const cardBg = dark ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-[#E2E8F0]';
   const textMain = dark ? 'text-white' : 'text-[#0F172A]';

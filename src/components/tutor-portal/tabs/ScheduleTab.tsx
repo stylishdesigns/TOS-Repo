@@ -25,9 +25,12 @@ import { dayNameFromDate, weekRangeFromOffset } from '../../../lib/planner';
 interface ScheduleTabProps {
   tutor: Tutor;
   initialSection?: string | null;
+  /** Batch 179: the portal's theme, so the status pills can wear the
+      Lessons/Shorts toggle's light and dark looks exactly. */
+  dark?: boolean;
 }
 
-export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection }) => {
+export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection, dark }) => {
   const { timetable, programmes, settings, consentToTimetableSlot, requestTimetablePostponement, rejectTimetableSlot, updateTimetableSlot, studyMaterials, currentUser, students, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder } = useApp();
   const [activeSection, setActiveSection] = useState<'classes' | 'materials'>(initialSection === 'materials' ? 'materials' : 'classes');
   const [selectedDay, setSelectedDay] = useState<'All' | string>('All');
@@ -301,7 +304,10 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
         <>
 
       {/* Status Filter Pills (All Exam filter removed per user instructions) */}
-      <div className="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between overflow-hidden">
+      {/* Batch 179: the toggled-on pill wears the Lessons/Shorts toggle's
+          look from the student portal: a white knob with dark text on a
+          quiet grey track, never the dark or facility brand fill. */}
+      <div className={`p-1.5 rounded-2xl flex items-center justify-between overflow-hidden ${dark ? 'bg-slate-700/50' : 'bg-slate-200/70'}`}>
         <div className="flex flex-nowrap overflow-x-auto gap-1 scrollbar-none w-full">
           {[{ id: 'All', label: 'All Classes' }, { id: 'active', label: 'Approved' }, { id: 'pending_tutor_consent', label: 'Pending' }, { id: 'postponed', label: 'Postponed' }, { id: 'reschedule_requested', label: 'Reschedule' }, { id: 'rejected', label: 'Rejected' }, { id: 'expired_consent', label: 'Not Consented' }].map((status) => (
             <button
@@ -309,8 +315,10 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
               onClick={() => setSelectedStatus(status.id)}
               className={`flex-1 min-w-[76px] px-2.5 py-2 text-[9px] font-black uppercase tracking-wider rounded-xl border transition-all text-center whitespace-nowrap cursor-pointer ${
                 selectedStatus === status.id
-                  ? 'bg-slate-900 border-slate-900 text-white shadow-xs'
-                  : 'bg-white border-slate-100 text-slate-500 hover:bg-slate-50'
+                  ? 'bg-white border-black/5 text-[#0F172A] shadow-md'
+                  : dark
+                    ? 'bg-transparent border-transparent text-slate-400 hover:text-slate-200'
+                    : 'bg-transparent border-transparent text-slate-500 hover:text-slate-700'
               }`}
             >
               {status.label}
@@ -360,12 +368,12 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
             onClick={() => setSelectedDay('All')}
             className={`px-3 py-2 text-[10px] font-black rounded-xl transition-all uppercase tracking-wider whitespace-nowrap border-2 cursor-pointer flex flex-col items-center justify-center min-w-[68px] ${
               selectedDay === 'All'
-                ? 'bg-slate-900 border-slate-900 text-white shadow-sm'
+                ? 'bg-white border-black/5 text-[#0F172A] shadow-md'
                 : 'bg-white border-slate-100 text-slate-500 hover:border-slate-200'
             }`}
           >
             <span>All</span>
-            <span className={`text-[9px] font-bold mt-0.5 ${selectedDay === 'All' ? 'text-slate-300' : 'text-slate-400'}`}>
+            <span className={`text-[9px] font-bold mt-0.5 ${selectedDay === 'All' ? 'text-slate-500' : 'text-slate-400'}`}>
               Week
             </span>
           </button>
@@ -380,17 +388,17 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection 
                 onClick={() => setSelectedDay(day)}
                 className={`px-2.5 py-2 rounded-xl transition-all border-2 cursor-pointer flex flex-col items-center justify-between min-w-[62px] ${
                   isSelected
-                    ? 'bg-orange-500 border-orange-500 text-white shadow-md shadow-orange-100'
+                    ? 'bg-white border-black/5 shadow-md'
                     : 'bg-white border-slate-100 text-slate-600 hover:border-slate-200'
                 }`}
               >
-                <span className={`text-[9px] font-bold uppercase tracking-wider ${isSelected ? 'text-orange-100' : 'text-slate-400'}`}>
+                <span className={`text-[9px] font-bold uppercase tracking-wider ${isSelected ? 'text-slate-500' : 'text-slate-400'}`}>
                   {day.slice(0, 3)}
                 </span>
-                <span className={`text-sm font-black font-mono my-0.5 ${isSelected ? 'text-white' : 'text-slate-900'}`}>
+                <span className={`text-sm font-black font-mono my-0.5 ${isSelected ? 'text-[#0F172A]' : 'text-slate-900'}`}>
                   {dateNum}
                 </span>
-                <span className={`text-[8px] font-extrabold uppercase ${isSelected ? 'text-orange-100' : 'text-slate-400'}`}>
+                <span className={`text-[8px] font-extrabold uppercase ${isSelected ? 'text-slate-500' : 'text-slate-400'}`}>
                   {daySessionsCount} {daySessionsCount === 1 ? 'Period' : 'Periods'}
                 </span>
               </button>

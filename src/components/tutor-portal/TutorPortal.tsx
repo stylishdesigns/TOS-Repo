@@ -242,7 +242,7 @@ export const TutorPortal: React.FC = () => {
           {/* Scrollable Content */}
           <div className="flex-1 overflow-y-auto pb-24 relative scroll-smooth">
             {activeTab === 'home' && <HomeTab tutor={activeTutor} onNavigateTab={navigateFromHome} />}
-            {activeTab === 'classes' && <ScheduleTab tutor={activeTutor} initialSection={homeFocusRef.current} />}
+            {activeTab === 'classes' && <ScheduleTab tutor={activeTutor} initialSection={homeFocusRef.current} dark={bgTheme === 'dark'} />}
             {activeTab === 'assessment' && <AssessmentTab tutor={activeTutor} initialView={homeFocusRef.current} />}
             {activeTab === 'chat' && (
               <>
