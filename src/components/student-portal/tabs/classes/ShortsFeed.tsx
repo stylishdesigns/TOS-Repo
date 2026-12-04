@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getAuth } from 'firebase/auth';
-import { GraduationCap, RefreshCw, Sparkles, RotateCcw } from 'lucide-react';
+import { GraduationCap, RefreshCw, MonitorPlay, RotateCcw } from 'lucide-react';
 import type { VideoResource } from '../../../../types';
 
 /**
@@ -215,11 +215,11 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
     return (
       <div className={`rounded-[20px] border px-4 py-10 text-center ${cardBg}`}>
         <div className="w-12 h-12 mx-auto rounded-2xl grid place-items-center mb-3" style={{ background: 'var(--brand-soft, rgba(100,116,139,0.12))' }}>
-          <Sparkles className="w-6 h-6" style={{ color: 'var(--brand,#0F172A)' }} />
+          <MonitorPlay className="w-6 h-6" style={{ color: 'var(--brand,#0F172A)' }} />
         </div>
-        <h4 className={`text-xs font-extrabold ${textMain}`}>No shorts yet</h4>
-        <p className={`text-[11px] mt-1 max-w-[280px] mx-auto ${textSub}`}>
-          Quick vertical videos, study tips and motivation will swipe in here as soon as they are added.
+        <h4 className={`text-xs font-extrabold ${textMain}`}>No video classes yet</h4>
+        <p className={`text-[11px] mt-1 max-w-[260px] mx-auto ${textSub}`}>
+          Your learning resources will show video lessons here as soon as they are added. Check back soon.
         </p>
       </div>
     );

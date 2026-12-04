@@ -2491,6 +2491,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // with the copy hydrated from localStorage. Merge the server view with
     // locally-added entries (mat- ids) until the server stream carries them;
     // once rules allow the write, the doc arrives in the stream and dedupes.
+    // Server backfill (batch 178): one straight read of the centre's materials
+    // through the staff route, so the tutor and admin lists self-heal from the
+    // server whenever the live stream is slow or denied by an older rules
+    // release. The student list already reads a server route.
+    const backfillStudyMaterials = async () => {
+      if (!activeCentreId) return;
+      try {
+        const res: any = await api(`/api/centre/study-materials?centreId=${encodeURIComponent(activeCentreId)}`);
+        const docs: StudyMaterial[] = Array.isArray(res?.materials) ? res.materials : [];
+        if (!docs.length) return;
+        setStudyMaterials((prev) => {
+          const deleted = recentlyDeletedMaterialsRef.current;
+          const byId = new Map(prev.map((m) => [m.id, m] as const));
+          for (const d of docs) {
+            const del = deleted.get(d.id);
+            if (del && ((d as any).updatedAt || 0) <= del) continue;
+            const local = byId.get(d.id);
+            if (!local || (((local as any).updatedAt || 0) <= ((d as any).updatedAt || 0))) byId.set(d.id, d);
+          }
+          return Array.from(byId.values()).sort((a, b) => String((b as any).uploadedAt || '').localeCompare(String((a as any).uploadedAt || '')));
+        });
+      } catch (e: any) {
+        console.warn('Study material server backfill failed:', e?.message || e);
+      }
+    };
+    void backfillStudyMaterials();
+
     const unsubStudyMaterials = !activeCentreId ? null : onSnapshot(centreQuery('studyMaterials'), (snapshot) => {
       const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudyMaterial)));
       setStudyMaterials((prev) => {
@@ -2516,7 +2543,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const localOnly = prev.filter(m => !serverIds.has(m.id) && typeof m.id === 'string' && m.id.startsWith('mat-') && (m as any).centreId === activeCentreId);
         return [...localOnly, ...guarded];
       });
-    }, (error) => console.warn('studyMaterials snapshot error:', error));
+    }, (error) => {
+      console.warn('studyMaterials snapshot error:', error);
+      // The stream failed: heal the list from the server route instead.
+      void backfillStudyMaterials();
+    });
 
     return () => {
       unsubStudents();

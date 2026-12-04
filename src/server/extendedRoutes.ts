@@ -810,6 +810,27 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // Study-material list read for staff portals (batch 178): the same
+  // Admin-SDK read the student route does, scoped to one centre, so the tutor
+  // and admin lists can heal themselves from the server whenever the browser's
+  // live stream is slow or denied by an older rules release.
+  app.get('/api/centre/study-materials', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.query.centreId || '').trim().slice(0, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
+      const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
+      const materials = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+        .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+      res.json({ ok: true, materials });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Study-material list failed.' });
+    }
+  });
+
   app.post('/api/centre/study-materials', async (req, res) => {
     try {
       const caller = getCaller(req);

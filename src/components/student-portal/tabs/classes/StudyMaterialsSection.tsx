@@ -52,6 +52,9 @@ const materialTypes = (m: StudyMaterial): string[] => {
   } else {
     out.add(byType);
   }
+  // Batch 178: a pasted video link rides along with the files, so it gets its
+  // own tag here whether or not the material also carries PDFs and images.
+  if (m.videoUrl) out.add('Video link');
   return Array.from(out);
 };
 

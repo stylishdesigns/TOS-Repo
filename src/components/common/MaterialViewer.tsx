@@ -163,19 +163,27 @@ export const MaterialViewer: React.FC<{
 
   const files = useMemo<ViewerFile[]>(() => {
     if (!material) return [];
-    if (material.type === 'video' && material.videoUrl) {
-      return [{ url: material.videoUrl, kind: 'video', name: material.fileName }];
-    }
-    const list = material.files && material.files.length > 0
-      ? material.files
-      : material.downloadUrl
-        ? [{ url: material.downloadUrl, name: material.fileName }]
-        : [];
-    return list.map((f) => ({
+    // A video-type material has no files of its own; its pasted link is the
+    // video. File materials keep their files and get the video in front.
+    const raw = material.type === 'video'
+      ? []
+      : (material.files && material.files.length > 0
+          ? material.files
+          : material.downloadUrl
+            ? [{ url: material.downloadUrl, name: material.fileName }]
+            : []);
+    const mapped = raw.map((f) => ({
       url: f.url,
       name: f.name,
       kind: looksPdf(f, material.type) ? 'pdf' : 'image',
     }));
+    // Batch 178: a pasted video link rides along with the files. It becomes
+    // the first page of the viewer, so the video plays in-app under the shield
+    // and the PDFs and images stay openable right behind it.
+    if (material.videoUrl) {
+      return [{ url: material.videoUrl, kind: 'video', name: material.fileName || 'Video' }, ...mapped];
+    }
+    return mapped;
   }, [material]);
 
   if (!material || files.length === 0) return null;
