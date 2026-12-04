@@ -99,6 +99,20 @@ const GateSplash: React.FC = () => {
   );
 };
 
+// Batch 171: the blocked screen is the facility's, not the platform's. The
+// facility's logo and name come from the launch branding the device already
+// remembers; when a browser visit carries none (a student reaching the portal
+// straight from the web), the facility is resolved from the address
+// (?centre=<slug>, or the facility landing path /<slug>) and remembered for
+// the screens that follow too.
+const initialsOf = (name: string): string =>
+  String(name || '').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join('') || 'TO';
+
+// Client copy of the server's facility address rule: the whole name with
+// every space and symbol removed ("Peace Academy" -> peaceacademy).
+const slugifyName = (raw: string): string =>
+  String(raw || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
 export const AppOnlyGate: React.FC<{ children: React.ReactNode; desktopOk?: boolean }> = ({ children, desktopOk = false }) => {
   // appOnlyOn === null means the setting is still being checked (loading).
   // The device's remembered answer opens the first paint; the live check
@@ -108,6 +122,7 @@ export const AppOnlyGate: React.FC<{ children: React.ReactNode; desktopOk?: bool
     return readStoredAppOnly();
   });
   const [desktop, setDesktop] = useState(() => isDesktopBrowser());
+  const [brand, setBrand] = useState(() => readLaunchBranding());
 
   useEffect(() => {
     let alive = true;
@@ -138,6 +153,49 @@ export const AppOnlyGate: React.FC<{ children: React.ReactNode; desktopOk?: bool
     };
   }, [desktopOk]);
 
+  // Resolve the facility for the blocked screen when the device carries no
+  // branding yet: the address names it (?centre=<slug> in the installed app,
+  // the landing path /<slug> in a browser).
+  useEffect(() => {
+    if (brand && (brand.name || brand.logo)) return;
+    let alive = true;
+    let slug = '';
+    try {
+      slug = new URLSearchParams(window.location.search).get('centre') || '';
+      if (!slug) {
+        const seg = decodeURIComponent(window.location.pathname || '').split('/').filter(Boolean)[0] || '';
+        if (seg && seg.toLowerCase() !== 'app') slug = seg;
+      }
+    } catch { slug = ''; }
+    if (!slug) return;
+    fetch(`/api/public/centre-by-slug?centre=${encodeURIComponent(slug)}`)
+      .then((r) => r.json())
+      .then((d: any) => {
+        if (!alive || !d || d.locked || (!d.centreName && !d.logoUrl)) return;
+        const accentOk = /^#[0-9a-fA-F]{6}$/.test(String(d.accent || '')) && !/^#ea580c$/i.test(String(d.accent || ''));
+        const next = { centreId: '', logo: String(d.logoUrl || ''), name: String(d.centreName || ''), accent: accentOk ? String(d.accent) : '' };
+        setBrand(next);
+        try { localStorage.setItem('tos:launch-brand', JSON.stringify(next)); } catch { /* private mode */ }
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+
+  // Get the app goes to the facility's own landing page
+  // (tutorialos.com/<facility-name>), where the Install app button lives in
+  // the menu. The old /app stop asked for a facility access code some
+  // facilities never use, so it is gone from this path.
+  const landingHref = (() => {
+    if (brand?.name) return `/${slugifyName(brand.name)}`;
+    try {
+      const p = window.location.pathname || '/';
+      if (p !== '/' && !/^\/app/i.test(p)) return p;
+    } catch { /* ignore */ }
+    return '/';
+  })();
+
+  const brandName = brand?.name || '';
+
   const blocked = !!appOnlyOn && !(desktopOk && desktop);
   if (!blocked) return <>{children}</>;
   if (appOnlyOn === null) {
@@ -146,18 +204,34 @@ export const AppOnlyGate: React.FC<{ children: React.ReactNode; desktopOk?: bool
   return (
     <div className="min-h-screen bg-[#0F172A] grid place-items-center px-6 text-center">
       <div className="max-w-md">
-        <img src="/tos-brand-icon.png" alt="Tutorial OS" className="w-16 h-16 rounded-2xl mx-auto shadow-lg" />
-        <h1 className="mt-6 text-white text-2xl font-bold tracking-tight">Open this portal in the app</h1>
+        {brand?.logo ? (
+          <img
+            src={brand.logo}
+            alt={brandName || 'Facility'}
+            className="w-16 h-16 rounded-2xl mx-auto shadow-lg object-cover bg-white"
+          />
+        ) : brandName ? (
+          <div className="w-16 h-16 rounded-2xl mx-auto shadow-lg bg-orange-600 grid place-items-center">
+            <span className="text-white text-xl font-black">{initialsOf(brandName)}</span>
+          </div>
+        ) : (
+          <img src="/tos-brand-icon.png" alt="Tutorial OS" className="w-16 h-16 rounded-2xl mx-auto shadow-lg" />
+        )}
+        {brandName ? (
+          <p className="mt-5 text-orange-400 text-sm font-extrabold tracking-wide">{brandName}</p>
+        ) : null}
+        <h1 className={brandName ? 'mt-2 text-white text-2xl font-bold tracking-tight' : 'mt-6 text-white text-2xl font-bold tracking-tight'}>
+          Open this portal in the app
+        </h1>
         <p className="mt-3 text-slate-300 text-sm leading-relaxed">
-          For safety, the tutor and student portals open only inside the Tutorial OS app. Install it below, then sign in there. On a desktop computer, admins can also sign in from the browser.
+          For safety, the tutor and student portals open only inside {brandName ? `the ${brandName} app` : 'the Tutorial OS app'}. Install it below, then sign in there.
         </p>
         <a
-          href="/app"
+          href={landingHref}
           className="mt-7 inline-flex items-center justify-center px-6 min-h-[52px] rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm transition-colors"
         >
           Get the app
         </a>
-        <p className="mt-4 text-slate-500 text-xs">Free seats included. Upgrade any time for more.</p>
       </div>
     </div>
   );

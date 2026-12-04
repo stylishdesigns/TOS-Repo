@@ -56,7 +56,7 @@ check('docblock documents the admin exemption', gate.includes('The admin portal 
 const codeGate = read('src/components/auth/CentreCodeGate.tsx');
 check('code gate imports isDesktopBrowser', codeGate.includes("import { isAppOnlyOn, isStandaloneDisplay, isDesktopBrowser }"));
 check('code gate skips /app redirect on desktop', codeGate.includes('!isStandaloneDisplay() && !isDesktopBrowser()'));
-check('blocked-screen copy names the admin exception', gate.includes('On a desktop computer, admins can also sign in from the browser'));
+check('blocked-screen no longer names the admin exception (removed batch 171)', !gate.includes('On a desktop computer, admins can also sign in from the browser'));
 
 if (failures.length > 0) {
   console.error(`batch 45: ${failures.length} failing`);

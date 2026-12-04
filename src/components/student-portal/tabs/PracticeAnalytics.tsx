@@ -423,13 +423,18 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
                         {r.subject} · {r.correct} of {r.answered} correct
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => startTopic(r.subject, r.topic)}
-                      className="shrink-0 h-11 px-3.5 rounded-full bg-orange-600 text-white text-xs font-extrabold shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
-                    >
-                      Practise this
-                    </button>
+                    {/* Batch 171: while the row's dropdown is open the
+                        dropdown already carries Practise this, so the
+                        always-visible one steps aside and returns on close. */}
+                    {!open ? (
+                      <button
+                        type="button"
+                        onClick={() => startTopic(r.subject, r.topic)}
+                        className="shrink-0 h-11 px-3.5 rounded-full bg-orange-600 text-white text-xs font-extrabold shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
+                      >
+                        Practise this
+                      </button>
+                    ) : null}
                     {/* Batch 168: the per-topic dropdown. Open it and Review
                         and Practise this appear under the topic, so review
                         data only loads when a student actually asks. */}

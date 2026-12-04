@@ -34,7 +34,7 @@ ok('the console no longer carries the bulk removal button', !admin.includes('Rem
 ok('the durations backfill stays', routes.includes("app.post('/api/tos/video-resources/backfill-durations'") && admin.includes('Add video durations'));
 
 // chain
-ok('the npm test chain ends at batch 172', pkg.includes('npx tsx src/components/tos/batch172.test.ts"'));
+ok('the npm test chain ends at batch 173', pkg.includes('npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts"'));
 ok('the batch 170 chain check points at 172', readFileSync('src/components/tos/batch170.test.ts', 'utf8').includes('batch172.test.ts'));
 console.log(`batch172: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
