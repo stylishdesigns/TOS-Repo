@@ -1,7 +1,7 @@
 import React from 'react';
 import { initialsAvatar } from '../../../lib/avatar';
 import { useApp } from '../../../context/AppContext';
-import { Student } from '../../../types';
+import { Student, TimetableSlot } from '../../../types';
 import { resolveStudentFee } from '../../../lib/fees';
 import { useProgrammePackages } from '../../../lib/programmePackages';
 import { PWAInstallButton } from '../../pwa/PWAInstallButton';
@@ -22,10 +22,12 @@ import {
   ShieldCheck,
   LogIn,
   LogOut,
+  Star,
 } from 'lucide-react';
 
 import { CalendarView } from '../../common/CalendarView';
 import { dayNameFromDate, localDateKey, slotsToActivities } from '../../../lib/planner';
+import { ClassRatingSheet } from './classes/ClassRatingSheet';
 
 interface HomeTabProps {
   student: Student;
@@ -35,9 +37,13 @@ interface HomeTabProps {
 
 export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   // Attendance & Clock logic
-  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName, programmes } = useApp();
+  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, classRatings, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName, programmes } = useApp();
   const [showAttendanceInfo, setShowAttendanceInfo] = React.useState(false);
   const [showCalendar, setShowCalendar] = React.useState(false);
+
+  // Batch 184: the class rating sheet opens right here on home, the same
+  // bottom splash the timetable uses, instead of routing the student over.
+  const [ratingSlot, setRatingSlot] = React.useState<TimetableSlot | null>(null);
 
   // Fee read live from the student's programme (same rule as Profile and
   // More), so a brand-new signup never reads as paid from a stale zero.
@@ -121,6 +127,42 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
     const startDateTime = getLocalDateTime(date, startTime);
     const now = new Date();
     return now.getTime() < startDateTime.getTime();
+  };
+
+  // Batch 184: classes that ended today pile up here until the student
+  // rates each tutor. Same rule as the timetable's Rate buttons: today's
+  // dated slots whose end time has passed with no rating yet, latest first.
+  const ratingsMap = React.useMemo(() => {
+    const map: Record<string, number> = {};
+    const sid = student.id || student.uid;
+    (classRatings || []).forEach((r) => {
+      if (r.studentId === sid && r.slotId && typeof r.stars === 'number') map[r.slotId] = r.stars;
+    });
+    return map;
+  }, [classRatings, student.id, student.uid]);
+
+  const slotEndTime = (slot: TimetableSlot): Date | null => {
+    const parts = (slot.time || '').split(' - ');
+    if (!slot.date || !parts[1]) return null;
+    return getLocalDateTime(slot.date, parseTo24H(parts[1]));
+  };
+
+  const unratedFinishedToday = React.useMemo(() => {
+    return todayClasses
+      .filter((s) => {
+        const end = slotEndTime(s);
+        return !!end && currentTime.getTime() > end.getTime();
+      })
+      .filter((s) => typeof ratingsMap[s.id] !== 'number')
+      .sort((a, b) => (slotEndTime(b)?.getTime() || 0) - (slotEndTime(a)?.getTime() || 0));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [todayClasses, ratingsMap, currentTime]);
+
+  const formatClockLabel = (t24: string): string => {
+    const [h, m] = t24.split(':').map(Number);
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    const h12 = h % 12 || 12;
+    return `${h12}:${m.toString().padStart(2, '0')} ${ampm}`;
   };
 
   // Urgent announcements
@@ -428,6 +470,44 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
             </div>
           </div>
         )}
+
+        {/* Batch 184: finished classes stack up here until each tutor is
+            rated; a rated class leaves the pile on its own. */}
+        {unratedFinishedToday.length > 0 && (
+          <div className="mt-4 pt-3 border-t border-slate-100">
+            <div className="flex items-center gap-1.5 mb-2.5">
+              <Star className="w-3.5 h-3.5 fill-orange-600 text-orange-600" />
+              <h5 className="text-[10px] font-black text-slate-900 uppercase tracking-wider">
+                {unratedFinishedToday.length === 1
+                  ? 'Rate your last class'
+                  : `Rate your ${unratedFinishedToday.length} finished classes`}
+              </h5>
+            </div>
+            <div className="space-y-2">
+              {unratedFinishedToday.map((slot) => (
+                <button
+                  key={slot.id}
+                  type="button"
+                  onClick={() => setRatingSlot(slot)}
+                  className="w-full flex items-center justify-between gap-3 p-2.5 rounded-xl bg-orange-50 border border-orange-100 hover:bg-orange-100/70 transition-colors cursor-pointer active:scale-[0.99] text-left"
+                >
+                  <span className="min-w-0">
+                    <span className="block text-[11px] font-black text-slate-900 truncate leading-tight">
+                      {slot.subject}{slot.topic ? ` · ${slot.topic}` : ''}
+                    </span>
+                    <span className="block text-[10px] text-slate-500 font-medium mt-0.5">
+                      Ended {formatClockLabel(parseTo24H((slot.time || '').split(' - ')[1] || ''))} • {slot.tutorName || 'Your tutor'}
+                    </span>
+                  </span>
+                  <span className="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-orange-200 text-orange-700 font-extrabold text-[11px] flex items-center gap-1.5 shadow-2xs">
+                    <Star className="w-3.5 h-3.5 fill-orange-700 text-orange-700" />
+                    Rate class
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 3. Candidate Vitals Row (Enhanced, comfortable button cards) */}
@@ -627,6 +707,18 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
         </div>
       </div>
 
+
+      {/* Batch 184: the class rating sheet, opened from the pile under the
+          attendance check. Ratings save through AppContext's real-time
+          listener, so the rated class leaves the pile on its own. */}
+      {ratingSlot && (
+        <ClassRatingSheet
+          slot={ratingSlot}
+          studentId={student.id || student.uid}
+          onClose={() => setRatingSlot(null)}
+          onRatingSaved={() => {}}
+        />
+      )}
 
       {/* Academic Calendar Planner Modal */}
       <CalendarView

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAuth } from 'firebase/auth';
 import {
-  Search, Play, X, MonitorPlay, RefreshCw, GraduationCap, BookOpen, WifiOff,
+  Search, Play, X, MonitorPlay, RefreshCw, BookOpen, WifiOff,
   ChevronUp, ChevronDown, RotateCcw, Maximize, Minimize,
 } from 'lucide-react';
 import type { VideoResource } from '../../../../types';
@@ -229,7 +229,7 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
           <div className="min-w-0">
             <h4 className="text-xs font-extrabold text-white truncate">{video.topic}</h4>
             <p className={`text-[11px] truncate ${subTone}`}>
-              {video.subject}{(video.examTypes || []).length ? ` · ${(video.examTypes || []).join(' · ')}` : ''}
+              {video.subject}
             </p>
           </div>
           <button
@@ -591,20 +591,13 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
                     <BookOpen className="w-3 h-3" /> {v.subject}
                   </span>
                 </button>
-                {/* The topic and the exam badges always show; the small
-                    arrow sits UNDER them (batch 45) so it reads as "there is
-                    more here", and it opens only the description below. */}
+                {/* Batch 184: the topic always shows; the small arrow sits
+                    UNDER it (batch 45) so it reads as "there is more here",
+                    and it opens only the description below. Exam tags stay
+                    server-side for filtering and no longer render for the
+                    student. */}
                 <div className="px-1 pt-1">
                   <h4 className={`text-xs font-extrabold leading-snug ${textMain}`}>{v.topic}</h4>
-                  {(v.examTypes || []).length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1.5">
-                      {(v.examTypes || []).map((t) => (
-                        <span key={t} className="inline-flex items-center gap-1 h-5 px-2 rounded-full text-[10px] font-extrabold" style={{ background: 'var(--brand-soft, rgba(100,116,139,0.12))', color: 'var(--brand,#0F172A)' }}>
-                          <GraduationCap className="w-3 h-3" /> {t}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
                 <button
                   type="button"

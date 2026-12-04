@@ -183,7 +183,7 @@ export const ClassRatingSheet: React.FC<ClassRatingSheetProps> = ({
 
         {/* Private Rating Notice */}
         <div className="p-3 bg-[#F8FAFC] rounded-xl border border-[#E2E8F0] text-xs text-[#475569] leading-relaxed">
-          Your rating is private. {tutorDisplayName} only sees the class average, never your name.
+          Your rating is private.
         </div>
 
         {isPast24Hours && (

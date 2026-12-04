@@ -264,11 +264,6 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
                       <GraduationCap className="w-3 h-3" /> {s.subject}
                     </span>
                   )}
-                  {(s.examTypes || []).slice(0, 3).map((t) => (
-                    <span key={t} className="inline-flex items-center h-5 px-2 rounded-full bg-black/60 text-[10px] font-extrabold text-white">
-                      {t}
-                    </span>
-                  ))}
                 </div>
               </div>
             </div>
