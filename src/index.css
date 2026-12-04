@@ -558,3 +558,29 @@ span.text-slate-600:not(.dark-bg-mode *) {
   border-color: rgba(249, 115, 22, 0.65) !important;
   outline: none !important;
 }
+
+/* Batch 167: keep the video player box at its normal 16:9 shape in native
+   full screen. Fullscreening the wrapper otherwise stretches it over the
+   whole phone screen, which moves the see-through shield bands and drops
+   them on top of the timeline, so scrubbing stops working. With the shape
+   kept and centred, the shield geometry from batch 43 holds in full screen
+   and the timeline, play/pause and skip stay live. */
+.video-fs-wrap:fullscreen {
+  width: min(100vw, calc(100vh * 16 / 9)) !important;
+  height: auto !important;
+  aspect-ratio: 16 / 9 !important;
+  position: fixed !important;
+  top: 50% !important;
+  left: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+}
+.video-fs-wrap:-webkit-full-screen {
+  width: 100vw !important;
+  height: auto !important;
+  aspect-ratio: 16 / 9 !important;
+}
+.video-fs-wrap:fullscreen::backdrop {
+  background: #000;
+}

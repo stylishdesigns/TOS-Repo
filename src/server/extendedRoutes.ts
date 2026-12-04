@@ -1,7 +1,8 @@
 import express from 'express';
 import * as crypto from 'crypto';
 import { STARTING_CONFIG } from './platformDefaults';
-import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT } from './data/mathStarterPack';
+import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT, MATH_VIDEO_DURATIONS } from './data/mathStarterPack';
+import { NON_BOARD_VIDEOS } from './data/boardTeachingReview';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
@@ -985,6 +986,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           batch.set(adminDb.collection('videoResources').doc(id), JSON.parse(JSON.stringify({
             id, subject, topic: v.topic, description: v.description, examTypes: v.examTypes,
             videoId: v.videoId, youtubeUrl: `https://www.youtube.com/watch?v=${v.videoId}`,
+            ...(typeof MATH_VIDEO_DURATIONS[v.videoId] === 'number' && MATH_VIDEO_DURATIONS[v.videoId] > 0 ? { durationSeconds: MATH_VIDEO_DURATIONS[v.videoId] } : {}),
             addedAt: now, addedBy: String(caller.email || caller.uid || ''), updatedAt: now,
           })));
         }
@@ -995,6 +997,83 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Import failed.' });
+    }
+  });
+
+  // DURATION BACKFILL (batch 167): writes durationSeconds onto the library
+  // videos that lack one, from the measured lengths stored with the starter
+  // pack. Dry-run writes NOTHING: it reports how many would be updated, how
+  // many already carry a duration and how many have none available yet. Only
+  // a call with { dryRun: false } writes, from the TOS console, so nothing
+  // lands without the admin's confirm.
+  app.post('/api/tos/video-resources/backfill-durations', async (req, res) => {
+    try {
+      requireTos(req);
+      const dryRun = req.body?.dryRun !== false;
+      const snap = await adminDb.collection('videoResources').get();
+      const planned: { id: string; videoId: string; durationSeconds: number }[] = [];
+      let already = 0;
+      let noneAvailable = 0;
+      for (const d of snap.docs) {
+        const v = d.data() as Record<string, any>;
+        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')];
+        if (typeof v.durationSeconds === 'number' && v.durationSeconds > 0) { already += 1; continue; }
+        if (typeof sec === 'number' && sec > 0) planned.push({ id: d.id, videoId: String(v.videoId), durationSeconds: sec });
+        else noneAvailable += 1;
+      }
+      if (dryRun) {
+        return res.json({ ok: true, dryRun: true, wouldUpdate: planned.length, alreadyHave: already, noneAvailable });
+      }
+      const now = new Date().toISOString();
+      let written = 0;
+      for (let i = 0; i < planned.length; i += 400) {
+        const slice = planned.slice(i, i + 400);
+        const batch = adminDb.batch();
+        for (const p of slice) {
+          batch.update(adminDb.collection('videoResources').doc(p.id), JSON.parse(JSON.stringify({ durationSeconds: p.durationSeconds, updatedAt: now })));
+        }
+        await batch.commit();
+        written += slice.length;
+      }
+      res.json({ ok: true, written, noneAvailable });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'The duration backfill failed.' });
+    }
+  });
+
+  // NON-BOARD REMOVAL (batch 167): deletes exactly the videoIds flagged in
+  // boardTeachingReview (videos that fail the user's board-teaching rule:
+  // voiceover slides, title-card presenter videos, on-screen scribble,
+  // worksheet scans). Dry-run writes NOTHING: it lists what a confirm would
+  // remove, one row per video with its topic, up to 200. Only a call with
+  // { dryRun: false } deletes, from the TOS console.
+  app.post('/api/tos/video-resources/remove-non-board', async (req, res) => {
+    try {
+      requireTos(req);
+      const dryRun = req.body?.dryRun !== false;
+      const flagged = new Set(NON_BOARD_VIDEOS.map((v) => v.videoId));
+      const snap = await adminDb.collection('videoResources').get();
+      const matches = snap.docs.filter((d) => flagged.has(String((d.data() as Record<string, any>)?.videoId || '')));
+      const list = matches.map((d) => {
+        const v = d.data() as Record<string, any>;
+        return { id: d.id, videoId: String(v.videoId || ''), topic: String(v.topic || ''), subject: String(v.subject || '') };
+      });
+      if (dryRun) {
+        return res.json({ ok: true, dryRun: true, flaggedTotal: NON_BOARD_VIDEOS.length, wouldRemove: list.length, notInLibrary: NON_BOARD_VIDEOS.length - list.length, list: list.slice(0, 200) });
+      }
+      let removed = 0;
+      for (let i = 0; i < matches.length; i += 400) {
+        const slice = matches.slice(i, i + 400);
+        const batch = adminDb.batch();
+        for (const d of slice) batch.delete(adminDb.collection('videoResources').doc(d.id));
+        await batch.commit();
+        removed += slice.length;
+      }
+      res.json({ ok: true, removed, kept: Math.max(0, snap.size - removed) });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'The non-board removal failed.' });
     }
   });
 
@@ -1128,9 +1207,20 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // same exam filtering), so a topic with nothing watchable never shows.
       const topics = Array.from(new Set(rows.map((v) => String(v.topic || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
       const topicQ = String(req.query.topic || '').trim().toLowerCase();
-      const finalRows = topicQ && topicQ !== 'all'
+      let finalRows = topicQ && topicQ !== 'all'
         ? rows.filter((v) => String(v.topic || '').trim().toLowerCase() === topicQ)
         : rows;
+      // Batch 167 duration filter: maxDuration is a whole number of minutes.
+      // A video counts when its durationSeconds is known and at or under the
+      // cap; videos with no duration on file stay out of a capped list until
+      // the console's "Add video durations" backfill fills them.
+      const maxDur = Number.parseInt(String(req.query.maxDuration || ''), 10);
+      if (Number.isFinite(maxDur) && maxDur > 0 && maxDur <= 600) {
+        finalRows = finalRows.filter((v) => {
+          const sec = Number(v.durationSeconds);
+          return Number.isFinite(sec) && sec > 0 && sec <= maxDur * 60;
+        });
+      }
       const total = finalRows.length;
       const paged = finalRows.slice((page - 1) * limit, page * limit);
       res.json({ ok: true, videos: paged, hidden, page, limit, hasMore: page * limit < total, total, topics });

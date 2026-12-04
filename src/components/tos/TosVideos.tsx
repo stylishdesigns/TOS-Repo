@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   MonitorPlay, Plus, Search, Play, Pencil, Trash2, X, CheckCircle2, Film, Check,
-  GraduationCap, BookOpen, Download,
+  GraduationCap, BookOpen, Download, Clock,
 } from 'lucide-react';
 import { api, fmtDate, inputCls } from './tosShared';
 import type { VideoResource, TosExamType } from '../../types';
@@ -82,6 +82,18 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const [importBusy, setImportBusy] = useState(false);
   const [importErr, setImportErr] = useState('');
   const [importNote, setImportNote] = useState('');
+
+  // Board-teaching cleanup (batch 167): the duration backfill and the
+  // non-board removal, both dry-run first; nothing writes until the admin
+  // taps their confirm buttons.
+  const [durPlan, setDurPlan] = useState<{ wouldUpdate: number; alreadyHave: number; noneAvailable: number } | null>(null);
+  const [durBusy, setDurBusy] = useState(false);
+  const [durErr, setDurErr] = useState('');
+  const [durNote, setDurNote] = useState('');
+  const [rmPlan, setRmPlan] = useState<{ wouldRemove: number; flaggedTotal: number; notInLibrary: number; list: { videoId: string; topic: string }[] } | null>(null);
+  const [rmBusy, setRmBusy] = useState(false);
+  const [rmErr, setRmErr] = useState('');
+  const [rmNote, setRmNote] = useState('');
 
   // Batch 42: the learning-resources toggle and the exam registry.
   const [view, setView] = useState<'videos' | 'materials'>('videos');
@@ -215,6 +227,50 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
     } finally { setImportBusy(false); }
   };
 
+  const runDurationsDry = async () => {
+    setDurErr(''); setDurNote(''); setDurBusy(true);
+    try {
+      const d: any = await api('/api/tos/video-resources/backfill-durations', { method: 'POST', body: { dryRun: true } });
+      setDurPlan({ wouldUpdate: Number(d.wouldUpdate || 0), alreadyHave: Number(d.alreadyHave || 0), noneAvailable: Number(d.noneAvailable || 0) });
+    } catch (e: any) {
+      setDurErr(e?.message || 'The duration dry-run failed.');
+    } finally { setDurBusy(false); }
+  };
+
+  const confirmDurations = async () => {
+    setDurErr(''); setDurBusy(true);
+    try {
+      const d: any = await api('/api/tos/video-resources/backfill-durations', { method: 'POST', body: { dryRun: false } });
+      setDurPlan(null);
+      setDurNote(`Durations added to ${d.written} video${d.written === 1 ? '' : 's'}${d.noneAvailable ? `, ${d.noneAvailable} still without one on file` : ''}.`);
+      load();
+    } catch (e: any) {
+      setDurErr(e?.message || 'The duration backfill failed.');
+    } finally { setDurBusy(false); }
+  };
+
+  const runRemoveDry = async () => {
+    setRmErr(''); setRmNote(''); setRmBusy(true);
+    try {
+      const d: any = await api('/api/tos/video-resources/remove-non-board', { method: 'POST', body: { dryRun: true } });
+      setRmPlan({ wouldRemove: Number(d.wouldRemove || 0), flaggedTotal: Number(d.flaggedTotal || 0), notInLibrary: Number(d.notInLibrary || 0), list: Array.isArray(d.list) ? d.list : [] });
+    } catch (e: any) {
+      setRmErr(e?.message || 'The removal dry-run failed.');
+    } finally { setRmBusy(false); }
+  };
+
+  const confirmRemove = async () => {
+    setRmErr(''); setRmBusy(true);
+    try {
+      const d: any = await api('/api/tos/video-resources/remove-non-board', { method: 'POST', body: { dryRun: false } });
+      setRmPlan(null);
+      setRmNote(`Removed ${d.removed} video${d.removed === 1 ? '' : 's'} that failed the board-teaching rule. ${d.kept ?? ''} kept.`.trim());
+      load();
+    } catch (e: any) {
+      setRmErr(e?.message || 'The removal failed.');
+    } finally { setRmBusy(false); }
+  };
+
   return (
     <div className="space-y-5">
       {/* Toolbar: refresh + add on the left, the Exams registry button in the
@@ -232,6 +288,20 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
           className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-orange-500/60 text-sm font-extrabold text-orange-300 hover:bg-orange-500/10 transition-colors disabled:opacity-50"
         >
           <Download className="w-4 h-4" /> Import math starter pack
+        </button>
+        <button
+          onClick={runDurationsDry}
+          disabled={durBusy}
+          className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-white/15 text-sm font-extrabold text-slate-300 hover:text-white hover:bg-white/5 transition-colors disabled:opacity-50"
+        >
+          <Clock className="w-4 h-4" /> Add video durations
+        </button>
+        <button
+          onClick={runRemoveDry}
+          disabled={rmBusy}
+          className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-rose-500/50 text-sm font-extrabold text-rose-300 hover:bg-rose-500/10 transition-colors disabled:opacity-50"
+        >
+          <Trash2 className="w-4 h-4" /> Remove non-board videos
         </button>
         <p className="text-xs text-slate-500 ml-auto">
           {loading ? 'Loading…' : `${videos.length} video${videos.length === 1 ? '' : 's'} · ${subjects.length || 0} subject${subjects.length === 1 ? '' : 's'}`}
@@ -267,6 +337,65 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
             </button>
             <button
               onClick={() => setImportPlan(null)}
+              className="h-9 px-4 rounded-lg border border-white/10 text-xs font-extrabold text-slate-300 hover:text-white transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {durErr && (<p className="text-xs text-rose-300">{durErr}</p>)}
+      {durNote && (<p className="text-xs text-emerald-300">{durNote}</p>)}
+      {durPlan && (
+        <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 p-4 space-y-3">
+          <div>
+            <p className="text-sm font-extrabold text-white">Dry-run: {durPlan.wouldUpdate} video{durPlan.wouldUpdate === 1 ? '' : 's'} would get a duration</p>
+            <p className="text-xs text-slate-400 mt-1">
+              {durPlan.alreadyHave} already have one · {durPlan.noneAvailable} have none on file yet. Nothing has been written yet.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={confirmDurations}
+              disabled={durBusy}
+              className="h-9 px-4 rounded-lg bg-orange-500 text-xs font-extrabold text-white hover:bg-orange-400 transition-colors disabled:opacity-50"
+            >
+              {durBusy ? 'Adding…' : `Add ${durPlan.wouldUpdate} duration${durPlan.wouldUpdate === 1 ? '' : 's'}`}
+            </button>
+            <button
+              onClick={() => setDurPlan(null)}
+              className="h-9 px-4 rounded-lg border border-white/10 text-xs font-extrabold text-slate-300 hover:text-white transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {rmErr && (<p className="text-xs text-rose-300">{rmErr}</p>)}
+      {rmNote && (<p className="text-xs text-emerald-300">{rmNote}</p>)}
+      {rmPlan && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 space-y-3">
+          <div>
+            <p className="text-sm font-extrabold text-white">Dry-run: {rmPlan.wouldRemove} video{rmPlan.wouldRemove === 1 ? '' : 's'} would be removed</p>
+            <p className="text-xs text-slate-400 mt-1">
+              These are the lessons without a human teacher at a real board. {rmPlan.notInLibrary} of the {rmPlan.flaggedTotal} flagged are not in the library. Nothing has been written yet.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+            {rmPlan.list.map((v) => (
+              <span key={v.videoId} className="px-2 py-1 rounded-lg bg-white/5 text-[11px] text-slate-300">{v.topic}</span>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={confirmRemove}
+              disabled={rmBusy}
+              className="h-9 px-4 rounded-lg bg-rose-500 text-xs font-extrabold text-white hover:bg-rose-400 transition-colors disabled:opacity-50"
+            >
+              {rmBusy ? 'Removing…' : `Remove ${rmPlan.wouldRemove} video${rmPlan.wouldRemove === 1 ? '' : 's'}`}
+            </button>
+            <button
+              onClick={() => setRmPlan(null)}
               className="h-9 px-4 rounded-lg border border-white/10 text-xs font-extrabold text-slate-300 hover:text-white transition-colors"
             >
               Cancel

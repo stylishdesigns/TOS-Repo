@@ -56,9 +56,13 @@ const playerUrl = (id: string) =>
 /** One cached page: the videos the server sent for one subject at one
  *  page number, plus whether a next page exists. Pagination is decided on
  *  the server (batch 45); the browser only shows the page it was given. */
-interface VideoCache { page: number; subject: string; topic: string; topics: string[]; videos: VideoResource[]; hidden: number; hasMore: boolean; }
+interface VideoCache { page: number; subject: string; topic: string; duration: string; topics: string[]; videos: VideoResource[]; hidden: number; hasMore: boolean; }
 let cache: VideoCache | null = null;
 const PAGE_SIZE = 10;
+
+/** Batch 167: the duration filter options. A pick means "up to" those
+ *  minutes; the server filters on the video's durationSeconds. */
+const DURATION_OPTIONS = ['10 min', '20 min', '30 min', '40 min', '50 min'];
 
 /** The shield over the YouTube player (batch 43 geometry, from the user's
  *  own phone screenshot): TWO plain see-through bands, not pinpoint boxes.
@@ -194,7 +198,7 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
             <X className="w-4.5 h-4.5" style={{ width: 18, height: 18 }} />
           </button>
         </div>
-        <div ref={wrapRef} className="relative w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-2xl">
+        <div ref={wrapRef} className="video-fs-wrap relative w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-2xl">
           <iframe
             ref={frameRef}
             key={video.videoId}
@@ -232,8 +236,11 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
 
   // Batch 163: the topic dropdown builds itself from the topics present on
   // the videos the student can watch for this subject; the server sends it.
-  const seed = cache && cache.subject === subjectFilter && cache.topic === 'All' ? cache : null;
+  const seed = cache && cache.subject === subjectFilter && cache.topic === 'All' && cache.duration === 'All' ? cache : null;
   const [topicFilter, setTopicFilter] = useState('All');
+  // Batch 167: the third filter, "up to N minutes". 'All' or a
+  // DURATION_OPTIONS label.
+  const [durationFilter, setDurationFilter] = useState('All');
   const [topics, setTopics] = useState<string[]>(seed?.topics || []);
   const [videos, setVideos] = useState<VideoResource[]>(seed?.videos || []);
   const [hiddenCount, setHiddenCount] = useState<number>(seed?.hidden || 0);
@@ -249,7 +256,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   const [watching, setWatching] = useState<VideoResource | null>(null);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
 
-  const fetchPage = useCallback(async (nextPage: number, nextSubject: string, nextTopic: string, mode: 'full' | 'silent' | 'page') => {
+  const fetchPage = useCallback(async (nextPage: number, nextSubject: string, nextTopic: string, nextDuration: string, mode: 'full' | 'silent' | 'page') => {
     const user = getAuth().currentUser;
     if (!user) {
       if (mode !== 'silent') setErr('You are signed out. Sign in again to continue.');
@@ -264,6 +271,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
       const qs = new URLSearchParams({ page: String(nextPage), limit: String(PAGE_SIZE) });
       if (nextSubject && nextSubject !== 'All') qs.set('subject', nextSubject);
       if (nextTopic && nextTopic !== 'All') qs.set('topic', nextTopic);
+      if (nextDuration && nextDuration !== 'All') qs.set('maxDuration', String(Number.parseInt(nextDuration, 10) || ''));
       const res = await fetch(`/api/student/video-resources?${qs.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -272,7 +280,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
       const list = Array.isArray(data?.videos) ? data.videos : [];
       const hasMoreNext = !!data?.hasMore;
       const topicList = Array.isArray(data?.topics) ? (data.topics as string[]) : [];
-      cache = { page: nextPage, subject: nextSubject, topic: nextTopic, topics: topicList, videos: list, hidden: Number(data?.hidden || 0), hasMore: hasMoreNext };
+      cache = { page: nextPage, subject: nextSubject, topic: nextTopic, duration: nextDuration, topics: topicList, videos: list, hidden: Number(data?.hidden || 0), hasMore: hasMoreNext };
       setTopics(topicList);
       setVideos(list);
       setHiddenCount(cache.hidden);
@@ -293,16 +301,16 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   useEffect(() => {
     if (firstRun.current) {
       firstRun.current = false;
-      if (cache && cache.subject === subjectFilter && cache.topic === topicFilter) void fetchPage(cache.page, subjectFilter, topicFilter, 'silent');
-      else void fetchPage(1, subjectFilter, topicFilter, 'full');
+      if (cache && cache.subject === subjectFilter && cache.topic === topicFilter && cache.duration === durationFilter) void fetchPage(cache.page, subjectFilter, topicFilter, durationFilter, 'silent');
+      else void fetchPage(1, subjectFilter, topicFilter, durationFilter, 'full');
       return;
     }
-    void fetchPage(1, subjectFilter, topicFilter, cache && cache.subject === subjectFilter && cache.topic === topicFilter ? 'silent' : 'full');
-  }, [subjectFilter, topicFilter, fetchPage]);
+    void fetchPage(1, subjectFilter, topicFilter, durationFilter, cache && cache.subject === subjectFilter && cache.topic === topicFilter && cache.duration === durationFilter ? 'silent' : 'full');
+  }, [subjectFilter, topicFilter, durationFilter, fetchPage]);
 
   const gotoPage = (next: number) => {
     if (next < 1 || paging) return;
-    void fetchPage(next, subjectFilter, topicFilter, 'page');
+    void fetchPage(next, subjectFilter, topicFilter, durationFilter, 'page');
   };
 
   const subjects = useMemo(
@@ -360,20 +368,39 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   }
 
   return (
-    <div className="space-y-3">
-      {/* Subject dropdown (batch 43): the shared, app-branded filter that
-          Study materials and Video classes keep in lockstep. */}
-      <SubjectDropdown dark={dark} subjects={dropdownSubjects} value={subjectFilter} onChange={setSubjectFilter} />
-      {topics.length > 0 && (
+    <div className="space-y-3 pb-16">
+      {/* Batch 167: the three filters sit side by side on one row — subjects
+          on the left, topics in the middle, duration on the right. The
+          subject dropdown is still the shared one that Study materials and
+          Video classes keep in lockstep. When the subject has no topics yet
+          the middle slot holds a quiet placeholder so the duration filter
+          keeps its right-hand place. */}
+      <div className="grid grid-cols-3 gap-2">
+        <SubjectDropdown dark={dark} subjects={dropdownSubjects} value={subjectFilter} onChange={setSubjectFilter} />
+        {topics.length > 0 ? (
+          <SubjectDropdown
+            dark={dark}
+            subjects={topics}
+            value={topicFilter}
+            onChange={setTopicFilter}
+            allLabel="All topics"
+            ariaLabel="Choose a topic"
+          />
+        ) : (
+          <div aria-hidden className={`h-11 px-3 rounded-[14px] border flex items-center gap-1.5 ${cardBg}`}>
+            <span className={`text-xs font-extrabold truncate ${textSub}`}>All topics</span>
+            <ChevronDown className={`w-4 h-4 shrink-0 ml-auto ${textSub}`} />
+          </div>
+        )}
         <SubjectDropdown
           dark={dark}
-          subjects={topics}
-          value={topicFilter}
-          onChange={setTopicFilter}
-          allLabel="All topics"
-          ariaLabel="Choose a topic"
+          subjects={DURATION_OPTIONS}
+          value={durationFilter}
+          onChange={setDurationFilter}
+          allLabel="All durations"
+          ariaLabel="Choose a duration"
         />
-      )}
+      </div>
       <div className="relative">
         <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textSub}`} />
         <input
@@ -394,7 +421,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
           <WifiOff className={`w-5 h-5 mx-auto mb-2 ${textSub}`} />
           <p className={`text-xs font-bold ${textMain}`}>{err}</p>
           <button
-            onClick={() => fetchPage(page, subjectFilter, 'page')}
+            onClick={() => fetchPage(page, subjectFilter, topicFilter, durationFilter, 'page')}
             className="mt-3 inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] text-xs font-extrabold"
           >
             <RefreshCw className="w-3.5 h-3.5" /> Try again
