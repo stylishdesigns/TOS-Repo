@@ -92,7 +92,12 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const [durNote, setDurNote] = useState('');
 
   // Batch 42: the learning-resources toggle and the exam registry.
-  const [view, setView] = useState<'videos' | 'materials'>('videos');
+  // Batch 173: 'shorts' joins it - the vertical shorts feed library.
+  const [view, setView] = useState<'videos' | 'shorts' | 'materials'>('videos');
+  // The shorts library loads the first time the Shorts segment is opened,
+  // then stays cached in the component.
+  const [shorts, setShorts] = useState<VideoResource[]>([]);
+  const [shortsLoaded, setShortsLoaded] = useState(false);
   // Batch 43: exam-type filter for the video list (All + every registered
   // exam).
   const [examFilter, setExamFilter] = useState<string>('All');
@@ -115,26 +120,47 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
 
   useEffect(load, [load, refreshKey]);
 
+  // Batch 173: the shorts list, fetched only when its segment is first
+  // opened so the videos tab never pays for it.
+  const loadShorts = useCallback(() => {
+    setLoading(true);
+    setErr('');
+    api('/api/tos/short-resources')
+      .then((d: any) => {
+        setShorts(Array.isArray(d?.shorts) ? d.shorts : []);
+        setShortsLoaded(true);
+      })
+      .catch((e: any) => setErr(e?.message || 'Loading the shorts list failed.'))
+      .finally(() => setLoading(false));
+  }, []);
+  useEffect(() => {
+    if (view === 'shorts' && !shortsLoaded) loadShorts();
+  }, [view, shortsLoaded, loadShorts]);
+
+  // The list under the filters and the cards is the shorts list when the
+  // Shorts segment is open, the videos list otherwise.
+  const list = view === 'shorts' ? shorts : videos;
+
   const subjects = useMemo(() => {
-    const list = Array.from(new Set<string>(videos.map((v) => v.subject).filter(Boolean)));
-    return list.sort((a, b) => a.localeCompare(b));
-  }, [videos]);
+    const rows = Array.from(new Set<string>(list.map((v) => v.subject).filter(Boolean)));
+    return rows.sort((a, b) => a.localeCompare(b));
+  }, [list]);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return videos.filter((v) => {
+    return list.filter((v) => {
       if (subjectFilter !== 'All' && v.subject !== subjectFilter) return false;
       if (examFilter !== 'All' && !(v.examTypes || []).includes(examFilter)) return false;
       if (!q) return true;
       return `${v.topic || ''} ${v.subject} ${(v.examTypes || []).join(' ')} ${v.description || ''}`.toLowerCase().includes(q);
     });
-  }, [videos, query, subjectFilter, examFilter]);
+  }, [list, query, subjectFilter, examFilter]);
 
   const parsedLink = parseYoutubeId(form.link);
 
   const openAdd = () => {
     setEditing(null);
-    setForm(emptyForm);
+    setForm(view === 'shorts' ? { ...emptyForm, subject: 'Generic' } : emptyForm);
     setFormErr('');
     setFormOpen(true);
   };
@@ -169,12 +195,20 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
     if (!parsedLink) { setFormErr('Paste a YouTube video link, like https://www.youtube.com/watch?v=...'); return; }
     setBusy(true);
     try {
-      if (editing) {
+      if (view === 'shorts') {
+        if (editing) {
+          const d: any = await api(`/api/tos/short-resources/${editing.id}`, { method: 'PATCH', body: form });
+          setShorts((l) => l.map((v) => (v.id === editing.id ? { ...v, ...form, youtubeUrl: `https://www.youtube.com/watch?v=${parseYoutubeId(form.link) || v.videoId}`, ...(d?.short || {}) } : v)));
+        } else {
+          const d: any = await api('/api/tos/short-resources', { method: 'POST', body: form });
+          if (d?.short) setShorts((l) => [d.short, ...l]);
+        }
+      } else if (editing) {
         const d: any = await api(`/api/tos/video-resources/${editing.id}`, { method: 'PATCH', body: form });
-        setVideos((list) => list.map((v) => (v.id === editing.id ? { ...v, ...form, youtubeUrl: `https://www.youtube.com/watch?v=${parseYoutubeId(form.link) || v.videoId}`, ...(d?.video || {}) } : v)));
+        setVideos((l) => l.map((v) => (v.id === editing.id ? { ...v, ...form, youtubeUrl: `https://www.youtube.com/watch?v=${parseYoutubeId(form.link) || v.videoId}`, ...(d?.video || {}) } : v)));
       } else {
         const d: any = await api('/api/tos/video-resources', { method: 'POST', body: form });
-        if (d?.video) setVideos((list) => [d.video, ...list]);
+        if (d?.video) setVideos((l) => [d.video, ...l]);
       }
       setFormOpen(false);
       setEditing(null);
@@ -190,8 +224,13 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
     setFormErr('');
     setBusy(true);
     try {
-      await api(`/api/tos/video-resources/${v.id}`, { method: 'DELETE' });
-      setVideos((list) => list.filter((x) => x.id !== v.id));
+      if (view === 'shorts') {
+        await api(`/api/tos/short-resources/${v.id}`, { method: 'DELETE' });
+        setShorts((l) => l.filter((x) => x.id !== v.id));
+      } else {
+        await api(`/api/tos/video-resources/${v.id}`, { method: 'DELETE' });
+        setVideos((l) => l.filter((x) => x.id !== v.id));
+      }
       setConfirmId('');
       if (watching?.id === v.id) setWatching(null);
     } catch (e: any) {
@@ -254,8 +293,10 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
           onClick={openAdd}
           className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-orange-500 text-sm font-extrabold text-white hover:bg-orange-400 transition-colors shadow-sm"
         >
-          <Plus className="w-4 h-4" /> Add video
+          <Plus className="w-4 h-4" /> {view === 'shorts' ? 'Add short' : 'Add video'}
         </button>
+        {view === 'videos' && (
+          <>
         <button
           onClick={runImportDry}
           disabled={importBusy}
@@ -270,8 +311,12 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
         >
           <Clock className="w-4 h-4" /> Add video durations
         </button>
+          </>
+        )}
         <p className="text-xs text-slate-500 ml-auto">
-          {loading ? 'Loading…' : `${videos.length} video${videos.length === 1 ? '' : 's'} · ${subjects.length || 0} subject${subjects.length === 1 ? '' : 's'}`}
+          {loading
+            ? 'Loading…'
+            : `${list.length} ${view === 'shorts' ? 'short' : 'video'}${list.length === 1 ? '' : 's'} · ${subjects.length || 0} categor${subjects.length === 1 ? 'y' : 'ies'}`}
         </p>
       </div>
 
@@ -341,9 +386,10 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
       {/* Resources toggle (batch 43): stretched across the full
           width of the section. Platform videos here, platform study
           materials arriving in the next batch. */}
-      <div className="grid grid-cols-2 rounded-xl border border-white/10 bg-white/5 p-1">
+      <div className="grid grid-cols-3 rounded-xl border border-white/10 bg-white/5 p-1">
         {([
           ['videos', 'Video resources'],
+          ['shorts', 'Shorts'],
           ['materials', 'Study materials'],
         ] as const).map(([key, label]) => (
           <button
@@ -451,15 +497,17 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
               <div className="w-12 h-12 mx-auto rounded-2xl bg-orange-500/15 border border-orange-500/30 grid place-items-center mb-4">
                 <MonitorPlay className="w-6 h-6 text-orange-400" />
               </div>
-              <h3 className="text-sm font-bold text-white mb-1">No videos yet</h3>
+              <h3 className="text-sm font-bold text-white mb-1">{view === 'shorts' ? 'No shorts yet' : 'No videos yet'}</h3>
               <p className="text-xs text-slate-400 mb-5 max-w-sm mx-auto">
-                Add your first YouTube lesson. Students will find it under Resources &gt; Video classes on their portal, organised by subject.
+                {view === 'shorts'
+                  ? 'Add your first short: motivation, exam-prep tips, study hacks. Students swipe through them in a vertical feed under Resources > Shorts.'
+                  : 'Add your first YouTube lesson. Students will find it under Resources &gt; Video classes on their portal, organised by subject.'}
               </p>
               <button
                 onClick={openAdd}
                 className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-orange-500 text-sm font-extrabold text-white hover:bg-orange-400 transition-colors"
               >
-                <Plus className="w-4 h-4" /> Add the first video
+                <Plus className="w-4 h-4" /> {view === 'shorts' ? 'Add the first short' : 'Add the first video'}
               </button>
             </div>
           )}
@@ -603,7 +651,9 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
             <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/5">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <Film className="w-4 h-4 text-orange-400" />
-                {editing ? 'Edit video' : 'Add a video'}
+                {editing
+                  ? (view === 'shorts' ? 'Edit short' : 'Edit video')
+                  : (view === 'shorts' ? 'Add a short' : 'Add a video')}
               </h3>
               <button onClick={() => !busy && setFormOpen(false)} className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5" aria-label="Close form">
                 <X className="w-4 h-4" />
@@ -649,9 +699,14 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                       onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
                       className={`${inputCls} pl-9`}
                     >
-                      {SUBJECTS.map((s) => <option key={s} value={s}>{s}</option>)}
+                      {(view === 'shorts' ? ['Generic', ...SUBJECTS] : SUBJECTS).map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </div>
+                  {view === 'shorts' && (
+                    <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
+                      Generic puts this short in front of every student on the exam programme, whatever subjects they offer. A subject keeps it for students who registered that subject.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-400 mb-1.5">Topic (required)</label>
@@ -726,7 +781,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                   disabled={busy || !parsedLink || !form.examTypes.length || !form.topic.trim()}
                   className="h-10 px-5 rounded-xl bg-orange-500 text-sm font-extrabold text-white hover:bg-orange-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {busy ? 'Saving…' : editing ? 'Save changes' : 'Add video'}
+                  {busy ? 'Saving…' : editing ? 'Save changes' : view === 'shorts' ? 'Add short' : 'Add video'}
                 </button>
               </div>
             </div>

@@ -1,0 +1,256 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getAuth } from 'firebase/auth';
+import { GraduationCap, RefreshCw, Sparkles, RotateCcw } from 'lucide-react';
+import type { VideoResource } from '../../../../types';
+
+/**
+ * Shorts (batch 173): the vertical, TikTok-style feed of the shorts the TOS
+ * admin adds in the console. One short per screen, swipe up for the next,
+ * the active short plays and everything else pauses. A shield covers
+ * everything that leads out of the app (title, channel row, timeline,
+ * buttons, the end screen) so a tap on the uncovered middle strip only
+ * pauses or plays. When a short ends the feed scrolls to the next one on
+ * its own; on the last one it replays.
+ *
+ * Visibility is decided on the server: the shorts tagged for the exams on
+ * the student's programme, the shorts tagged Generic (every student on the
+ * programme) and the shorts tagged subjects the student actually registered.
+ */
+
+/** Player URL: no autoplay parameter, because several iframes are mounted
+ *  at once and only the one in view may ever sound. Playback is driven by
+ *  the JS API (playVideo / pauseVideo posted to the active slide) instead.
+ *  Fullscreen is deliberately NOT allowed on the shorts player. */
+const shortsPlayerUrl = (id: string) =>
+  `https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
+
+/** Batch 173 shield geometry for the vertical player, in percent of the
+ *  slide height: the top band covers the title and the channel row, the
+ *  bottom band covers the whole control stack including the timeline and
+ *  the end screen. The uncovered middle strip is pause/play only, exactly
+ *  what the user asked for on shorts. */
+const SHORTS_TOP_BAND = 40;
+const SHORTS_BOTTOM_BAND = 35;
+
+/** The feed shows a bounded, freshly-shuffled slice each day (the platform
+ *  does not need to read the whole library to fill a phone screen). */
+const MAX_SLIDES = 30;
+
+/** Module-level cache: re-opening the Shorts toggle renders the last feed
+ *  instantly while a quiet refresh runs underneath, the same pattern the
+ *  lesson list uses. */
+let cache: VideoResource[] | null = null;
+
+/** Stable daily shuffle: seeded by the date plus each short's id, so the
+ *  order is fresh every day but stays put within the day. */
+const daySeed = () => new Date().toISOString().slice(0, 10);
+const hashStr = (s: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+};
+
+export const ShortsFeed: React.FC<{ dark: boolean }> = ({ dark }) => {
+  const [shorts, setShorts] = useState<VideoResource[]>(cache || []);
+  const [loading, setLoading] = useState(!cache);
+  const [err, setErr] = useState('');
+  const [active, setActive] = useState(0);
+  const [ended, setEnded] = useState(false);
+  const framesRef = useRef<(HTMLIFrameElement | null)[]>([]);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const lastEndedAt = useRef(0);
+
+  const load = useCallback(async () => {
+    const user = getAuth().currentUser;
+    if (!user) {
+      setErr('You are signed out. Sign in again to continue.');
+      setLoading(false);
+      return;
+    }
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/student/short-resources', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error('Could not load the shorts. Pull down to retry.');
+      const data: any = await res.json().catch(() => null);
+      const list: VideoResource[] = Array.isArray(data?.shorts) ? data.shorts : [];
+      const seed = daySeed();
+      const ordered = list.slice().sort((a, b) => hashStr(seed + a.id) - hashStr(seed + b.id));
+      cache = ordered;
+      setShorts(ordered);
+      setErr('');
+    } catch (e: any) {
+      setErr(e?.message || 'Could not load the shorts. Pull down to retry.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const post = (i: number, func: string) => {
+    const win = framesRef.current[i]?.contentWindow;
+    if (win) win.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*');
+  };
+
+  // Only the slide in view plays; every other short pauses the moment the
+  // active slide changes (or the feed first opens).
+  useEffect(() => {
+    if (!shorts.length) return;
+    setEnded(false);
+    for (let i = 0; i < Math.min(shorts.length, MAX_SLIDES); i++) {
+      post(i, i === active ? 'playVideo' : 'pauseVideo');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, shorts]);
+
+  // Swipe tracking: the slide nearest the middle of the screen is the one
+  // that plays.
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el || !shorts.length) return;
+    const next = Math.min(shorts.length - 1, Math.max(0, Math.round(el.scrollTop / Math.max(1, el.clientHeight))));
+    setActive((prev) => (prev === next ? prev : next));
+  };
+
+  // End screen: cover it with our own overlay (the shield already sits
+  // there), then move to the next short on our own; the last one replays.
+  useEffect(() => {
+    const onMessage = (ev: MessageEvent) => {
+      try {
+        const data: any = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+        const state = typeof data?.info?.playerState === 'number'
+          ? data.info.playerState
+          : (data?.event === 'onStateChange' && typeof data?.info === 'number' ? data.info : undefined);
+        if (state === 0 && Date.now() - lastEndedAt.current > 1500) {
+          lastEndedAt.current = Date.now();
+          setEnded(true);
+        }
+      } catch { /* messages that are not YouTube's are ignored */ }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  useEffect(() => {
+    if (!ended) return;
+    const t = setTimeout(() => {
+      if (active < shorts.length - 1) {
+        const el = scrollRef.current;
+        const next = active + 1;
+        if (el) el.scrollTo({ top: next * Math.max(1, el.clientHeight), behavior: 'smooth' });
+        setActive(next);
+      } else {
+        const win = framesRef.current[active]?.contentWindow;
+        if (win) {
+          win.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [0, true] }), '*');
+          win.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+        }
+        setEnded(false);
+      }
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [ended, active, shorts.length]);
+
+  const cardBg = dark ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-[#E2E8F0]';
+  const textMain = dark ? 'text-white' : 'text-[#0F172A]';
+  const textSub = dark ? 'text-slate-400' : 'text-[#64748B]';
+
+  if (loading) {
+    return (
+      <div className="space-y-3">
+        <div className={`relative rounded-[24px] overflow-hidden ${cardBg}`} style={{ height: '78vh', minHeight: 480 }}>
+          <div className="absolute inset-0 grid place-items-center">
+            <div className="w-10 h-10 rounded-2xl animate-pulse" style={{ background: 'var(--brand-soft, rgba(100,116,139,0.2))' }} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (err) {
+    return (
+      <div className={`rounded-[20px] border px-4 py-4 text-center ${cardBg}`}>
+        <RefreshCw className={`w-5 h-5 mx-auto mb-2 ${textSub}`} />
+        <p className={`text-xs font-bold ${textMain}`}>{err}</p>
+        <button
+          onClick={() => { setErr(''); setLoading(!cache); void load(); }}
+          className="mt-3 inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] text-xs font-extrabold"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  if (!shorts.length) {
+    return (
+      <div className={`rounded-[20px] border px-4 py-10 text-center ${cardBg}`}>
+        <div className="w-12 h-12 mx-auto rounded-2xl grid place-items-center mb-3" style={{ background: 'var(--brand-soft, rgba(100,116,139,0.12))' }}>
+          <Sparkles className="w-6 h-6" style={{ color: 'var(--brand,#0F172A)' }} />
+        </div>
+        <h4 className={`text-xs font-extrabold ${textMain}`}>No shorts yet</h4>
+        <p className={`text-[11px] mt-1 max-w-[280px] mx-auto ${textSub}`}>
+          Quick vertical videos, study tips and motivation will swipe in here as soon as they are added.
+        </p>
+      </div>
+    );
+  }
+
+  const slides = shorts.slice(0, MAX_SLIDES);
+
+  return (
+    <div className="relative rounded-[24px] overflow-hidden bg-black" style={{ height: '78vh', minHeight: 480 }}>
+      <div ref={scrollRef} onScroll={onScroll} className="shorts-feed h-full overflow-y-scroll overscroll-y-contain snap-y snap-mandatory">
+        {slides.map((s, i) => {
+          const generic = String(s.subject || '').trim().toLowerCase() === 'generic';
+          return (
+            <div key={s.id} className="relative h-full w-full snap-start snap-always bg-black">
+              <iframe
+                ref={(el) => { framesRef.current[i] = el; }}
+                src={shortsPlayerUrl(s.videoId)}
+                title={s.topic}
+                className="absolute inset-0 w-full h-full"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              />
+              {/* The shield: everything that leads out of the app is
+                  covered; the uncovered middle strip is pause/play only. */}
+              <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: `${SHORTS_TOP_BAND}%`, pointerEvents: 'auto' }} />
+              <span aria-hidden className="absolute left-0 bottom-0 w-full" style={{ height: `${SHORTS_BOTTOM_BAND}%`, pointerEvents: 'auto' }} />
+              {/* Our own caption sits inside the covered band, pointer-events
+                  none, so the student always knows what they are watching. */}
+              <div className="absolute left-3 right-16 z-10 pointer-events-none" style={{ bottom: '5%' }}>
+                <p className="text-white text-xs font-extrabold leading-snug drop-shadow-md line-clamp-2">{s.topic}</p>
+                <div className="flex gap-1.5 mt-1.5 flex-wrap">
+                  {!generic && String(s.subject || '').trim() && (
+                    <span className="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-black/60 text-[10px] font-extrabold text-white">
+                      <GraduationCap className="w-3 h-3" /> {s.subject}
+                    </span>
+                  )}
+                  {(s.examTypes || []).slice(0, 3).map((t) => (
+                    <span key={t} className="inline-flex items-center h-5 px-2 rounded-full bg-black/60 text-[10px] font-extrabold text-white">
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {ended && (
+        <div className="absolute inset-0 z-20 grid place-items-center pointer-events-none" style={{ background: 'rgba(2, 6, 23, 0.55)' }}>
+          <div className="inline-flex items-center gap-2 h-10 px-4 rounded-2xl bg-white text-[#0F172A] text-xs font-extrabold shadow-xl pointer-events-none">
+            <RotateCcw className="w-4 h-4" /> {active < slides.length - 1 ? 'Next one coming up' : 'Watch again'}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default ShortsFeed;

@@ -1194,6 +1194,191 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // SHORTS (batch 173): platform-level vertical shorts for the student
+  // shorts feed. The shortResources collection is written ONLY here, by TOS
+  // staff routes, and read through the student route below with the Admin
+  // SDK, so no Firestore rules release is needed for any of this to work.
+  // A short is shaped like a video resource with one extra visibility rule:
+  // subject 'Generic' means the short is for EVERY student on the exam
+  // programme it is tagged with, whatever subjects they registered.
+  app.get('/api/tos/short-resources', async (req, res) => {
+    try {
+      requireTos(req);
+      const snap = await adminDb.collection('shortResources').get();
+      const shorts = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      res.json({ ok: true, shorts });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Shorts list failed.' });
+    }
+  });
+
+  app.post('/api/tos/short-resources', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const videoId = parseYoutubeId(String(req.body?.youtubeUrl || req.body?.link || ''));
+      if (!videoId) throw httpError(400, 'That link is not a YouTube video link. Paste a link like https://www.youtube.com/watch?v=... or a youtube.com/shorts/... link.');
+      // Subject 'Generic' is allowed and means every student under the
+      // programme; any other subject is a real subject students register.
+      const subject = String(req.body?.subject || '').trim().slice(0, 120);
+      if (!subject) throw httpError(400, 'Pick a subject, or pick Generic.');
+      const examTypes = Array.isArray(req.body?.examTypes)
+        ? Array.from(new Set((req.body.examTypes as any[]).map((x) => String(x).trim().toUpperCase().slice(0, 40)).filter(Boolean)))
+        : [];
+      if (!examTypes.length) throw httpError(400, 'Pick at least one exam type for this short.');
+      const topic = String(req.body?.topic || '').trim().slice(0, 160);
+      if (!topic) throw httpError(400, 'Topic is required. It is the name students see on the short.');
+      const description = String(req.body?.description || '').trim().slice(0, 280);
+      // One copy of each short inside the shorts library; the same video can
+      // still be a lesson video too, the two libraries are separate.
+      const dup = await adminDb.collection('shortResources').where('videoId', '==', videoId).limit(1).get();
+      if (!dup.empty) throw httpError(409, 'This short is already in the shorts library. Find it in the list and edit it instead of adding it again.');
+      const id = 'sho-' + crypto.randomBytes(6).toString('hex');
+      const now = new Date().toISOString();
+      const payload: Record<string, any> = {
+        id, subject, topic, description, examTypes, videoId,
+        youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        addedAt: now,
+        addedBy: String(caller.email || caller.uid || ''),
+        updatedAt: now,
+      };
+      await adminDb.collection('shortResources').doc(id).set(JSON.parse(JSON.stringify(payload)));
+      res.json({ ok: true, id, short: payload });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Adding the short failed.' });
+    }
+  });
+
+  app.patch('/api/tos/short-resources/:id', async (req, res) => {
+    try {
+      requireTos(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw httpError(400, 'A valid short id is required.');
+      const ref = adminDb.collection('shortResources').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) throw httpError(404, 'This short no longer exists.');
+      const patch: Record<string, any> = {};
+      if (req.body?.youtubeUrl !== undefined) {
+        const videoId = parseYoutubeId(String(req.body.youtubeUrl));
+        if (!videoId) throw httpError(400, 'That link is not a YouTube video link.');
+        patch.videoId = videoId;
+        patch.youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`;
+      }
+      if (req.body?.examTypes !== undefined) {
+        const examTypes = Array.isArray(req.body.examTypes)
+          ? Array.from(new Set((req.body.examTypes as any[]).map((x) => String(x).trim().toUpperCase().slice(0, 40)).filter(Boolean)))
+          : [];
+        if (!examTypes.length) throw httpError(400, 'Pick at least one exam type for this short.');
+        patch.examTypes = examTypes;
+      }
+      if (req.body?.subject !== undefined) {
+        const subject = String(req.body.subject).trim().slice(0, 120);
+        if (!subject) throw httpError(400, 'Subject cannot be empty. Pick a subject, or pick Generic.');
+        patch.subject = subject;
+      }
+      if (req.body?.topic !== undefined) {
+        const topic = String(req.body.topic).trim().slice(0, 160);
+        if (!topic) throw httpError(400, 'Topic cannot be empty. It is the name students see on the short.');
+        patch.topic = topic;
+      }
+      if (req.body?.description !== undefined) patch.description = String(req.body.description).trim().slice(0, 280);
+      patch.updatedAt = new Date().toISOString();
+      await ref.set(patch, { merge: true });
+      res.json({ ok: true });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Short update failed.' });
+    }
+  });
+
+  app.delete('/api/tos/short-resources/:id', async (req, res) => {
+    try {
+      requireTos(req);
+      const id = String(req.params?.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw httpError(400, 'A valid short id is required.');
+      await adminDb.collection('shortResources').doc(id).delete();
+      res.json({ ok: true });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Short delete failed.' });
+    }
+  });
+
+  // Student-side read for the shorts feed: any verified caller. Visibility
+  // per short: programme match first (batch 42 keyword logic, untagged
+  // shorts and callers without an exam see everything), then subject - a
+  // short tagged Generic shows to everyone under the programme, a short
+  // tagged a real subject only to students who registered that subject.
+  // The batch 44 video-classes switch gates the shorts feed the same way it
+  // gates the lesson library. Non-student callers (tutors, centre admins)
+  // see everything.
+  app.get('/api/student/short-resources', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const snap = await adminDb.collection('shortResources').get();
+      const all = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      let examStrings: string[] = [];
+      let subjects: string[] = [];
+      let callerCentreId = '';
+      let foundStudent = false;
+      try {
+        const stu = await adminDb.collection('students').where('uid', '==', caller.uid).limit(20).get();
+        for (const d of stu.docs) {
+          foundStudent = true;
+          const row = d.data() as Record<string, any>;
+          if (!callerCentreId && row.centreId) callerCentreId = String(row.centreId);
+          for (const key of ['examToRegister', 'programmeName']) {
+            const v = String(row?.[key] || '').trim().toUpperCase();
+            if (v && !examStrings.includes(v)) examStrings.push(v);
+          }
+          if (Array.isArray(row.programmes)) {
+            for (const p of row.programmes) {
+              const v = String(p?.programmeName || '').trim().toUpperCase();
+              if (v && !examStrings.includes(v)) examStrings.push(v);
+            }
+          }
+          // Subjects are plain strings on the student record.
+          if (Array.isArray(row.subjects)) {
+            for (const sub of row.subjects) {
+              const v = String(sub || '').trim();
+              if (v && !subjects.some((x) => x.toLowerCase() === v.toLowerCase())) subjects.push(v);
+            }
+          }
+        }
+      } catch { examStrings = []; }
+      let shortsOff = false;
+      if (callerCentreId) {
+        try {
+          const cs = await adminDb.collection('centres').doc(callerCentreId).get();
+          shortsOff = cs.exists && (cs.data() as any)?.videoClassesEnabled === false;
+        } catch { shortsOff = false; }
+      }
+      const shorts = shortsOff ? [] : all.filter((v) => {
+        const tags: string[] = Array.isArray(v.examTypes)
+          ? (v.examTypes as any[]).map((x) => String(x).trim().toUpperCase()).filter(Boolean)
+          : [];
+        if (tags.length && examStrings.length) {
+          const hit = examStrings.some((s) => tags.some((t) => s.includes(t) || t.includes(s)));
+          if (!hit) return false;
+        }
+        const subj = String(v.subject || '').trim();
+        if (!subj || subj.toLowerCase() === 'generic') return true;
+        // A real subject: only students who registered it see the short.
+        if (!foundStudent || !subjects.length) return false;
+        return subjects.some((s) => s.toLowerCase() === subj.toLowerCase());
+      }).slice(0, 300);
+      res.json({ ok: true, shorts });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Shorts list failed.' });
+    }
+  });
+
   // EXAM REGISTRY (batch 42): the examinations TOS registers learning
   // resources for. Platform staff manage the list from the Learning
   // Resources tab; the first read seeds the standard Nigerian exams so the

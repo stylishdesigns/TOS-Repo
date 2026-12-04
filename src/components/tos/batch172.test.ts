@@ -3,7 +3,9 @@ let pass = 0; let fail = 0; const ok = (m: string, c: boolean) => { if (c) pass+
 // Batch 172: the full-bleed full screen is back (the player box itself
 // fullscreens and stretches edge to edge, like the look the user liked), and
 // in full screen the shield bands step aside so the timeline scrubs there
-// exactly as it does outside full screen. Keeps batch 171's timetable-row
+// as of batch 173 the full screen carries precise bands instead: title
+// covered on top, the buttons row covered at the bottom, timeline and
+// pause/play left live. Keeps batch 171's timetable-row
 // rename and the dropped bulk non-board removal.
 const portal = readFileSync('src/components/student-portal/StudentPortal.tsx', 'utf8');
 const student = readFileSync('src/components/student-portal/tabs/classes/VideoClassesSection.tsx', 'utf8');
@@ -24,7 +26,7 @@ ok('fullscreen targets the player box itself', student.includes('wrapRef.current
 ok('a stray iframe fullscreen is retargeted to the player box', student.includes('wrapRef.current.contains(fsEl)'));
 ok('the fullscreen CSS is full-bleed, edge to edge', css.includes('.video-fs-wrap:fullscreen') && css.includes('width: 100vw') && css.includes('height: 100vh') && css.includes('.video-fs-wrap:fullscreen::backdrop'));
 ok('no letterboxing shell rules remain', !css.includes('video-fs-shell'));
-ok('the shield bands step aside in full screen', student.includes('isFullscreen ? null : ('));
+ok('the full screen shield is precise, not absent (batch 173)', student.includes('isFullscreen ? (') && student.includes('FS_ROW_BOTTOM'));
 ok('the exit button and Watch again stay in full screen', student.includes("bottom: isFullscreen ? '17%'") && student.includes('Watch again'));
 
 // non-board removal dropped
@@ -34,7 +36,7 @@ ok('the console no longer carries the bulk removal button', !admin.includes('Rem
 ok('the durations backfill stays', routes.includes("app.post('/api/tos/video-resources/backfill-durations'") && admin.includes('Add video durations'));
 
 // chain
-ok('the npm test chain ends at batch 173', pkg.includes('npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts"'));
+ok('the npm test chain now ends at batch 174', pkg.includes('npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts"'));
 ok('the batch 170 chain check points at 172', readFileSync('src/components/tos/batch170.test.ts', 'utf8').includes('batch172.test.ts'));
 console.log(`batch172: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

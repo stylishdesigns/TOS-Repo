@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import type { VideoResource } from '../../../../types';
 import { SubjectDropdown } from './SubjectDropdown';
+import { ShortsFeed } from './ShortsFeed';
 
 /**
  * Video classes (batch 42): the student side of the platform video library.
@@ -64,6 +65,19 @@ const PAGE_SIZE = 10;
  *  minutes; the server filters on the video's durationSeconds. */
 const DURATION_OPTIONS = ['10 min', '20 min', '30 min', '40 min', '50 min'];
 
+/** Batch 173 full-screen band geometry, tuned from the user's own phone
+ *  screenshots. The stretched full screen stacks the player controls like
+ *  this, top to bottom: the title, the video, the buttons row (pause/play
+ *  at its left, then next, time, captions, settings and YouTube's own
+ *  fullscreen button), the timestamps, and the seek bar at the very bottom
+ *  edge. Only the seek-bar strip must stay uncovered so the timeline
+ *  scrubs, plus the pause/play button the user called out as already fine.
+ *  If a control slips under a band or a band misses one, nudge these
+ *  three numbers; they are percentages of the player height. */
+const FS_ROW_BOTTOM = 12;   // percent from the bottom edge where the buttons row starts
+const FS_ROW_HEIGHT = 9;    // percent of the player the buttons row occupies
+const FS_ROW_LEFT_GAP = 16; // percent kept clear on the left so pause/play stays live
+
 /** The shield over the YouTube player (batch 43 geometry, from the user's
  *  own phone screenshot): TWO plain see-through bands, not pinpoint boxes.
  *  The top band runs from the top edge of the player down to just above the
@@ -73,15 +87,27 @@ const DURATION_OPTIONS = ['10 min', '20 min', '30 min', '40 min', '50 min'];
  *  button, the suggested-video card and the YouTube logo sit under it and
  *  stop responding, while the band never touches the timeline itself. The
  *  uncovered middle strip keeps play/pause, the timeline, double-tap 10
- *  second skip and the fullscreen button fully live. Batch 172: in full
- *  screen the bands step aside so the timeline scrubs there too. */
+ *  second skip and the fullscreen button fully live. Batch 173: in full
+ *  screen the shield is precise instead of absent - title covered on top,
+ *  the buttons row covered at the bottom, the timeline and pause/play
+ *  left live. */
 const ShieldPatches: React.FC<{ ended: boolean; onReplay: () => void; onToggleFullscreen?: () => void; isFullscreen?: boolean }> = ({ ended, onReplay, onToggleFullscreen, isFullscreen }) => (
   <>
     {/* Batch 172: in full screen the two bands step aside entirely, so the
         native timeline, volume, settings and everything else work in full
         screen exactly as they do outside it. The exit button and the
         Watch-again overlay stay. */}
-    {isFullscreen ? null : (
+    {isFullscreen ? (
+      /* Batch 173: the precise full-screen shield. The top band stays over
+         the title, and one bottom band covers just the buttons row, set in
+         from the left so pause/play stays live. The seek-bar strip below
+         the row carries NO overlay, so the timeline scrubs exactly as it
+         does outside full screen. */
+      <>
+        <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
+        <span aria-hidden className="absolute" style={{ left: `${FS_ROW_LEFT_GAP}%`, right: 0, bottom: `${FS_ROW_BOTTOM}%`, height: `${FS_ROW_HEIGHT}%`, pointerEvents: 'auto' }} />
+      </>
+    ) : (
       <>
         <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
         <span aria-hidden className="absolute left-0 bottom-0 w-full" style={{ height: '25%', pointerEvents: 'auto' }} />
@@ -230,6 +256,47 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
   );
 };
 
+/** Batch 173: the Lessons / Shorts mode toggle. The same sliding-pill
+ *  animation as the chat mode toggle in the portals, but the knob is plain
+ *  white on a quiet grey track by the user's instruction: never the facility
+ *  brand colour, never the app background, so the slide always reads. */
+type LessonMode = 'lessons' | 'shorts';
+const LessonsShortsToggle: React.FC<{ mode: LessonMode; onChange: (m: LessonMode) => void; dark: boolean }> = ({ mode, onChange, dark }) => {
+  const items: { key: LessonMode; label: string }[] = [
+    { key: 'lessons', label: 'Lessons' },
+    { key: 'shorts', label: 'Shorts' },
+  ];
+  const idx = Math.max(0, items.findIndex((it) => it.key === mode));
+  return (
+    <div role="tablist" aria-label="Lessons or shorts" className={`relative w-full rounded-2xl p-1 flex ${dark ? 'bg-slate-700/50' : 'bg-slate-200/70'}`}>
+      <div
+        aria-hidden="true"
+        className="absolute top-1 bottom-1 left-1 rounded-xl bg-white shadow-md border border-black/5 transition-transform duration-300 ease-out"
+        style={{ width: 'calc((100% - 0.5rem) / 2)', transform: `translateX(${idx * 100}%)` }}
+      />
+      {items.map((it) => {
+        const active = mode === it.key;
+        return (
+          <button
+            key={it.key}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(it.key)}
+            className={`relative z-10 flex-1 flex items-center justify-center gap-1.5 h-9 rounded-xl text-xs font-black transition-colors duration-200 cursor-pointer ${
+              active
+                ? dark ? 'text-white' : 'text-[#0F172A]'
+                : dark ? 'text-slate-400 hover:text-slate-200' : 'text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            {it.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
 interface VideoClassesSectionProps {
   dark: boolean;
   /** Batch 43: the subject filter is one dropdown shared with Study
@@ -268,6 +335,9 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   };
   const [watching, setWatching] = useState<VideoResource | null>(null);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  // Batch 173: Lessons (the lesson videos already here) or Shorts (the
+  // vertical swipe feed of the platform's shorts).
+  const [mode, setMode] = useState<LessonMode>('lessons');
 
   const fetchPage = useCallback(async (nextPage: number, nextSubject: string, nextTopic: string, nextDuration: string, mode: 'full' | 'silent' | 'page') => {
     const user = getAuth().currentUser;
@@ -364,7 +434,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   // Branded skeleton: straight blocks in the facility colour family, never a
   // circular spinner. Only shown the very first time; afterwards the cached
   // list renders instantly.
-  if (loading) {
+  if (loading && mode === 'lessons') {
     return (
       <div className="space-y-3">
         {[0, 1, 2].map((i) => (
@@ -382,6 +452,11 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
 
   return (
     <div className="space-y-3 pb-16">
+      <LessonsShortsToggle mode={mode} onChange={setMode} dark={dark} />
+      {mode === 'shorts' ? (
+        <ShortsFeed dark={dark} />
+      ) : (
+      <>
       {/* Batch 167: the three filters sit side by side on one row — subjects
           on the left, topics in the middle, duration on the right. The
           subject dropdown is still the shared one that Study materials and
@@ -564,6 +639,8 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
 
       {watching && (
         <VideoPlayerModal video={watching} dark={dark} onClose={() => setWatching(null)} />
+      )}
+      </>
       )}
     </div>
   );

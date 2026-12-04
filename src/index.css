@@ -574,3 +574,8 @@ span.text-slate-600:not(.dark-bg-mode *) {
 .video-fs-wrap:fullscreen::backdrop {
   background: #000;
 }
+
+/* Batch 173: the shorts feed hides its scrollbar for the TikTok look.
+   The swipe itself is the scroll. */
+.shorts-feed { scrollbar-width: none; -ms-overflow-style: none; }
+.shorts-feed::-webkit-scrollbar { display: none; width: 0; height: 0; }

@@ -47,8 +47,8 @@ ok(analytics.includes("setOpenRow(open ? '' : rowKey)"), 'closing the dropdown r
 ok(analytics.includes("disabled={!rec}"), 'Review still only lights up for stored sessions');
 
 // ---- 4. Chain: the npm test chain now ends at batch 171 ----
-ok(pkg.includes('batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts"'), 'the npm test chain ends at batch 173');
-ok(b170.includes('ends at batch 173') && b170.includes('batch173.test.ts'), 'batch 170 points the chain at 173');
+ok(pkg.includes('batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts"'), 'the npm test chain ends at batch 174');
+ok(b170.includes('ends at batch 174') && b170.includes('batch173.test.ts'), 'batch 170 points the chain at 173');
 
 console.log(`batch173: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
