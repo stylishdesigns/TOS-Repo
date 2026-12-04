@@ -58,6 +58,6 @@ ok(svp.includes('rel=0'), 'the player keeps suggested cards to the same channel'
 
 // --- Chain ---
 const pkg = read('../../../package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts"'), 'the npm test chain ends at batch 175');
+ok(pkg.includes('npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts"'), 'the npm test chain ends at batch 176');
 
 console.log(`batch175: ${passed} checks passed`);

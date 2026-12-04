@@ -83,10 +83,10 @@ ok(!analytics.includes('data-testid="practice-recent"'), 'the Recent practice ca
 ok(!analytics.includes('shortWeekday'), 'the list-only weekday helper is gone');
 ok(analytics.includes("const list = (summary?.recent || []) as any[];"), 'Review still resolves past sessions from the recent store');
 
-// ---- 6. Chain: the npm test chain now ends at batch 175 ----
-ok(pkg.includes('batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts"'), 'the npm test chain ends at batch 175');
-ok(b169.includes('ends at batch 175') && b169.includes('batch170.test.ts'), 'batch 169 points the chain at 170');
-ok(b168.includes('ends at batch 175') && b168.includes('batch170.test.ts'), 'batch 168 points the chain at 170');
+// ---- 6. Chain: the npm test chain now ends at batch 176 ----
+ok(pkg.includes('batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts"'), 'the npm test chain ends at batch 176');
+ok(b169.includes('ends at batch 176') && b169.includes('batch170.test.ts'), 'batch 169 points the chain at 170');
+ok(b168.includes('ends at batch 176') && b168.includes('batch170.test.ts'), 'batch 168 points the chain at 170');
 
 console.log(`batch170: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

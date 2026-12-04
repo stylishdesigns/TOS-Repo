@@ -46,6 +46,6 @@ ok(proxy.includes('!name.toLowerCase().includes(programmeScope)'), 'renames scop
 ok(proxy.includes('Dry run: nothing written. Call again with confirm:"RENAME-PICKS"'), 'the rename dry run writes nothing');
 
 // --- chain ---
-ok(pkg.includes('batch165.test.ts && npx tsx src/components/tos/batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts"'), 'the npm test chain ends at batch 175');
+ok(pkg.includes('batch165.test.ts && npx tsx src/components/tos/batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts"'), 'the npm test chain ends at batch 176');
 console.log(`batch 165: ${pass} checks, ${fail} failed`);
 if (fail > 0) process.exit(1);
