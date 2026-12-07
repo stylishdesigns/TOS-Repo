@@ -67,7 +67,7 @@ ok('MaterialViewer embeds TikTok links through the hosted player', mv.includes('
 ok('the tutor materials hint mentions TikTok', tms.includes('or a TikTok video link'));
 
 // 7. The chain.
-ok('the npm test chain ends at batch 197', pkg.includes('npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch192.test.ts && npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts"'));
+ok('the npm test chain ends at batch 198', pkg.includes('npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch192.test.ts && npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch198.test.ts"'));
 
 console.log(`batch192: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

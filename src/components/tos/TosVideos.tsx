@@ -831,7 +831,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                 </button>
                 <button
                   onClick={save}
-                  disabled={busy || !parsedLink || !form.examTypes.length || !form.topic.trim()}
+                  disabled={busy || !linkKind || !form.examTypes.length || !form.topic.trim()}
                   className="h-10 px-5 rounded-xl bg-orange-500 text-sm font-extrabold text-white hover:bg-orange-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {busy ? 'Saving…' : editing ? 'Save changes' : view === 'shorts' ? 'Add short' : 'Add video'}
