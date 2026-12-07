@@ -29,5 +29,5 @@ ok('snapshot error still heals from the route', ctx.includes('void backfillStudy
 
 // chain guards
 ok('the npm test chain runs batch 204 on the way to 205', pkg.includes('batch204.test.ts && npx tsx src/components/tos/batch205.test.ts'));
-ok('no test extends beyond batch 204', !pkg.includes('batch207.test.ts &&'));
+ok('no test extends beyond batch 209', !pkg.includes('batch210.test.ts &&'));
 console.log('batch204: checks done');

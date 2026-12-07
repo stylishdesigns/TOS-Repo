@@ -74,18 +74,19 @@ ok('saving exits edit mode',
   /setEditOpen\(false\);\s*\n\s*setProfileEditing\(false\);/.test(tutorMore));
 ok('the photo change button only shows while editing',
   tutorMore.includes('{profileEditing && ('));
-ok('the More tab keeps its My Pay details popup',
-  tutorMore.includes('<NextPayDetails open={nextPayOpen}'));
+ok('the More tab no longer carries the pay details popup; only the payment history shows (batch 209 moved it to home)',
+  !tutorMore.includes('NextPayDetails') &&
+  tutorMore.includes('Payment History'));
 
 // 5. Next-pay flash: steady display card.
-ok('the homepage pay flash no longer opens a popup',
-  !tutorHome.includes('NextPayDetails'));
+ok('the homepage pay flash opens the pay details splash (batch 209 made the card the way in)',
+  tutorHome.includes('NextPayDetails'));
 ok('the pay flash label is a steady Next Pay',
   tutorHome.includes('>Next Pay</p>'));
 ok('the pay flash shows the amount from the pay setup',
   tutorHome.includes('ratePerPeriod') && tutorHome.includes("toLocaleString('en-NG')"));
-ok('the pay flash is no longer a button',
-  !tutorHome.includes("onClick={() => setNextPayOpen(true)}"));
+ok('the pay flash is a button again, opening the pay details splash (batch 209 reversed batch 112 on the user\u2019s ask)',
+  tutorHome.includes("onClick={() => setNextPayOpen(true)}"));
 ok('the pay flash still turns red while overdue',
   tutorHome.includes("status === 'overdue'"));
 

@@ -62,14 +62,15 @@ ok('NextPayDetails: the popup reads the pay setup and shows next pay, cycle, pay
   nextPayDetails.includes('formatDateLong') &&
   nextPayDetails.includes("'Pay day'") &&
   nextPayDetails.includes("'Last paid'"));
-ok('HomeTab: the next-pay card is a steady read-only strip (batch 112 removed the popup)',
+ok('HomeTab: the next-pay card is the way in (batch 209: a tap opens the details splash)',
   homeTab.includes('>Next Pay</p>') &&
   homeTab.includes("formatDateLong(nextPay)") &&
-  !homeTab.includes('NextPayDetails') &&
-  !homeTab.includes('nextPayOpen'));
-ok('MoreTab: the next-pay line opens the same popup',
-  moreTab.includes('onClick={() => setNextPayOpen(true)}') &&
-  moreTab.includes('<NextPayDetails open={nextPayOpen} onClose={() => setNextPayOpen(false)}'));
+  homeTab.includes('onClick={() => setNextPayOpen(true)}') &&
+  homeTab.includes('<NextPayDetails open={nextPayOpen}'));
+ok('MoreTab: the pay line no longer opens the popup; only the payment history shows there (batch 209 moved the splash to home)',
+  !moreTab.includes('Tap for details') &&
+  !moreTab.includes('NextPayDetails') &&
+  moreTab.includes('Payment History'));
 
 // --- 3. Study-material facility isolation ---
 ok('AppContext: the study-materials listener never runs without the facility filter',
