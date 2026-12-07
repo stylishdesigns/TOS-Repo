@@ -1,5 +1,5 @@
 /**
- * Planner-reminder push sender, fired by Netlify's scheduler every 10 minutes.
+ * Planner-reminder push sender, fired by its Google Cloud twin's scheduler every 10 minutes.
  *
  * Sends every due, not-yet-sent job in the server-only `pushQueue`
  * collection (one job per saved planner reminder) to that member's
@@ -39,4 +39,6 @@ export default async () => {
   });
 };
 
-export const config = { schedule: '*/10 * * * *' };
+// Batch 193: the Netlify schedule is retired. The same sweep runs as a Google
+// Cloud Function twin (functions/src/index.ts), which fires on its own from
+// Cloud Scheduler, so nothing on Netlify needs to run it anymore.

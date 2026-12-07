@@ -1,5 +1,5 @@
 /**
- * Seat-policy sweep, fired by Netlify's scheduler once a day.
+ * Seat-policy sweep, fired by its Google Cloud twin's scheduler once a day.
  *
  * Warns facility admins before seat enforcement lands (see
  * src/server/seatSweep.ts): a 7-day landing-page warning for facilities below
@@ -21,4 +21,6 @@ export default async () => {
   });
 };
 
-export const config = { schedule: '30 6 * * *' };
+// Batch 193: the Netlify schedule is retired. The same sweep runs as a Google
+// Cloud Function twin (functions/src/index.ts), which fires on its own from
+// Cloud Scheduler, so nothing on Netlify needs to run it anymore.
