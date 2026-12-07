@@ -77,11 +77,12 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
 
   type BellNotification = {
     id: string;
-    kind: 'admission' | 'payment' | 'salary' | 'channel' | 'schedule';
+    kind: 'admission' | 'payment' | 'salary' | 'channel' | 'schedule' | 'feed';
     title: string;
     detail: string;
     when: string;
     section: string;
+    at?: number;
   };
 
   // Channel names + latest message come from the same chat bootstrap the chat
@@ -118,6 +119,11 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     try { return Number(localStorage.getItem(scheduleSeenKey) || 0); } catch { return 0; }
   });
   const [scheduleNotes, setScheduleNotes] = useState<{ id: string; title: string; body: string; at: number }[]>([]);
+  // Batch 201: the same feed also fills the bell's history rows, every type
+  // (class updates, postponements, welcomes), dimmed once the account has
+  // read them instead of dropping out of the dropdown.
+  const [feedItems, setFeedItems] = useState<{ id: string; type: string; title: string; body: string; at: number }[]>([]);
+  const [feedLastReadAt, setFeedLastReadAt] = useState(0);
 
   // Batch 196: per-item read marks for the bell. Timetable and channel items
   // clear by seen date, but requests, payments and salary dates carry no
@@ -147,10 +153,22 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     const pull = async () => {
       try {
         const res = await api('/api/tutor/notifications');
-        const items = (((res as any)?.items as any[]) || [])
+        const raw = (((res as any)?.items as any[]) || []);
+        const items = raw
           .filter((x) => x && x.type === 'schedule' && Number(x.at || 0) > Date.now() - 7 * 86400000)
           .map((x) => ({ id: String(x.id || x.at), title: String(x.title || 'Schedule update'), body: String(x.body || ''), at: Number(x.at || 0) }));
-        if (alive) setScheduleNotes(items);
+        // Batch 201: keep the rest of the history too, newest first, so the
+        // bell can show the latest notifications even when nothing here needs
+        // action. Schedule rows already ride their own path above.
+        const feed = raw
+          .filter((x) => x && x.type !== 'schedule')
+          .slice(0, 10)
+          .map((x) => ({ id: String(x.id || x.at), type: String(x.type || ''), title: String(x.title || ''), body: String(x.body || ''), at: Number(x.at || 0) }));
+        if (alive) {
+          setScheduleNotes(items);
+          setFeedItems(feed);
+          setFeedLastReadAt(Number((res as any)?.lastReadAt) || 0);
+        }
       } catch { /* the bell stays quiet when the feed is unreachable */ }
     };
     pull();
@@ -164,6 +182,9 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     setChannelSeenAt(now);
     try { if (scheduleSeenKey) localStorage.setItem(scheduleSeenKey, String(now)); } catch { /* ignore */ }
     setScheduleSeenAt(now);
+    // Batch 201: history rows dim at once too; the same mark lands on the
+    // account through the seen call below.
+    setFeedLastReadAt(now);
     // Batch 194: the same mark lands on the account, so every other device
     // starts from here too.
     void api('/api/bell/seen', { method: 'POST', body: { scope: 'all' } }).catch(() => { /* local markers hold */ });
@@ -325,6 +346,22 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
 
   useEffect(() => { bellListRef.current = rawNotifications; }, [rawNotifications]);
 
+  // Batch 201: the bell also carries the facility's notification history (the
+  // same feed the "View all notifications" panel reads), so the dropdown shows
+  // the latest items even when the action feed above them is quiet. History
+  // rows dim by the account-wide read stamp the panel uses, so they stay
+  // visible after Mark all read instead of vanishing.
+  const feedRows: BellNotification[] = React.useMemo(() => feedItems.map((f) => ({
+    id: `feed-${f.id}`,
+    kind: 'feed' as const,
+    title: f.title,
+    detail: f.body.length > 90 ? `${f.body.slice(0, 90)}…` : f.body,
+    when: new Date(f.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+    section: 'notifications',
+    at: f.at,
+  })), [feedItems]);
+  const bellRows = React.useMemo(() => [...rawNotifications, ...feedRows], [rawNotifications, feedRows]);
+
   const handleLogout = async () => {
     setShowLogoutConfirm(false);
     setShowUserMenu(false);
@@ -458,32 +495,40 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
               </div>
 
               <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                {rawNotifications.length === 0 && (
+                {bellRows.length === 0 && (
                   <div className="p-6 text-center">
                     <CheckCircle2 className="w-8 h-8 text-slate-200 mx-auto mb-2" />
                     <p className="text-xs font-bold text-slate-700">You're all caught up</p>
                     <p className="text-[13px] text-slate-700 mt-0.5">New requests, payments, salary dates, timetable updates and channel messages will land here.</p>
                   </div>
                 )}
-                {rawNotifications.slice(0, 3).map((n) => {
+                {bellRows.slice(0, 3).map((n) => {
                   const Icon = n.kind === 'admission' ? User
                     : n.kind === 'payment' ? Wallet
                     : n.kind === 'salary' ? Clock
                     : n.kind === 'schedule' ? CalendarClock
+                    : n.kind === 'feed' ? Bell
                     : MessageCircle;
                   const tone = n.kind === 'admission' ? 'bg-orange-100 text-orange-600'
                     : n.kind === 'payment' ? 'bg-emerald-100 text-emerald-600'
                     : n.kind === 'salary' ? 'bg-rose-100 text-rose-600'
                     : n.kind === 'schedule' ? 'bg-amber-100 text-amber-600'
+                    : n.kind === 'feed' ? 'bg-slate-100 text-slate-600'
                     : 'bg-indigo-100 text-indigo-600';
-                  const isRead = bellReadIds.has(n.id);
+                  const isRead = n.kind === 'feed' ? (n.at || 0) <= feedLastReadAt : bellReadIds.has(n.id);
                   return (
                     <div
                       key={n.id}
                       onClick={() => {
                         markBellItemRead(n.id);
-                        setAdminSection(n.section as any);
-                        setShowNotifications(false);
+                        if (n.kind === 'feed') {
+                          // Batch 201: history rows open the full panel.
+                          if (onOpenNotifications) { setShowNotifications(false); onOpenNotifications(); }
+                          else setShowNotifications(false);
+                        } else {
+                          setAdminSection(n.section as any);
+                          setShowNotifications(false);
+                        }
                       }}
                       className="p-3 hover:bg-orange-50/40 cursor-pointer transition-colors flex items-start space-x-3"
                     >

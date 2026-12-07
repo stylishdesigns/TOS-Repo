@@ -35,8 +35,8 @@ ok('the label still exists for loaded non-channel rooms', chatTab.includes('cons
 ok('the About sheet keeps its loaded-room label', chatTab.includes("{kindLabel}{group?.subject ? ` · ${group.subject}` : ''}"));
 
 // the test chain: 201 joins after 200
-ok('the npm test chain ends at batch 201', pkg.includes('batch200.test.ts && npx tsx src/components/tos/batch201.test.ts"'));
-ok('no test extends beyond batch 201', !pkg.includes('batch201.test.ts &&'));
+ok('the npm test chain ends at batch 202', pkg.includes('batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts"'));
+ok('no test extends beyond batch 201', !pkg.includes('batch202.test.ts &&'));
 ok('batch 200 still runs in the chain', pkg.includes('batch200.test.ts'));
 
 console.log('batch201: checks done');

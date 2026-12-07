@@ -19,7 +19,7 @@ const fns = readFileSync('functions/src/index.ts', 'utf8');
 for (const t of ['feeReminderSweep', 'mockReleaseSweep', 'pushSenderSweep', 'seatPolicySweep', 'staffPayRemindersSweep']) {
   ok(`twin ${t} still scheduled on Google`, new RegExp(`export const ${t} = onSchedule\\(`).test(fns));
 }
-ok('the npm test chain ends at batch 201', pkg.includes('npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch199.test.ts && npx tsx src/components/tos/batch200.test.ts && npx tsx src/components/tos/batch201.test.ts"'));
+ok('the npm test chain ends at batch 202', pkg.includes('npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch199.test.ts && npx tsx src/components/tos/batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts"'));
 ok('no test extends beyond batch 197', !pkg.includes("batch198.test.ts &&'") && !pkg.includes('batch198.test.ts &&"'));
 ok('the Netlify api fallback keeps its path config, no schedule', readFileSync('netlify/functions/api.mts', 'utf8').includes("export const config = { path: ['/api/*', '/proposal/*'] };"));
 console.log(`batch193: ${passed.length} passed, ${failed.length} failed`);

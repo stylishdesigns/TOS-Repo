@@ -18,9 +18,9 @@ const land = readFileSync(join('src', 'components', 'landing', 'PublicLandingPag
 const idx = readFileSync('index.html', 'utf8');
 const pkg = readFileSync('package.json', 'utf8');
 
-ok('the dropdown lists the last three of ALL notifications, not the unread pool only', tn.includes('rawNotifications.slice(0, 3).map((n) => {') && !tn.includes('notifications.slice(0, 3)'));
-ok('the empty state keys on the raw pool, so all-read no longer reads as an empty inbox', tn.includes('rawNotifications.length === 0 && ('));
-ok('read rows are detected per item', tn.includes('const isRead = bellReadIds.has(n.id);'));
+ok('the dropdown lists the last three of ALL notifications, not the unread pool only', tn.includes('bellRows.slice(0, 3).map((n) => {') && !tn.includes('notifications.slice(0, 3)'));
+ok('the empty state keys on the combined pool, so an all-read inbox with no history still reads as caught up only when both are empty', tn.includes('bellRows.length === 0 && ('));
+ok('read rows are detected per item', tn.includes("const isRead = n.kind === 'feed' ? (n.at || 0) <= feedLastReadAt : bellReadIds.has(n.id);"));
 ok('read rows dim instead of disappearing', tn.includes("isRead ? 'font-medium text-slate-500' : 'font-semibold text-slate-900'") && tn.includes("isRead ? 'text-slate-400' : 'text-slate-500'"));
 ok('the New chip and the bell badge keep their unread-only meaning', tn.includes('{notifications.length > 0 && (') && tn.includes("notifications.length > 9 ? '9+' : notifications.length}"));
 ok('the favicon href is remembered and re-asserted', tn.includes('appliedIconHref') && tn.includes('reassertIcon') && tn.includes('applyFacilityIcon'));
@@ -29,6 +29,6 @@ ok('a centre without a logo never resets the tab to TOS orange', tn.includes('if
 ok('batch 196 still holds: the admin tab icon follows the facility logo', tn.includes("link[rel=\"icon\"]"));
 ok('the landing favicon write only happens with a real URL', land.includes("if (typeof data.appIcon === 'string' && data.appIcon) {"));
 ok('index.html ships the 192px icon exactly once', (idx.match(/href="\/pwa-192x192\.png"/g) || []).length === 1);
-ok('the npm test chain ends at batch 201', pkg.includes('npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch199.test.ts && npx tsx src/components/tos/batch200.test.ts && npx tsx src/components/tos/batch201.test.ts"'));
-ok('no test extends beyond batch 201', !pkg.includes('batch201.test.ts &&'));
+ok('the npm test chain ends at batch 202', pkg.includes('npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch199.test.ts && npx tsx src/components/tos/batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts"'));
+ok('no test extends beyond batch 201', !pkg.includes('batch202.test.ts &&'));
 console.log('batch199: checks done');
