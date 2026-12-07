@@ -45,17 +45,22 @@ function dayLabel(dateStr: string): string {
 }
 
 const READ_KEY = 'tos:notification-read';
+const UNREAD_KEY = 'tos:notification-unread';
 
-function loadRead(): string[] {
+function loadIdList(key: string): string[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(READ_KEY) || '[]');
+    const raw = JSON.parse(localStorage.getItem(key) || '[]');
     return Array.isArray(raw) ? raw.filter((v) => typeof v === 'string') : [];
   } catch { return []; }
 }
 
-function saveRead(ids: string[]) {
-  try { localStorage.setItem(READ_KEY, JSON.stringify(ids.slice(-500))); } catch { /* private mode */ }
+function saveIdList(key: string, ids: string[]) {
+  try { localStorage.setItem(key, JSON.stringify(ids.slice(-500))); } catch { /* private mode */ }
 }
+
+function loadRead(): string[] { return loadIdList(READ_KEY); }
+
+function saveRead(ids: string[]) { saveIdList(READ_KEY, ids); }
 
 const TYPE_STYLES: Record<string, { icon: React.ReactNode; chip: string }> = {
   class: { icon: <CalendarDays className="w-4 h-4" />, chip: 'bg-orange-100 text-orange-700', },
@@ -97,6 +102,13 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [readTick, setReadTick] = useState(0);
+  // Batch 194: the badge starts from the account's real read position
+  // (lastReadAt from the server) instead of this device's localStorage, so a
+  // fresh login or a new phone no longer shows every past notification as
+  // unread. The per-item read/unread toggles stay device-local: readRef marks
+  // read, unreadRef marks unread, and both win over the server baseline.
+  const [lastReadAt, setLastReadAt] = useState(0);
+  const unreadRef = React.useRef<Set<string>>(new Set(loadIdList(UNREAD_KEY)));
   const [filter, setFilter] = useState('all');
   const [push, setPush] = useState(() => pushStatus());
   const { plannerReminders, addToast } = useApp() as any;
@@ -191,18 +203,27 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
     try {
       const out = await api(feed === 'tutor' ? '/api/tutor/notifications' : '/api/student/notifications') as any;
       if (Array.isArray(out?.items)) setItems(out.items);
+      const serverReadAt = Number(out?.lastReadAt) || 0;
+      if (serverReadAt > 0) setLastReadAt((v) => Math.max(v, serverReadAt));
     } catch { /* the bell stays quiet when the feed can't load */ }
   }, []);
 
   // Per-item read/unread (Nov 19): one tap marks a notification read, and the
   // same control flips a read one back to unread on this device.
-  const toggleRead = useCallback((id: string) => {
-    const next = new Set<string>(readRef.current);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    readRef.current = next;
-    saveRead([...next]);
+  const toggleRead = useCallback((id: string, at?: number) => {
+    const read = new Set<string>(readRef.current);
+    const unread = new Set<string>(unreadRef.current);
+    // Current state: a device mark wins; otherwise the server baseline says.
+    // Reminders pass no timestamp: they are unread until marked read.
+    const isUnread = unread.has(id) || (!read.has(id) && (at === undefined || Number(at) > lastReadAt));
+    if (isUnread) { unread.delete(id); read.add(id); }
+    else { read.delete(id); unread.add(id); }
+    readRef.current = read;
+    unreadRef.current = unread;
+    saveRead([...read]);
+    saveIdList(UNREAD_KEY, [...unread]);
     setReadTick((t) => t + 1);
-  }, []);
+  }, [lastReadAt]);
 
   const markAllRead = useCallback(() => {
     const next = new Set<string>(readRef.current);
@@ -210,7 +231,12 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
     for (const n of items) {
       if (!next.has(String(n.id))) { next.add(String(n.id)); added = true; }
     }
-    if (added) { readRef.current = next; saveRead([...next]); setReadTick((t) => t + 1); }
+    // Batch 194: opening the panel is the moment everything becomes read, on
+    // this device and on the account.
+    if (unreadRef.current.size > 0) { unreadRef.current = new Set(); saveIdList(UNREAD_KEY, []); }
+    setLastReadAt(Date.now());
+    if (added) { readRef.current = next; saveRead([...next]); }
+    setReadTick((t) => t + 1);
   }, [items]);
 
   // Badge count on portal load, and a one-time welcome note for this student.
@@ -223,8 +249,13 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
   }, [refresh]);
 
   const unreadCount = React.useMemo(
-    () => items.filter((n) => !readRef.current.has(String(n.id))).length,
-    [items, readTick],
+    () => items.filter((n) => {
+      const id = String(n.id);
+      if (unreadRef.current.has(id)) return true;
+      if (readRef.current.has(id)) return false;
+      return Number(n.at) > lastReadAt;
+    }).length,
+    [items, readTick, lastReadAt],
   );
 
   const closeSplash = () => {
@@ -313,7 +344,7 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
                 const r = latestEntry.r;
                 const today = String(r.date) === localToday();
                 const remKey = `rem-${r.id}`;
-                const isUnread = !readRef.current.has(remKey);
+                const isUnread = unreadRef.current.has(remKey) || !readRef.current.has(remKey);
                 return (
                   <div className={`px-4 py-3 flex items-start gap-3 ${r.isDue ? 'bg-amber-50/60' : ''}`}>
                     <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${r.isDue ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>
@@ -348,7 +379,8 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
               })()}
               {latestItems.map((n: any) => {
                 const style = TYPE_STYLES[n.type] || TYPE_STYLES.mock;
-                const isUnread = !readRef.current.has(String(n.id));
+                const isUnread = unreadRef.current.has(String(n.id))
+                  || (!readRef.current.has(String(n.id)) && Number(n.at) > lastReadAt);
                 return (
                   <div key={String(n.id)} className={`px-4 py-3 flex items-start gap-3 ${isUnread ? 'bg-orange-50/40' : ''}`}>
                     <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${style.chip}`}>
@@ -365,7 +397,7 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
                       <p className="text-xs text-slate-600 font-medium mt-0.5 leading-relaxed break-words">{n.body}</p>
                     </div>
                     <button
-                      onClick={() => toggleRead(String(n.id))}
+                      onClick={() => toggleRead(String(n.id), Number(n.at) || 0)}
                       className={`mt-0.5 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${isUnread ? 'text-orange-600 hover:bg-orange-50' : 'text-slate-300 hover:text-slate-500 hover:bg-slate-100'}`}
                       aria-label={isUnread ? 'Mark as read' : 'Mark as unread'}
                       title={isUnread ? 'Mark as read' : 'Mark as unread'}
@@ -423,7 +455,7 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
             {visibleReminders.map((r: any) => {
               const today = String(r.date) === localToday();
               const remKey = `rem-${r.id}`;
-              const isUnread = !readRef.current.has(remKey);
+              const isUnread = unreadRef.current.has(remKey) || !readRef.current.has(remKey);
               return (
                 <div key={r.id} className={`px-4 py-3 flex items-start gap-3 ${r.isDue ? 'bg-amber-50/60' : ''}`}>
                   <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${r.isDue ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>
@@ -450,7 +482,8 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
             })}
             {visibleItems.map((n) => {
               const style = TYPE_STYLES[n.type] || TYPE_STYLES.mock;
-              const isUnread = !readRef.current.has(String(n.id));
+              const isUnread = unreadRef.current.has(String(n.id))
+                || (!readRef.current.has(String(n.id)) && Number(n.at) > lastReadAt);
               return (
                 <div key={n.id} className={`px-4 py-3 flex items-start gap-3 ${isUnread ? 'bg-orange-50/40' : ''}`}>
                   <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${style.chip}`}>
@@ -467,7 +500,7 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
                     <p className="text-xs text-slate-600 font-medium mt-0.5 leading-relaxed break-words">{n.body}</p>
                   </div>
                   <button
-                    onClick={() => toggleRead(String(n.id))}
+                    onClick={() => toggleRead(String(n.id), Number(n.at) || 0)}
                     className={`mt-0.5 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${isUnread ? 'text-orange-600 hover:bg-orange-50' : 'text-slate-300 hover:text-slate-500 hover:bg-slate-100'}`}
                     aria-label={isUnread ? 'Mark as read' : 'Mark as unread'}
                     title={isUnread ? 'Mark as read' : 'Mark as unread'}

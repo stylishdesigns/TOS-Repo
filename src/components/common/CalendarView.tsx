@@ -20,6 +20,14 @@ const KIND_DOT: Record<string, string> = {
   custom: 'bg-sky-500',
 };
 
+// Batch 194: the label the day-planner dropdown shows for a reminder's type.
+const KIND_LABEL: Record<string, string> = {
+  class: 'Class',
+  mock: 'Mock',
+  practice: 'Practice',
+  custom: 'Reminder',
+};
+
 // Compact academic schedule planner (Nov 19 redesign): a monthly grid where
 // every day with something on it shows a pulsing dot and its first activity,
 // any day opens a popup listing that day's activities, and reminders can be
@@ -43,6 +51,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [formTime, setFormTime] = useState('09:00');
   const [formKind, setFormKind] = useState<'practice' | 'mock' | 'custom'>('custom');
   const [confirmDelete, setConfirmDelete] = useState<PlannerActivity | null>(null);
+  // Batch 194: the one activity whose details are expanded in the day popup.
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [addError, setAddError] = useState('');
@@ -105,6 +115,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const openDay = (dateStr: string) => {
     setSelectedDate(dateStr);
     resetForm();
+    setExpandedId(null);
   };
 
   const handleSave = async () => {
@@ -184,16 +195,42 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 No activities for this day.
               </p>
             )}
-            {selectedActivities.map((a) => (
+            {selectedActivities.map((a) => {
+              // Batch 194: what the dropdown reveals. A class shows its tutor,
+              // full time, topic, room and programme; a reminder shows what
+              // was set on it. Only non-empty details get a line.
+              const detailRows: { label: string; value: string }[] = [];
+              if (a.kind === 'class') {
+                if (a.tutorName) detailRows.push({ label: 'Tutor', value: a.tutorName });
+                if (a.time) detailRows.push({ label: 'Time', value: a.endTime ? `${a.time} - ${a.endTime}` : a.time });
+                if (a.topic) detailRows.push({ label: 'Topic', value: a.topic });
+                if (a.room) detailRows.push({ label: 'Room', value: a.room });
+                if (a.programmeName) detailRows.push({ label: 'Programme', value: a.programmeName });
+              } else {
+                detailRows.push({ label: 'Type', value: KIND_LABEL[a.kind] || 'Reminder' });
+                if (a.time) detailRows.push({ label: 'Time', value: a.time });
+                if (a.createdAt) detailRows.push({ label: 'Added', value: new Date(a.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) });
+              }
+              return (
               <div
                 key={a.id}
-                className="flex items-center gap-3 bg-white border border-slate-200/90 rounded-2xl px-4 py-3 shadow-sm"
+                className="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden"
               >
+                <div className="flex items-center gap-3 px-4 py-3">
                 <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${KIND_DOT[a.kind] || 'bg-slate-400'}`} />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-black text-slate-900 truncate">{a.title}</div>
                   {a.time && <div className="text-[11px] font-bold text-slate-400 mt-0.5">{a.time}</div>}
                 </div>
+                <button
+                  onClick={() => setExpandedId(expandedId === a.id ? null : a.id)}
+                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-slate-400 hover:text-orange-500 hover:bg-orange-50 transition-colors"
+                  aria-label={expandedId === a.id ? 'Hide details' : 'Show details'}
+                  aria-expanded={expandedId === a.id}
+                  title={expandedId === a.id ? 'Hide details' : 'Show details'}
+                >
+                  {expandedId === a.id ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
                 {a.kind !== 'class' && onEditActivity && (
                   <button
                     onClick={() => { if (!isReminderPast(a)) startEdit(a); }}
@@ -213,8 +250,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <Trash2 className="w-4 h-4" />
                   </button>
                 )}
+                </div>
+                {expandedId === a.id && (
+                  <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-3 space-y-1.5">
+                    {detailRows.length === 0 && (
+                      <p className="text-[12px] font-semibold text-slate-400">No extra details for this item.</p>
+                    )}
+                    {detailRows.map((row) => (
+                      <div key={row.label} className="flex items-baseline justify-between gap-3">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 shrink-0">{row.label}</span>
+                        <span className="text-[13px] font-bold text-slate-800 text-right break-words">{row.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-            ))}
+              );
+            })}
             {adding && (
               <div className="border border-slate-200 rounded-2xl p-4 space-y-3 bg-slate-50/60">
                 <input

@@ -95,6 +95,13 @@ export interface PlannerActivity {
   title: string;
   kind: 'class' | 'mock' | 'practice' | 'custom';
   createdAt?: number;
+  // Batch 194: detail fields the day-planner dropdown reveals. Classes carry
+  // the timetable slot's extras; reminders just show what was set.
+  endTime?: string;
+  topic?: string;
+  tutorName?: string;
+  room?: string;
+  programmeName?: string;
 }
 
 export interface Student {

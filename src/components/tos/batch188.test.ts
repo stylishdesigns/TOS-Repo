@@ -15,8 +15,8 @@ ok('the grant skips itself when tosApi is already public', invoker.includes('alr
 ok('no gcloud sign-in is needed anywhere in the pipeline', !script.includes('gcloud') && !invoker.includes('gcloud'));
 ok('the header records why the grant exists', script.includes('Batch 188'));
 
-// The chain-end check is superseded: the chain now ends at batch 193.
-ok('no test extends beyond batch 193', !pkg.includes('batch193.test.ts &&'));
+// The chain-end check is superseded: the chain now ends at batch 194.
+ok('no test extends beyond batch 194', !pkg.includes('batch194.test.ts &&'));
 
 const toml = readFileSync('netlify.toml', 'utf8');
 ok('build command still builds the site first', toml.includes('command = "npm run build && bash scripts/netlify-fn-deploy.sh"'));

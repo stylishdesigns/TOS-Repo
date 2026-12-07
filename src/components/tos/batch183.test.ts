@@ -48,7 +48,7 @@ ok('a student in videos folds back when the switch lands off', tt.includes("if (
 ok('the guarded section switch uses effectiveSection', tt.includes("{effectiveSection !== 'timetable' ? (") && tt.includes("effectiveSection === 'videos' ? ("));
 
 // Chain guard.
-ok('no test extends beyond batch 187', !pkg.includes('batch193.test.ts &&'));
+ok('no test extends beyond batch 187', !pkg.includes('batch194.test.ts &&'));
 
 console.log(`batch183: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

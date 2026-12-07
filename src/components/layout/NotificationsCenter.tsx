@@ -143,6 +143,9 @@ export function NotificationsCenter({ onClose }: { onClose: () => void }) {
     } catch { /* private mode */ }
     setChannelSeenAt(now);
     setScheduleSeenAt(now);
+    // Batch 194: the same mark lands on the account, so a new phone or a
+    // fresh login starts from the real read position too.
+    void api('/api/bell/seen', { method: 'POST', body: { scope: 'all' } }).catch(() => { /* local markers hold */ });
   };
 
   return (

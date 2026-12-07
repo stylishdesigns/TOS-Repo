@@ -18,9 +18,9 @@ ok('the origin guard no longer refuses mutations that carry an Authorization Bea
 ok('/api/health stays public for the cutover whistle', server.includes('if (path === "/health") return next();') && server.includes('app.get("/api/health"'));
 ok('tosApi still normalizes run.app paths back to /api routes', fnIdx.includes("if (p.startsWith('/api/')) return p + query;") && fnIdx.includes("if (p.startsWith('/proposal/')) return '/api/public' + p + query;"));
 
-// Batch 193: the chain now ends at batch 193.
-ok('the npm test chain ends at batch 193', pkg.includes('npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch192.test.ts && npx tsx src/components/tos/batch193.test.ts"'));
-ok('no test extends beyond batch 193', !pkg.includes("batch193.test.ts &&'") && !pkg.includes('batch193.test.ts &&"'));
+// Batch 193: the chain now ends at batch 194.
+ok('the npm test chain ends at batch 194', pkg.includes('npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch192.test.ts && npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts"'));
+ok('no test extends beyond batch 194', !pkg.includes("batch194.test.ts &&'") && !pkg.includes('batch194.test.ts &&"'));
 
 console.log(`batch190: ${passed.length} passed, ${failed.length} failed`);
 failed.forEach((f) => console.log('FAIL: ' + f));

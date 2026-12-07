@@ -169,7 +169,7 @@ export function registerNotificationRoutes(app: express.Express): void {
           at,
         });
       }
-      return res.json({ items, unread });
+      return res.json({ items, unread, lastReadAt });
     } catch (e) {
       return res.status(errStatus(e)).json({ error: (e as Error).message || 'Could not load notifications.' });
     }
@@ -356,7 +356,7 @@ export function registerNotificationRoutes(app: express.Express): void {
           at,
         });
       }
-      return res.json({ items, unread });
+      return res.json({ items, unread, lastReadAt });
     } catch (e) {
       return res.status(errStatus(e)).json({ error: (e as Error).message || 'Could not load notifications.' });
     }
@@ -373,6 +373,53 @@ export function registerNotificationRoutes(app: express.Express): void {
       return res.json({ ok: true });
     } catch (e) {
       return res.status(errStatus(e)).json({ error: (e as Error).message || 'Could not mark notifications read.' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Batch 194: the admin bell's read position travels with the account. The
+  // seen markers for channel messages and timetable notes used to live only
+  // in this browser's localStorage, so a fresh login or a new phone showed
+  // every past notification as unread until the bell was opened once. They
+  // now live beside lastReadAt in the same notificationReads document, so
+  // every device starts from the real read position.
+  // ---------------------------------------------------------------------------
+  app.get('/api/bell/seen', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const resolved = await resolveMemberCentre(caller.uid);
+      if (!resolved?.centreId) return res.status(403).json({ error: 'No facility is linked to this account.' });
+      await requireMembership(caller, resolved.centreId);
+      const readSnap = await adminDb.collection('notificationReads').doc(`${resolved.centreId}__${caller.uid}`).get();
+      const data = readSnap.data() || {};
+      return res.json({
+        channelSeenAt: Number(data.channelSeenAt) || 0,
+        scheduleSeenAt: Number(data.scheduleSeenAt) || 0,
+        lastReadAt: Number(data.lastReadAt) || 0,
+      });
+    } catch (e) {
+      return res.status(errStatus(e)).json({ error: (e as Error).message || 'Could not load the read position.' });
+    }
+  });
+
+  app.post('/api/bell/seen', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const resolved = await resolveMemberCentre(caller.uid);
+      if (!resolved?.centreId) return res.status(403).json({ error: 'No facility is linked to this account.' });
+      await requireMembership(caller, resolved.centreId);
+      const scope = cleanStr((req.body || {}).scope, 20);
+      if (!['channels', 'schedules', 'all'].includes(scope)) {
+        return res.status(400).json({ error: 'scope must be channels, schedules or all.' });
+      }
+      const now = Date.now();
+      const patch: Record<string, unknown> = { uid: caller.uid };
+      if (scope === 'channels' || scope === 'all') patch.channelSeenAt = now;
+      if (scope === 'schedules' || scope === 'all') patch.scheduleSeenAt = now;
+      await adminDb.collection('notificationReads').doc(`${resolved.centreId}__${caller.uid}`).set(patch, { merge: true });
+      return res.json({ ok: true, at: now });
+    } catch (e) {
+      return res.status(errStatus(e)).json({ error: (e as Error).message || 'Could not save the read position.' });
     }
   });
 

@@ -141,7 +141,30 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     setChannelSeenAt(now);
     try { if (scheduleSeenKey) localStorage.setItem(scheduleSeenKey, String(now)); } catch { /* ignore */ }
     setScheduleSeenAt(now);
+    // Batch 194: the same mark lands on the account, so every other device
+    // starts from here too.
+    void api('/api/bell/seen', { method: 'POST', body: { scope: 'all' } }).catch(() => { /* local markers hold */ });
   };
+
+  // Batch 194: the read position travels with the account. The localStorage
+  // markers stay as the instant cache, but the server's copy wins when it is
+  // newer, so a fresh login or a new phone starts from the real position
+  // instead of showing every past notification as unread until the bell is
+  // opened once.
+  useEffect(() => {
+    if (!isAdminPortal) return;
+    let alive = true;
+    api('/api/bell/seen')
+      .then((res: any) => {
+        if (!alive) return;
+        const ch = Number(res?.channelSeenAt) || 0;
+        const sc = Number(res?.scheduleSeenAt) || 0;
+        setChannelSeenAt((v) => Math.max(v, ch));
+        setScheduleSeenAt((v) => Math.max(v, sc));
+      })
+      .catch(() => { /* the local markers still cover this device */ });
+    return () => { alive = false; };
+  }, [isAdminPortal]);
 
   const notifications: BellNotification[] = React.useMemo(() => {
     const list: BellNotification[] = [];

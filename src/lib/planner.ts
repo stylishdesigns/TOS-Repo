@@ -4,12 +4,21 @@ import { TimetableSlot, PlannerActivity } from '../types';
 // schedule planner: one entry per slot on its own date. Reminders members
 // add arrive separately as PlannerActivity values from AppContext.
 export function slotsToActivities(slots: TimetableSlot[]): PlannerActivity[] {
+  // Batch 194: the day-planner dropdown shows the class's details, so each
+  // activity carries the slot's tutor, end time, topic, room and programme.
+  const rangeEnd = (slot: TimetableSlot): string =>
+    (slot.endTime || (slot.time || '').split('-')[1]?.trim() || '').trim();
   return slots.map((slot) => ({
     id: slot.id,
     date: slot.date,
     time: (slot.startTime || (slot.time || '').split('-')[0]?.trim() || '').trim(),
     title: slot.subject,
     kind: 'class' as const,
+    endTime: rangeEnd(slot),
+    topic: (slot.topic || '').trim(),
+    tutorName: (slot.tutorName || '').trim(),
+    room: (slot.room || '').trim(),
+    programmeName: (slot.programmeName || '').trim(),
   }));
 }
 

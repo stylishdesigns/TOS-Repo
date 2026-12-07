@@ -61,7 +61,7 @@ ok(centre.includes('isSectionInList'), 'the page respects the admin role like th
 
 // --- Chain: the npm test chain ends at batch 182 ---
 const pkg = read('../../../package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts && npx tsx src/components/tos/batch184.test.ts && npx tsx src/components/tos/batch185.test.ts && npx tsx src/components/tos/batch186.test.ts && npx tsx src/components/tos/batch187.test.ts && npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch189.test.ts && npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch192.test.ts && npx tsx src/components/tos/batch193.test.ts"'), 'the npm test chain ends at batch 193');
-ok(!pkg.includes('batch193.test.ts &&'), 'no test extends beyond batch 187');
+ok(pkg.includes('npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts && npx tsx src/components/tos/batch184.test.ts && npx tsx src/components/tos/batch185.test.ts && npx tsx src/components/tos/batch186.test.ts && npx tsx src/components/tos/batch187.test.ts && npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch189.test.ts && npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch192.test.ts && npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts"'), 'the npm test chain ends at batch 194');
+ok(!pkg.includes('batch194.test.ts &&'), 'no test extends beyond batch 187');
 
 console.log(`batch182: ${passed} checks passed`);
