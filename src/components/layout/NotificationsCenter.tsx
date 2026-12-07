@@ -151,7 +151,7 @@ export function NotificationsCenter({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-[70] flex items-stretch sm:items-start justify-center" role="dialog" aria-label="Notifications">
       <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="relative w-full sm:max-w-lg h-full sm:h-auto sm:mt-10 sm:mb-6 bg-white sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-slate-200/70">
+      <div className="relative w-full sm:max-w-lg h-full sm:h-auto sm:max-h-[calc(100vh-4rem)] sm:mt-10 sm:mb-6 bg-white sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-slate-200/70">
         <div className="px-5 py-4 bg-orange-600 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <BellRing className="w-5 h-5" />
@@ -170,7 +170,7 @@ export function NotificationsCenter({ onClose }: { onClose: () => void }) {
           <button onClick={markAllRead} className="text-[11px] font-black uppercase tracking-wider text-orange-600 hover:text-orange-700">Mark all read</button>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+        <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100">
           {loading && (
             <div className="p-6 text-center text-xs font-semibold text-slate-400">Loading notifications…</div>
           )}
@@ -203,7 +203,6 @@ export function NotificationsCenter({ onClose }: { onClose: () => void }) {
                     <p className="text-[13px] font-black text-slate-900 leading-snug flex-1">{n.title}</p>
                     {isUnread(n) && <span className="w-2 h-2 rounded-full bg-orange-500 mt-1.5 shrink-0" title="Unread" />}
                   </div>
-                  <p className="text-xs text-slate-600 leading-relaxed mt-0.5 whitespace-pre-wrap break-words">{n.detail}</p>
                   <p className="text-[10px] text-slate-400 mt-1 font-bold uppercase tracking-wide">{chip.label} · {n.when}</p>
                 </div>
               </div>

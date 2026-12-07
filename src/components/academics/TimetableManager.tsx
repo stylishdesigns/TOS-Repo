@@ -944,16 +944,20 @@ export const TimetableManager: React.FC = () => {
                        <div className={`p-3 rounded-xl border-2 flex items-center justify-between shadow-sm ${
                           inSession ? 'bg-emerald-600 border-emerald-500 text-white' :
                           finished ? 'bg-slate-400 border-slate-300 text-white' :
-                          isNextUp(viewingSession.time, viewingSession.date) ? 'bg-blue-600 border-blue-500 text-white' :
+                          isNextUp(viewingSession.time, viewingSession.date) ? 'bg-slate-50 border-slate-200 text-slate-700' :
                           viewingSession.status === 'pending_tutor_consent' ? 'bg-amber-500 border-amber-400 text-white' :
                           viewingSession.status === 'reschedule_requested' ? 'bg-amber-600 border-amber-500 text-white' :
                           viewingSession.status === 'rejected' ? 'bg-rose-600 border-rose-500 text-white' :
                           'bg-orange-600 border-orange-500 text-white'
                        }`}>
                           <div className="flex items-center space-x-2">
-                             <div className={`w-2.5 h-2.5 rounded-full bg-white shadow-xs ${
-                                (inSession || viewingSession.status === 'pending_tutor_consent') ? 'animate-pulse' : ''
-                             }`} />
+                             {isNextUp(viewingSession.time, viewingSession.date) ? (
+                                <Clock className="w-4 h-4 text-slate-500 shrink-0" />
+                             ) : (
+                                <div className={`w-2.5 h-2.5 rounded-full bg-white shadow-xs ${
+                                   (inSession || viewingSession.status === 'pending_tutor_consent') ? 'animate-pulse' : ''
+                                }`} />
+                             )}
                              <span className="text-[11px] font-black uppercase">
                                {inSession ? 'In-Session' : 
                                 finished ? 'Completed' : 

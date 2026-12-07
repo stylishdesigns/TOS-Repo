@@ -666,15 +666,19 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                           ? 'bg-emerald-600 border-emerald-500 text-white'
                           : finished
                           ? 'bg-slate-400 border-slate-300 text-white'
-                          : 'bg-blue-600 border-blue-500 text-white'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
                       }`}
                     >
                       <div className="flex items-center space-x-2">
-                        <div
-                          className={`w-2.5 h-2.5 rounded-full bg-white shadow-xs ${
-                            inSession ? 'animate-pulse' : ''
-                          }`}
-                        />
+                        {inSession || finished ? (
+                          <div
+                            className={`w-2.5 h-2.5 rounded-full bg-white shadow-xs ${
+                              inSession ? 'animate-pulse' : ''
+                            }`}
+                          />
+                        ) : (
+                          <Clock className="w-4 h-4 text-slate-500 shrink-0" />
+                        )}
                         <span className="text-[11px] font-black uppercase">
                           {inSession ? 'In-Session' : finished ? 'Completed' : 'Next Up'}
                         </span>
