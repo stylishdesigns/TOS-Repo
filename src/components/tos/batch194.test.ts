@@ -48,9 +48,9 @@ ok('planner: reminder details labelled', cal.includes("value: KIND_LABEL[a.kind]
 ok('planner: details panel renders when expanded', cal.includes('{expandedId === a.id && ('));
 ok('planner: opening a day resets the dropdown', /openDay[\s\S]{0,400}setExpandedId\(null\)/.test(cal));
 
-ok('the npm test chain ends at batch 194', pkg.includes('npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts"'));
-ok('no test extends beyond batch 194', !pkg.includes("batch194.test.ts &&'") && !pkg.includes('batch194.test.ts &&"'));
-ok('batch 193 chain check realigned', readFileSync('src/components/tos/batch193.test.ts', 'utf8').includes('npx tsx src/components/tos/batch194.test.ts"'));
+ok('the npm test chain ends at batch 195', pkg.includes('npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts"'));
+ok('no test extends beyond batch 195', !pkg.includes("batch195.test.ts &&'") && !pkg.includes('batch195.test.ts &&"'));
+ok('batch 193 chain check realigned', readFileSync('src/components/tos/batch193.test.ts', 'utf8').includes('npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts"'));
 
 console.log(`batch194: ${passed.length} passed, ${failed.length} failed`);
 if (failed.length) { console.log('FAILED:\n' + failed.join('\n')); process.exit(1); }

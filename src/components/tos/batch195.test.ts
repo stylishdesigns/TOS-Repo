@@ -1,0 +1,37 @@
+// Batch 195: the student video-card arrow points DOWN while closed and, once
+// the description opens, sits at the bottom of the card pointing UP; the
+// admin video form's preview stops swallowing scroll (the form preview is
+// view-only, the watch player stays live); the everyone-subject reads as
+// "General" everywhere it is shown while the stored value stays 'Generic'.
+import { readFileSync } from 'fs';
+const passed: string[] = []; const failed: string[] = [];
+const ok = (name: string, cond: boolean) => (cond ? passed : failed).push(name);
+const pkg = readFileSync('package.json', 'utf8');
+
+const student = readFileSync('src/components/student-portal/tabs/classes/VideoClassesSection.tsx', 'utf8');
+ok('arrow: closed card points down', student.includes(': <ChevronDown className="w-4 h-4" />}') && student.indexOf('<ChevronUp className="w-4 h-4" />') < student.indexOf('<ChevronDown className="w-4 h-4" />'));
+ok('arrow: open card points up', student.includes('? <ChevronUp className="w-4 h-4" />'));
+ok('arrow: the description renders before the toggle button', student.indexOf('{open && v.description && (') < student.indexOf("onClick={() => toggleDetails(v.id)}"));
+ok('arrow: exactly one description block', (student.match(/\{open && v\.description && \(/g) || []).length === 1);
+ok('arrow: the toggle still opens only the description', student.includes("aria-label={open ? 'Hide the video description' : 'Show the video description'}"));
+
+const admin = readFileSync('src/components/tos/TosVideos.tsx', 'utf8');
+ok('preview: both form preview iframes are view-only so the popup scrolls', (admin.match(/className="w-full h-full pointer-events-none"/g) || []).length === 2);
+ok('preview: the watch-modal player keeps its live iframe', admin.includes('title="Watch video"') || admin.split('title="Video preview"').length === 3);
+ok('subject: the label helper maps Generic to General', admin.includes("const subjectLabel = (s: string) => (s.trim().toLowerCase() === 'generic' ? 'General' : s);"));
+ok('subject: the picker option shows General but still stores Generic', admin.includes('value={s}>{subjectLabel(s)}</option>'));
+ok('subject: the helper copy says General', admin.includes('General puts this short in front of every student on the exam programme'));
+ok('subject: the list chip shows General', admin.includes('{subjectLabel(v.subject)}'));
+ok('subject: the filter chips show General', admin.includes('{subjectLabel(s)}'));
+ok('subject: the watch header shows General', admin.includes('{subjectLabel(watching.subject)}'));
+
+const routes = readFileSync('src/server/extendedRoutes.ts', 'utf8');
+ok('server: both subject errors say General', (routes.match(/Pick a subject, or pick General\./g) || []).length === 2);
+ok('server: the Generic matching is untouched', routes.includes("subj.toLowerCase() === 'generic'"));
+
+ok('the npm test chain ends at batch 195', pkg.includes('npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts"'));
+ok('no test extends beyond batch 195', !pkg.includes("batch195.test.ts &&'") && !pkg.includes('batch195.test.ts &&"'));
+ok('batch 194 chain check realigned', readFileSync('src/components/tos/batch194.test.ts', 'utf8').includes('npx tsx src/components/tos/batch195.test.ts"'));
+
+console.log(`batch195: ${passed.length} passed, ${failed.length} failed`);
+if (failed.length) { console.log('FAILED:\n' + failed.join('\n')); process.exit(1); }

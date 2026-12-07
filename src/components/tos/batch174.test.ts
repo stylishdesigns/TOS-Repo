@@ -41,8 +41,8 @@ ok('non-student callers see everything', routes.includes('!foundStudent || !subj
 // --- console: the Shorts segment and the Generic tag ---
 ok('the learning-resources toggle has three segments', admin.includes("'videos' | 'shorts' | 'materials'") && admin.includes("['shorts', 'Shorts']") && admin.includes('grid-cols-3'));
 ok('the shorts form posts to its own route', admin.includes("'/api/tos/short-resources'"));
-ok('the subject picker offers Generic on shorts', admin.includes("['Generic', ...SUBJECTS]"));
-ok('the Generic helper explains who sees the short', admin.includes('Generic puts this short in front of every student on the exam programme'));
+ok('the subject picker still stores Generic but shows General on shorts', admin.includes("['Generic', ...SUBJECTS]") && admin.includes('{subjectLabel(s)}'));
+ok('the General helper explains who sees the short', admin.includes('General puts this short in front of every student on the exam programme'));
 ok('the shorts list loads only when its segment is first opened', admin.includes('loadShorts') && admin.includes("view === 'shorts' && !shortsLoaded"));
 ok('the empty state invites the first short', admin.includes('No shorts yet'));
 ok('the shorts button says Add short', admin.includes("'Add short' : 'Add video'"));

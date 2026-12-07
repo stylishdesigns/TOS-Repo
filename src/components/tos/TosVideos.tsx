@@ -5,6 +5,11 @@ import {
 } from 'lucide-react';
 import { api, fmtDate, inputCls } from './tosShared';
 import { parseTikTokId, isTikTokShortLink, tiktokPlayerUrl } from '../../lib/videoLinks';
+
+// Batch 195: the everyone-subject is stored as 'Generic' (legacy shorts and
+// the server matching keep that value) but it reads to people as "General",
+// so every place a subject name is SHOWN maps it. Nothing stored changes.
+const subjectLabel = (s: string) => (s.trim().toLowerCase() === 'generic' ? 'General' : s);
 import type { VideoResource, TosExamType } from '../../types';
 
 
@@ -482,7 +487,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                         : 'text-slate-400 border-white/10 bg-white/5 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    {s}
+                    {subjectLabel(s)}
                   </button>
                 ))}
               </div>
@@ -558,7 +563,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                       </span>
                     </span>
                     <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 h-6 px-2 rounded-full bg-black/70 text-[10px] font-bold text-orange-200">
-                      <BookOpen className="w-3 h-3" /> {v.subject}
+                      <BookOpen className="w-3 h-3" /> {subjectLabel(v.subject)}
                     </span>
                   </button>
                   <div className="p-4 flex-1 flex flex-col gap-2">
@@ -641,7 +646,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-white truncate">{watching.topic}</h3>
                 <p className="text-[11px] text-slate-500 truncate">
-                  {watching.subject}{(watching.examTypes || []).length ? ` · ${(watching.examTypes || []).join(' · ')}` : ''}
+                  {subjectLabel(watching.subject)}{(watching.examTypes || []).length ? ` · ${(watching.examTypes || []).join(' · ')}` : ''}
                 </p>
               </div>
               <button onClick={() => setWatching(null)} className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 shrink-0" aria-label="Close player">
@@ -722,12 +727,12 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                       onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
                       className={`${inputCls} pl-9`}
                     >
-                      {(view === 'shorts' ? ['Generic', ...SUBJECTS] : SUBJECTS).map((s) => <option key={s} value={s}>{s}</option>)}
+                      {(view === 'shorts' ? ['Generic', ...SUBJECTS] : SUBJECTS).map((s) => <option key={s} value={s}>{subjectLabel(s)}</option>)}
                     </select>
                   </div>
                   {view === 'shorts' && (
                     <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
-                      Generic puts this short in front of every student on the exam programme, whatever subjects they offer. A subject keeps it for students who registered that subject.
+                      General puts this short in front of every student on the exam programme, whatever subjects they offer. A subject keeps it for students who registered that subject.
                     </p>
                   )}
                 </div>
@@ -779,7 +784,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                       key={parsedLink}
                       src={embedUrl(parsedLink)}
                       title="Video preview"
-                      className="w-full h-full"
+                      className="w-full h-full pointer-events-none"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                       allowFullScreen
                     />
@@ -795,7 +800,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                       key={parseTikTokId(form.link) || 'tiktok'}
                       src={tiktokPlayerUrl(parseTikTokId(form.link) || '')}
                       title="Video preview"
-                      className="w-full h-full"
+                      className="w-full h-full pointer-events-none"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                       allowFullScreen
                     />

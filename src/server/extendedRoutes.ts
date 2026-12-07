@@ -1296,7 +1296,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // Subject 'Generic' is allowed and means every student under the
       // programme; any other subject is a real subject students register.
       const subject = String(req.body?.subject || '').trim().slice(0, 120);
-      if (!subject) throw httpError(400, 'Pick a subject, or pick Generic.');
+      if (!subject) throw httpError(400, 'Pick a subject, or pick General.');
       const examTypes = Array.isArray(req.body?.examTypes)
         ? Array.from(new Set((req.body.examTypes as any[]).map((x) => String(x).trim().toUpperCase().slice(0, 40)).filter(Boolean)))
         : [];
@@ -1353,7 +1353,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       }
       if (req.body?.subject !== undefined) {
         const subject = String(req.body.subject).trim().slice(0, 120);
-        if (!subject) throw httpError(400, 'Subject cannot be empty. Pick a subject, or pick Generic.');
+        if (!subject) throw httpError(400, 'Subject cannot be empty. Pick a subject, or pick General.');
         patch.subject = subject;
       }
       if (req.body?.topic !== undefined) {

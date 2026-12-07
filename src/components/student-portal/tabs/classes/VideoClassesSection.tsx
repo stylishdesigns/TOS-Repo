@@ -592,14 +592,19 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
                     <BookOpen className="w-3 h-3" /> {v.subject}
                   </span>
                 </button>
-                {/* Batch 184: the topic always shows; the small arrow sits
-                    UNDER it (batch 45) so it reads as "there is more here",
-                    and it opens only the description below. Exam tags stay
-                    server-side for filtering and no longer render for the
-                    student. */}
+                {/* Batch 184: the topic always shows. Batch 195: the arrow
+                    points DOWN while closed so it reads as "there is more
+                    here"; once the description opens, the arrow moves to the
+                    BOTTOM of the card and points UP, so tapping it closes
+                    the description and the arrow faces down again.
+                    Exam tags stay server-side for filtering and no longer render
+                    for the student. */}
                 <div className="px-1 pt-1">
                   <h4 className={`text-xs font-extrabold leading-snug ${textMain}`}>{v.topic}</h4>
                 </div>
+                {open && v.description && (
+                  <p className={`px-1 pb-1 text-[11px] leading-relaxed ${textSub}`}>{v.description}</p>
+                )}
                 <button
                   type="button"
                   onClick={() => toggleDetails(v.id)}
@@ -608,12 +613,9 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
                   aria-expanded={open}
                 >
                   {open
-                    ? <ChevronDown className="w-4 h-4" />
-                    : <ChevronUp className="w-4 h-4" />}
+                    ? <ChevronUp className="w-4 h-4" />
+                    : <ChevronDown className="w-4 h-4" />}
                 </button>
-                {open && v.description && (
-                  <p className={`px-1 pb-1 text-[11px] leading-relaxed ${textSub}`}>{v.description}</p>
-                )}
               </div>
             );
           })}
