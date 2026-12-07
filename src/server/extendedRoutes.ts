@@ -41,7 +41,9 @@ import {
   repairTrialLeftovers,
   runBillingSweep, resendLoginDetails } from './provisioning';
 import { deleteCentreCascade, loadBillingMap, registerTosRoutes2 } from './tosRoutes2';
-import { registerChatRoutes } from './chatRoutes';
+import { registerChatRoutes, postStaffPaymentDM } from './chatRoutes';
+import { pushNotification } from './notificationRoutes';
+import { sendPushNow } from './pushSender';
 import { registerQuestionBankRoutes } from './questionBankRoutes';
 import { registerProposalRoutes } from './proposalPage';
 import { registerProposalApiRoutes } from './proposalRoutes';
@@ -2995,6 +2997,65 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       };
       const added = await adminDb.collection('staffPayments').add(doc);
       await staffRef.set({ lastPaidAt: datePaid, lastPaidAmount: Math.round(amount) }, { merge: true });
+
+      // Batch 209: the person who was paid hears about it on every channel
+      // the platform has: an in-app notification addressed to them alone, a
+      // device push, an email when a mail provider is connected, and an
+      // automated personal-chat message from the recording admin. Each step
+      // catches its own failure so a notification problem can never fail a
+      // payment that was already recorded.
+      const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const paidParts = String(datePaid).split('-');
+      const dateLabel = paidParts.length === 3
+        ? `${Number(paidParts[2])} ${MONTHS_SHORT[Number(paidParts[1]) - 1] || ''} ${paidParts[0]}`
+        : String(datePaid);
+      const paidAmount = `\u20A6${Math.round(amount).toLocaleString('en-NG')}`;
+      const paidDetail = `${paidAmount} recorded for ${dateLabel} via ${mode}${periodsCovered ? ` · covers ${periodsCovered} class${periodsCovered > 1 ? 'es' : ''}` : ''}${note ? ` · ${note}` : ''}`;
+      const periodsWords = periodsCovered ? `, covering ${periodsCovered} class${periodsCovered > 1 ? 'es' : ''}` : '';
+      const fanout: Record<string, unknown> = {};
+      try {
+        await pushNotification({
+          centreId,
+          type: 'payment',
+          title: 'Salary payment recorded',
+          body: paidDetail.slice(0, 400),
+          audienceUid: staffId,
+        });
+        fanout.inApp = true;
+      } catch (e: any) { fanout.inApp = e?.message || 'failed'; }
+      try {
+        const r = await sendPushNow({ centreId, uids: [staffId], title: 'Salary payment recorded', body: paidDetail.slice(0, 200), tag: `staffpay-${added.id}` });
+        fanout.push = r.sent;
+      } catch (e: any) { fanout.push = e?.message || 'failed'; }
+      try {
+        const staffEmail = String(staff?.email || '').trim().toLowerCase();
+        if (!emailProviderConfigured()) fanout.email = 'no mail provider connected';
+        else if (!staffEmail) fanout.email = 'no email on the staff record';
+        else {
+          let centreName = 'your facility';
+          try {
+            const cs = await adminDb.collection('centres').doc(centreId).get();
+            centreName = String(cs.data()?.name || centreName).slice(0, 120) || centreName;
+          } catch { /* the mail still goes out under the fallback name */ }
+          const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const subject = `${centreName}: Salary payment recorded`;
+          const text = `Hello ${String(staff?.name || 'there')},\n\nA salary payment of ${paidAmount} was recorded for you on ${dateLabel} via ${mode}${periodsWords}.${note ? `\n\nNote: ${note}` : ''}\n\n\u2014 ${centreName}`;
+          const html = `<p>Hello ${esc(String(staff?.name || 'there'))},</p><p>A salary payment of <strong>${paidAmount}</strong> was recorded for you on ${esc(dateLabel)} via ${esc(mode)}${periodsWords}.</p>${note ? `<p>Note: ${esc(note)}</p>` : ''}<p>\u2014 ${esc(centreName)}</p>`;
+          const r = await sendEmail({ to: staffEmail, subject, text, html, fromName: centreName });
+          fanout.email = r.delivered ? 'sent' : (r.error || 'provider refused');
+        }
+      } catch (e: any) { fanout.email = e?.message || 'failed'; }
+      try {
+        const dm = await postStaffPaymentDM({
+          centreId,
+          fromUid: caller.uid,
+          toUid: staffId,
+          text: `Your salary payment of ${paidAmount} has been recorded for ${dateLabel} via ${mode}${periodsWords}.${note ? ` Note: ${note}` : ''}`,
+        });
+        fanout.chat = dm.ok ? 'sent' : (dm.skipped || 'skipped');
+      } catch (e: any) { fanout.chat = e?.message || 'failed'; }
+      console.log('[staff payment fanout]', added.id, JSON.stringify(fanout));
+
       res.json({ ok: true, id: added.id });
     } catch (error: any) {
       console.error('[staff payments record] failed:', error?.message || error);

@@ -20,6 +20,7 @@ import { formatPayInfo } from './PaySetupFields';
 import { formatDateLong, todayISO } from '../../lib/paymentDates';
 import { computeNextPayDate, payDueStatus, overdueDays } from '../../lib/staffPay';
 import { uploadPaymentProof } from '../../lib/paymentProof';
+import { ProofViewer } from '../ui/ProofViewer';
 
 interface StaffPayment {
   id: string;
@@ -266,6 +267,7 @@ export const StaffPayManager: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [recordFor, setRecordFor] = useState<StaffRow | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [proofUrl, setProofUrl] = useState<string | null>(null);
 
   const staffRows: StaffRow[] = useMemo(() => {
     const rows: StaffRow[] = [];
@@ -448,14 +450,13 @@ export const StaffPayManager: React.FC = () => {
                             {p.note && <p className="text-[10px] text-slate-500 mt-0.5 truncate">{p.note}</p>}
                           </div>
                           {p.evidenceUrl ? (
-                            <a
-                              href={p.evidenceUrl}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              onClick={() => setProofUrl(String(p.evidenceUrl))}
                               className="text-[10px] font-black text-orange-600 uppercase tracking-wider shrink-0 hover:underline"
                             >
                               View Proof
-                            </a>
+                            </button>
                           ) : null}
                         </div>
                       ))
@@ -479,6 +480,9 @@ export const StaffPayManager: React.FC = () => {
           }}
         />
       )}
+
+      {/* Batch 209: the proof opens in the app itself, never out to the media host. */}
+      {proofUrl ? <ProofViewer url={proofUrl} onClose={() => setProofUrl(null)} /> : null}
     </div>
   );
 };

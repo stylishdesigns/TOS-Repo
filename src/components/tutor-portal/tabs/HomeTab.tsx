@@ -18,6 +18,7 @@ import { CalendarView } from '../../common/CalendarView';
 import { TutorHistoryView } from './TutorHistoryView';
 import { slotsToActivities, dayNameFromDate } from '../../../lib/planner';
 import { useScrollLock } from '../../../hooks/useScrollLock';
+import { NextPayDetails } from './NextPayDetails';
 
 interface HomeTabProps {
   tutor: Tutor;
@@ -36,6 +37,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
   const { timetable, settings, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder } = useApp();
   const [showSchedule, setShowSchedule] = useState(false);
   const [consentSplash, setConsentSplash] = useState(false);
+  const [nextPayOpen, setNextPayOpen] = useState(false);
   const [showRatings, setShowRatings] = useState(false);
   const [showGreeting, setShowGreeting] = useState(false);
   useScrollLock(showSchedule || consentSplash);
@@ -197,10 +199,12 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
         </div>
       </div>
 
-      {/* 1b. Pay flash: next pay date and the amount, nothing else. Batch 112:
-          it no longer opens a details popup and its label no longer swaps —
-          one steady line, simple as ABC. The card still turns red while a pay
-          is overdue, and the More tab's My Pay line keeps its details. */}
+      {/* 1b. Pay flash: next pay date and the amount, nothing else. Batch 112
+          made it a steady display card. Batch 209: the text is white pinned on
+          the facility's brand colour (inline, so no canvas sweep can flip it),
+          and the card itself is the way in: a tap opens the next-pay details
+          splash that used to sit behind the More tab's My Pay. The card still
+          turns red while a pay is overdue. */}
       {(() => {
         const t = tutor as any;
         if (!t?.payFrequency) return null;
@@ -210,8 +214,11 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
         const rate = Number(t.ratePerPeriod);
         const amount = Number.isFinite(rate) && rate > 0 ? `₦${rate.toLocaleString('en-NG')}` : '';
         return (
-          <div
-            className={`w-full rounded-2xl p-3.5 flex items-center space-x-2.5 border ${
+          <button
+            type="button"
+            onClick={() => setNextPayOpen(true)}
+            style={{ color: '#FFFFFF' }}
+            className={`w-full rounded-2xl p-3.5 flex items-center space-x-2.5 border text-left active:scale-[0.99] transition-transform ${
               status === 'overdue'
                 ? 'bg-rose-500 border-rose-400 text-white'
                 : 'bg-[var(--brand,#EA580C)] border-black/10 text-white'
@@ -224,9 +231,12 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
                 {formatDateLong(nextPay)}{amount ? ` · ${amount}` : ''}
               </p>
             </div>
-          </div>
+            <ChevronRight className="w-4 h-4 shrink-0 opacity-90" />
+          </button>
         );
       })()}
+
+      <NextPayDetails open={nextPayOpen} onClose={() => setNextPayOpen(false)} tutor={tutor as any} />
 
       {/* 2. Quick Stats: real numbers only, no student totals */}
       <div className="grid grid-cols-2 gap-3">

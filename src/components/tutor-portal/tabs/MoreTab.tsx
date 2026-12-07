@@ -14,14 +14,12 @@ import {
   Pencil,
   ChevronRight,
   Wallet,
-  Clock,
   ShieldCheck
 } from 'lucide-react';
 import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
 import { formatPayInfo } from '../../staff/PaySetupFields';
 import { formatDateLong } from '../../../lib/paymentDates';
-import { computeNextPayDate } from '../../../lib/staffPay';
-import { NextPayDetails } from './NextPayDetails';
+import { ProofViewer } from '../../ui/ProofViewer';
 
 interface MoreTabProps {
   tutor: Tutor;
@@ -34,7 +32,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
   // Batch 112: the profile sheet opens read-only; Edit at the bottom unlocks it.
   const [profileEditing, setProfileEditing] = useState(false);
   // Next-pay details popup (batch 105)
-  const [nextPayOpen, setNextPayOpen] = useState(false);
+  const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [themeOpen, setThemeOpen] = useState(false);
   const [draftName, setDraftName] = useState(tutor.name);
   const [draftPhone, setDraftPhone] = useState(tutor.phone || '');
@@ -295,7 +293,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
       </div>
 
       {/* My Pay sheet */}
-  <NextPayDetails open={nextPayOpen} onClose={() => setNextPayOpen(false)} tutor={tutor as any} />
+
       {payOpen && (
         <div className="fixed inset-0 z-[80] bg-slate-950/50 flex flex-col justify-end" onClick={() => setPayOpen(false)}>
           <div className="bg-white rounded-t-3xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
@@ -309,16 +307,6 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-100">
                 <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">Pay Setup</p>
                 <p className="text-sm font-black text-slate-900 mt-1">{formatPayInfo(tutor as any, true)}</p>
-                {(() => {
-                  const nextPay = computeNextPayDate((tutor as any).payFrequency, (tutor as any).payDay, (tutor as any).lastPaidAt);
-                  if (!nextPay) return null;
-                  return (
-                    <button type="button" onClick={() => setNextPayOpen(true)} className="text-[11px] font-bold text-emerald-700 mt-1.5 flex items-center gap-1.5 cursor-pointer text-left">
-                      <Clock className="w-3.5 h-3.5" />
-                      Next pay: {formatDateLong(nextPay)} · Tap for details
-                    </button>
-                  );
-                })()}
               </div>
               <div>
                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Payment History</p>
@@ -339,9 +327,9 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                           {p.note && <p className="text-[10px] text-slate-500 mt-0.5 truncate">{p.note}</p>}
                         </div>
                         {p.evidenceUrl ? (
-                          <a href={p.evidenceUrl} target="_blank" rel="noreferrer" className="text-[10px] font-black text-orange-600 uppercase tracking-wider shrink-0">
+                          <button type="button" onClick={() => setProofUrl(String(p.evidenceUrl))} className="text-[10px] font-black text-orange-600 uppercase tracking-wider shrink-0">
                             View Proof
-                          </a>
+                          </button>
                         ) : null}
                       </div>
                     ))}
@@ -352,6 +340,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
           </div>
         </div>
       )}
+
+      {proofUrl ? <ProofViewer url={proofUrl} onClose={() => setProofUrl(null)} /> : null}
 
       {/* Security sheet */}
       {pwOpen && (

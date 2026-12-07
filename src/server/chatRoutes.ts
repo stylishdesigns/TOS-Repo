@@ -687,6 +687,56 @@ async function openPersonalCore(caller: Caller, opts: { role: 'student' | 'staff
   };
 }
 
+/** Batch 209: a recorded staff payment carries an automated personal-chat
+ *  message to the person who was paid, sent as the recording admin. It
+ *  reuses the exact personal-thread shape and the shared message writer, so
+ *  the bubble reads like a hand-typed one on every portal. Chat off the
+ *  plan, a paused chat, or a member outside the facility skips the message
+ *  with a reason; nothing here throws into the payment recording. */
+export async function postStaffPaymentDM(opts: {
+  centreId: string;
+  fromUid: string;
+  toUid: string;
+  text: string;
+}): Promise<{ ok: boolean; chatId?: string; skipped?: string }> {
+  try {
+    const fromUid = cleanStr(opts.fromUid, 64);
+    const toUid = cleanStr(opts.toUid, 64);
+    if (!fromUid || !toUid || fromUid === toUid) return { ok: false, skipped: 'missing chat participants' };
+    const entitlements = await getCentreEntitlements(opts.centreId);
+    if (entitlements.chat !== true) return { ok: false, skipped: 'chat is not on this facility\u2019s plan' };
+    const centreChat = await getCentreChat(opts.centreId);
+    if (centreChat.paused) return { ok: false, skipped: 'chat is paused for this facility' };
+    const target = await chatTargetInfo(toUid);
+    if (!target) return { ok: false, skipped: 'paid member not found' };
+    if (!target.centres.includes(opts.centreId)) return { ok: false, skipped: 'paid member outside the facility' };
+    const sender = await chatTargetInfo(fromUid);
+    const chatId = pairId('dm', fromUid, toUid);
+    const now = new Date().toISOString();
+    await adminDb.collection('chatGroups').doc(chatId).set({
+      kind: 'personal',
+      centreId: opts.centreId,
+      crossCentre: false,
+      members: [fromUid, toUid].sort(),
+      memberCentres: { [fromUid]: opts.centreId, [toUid]: opts.centreId },
+      access: { mode: 'none' },
+      createdBy: fromUid,
+      createdByRole: 'centre_admin',
+      createdAt: now,
+      updatedAt: now,
+      active: true,
+    }, { merge: true });
+    await writeMessage({ id: chatId } as unknown as GroupDoc, {
+      uid: fromUid,
+      username: personDisplayName(sender || target),
+      role: 'staff',
+    }, String(opts.text || '').slice(0, 900), null);
+    return { ok: true, chatId };
+  } catch (e) {
+    return { ok: false, skipped: (e as Error).message || 'chat message failed' };
+  }
+}
+
 /** The pending and accepted friend requests of one student. */
 async function friendsListFor(caller: Caller): Promise<Record<string, unknown>> {
   const { centreId } = await studentChatBase(caller);
