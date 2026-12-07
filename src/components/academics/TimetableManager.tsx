@@ -828,7 +828,9 @@ export const TimetableManager: React.FC = () => {
                       )}
                     </button>
                     
-                    {editingSession && (
+                    {/* Batch 206: postpone belongs to a class still awaiting
+                        consent; an approved class keeps only Delete here. */}
+                    {editingSession && editingSession.status === 'pending_tutor_consent' && (
                       <div className="grid grid-cols-2 gap-3">
                         <button
                           type="button"

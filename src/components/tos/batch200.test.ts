@@ -44,7 +44,7 @@ ok('the shorts feed still plays legacy TikTok shorts', shorts.includes("s.videoK
 
 // materials and the tutor materials form are YouTube-only again
 ok('study-material embeds are YouTube-only again', !materials.toLowerCase().includes('tiktok'));
-ok('the tutor materials box no longer offers TikTok', !tutor.toLowerCase().includes('tiktok') && tutor.includes('placeholder="https://youtube.com/shorts/..."'));
+ok('the tutor materials box no longer offers TikTok', !tutor.toLowerCase().includes('tiktok') && tutor.includes('placeholder="https://youtube.com/watch?v=..."'));
 
 // the server validates YouTube-only again
 ok('the server no longer resolves TikTok links', !server.includes('resolveVideoLink') && !server.includes('parseTikTokId') && !server.includes('isTikTokShortLink'));
@@ -58,7 +58,7 @@ ok('the type keeps the legacy TikTok fields for saved records', types.includes("
 ok('batch192 and batch198 tests are gone', !existsSync(join('src', 'components', 'tos', 'batch192.test.ts')) && !existsSync(join('src', 'components', 'tos', 'batch198.test.ts')));
 ok('the npm test chain no longer runs batch 192 or 198', !pkg.includes('batch192.test.ts') && !pkg.includes('batch198.test.ts'));
 ok('batch 193 follows batch 191 directly in the chain', pkg.includes('batch191.test.ts && npx tsx src/components/tos/batch193.test.ts'));
-ok('the npm test chain ends at batch 205', pkg.includes('batch199.test.ts && npx tsx src/components/tos/batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts && npx tsx src/components/tos/batch203.test.ts && npx tsx src/components/tos/batch204.test.ts && npx tsx src/components/tos/batch205.test.ts"'));
+ok('the npm test chain ends at batch 206', pkg.includes('batch199.test.ts && npx tsx src/components/tos/batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts && npx tsx src/components/tos/batch203.test.ts && npx tsx src/components/tos/batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts"'));
 ok('the landing pages keep their TikTok social-link boxes', landing.includes('socials: { facebook: string; instagram: string; tiktok: string }'));
 
 console.log('batch200: checks done');

@@ -365,7 +365,10 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
           quiet grey track, never the dark or facility brand fill. */}
       <div className={`p-1.5 rounded-2xl flex items-center justify-between overflow-hidden ${dark ? 'bg-slate-700/50' : 'bg-slate-200/70'}`}>
         <div className="flex flex-nowrap overflow-x-auto gap-1 scrollbar-none w-full">
-          {[{ id: 'All', label: 'All Classes' }, { id: 'active', label: 'Approved' }, { id: 'pending_tutor_consent', label: 'Pending' }, { id: 'postponed', label: 'Postponed' }, { id: 'reschedule_requested', label: 'Reschedule' }, { id: 'rejected', label: 'Rejected' }, { id: 'expired_consent', label: 'Not Consented' }].map((status) => (
+          {/* Batch 206: Reschedule/Rejected/Not Consented pills removed; a class
+              in one of those states stays visible under All Classes with its
+              status label, the four everyday filters are all the tab needs. */}
+          {[{ id: 'All', label: 'All Classes' }, { id: 'active', label: 'Approved' }, { id: 'pending_tutor_consent', label: 'Pending' }, { id: 'postponed', label: 'Postponed' }].map((status) => (
             <button
               key={status.id}
               onClick={() => setSelectedStatus(status.id)}
@@ -773,7 +776,10 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
                               <button disabled={isProcessing || (!viewingSession.topic && !tutorTopic.trim())} onClick={handleConsent} className="w-full py-4 bg-orange-600 text-white font-black text-xs uppercase tracking-widest rounded-2xl shadow-lg shadow-orange-200 disabled:opacity-50">
                                 {isProcessing ? 'Processing...' : 'Approve Class'}
                               </button>
-                           ) : !inSession ? (
+                           /* Batch 206: postpone and reject belong to a class still
+                              awaiting consent. An approved (or already-decided) class
+                              shows no action row at all. */
+                           ) : viewingSession.status === 'pending_tutor_consent' && !inSession ? (
                               <div className="grid grid-cols-2 gap-3">
                                  <button disabled={isProcessing} onClick={() => setActionType('postpone')} className="py-3 bg-amber-50 border border-amber-200 text-amber-700 font-black text-[10px] uppercase tracking-widest rounded-xl hover:bg-amber-100 transition-all">Request a postponement</button>
                                  <button disabled={isProcessing} onClick={() => setActionType('reject')} className="py-3 bg-rose-50 border border-rose-200 text-rose-700 font-black text-[10px] uppercase tracking-widest rounded-xl hover:bg-rose-100 transition-all">Reject this class</button>

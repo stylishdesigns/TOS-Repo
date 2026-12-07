@@ -20,8 +20,6 @@ import {
   ChevronDown,
   GraduationCap,
   Loader2,
-  RefreshCw,
-  Sparkles,
   HelpCircle,
   Cpu,
   CheckCircle2,
@@ -51,6 +49,15 @@ interface AssessmentTabProps {
   tutor: Tutor;
   initialView?: string | null;
 }
+
+// Batch 207: the assessment window's times are app-branded dropdowns, not the
+// browser's time picker. Half-hour steps shown as the 24-hour times the rest of
+// the platform displays, 06:00 through 23:30.
+const ASSESSMENT_TIME_OPTIONS = Array.from({ length: 36 }, (_, i) => {
+  const mins = 360 + i * 30;
+  const t = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  return { value: t, label: t };
+});
 
 export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView }) => {
   const { programmes, subjects: allSubjects, addToast, exams, results, students, activeCentreId, centreName, bgTheme } = useApp();
@@ -162,6 +169,11 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
   // the value exists, so the save validation still holds.
   const startTimePart = (setupData.startTime || '').split('T')[1] || '';
   const endTimePart = (setupData.endTime || '').split('T')[1] || '';
+  // Batch 207: the window dates live in their own state. The old composite
+  // write discarded the date whenever the time part was still empty, so the
+  // pickers never appeared to pick.
+  const [startWindowDate, setStartWindowDate] = useState('');
+  const [endWindowDate, setEndWindowDate] = useState('');
 
   const [pastedText, setPastedText] = useState('');
   const [parsedQuestions, setParsedQuestions] = useState<QuizQuestion[]>([]);
@@ -279,6 +291,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
       scorePerQuestion: 1,
       questionCount: 10,
     });
+    setStartWindowDate('');
+    setEndWindowDate('');
     setPastedText('');
     setParsedQuestions([]);
     setGeneratedQuestions([]);
@@ -309,6 +323,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
       essayMarksPerQuestion: exam.essayMarksPerQuestion || 5,
       questionCount: exam.questions?.length || exam.questionCount || 10,
     });
+    setStartWindowDate((exam.startTime || '').split('T')[0] || '');
+    setEndWindowDate((exam.endTime || '').split('T')[0] || '');
     
     if (exam.questions.length > 0) {
       const text = exam.questions.map(q => {
@@ -449,6 +465,11 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
         title: 'Instruction Prompt Required',
         description: 'Please click "Auto-Fill Prompt from Setup" to load guidelines from your setup form, or type your custom guidelines before generating.'
       });
+      return;
+    }
+
+    if (qgenCredits && !qgenCredits.available) {
+      addToast({ type: 'error', title: 'Plan Upgrade Required', description: 'AI question generation is not available on the Free plan. Upgrade to Standard or Premium.' });
       return;
     }
 
@@ -1498,41 +1519,47 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                           <div className="flex flex-col">
                             <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5 text-[10px]">Start Window</label>
                             <BrandDatePicker
-                              value={(setupData.startTime || '').split('T')[0] || ''}
-                              onChange={(d) => setSetupData({ ...setupData, startTime: d && startTimePart ? `${d}T${startTimePart}` : '' })}
+                              value={startWindowDate}
+                              onChange={(d) => {
+                                setStartWindowDate(d);
+                                setSetupData({ ...setupData, startTime: d && startTimePart ? `${d}T${startTimePart}` : '' });
+                              }}
                               accent="var(--brand, #EA580C)"
                               ariaLabel="Start window date"
                             />
-                            <input
-                              type="time"
+                            <ModernSelect
+                              label="Time"
                               value={startTimePart}
-                              onChange={(e) => {
-                                const t = e.target.value;
-                                const d = (setupData.startTime || '').split('T')[0] || '';
-                                setSetupData({ ...setupData, startTime: d && t ? `${d}T${t}` : '' });
+                              onChange={(val) => {
+                                const t = String(val);
+                                setSetupData({ ...setupData, startTime: startWindowDate && t ? `${startWindowDate}T${t}` : '' });
                               }}
-                              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-medium outline-none focus:bg-white focus:border-orange-500 transition-all text-xs mt-2"
-                              aria-label="Start window time"
+                              options={ASSESSMENT_TIME_OPTIONS}
+                              placeholder="Select time"
+                              className="mt-2"
                             />
                           </div>
                           <div className="flex flex-col">
                             <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5 text-[10px]">End Window</label>
                             <BrandDatePicker
-                              value={(setupData.endTime || '').split('T')[0] || ''}
-                              onChange={(d) => setSetupData({ ...setupData, endTime: d && endTimePart ? `${d}T${endTimePart}` : '' })}
+                              value={endWindowDate}
+                              onChange={(d) => {
+                                setEndWindowDate(d);
+                                setSetupData({ ...setupData, endTime: d && endTimePart ? `${d}T${endTimePart}` : '' });
+                              }}
                               accent="var(--brand, #EA580C)"
                               ariaLabel="End window date"
                             />
-                            <input
-                              type="time"
+                            <ModernSelect
+                              label="Time"
                               value={endTimePart}
-                              onChange={(e) => {
-                                const t = e.target.value;
-                                const d = (setupData.endTime || '').split('T')[0] || '';
-                                setSetupData({ ...setupData, endTime: d && t ? `${d}T${t}` : '' });
+                              onChange={(val) => {
+                                const t = String(val);
+                                setSetupData({ ...setupData, endTime: endWindowDate && t ? `${endWindowDate}T${t}` : '' });
                               }}
-                              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-medium outline-none focus:bg-white focus:border-orange-500 transition-all text-xs mt-2"
-                              aria-label="End window time"
+                              options={ASSESSMENT_TIME_OPTIONS}
+                              placeholder="Select time"
+                              className="mt-2"
                             />
                           </div>
                       </div>
@@ -1620,7 +1647,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                         <p className={`text-[10px] font-bold tracking-wide ${qgenCredits.available ? 'text-slate-500' : 'text-red-500'}`}>
                           {qgenCredits.available
                             ? `${qgenCredits.remaining} question credits left · resets ${new Date(qgenCredits.resetAt).toLocaleDateString('en-GB', { month: 'short', day: 'numeric' })}`
-                            : 'AI question generation is not available on the Free plan'}
+                            : 'AI question generation is not available on the Free plan. Upgrade to Standard or Premium.'}
                         </p>
                       )}
                   </div>
@@ -1629,7 +1656,6 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                     <div className="p-5 bg-orange-50 border border-orange-100 rounded-2xl space-y-4 animate-in slide-in-from-top-2">
                        <div className="flex items-center justify-between">
                          <div className="flex items-center gap-2">
-                           <Sparkles className="w-4 h-4 text-orange-600" />
                            <label className="block font-black text-orange-950 uppercase tracking-widest text-[10px]">AI Instruction Prompt</label>
                          </div>
                          <button
@@ -1668,22 +1694,17 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                        )}
                        {(() => {
                          const hasGeneratedBefore = parsedQuestions.length > 0 || generatedQuestions.length > 0;
+                         const aiLocked = !!(qgenCredits && !qgenCredits.available);
                          return (
                            <button 
                              type="button"
-                             disabled={generatingAI}
+                             disabled={generatingAI || aiLocked}
                              onClick={handleGenerateAIQuestions}
                              className={`w-full py-3 text-white font-black uppercase tracking-widest rounded-xl flex items-center justify-center gap-2 shadow-md transition-all disabled:opacity-50 ${
                                hasGeneratedBefore ? 'bg-slate-900 hover:brightness-110' : 'bg-orange-600 hover:bg-orange-600'
                              }`}
                            >
-                             {generatingAI ? (
-                               <Loader2 className="w-4 h-4 animate-spin" />
-                             ) : hasGeneratedBefore ? (
-                               <RefreshCw className="w-4 h-4" />
-                             ) : (
-                               <Sparkles className="w-4 h-4" />
-                             )}
+                             {generatingAI && <Loader2 className="w-4 h-4 animate-spin" />}
                              <span>
                                {generatingAI 
                                  ? (hasGeneratedBefore ? 'Regenerating Questions...' : 'Generating...') 

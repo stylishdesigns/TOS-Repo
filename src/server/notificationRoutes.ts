@@ -185,23 +185,45 @@ export function registerNotificationRoutes(app: express.Express): void {
   const endpointHash = (endpoint: string): string =>
     createHash('sha256').update(endpoint).digest('hex').slice(0, 32);
 
-  async function resolveMemberCentre(uid: string): Promise<{ centreId: string; role: string; joinedAt: number }> {
+  async function resolveMemberCentre(uid: string, userEmail?: string): Promise<{ centreId: string; role: string; joinedAt: number }> {
+    const pick = (role: string) => (v: Record<string, any>) =>
+      ({ centreId: cleanStr(v.centreId, 120), role, joinedAt: toMs(v.createdAt) });
     const [stu, tut, adm] = await Promise.all([
       adminDb.collection('students').where('uid', '==', uid).limit(1).get(),
       adminDb.collection('tutors').where('uid', '==', uid).limit(1).get(),
       adminDb.collection('admins').doc(uid).get(),
     ]);
     if (!stu.empty) {
-      const v = stu.docs[0].data() as any;
-      return { centreId: cleanStr(v.centreId, 120), role: 'student', joinedAt: toMs(v.createdAt) };
+      return pick('student')(stu.docs[0].data() as any);
     }
     if (!tut.empty) {
-      const v = tut.docs[0].data() as any;
-      return { centreId: cleanStr(v.centreId, 120), role: 'tutor', joinedAt: toMs(v.createdAt) };
+      return pick('tutor')(tut.docs[0].data() as any);
     }
     if (adm.exists) {
       const v = adm.data() as any;
       return { centreId: cleanStr(v.centreId, 120), role: cleanStr(v.role, 20) || 'admin', joinedAt: toMs(v.createdAt) };
+    }
+    // Batch 206: staff and student records written by the invite and
+    // facility-entry paths can be keyed by the caller's uid without carrying
+    // a `uid` field, or keyed by email outright, so the field queries above
+    // miss them and the tutor feed read 403'd with "No facility is linked to
+    // this account" for a tutor who signs in fine. Read the same records by
+    // document id, then by email, before giving up. Read-only fallbacks; a
+    // miss here stays a miss.
+    const [stuById, tutById] = await Promise.all([
+      adminDb.collection('students').doc(uid).get(),
+      adminDb.collection('tutors').doc(uid).get(),
+    ]);
+    if (stuById.exists) return pick('student')(stuById.data() as any);
+    if (tutById.exists) return pick('tutor')(tutById.data() as any);
+    const email = cleanStr(userEmail, 200).toLowerCase();
+    if (email) {
+      const [stuByEmail, tutByEmail] = await Promise.all([
+        adminDb.collection('students').where('email', '==', email).limit(1).get(),
+        adminDb.collection('tutors').where('email', '==', email).limit(1).get(),
+      ]);
+      if (!stuByEmail.empty) return pick('student')(stuByEmail.docs[0].data() as any);
+      if (!tutByEmail.empty) return pick('tutor')(tutByEmail.docs[0].data() as any);
     }
     return { centreId: '', role: '', joinedAt: 0 };
   }
@@ -216,7 +238,7 @@ export function registerNotificationRoutes(app: express.Express): void {
       if (!endpoint.startsWith('https://') || !p256dh || !auth) {
         return res.status(400).json({ error: 'A valid push subscription is required.' });
       }
-      const resolved = await resolveMemberCentre(caller.uid);
+      const resolved = await resolveMemberCentre(caller.uid, caller.email);
       const centreId = cleanStr(req.body?.centreId, 120) || resolved.centreId;
       if (centreId) await requireMembership(caller, centreId);
       const now = Date.now();
@@ -325,7 +347,7 @@ export function registerNotificationRoutes(app: express.Express): void {
   app.get('/api/tutor/notifications', async (req, res) => {
     try {
       const caller = getCaller(req);
-      const resolved = await resolveMemberCentre(caller.uid);
+      const resolved = await resolveMemberCentre(caller.uid, caller.email);
       if (!resolved?.centreId) return res.status(403).json({ error: 'No facility is linked to this account.' });
       await requireMembership(caller, resolved.centreId);
 
@@ -365,7 +387,7 @@ export function registerNotificationRoutes(app: express.Express): void {
   app.post('/api/tutor/notifications/read', async (req, res) => {
     try {
       const caller = getCaller(req);
-      const resolved = await resolveMemberCentre(caller.uid);
+      const resolved = await resolveMemberCentre(caller.uid, caller.email);
       if (!resolved?.centreId) return res.status(403).json({ error: 'No facility is linked to this account.' });
       await requireMembership(caller, resolved.centreId);
       await adminDb.collection('notificationReads').doc(`${resolved.centreId}__${caller.uid}`)
@@ -387,7 +409,7 @@ export function registerNotificationRoutes(app: express.Express): void {
   app.get('/api/bell/seen', async (req, res) => {
     try {
       const caller = getCaller(req);
-      const resolved = await resolveMemberCentre(caller.uid);
+      const resolved = await resolveMemberCentre(caller.uid, caller.email);
       if (!resolved?.centreId) return res.status(403).json({ error: 'No facility is linked to this account.' });
       await requireMembership(caller, resolved.centreId);
       const readSnap = await adminDb.collection('notificationReads').doc(`${resolved.centreId}__${caller.uid}`).get();
@@ -405,7 +427,7 @@ export function registerNotificationRoutes(app: express.Express): void {
   app.post('/api/bell/seen', async (req, res) => {
     try {
       const caller = getCaller(req);
-      const resolved = await resolveMemberCentre(caller.uid);
+      const resolved = await resolveMemberCentre(caller.uid, caller.email);
       if (!resolved?.centreId) return res.status(403).json({ error: 'No facility is linked to this account.' });
       await requireMembership(caller, resolved.centreId);
       const scope = cleanStr((req.body || {}).scope, 20);
@@ -605,7 +627,7 @@ export function registerNotificationRoutes(app: express.Express): void {
   app.post('/api/push/send-due', async (req, res) => {
     try {
       const caller = getCaller(req);
-      const resolved = await resolveMemberCentre(caller.uid);
+      const resolved = await resolveMemberCentre(caller.uid, caller.email);
       if (!STAFF_ROLES.includes(resolved.role)) {
         return res.status(403).json({ error: 'Only facility staff can run the push sweep.' });
       }
@@ -646,7 +668,7 @@ export function registerNotificationRoutes(app: express.Express): void {
         await adminDb.collection('pushQueue').doc(`prq_${id}_pre`).delete().catch(() => {});
         return res.json({ ok: true, note: 'reminder time already passed; not queued' });
       }
-      const resolved = await resolveMemberCentre(caller.uid);
+      const resolved = await resolveMemberCentre(caller.uid, caller.email);
       const queuedAt = Date.now();
       await adminDb.collection('pushQueue').doc(`prq_${id}`).set(
         { id: `prq_${id}`, uid: caller.uid, date, time, title, kind, centreId: resolved.centreId, sendAt, sent: false, attempts: 0, createdAt: queuedAt },

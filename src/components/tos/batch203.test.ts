@@ -33,6 +33,6 @@ ok('note field carries its pinned ink class', tm.includes('outline-none h-32 tos
 ok('index.css pins the note field ink', css.includes('.tos-note-field { color: #0f172a; }') && css.includes('.tos-note-field::placeholder'));
 
 // chain guards
-ok('the npm test chain ends at batch 205', pkg.includes('batch204.test.ts && npx tsx src/components/tos/batch205.test.ts"'));
-ok('no test extends beyond batch 205', !pkg.includes('batch205.test.ts &&'));
+ok('the npm test chain ends at batch 206', pkg.includes('batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts"'));
+ok('no test extends beyond batch 205', !pkg.includes('batch206.test.ts &&'));
 console.log('batch203: checks done');

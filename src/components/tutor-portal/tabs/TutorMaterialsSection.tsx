@@ -21,6 +21,7 @@ import { useScrollLock } from '../../../hooks/useScrollLock';
 import { uploadStudyMaterialFile } from '../../../lib/studyMaterialUpload';
 import { MaterialViewer, PdfDocumentView, toEmbedUrl } from '../../common/MaterialViewer';
 import { ShieldedVideoPlayer } from '../../common/ShieldedVideoPlayer';
+import { ModernSelect } from '../../ui/ModernSelect';
 import { SubjectDropdown } from '../../student-portal/tabs/classes/SubjectDropdown';
 import { SUBJECT_COLORS, materialTypes } from '../../student-portal/tabs/classes/StudyMaterialsSection';
 
@@ -199,11 +200,6 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
     } else if (files.length === 0) {
       return setFormError(`Choose at least one ${materialType === 'pdf' ? 'PDF' : 'image'} to upload.`);
     }
-    // Batch 178: a video link is optional on file materials, but a bad link is still refused.
-    if (materialType !== 'video' && videoUrl.trim() && !/^https?:\/\//i.test(videoUrl.trim())) {
-      return setFormError('Paste the full video link, starting with https://');
-    }
-
     setUploading(true);
     try {
       let url = videoUrl.trim();
@@ -236,7 +232,7 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
         downloadUrl: url,
         files: uploadedFiles,
         type: materialType,
-        videoUrl: materialType === 'video' ? videoUrl.trim() : (videoUrl.trim() || undefined),
+        videoUrl: materialType === 'video' ? videoUrl.trim() : undefined,
         fileName: fileName || undefined,
         classId: classCtx?.id,
         classDate: classCtx?.date,
@@ -375,8 +371,10 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
     setTitle(m.title || '');
     setSubject(m.subject || '');
     setDescription(m.description || '');
-    // Batch 178: file materials can carry a video link too, so load it for every type.
-    setVideoUrl(m.videoUrl || '');
+    // Batch 206: video links belong to video materials only now, so a file
+    // material's legacy link never preloads the form and an edit-save clears
+    // it (the edit flow already sends an empty string to clear).
+    setVideoUrl(m.type === 'video' ? (m.videoUrl || '') : '');
     setFiles([]);
     setExistingFiles(
       m.files && m.files.length > 0
@@ -398,9 +396,6 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
     }
     if (materialType !== 'video' && files.length === 0 && existingFiles.length === 0) {
       return setFormError('Keep at least one file on this material. Delete the material instead if it should go away.');
-    }
-    if (materialType !== 'video' && videoUrl.trim() && !/^https?:\/\//i.test(videoUrl.trim())) {
-      return setFormError('Paste the full video link, starting with https://');
     }
     setUploading(true);
     try {
@@ -690,28 +685,6 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
                   </div>
                 )}
 
-                {/* Batch 178: a video link can ride along with the files. */}
-                {materialType !== 'video' && (
-                  <div>
-                    <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
-                      Video link <span className="text-slate-300 normal-case font-bold">(optional, goes with the files)</span>
-                    </label>
-                    <div className="relative">
-                      <Link2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="url"
-                        value={videoUrl}
-                        onChange={(e) => setVideoUrl(e.target.value)}
-                        placeholder="https://youtube.com/shorts/..."
-                        className="w-full h-11 pl-10 pr-4 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-[var(--brand,#EA580C)]"
-                      />
-                    </div>
-                    <p className="text-[10px] text-slate-400 font-medium mt-1.5">
-                      Paste a video that goes with this material and students get a Video tag for it.
-                    </p>
-                  </div>
-                )}
-
                 {/* Title */}
                 <div>
                   <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Title</label>
@@ -728,16 +701,12 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
                 <div>
                   <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Subject</label>
                   {subjects.length > 0 ? (
-                    <select
+                    <ModernSelect
                       value={subject}
-                      onChange={(e) => setSubject(e.target.value)}
-                      className="w-full h-11 px-4 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-[var(--brand,#EA580C)]"
-                    >
-                      <option value="">Choose subject</option>
-                      {subjects.map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
+                      onChange={(v: string) => setSubject(v)}
+                      options={subjects.map((s) => ({ value: s, label: s }))}
+                      placeholder="Choose subject"
+                    />
                   ) : (
                     <input
                       type="text"

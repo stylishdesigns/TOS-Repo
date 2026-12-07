@@ -35,8 +35,11 @@ ok('ScheduleTab: a pending slot whose period passed reads as expired, not pendin
   scheduleTab.includes("const pendingClasses = myClasses.filter(c => c.status === 'pending_tutor_consent' && !consentExpired(c));"));
 ok('ScheduleTab: the Pending status filter can no longer pull expired slots back in',
   scheduleTab.includes("!(s.status === 'pending_tutor_consent' && consentExpired(s))"));
-ok('ScheduleTab: expired slots have their own Not Consented filter',
-  scheduleTab.includes("{ id: 'expired_consent', label: 'Not Consented' }"));
+// Batch 206: the Reschedule/Rejected/Not Consented pills are retired as
+// filters; an expired slot still reads "Not consented to" on its chips and
+// keeps the passed-period note, it just lives under All Classes.
+ok('ScheduleTab: the Not Consented filter pill is retired (batch 206)',
+  !scheduleTab.includes("{ id: 'expired_consent', label: 'Not Consented' }"));
 ok('ScheduleTab: main card carries the Not consented to chip',
   scheduleTab.includes('>Not consented to</span>'));
 ok('ScheduleTab: the detail status chip reads Not consented to for expired slots',

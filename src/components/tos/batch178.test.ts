@@ -18,11 +18,11 @@ const routes = readFileSync('src/server/extendedRoutes.ts', 'utf8');
 const ctx = readFileSync('src/context/AppContext.tsx', 'utf8');
 const pkg = readFileSync('package.json', 'utf8');
 
-// --- video link rides along with files: form side ---
-ok('edit loads a saved video link for every material type', tutor.includes("setVideoUrl(m.videoUrl || '');"));
-ok('the add form takes an optional video link on file materials', tutor.includes("(optional, goes with the files)"));
-ok('the optional link is refused when it is not a URL', tutor.includes("materialType !== 'video' && videoUrl.trim() && !/^https?:\\/\\//i.test(videoUrl.trim())"));
-ok('the add flow saves the optional link', tutor.includes("videoUrl: materialType === 'video' ? videoUrl.trim() : (videoUrl.trim() || undefined),"));
+// --- batch 206: video links belong to video materials only ---
+ok('edit preloads the saved video link only for video materials (batch 206)', tutor.includes("setVideoUrl(m.type === 'video' ? (m.videoUrl || '') : '');"));
+ok('the add form no longer offers a video link on file materials (batch 206)', !tutor.includes("(optional, goes with the files)"));
+ok('the file-material link validation is retired (batch 206)', !tutor.includes("materialType !== 'video' && videoUrl.trim()"));
+ok('the add flow saves videoUrl only for video materials (batch 206)', tutor.includes("videoUrl: materialType === 'video' ? videoUrl.trim() : undefined,"));
 ok('the edit flow saves or clears the optional link', tutor.includes("// Batch 178: an empty string clears a previously saved link.") && tutor.includes("videoUrl: videoUrl.trim(),"));
 ok('the details sheet shows the video for any material with a link', tutor.includes('{detailsMaterial.videoUrl && (toEmbedUrl(detailsMaterial.videoUrl) ? ('));
 

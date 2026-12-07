@@ -340,21 +340,30 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
         return;
       }
 
-      // Determine dynamic role for toast message
+      // Batch 206: the welcome toast greets the person by name, not their
+      // role. The record read for the role carries the name field too, so
+      // pull it in the same pass; the role label stays as the fallback when
+      // the record has no name. centreName can still be empty at toast time,
+      // so the description drops the "at" clause rather than printing "at .".
       let displayRole = portalType.charAt(0).toUpperCase() + portalType.slice(1);
+      let displayName = '';
       try {
         if (uid) {
           const adminDoc = await getDoc(doc(db, 'admins', uid));
           if (adminDoc.exists()) {
-            displayRole = adminDoc.data().role || 'Administrator';
+            const adminRec = adminDoc.data() as Record<string, unknown>;
+            displayRole = (adminRec.role as string) || 'Administrator';
+            displayName = String(adminRec.name || adminRec.fullName || '');
           } else {
             const tutorDoc = await getDoc(doc(db, 'tutors', uid));
             if (tutorDoc.exists()) {
               displayRole = 'Tutor';
+              displayName = String((tutorDoc.data() as Record<string, unknown>).name || '');
             } else {
               const studentDoc = await getDoc(doc(db, 'students', uid));
               if (studentDoc.exists()) {
                 displayRole = 'Student';
+                displayName = String((studentDoc.data() as Record<string, unknown>).name || '');
               }
             }
           }
@@ -363,10 +372,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
         console.warn("Failed to fetch specific role for toast, using default portal type.");
       }
 
+      const welcomeName = displayName.trim() || displayRole;
       addToast({
         type: 'success',
-        title: `Welcome Back, ${displayRole}!`,
-        description: `We're glad to have you back at ${centreName}.`
+        title: `Welcome Back, ${welcomeName}!`,
+        description: centreName ? `We're glad to have you back at ${centreName}.` : `We're glad to have you back.`
       });
       // Batch 82: the checks are done and no password screen is pending;
       // the portal may paint now.
