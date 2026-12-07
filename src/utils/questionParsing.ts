@@ -87,6 +87,28 @@ const splitInlineQuestion = (line: string): string[] | null => {
   return out;
 };
 
+// Batch 208: AI assistants often return a whole question on one line with
+// markdown-escaped punctuation ("1\. What is ..."). The centre parsers'
+// line-based state machine cannot read that shape: the escaped dot breaks the
+// numbered block split, so the whole paste arrives as a single question with
+// no options. normalizeQuestionPaste repairs both: markdown punctuation
+// escapes are stripped (never before a letter, bracket, brace or underscore, so LaTeX like \frac and \{ survive)
+// and a line carrying a whole question inline is split into the line-per-part
+// shape the parsers already read, the same way the bank engine does it.
+export const normalizeQuestionPaste = (input: string): string =>
+  input
+    .replace(/\\([.!?:;,)>~-])/g, '$1')
+    .split('\n')
+    .map((line) => {
+      let out = line;
+      if (/answer\s*:/i.test(out)) {
+        out = out.split(/(?<=^|\s)(?=(?:Question\s*\d+|Q\d+|\d{1,3})(?![a-z])[.):]\s)/i).join('\n');
+      }
+      const inline = splitInlineQuestion(out);
+      return inline ? inline.join('\n') : out;
+    })
+    .join('\n');
+
 export function parseBankPaste(input: string): ParseResult {
   const questions: ParsedBankQuestion[] = [];
   // Pre-pass: a paste may put several whole questions on one line. Give each

@@ -40,6 +40,7 @@ import {
 import { db } from '../../../firebase';
 import { Tutor, CBTExam, QuizQuestion, StudentResult, EssayPart, EssaySubPart } from '../../../types';
 import { parseEssayBlock, cleanPartLabel, cleanSubPartLabel, stripLeadingLabel, isGenericStem, buildEssayQuestionFromBlock } from '../../../utils/essay';
+import { normalizeQuestionPaste } from '../../../utils/questionParsing';
 import { allocateEssayMarks } from '../../../utils/essayGrading';
 import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText, cleanOptionText } from '../../common/MathText';
@@ -341,8 +342,12 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     setShowSetupModal(true);
   };
 
-  const parsePastedQuestions = (text: string) => {
+  const parsePastedQuestions = (pasteInput: string) => {
     const questions: QuizQuestion[] = [];
+    // Batch 208: AI-generated pastes often arrive markdown-wrapped (escaped
+    // numbering like "1\.", options inline on one line); normalize to the
+    // line-per-part shape before the line-based parser reads it.
+    const text = normalizeQuestionPaste(pasteInput);
     const blocks = text.split(/(?:\n|^)\s*(?=(?:Question\s*\d+|Q\d+|Q:|\d+)(?![a-z])[\.\):]?\s+)/im).filter(b => b.trim());
     
     blocks.forEach(block => {
@@ -1857,7 +1862,7 @@ Number of Questions: ${setupData.questionCount}`;
                           value={pastedText || ''}
                           onChange={(e) => setPastedText(e.target.value)}
                           placeholder="Paste questions here following the guides above..."
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs font-medium outline-none focus:border-orange-500 h-48 resize-none"
+                          className="tos-note-field w-full bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs font-medium outline-none focus:border-orange-500 h-48 resize-none"
                         />
                         <button 
                           type="button"

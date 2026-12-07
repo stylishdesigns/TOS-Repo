@@ -54,7 +54,7 @@ RULES:
 - Ensure there is only one correct answer.
 - For maths and science, write all numbers, equations, and configurations in LaTeX inside $...$ (for example $2 \\times 3$, $3d^{5} 4s^{1}$, $\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}$).
 - Do not use tables, bullets, headings, or any extra text.
-- Output ONLY the questions in this exact format.
+- Output ONLY the questions in this exact format.\n- Return plain text only: no markdown formatting, no bold, and no backslash escapes.
 
 Subject: ${subjectName}
 Topic: ${topicLine}
@@ -90,7 +90,7 @@ RULES:
 - Write all maths, equations, formulas, matrices and chemical formulas in LaTeX inside single $...$, for example $x^{2}$, $\\frac{3}{5}$, $\\begin{pmatrix} 5 & 2 \\\\ 7 & 3 \\end{pmatrix}$, $\\mathrm{CuSO_4}$. Ordinary words stay outside the dollar signs. No unicode superscripts.
 - Put a line containing only ### after each question.
 - Do not repeat any sentence or phrase. No introduction, no closing sentence, no commentary, no tables, no bullets, headings.
-- Output ONLY the questions and answers in this exact format.
+- Output ONLY the questions and answers in this exact format.\n- Return plain text only: no markdown formatting, no bold, and no backslash escapes.
 
 Subject: ${subjectName}
 Topic: ${topicLine}
@@ -143,7 +143,7 @@ RULES FOR ESSAYS:
 GENERAL RULES:
 - Write all maths, equations, formulas, and chemistry in LaTeX inside single $...$ (e.g., $x^{2}$, $\\frac{3}{5}$, $\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}$, $\\mathrm{CuSO_4}$).
 - Do not use tables, bullets, headings, introductions, or closing remarks.
-- Output ONLY the questions and answers in this exact format.
+- Output ONLY the questions and answers in this exact format.\n- Return plain text only: no markdown formatting, no bold, and no backslash escapes.
 
 Subject: ${subjectName}
 Topic: ${topicLine}

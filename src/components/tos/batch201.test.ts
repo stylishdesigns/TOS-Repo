@@ -35,7 +35,7 @@ ok('the label still exists for loaded non-channel rooms', chatTab.includes('cons
 ok('the About sheet keeps its loaded-room label', chatTab.includes("{kindLabel}{group?.subject ? ` · ${group.subject}` : ''}"));
 
 // the test chain: 201 joins after 200
-ok('the npm test chain ends at batch 207', pkg.includes('batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts && npx tsx src/components/tos/batch203.test.ts && npx tsx src/components/tos/batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts"'));
+ok('the npm test chain ends at batch 208', pkg.includes('batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts && npx tsx src/components/tos/batch203.test.ts && npx tsx src/components/tos/batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts"'));
 ok('no test extends beyond batch 205', !pkg.includes('batch207.test.ts &&'));
 ok('batch 200 still runs in the chain', pkg.includes('batch200.test.ts'));
 

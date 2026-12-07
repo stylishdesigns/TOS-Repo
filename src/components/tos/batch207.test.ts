@@ -47,6 +47,6 @@ ok('no Sparkles icon anywhere in the assessment form', !at.includes('Sparkles'))
 ok('no regenerate icon on the generate button', !at.includes('RefreshCw'));
 ok('the loading spinner survives', at.includes('<Loader2 className="w-4 h-4 animate-spin" />'));
 
-// the npm test chain ends at batch 207
-ok('the npm test chain ends at batch 207', pkg.includes('batch206.test.ts && npx tsx src/components/tos/batch207.test.ts"'));
+// the npm test chain ends at batch 208
+ok('the npm test chain ends at batch 208', pkg.includes('batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts"'));
 console.log('batch207: checks done');

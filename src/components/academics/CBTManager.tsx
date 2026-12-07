@@ -42,6 +42,7 @@ import { EssayQuestion } from '../common/EssayQuestion';
 import { gradeAllEssays, allocateEssayMarks } from '../../utils/essayGrading';
 import { MathText, cleanOptionText } from '../common/MathText';
 import { buildAssessmentAIPrompt } from '../../utils/aiPromptBuilder';
+import { normalizeQuestionPaste } from '../../utils/questionParsing';
 
 // -------------------------------------------------------------------------
 // FIRESTORE ERROR HANDLING
@@ -297,8 +298,12 @@ export const CBTManager: React.FC = () => {
 
   const [showFormatGuide, setShowFormatGuide] = useState(false);
 
-  const parsePastedQuestions = (text: string, subjectId?: string) => {
+  const parsePastedQuestions = (pasteInput: string, subjectId?: string) => {
     const questions: QuizQuestion[] = [];
+    // Batch 208: AI-generated pastes often arrive markdown-wrapped (escaped
+    // numbering like "1\.", options inline on one line); normalize to the
+    // line-per-part shape before the line-based parser reads it.
+    const text = normalizeQuestionPaste(pasteInput);
     
     // Split by main question markers: "1.", "Q1:", "Question 1:", "1)", "1:". 
     // Uses negative lookahead (?![a-z]) to avoid splitting on sub-questions like "1a."
@@ -1992,7 +1997,7 @@ Number of Questions: ${setupData.questionCount}`;
                                 }
                               }}
                               placeholder="Paste questions here..."
-                              className="w-full bg-white border border-slate-200 rounded-xl p-4 text-xs font-medium outline-none focus:border-orange-500 h-48 resize-none"
+                              className="tos-note-field w-full bg-white border border-slate-200 rounded-xl p-4 text-xs font-medium outline-none focus:border-orange-500 h-48 resize-none"
                             />
                             <button 
                               type="button"

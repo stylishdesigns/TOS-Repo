@@ -66,6 +66,6 @@ ok('the feed route itself is untouched in shape', nr.includes("app.get('/api/tut
 
 // chain guards
 ok('the npm test chain runs batch 206', pkg.includes('batch205.test.ts && npx tsx src/components/tos/batch206.test.ts'));
-ok('the npm test chain ends at batch 207', pkg.includes('batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts"'));
+ok('the npm test chain ends at batch 208', pkg.includes('batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts"'));
 ok('no test extends beyond batch 206', !pkg.includes('batch207.test.ts &&'));
 console.log('batch206: checks done');
