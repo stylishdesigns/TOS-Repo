@@ -134,6 +134,13 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
     onNavigateTab('classes', c.date ? `class:${c.id}|${c.date}` : undefined);
   };
 
+  // Batch 203: today's and upcoming class cards jump to the class's own
+  // calendar date in the Classes tab, the same jump the consent tap makes.
+  const openClassOnCalendar = (cls?: any) => {
+    if (!cls) return;
+    onNavigateTab('classes', cls.date ? `class:${cls.id}|${cls.date}` : undefined);
+  };
+
   const formatTimeAMPM = (time: string) => {
     if (!time) return '';
     const [hours, minutes] = time.split(':').map(Number);
@@ -287,7 +294,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
       {/* 4. Next Class Banner */}
       {nextClass && (
         <button
-          onClick={() => onNavigateTab('classes')}
+          onClick={() => openClassOnCalendar(nextClass)}
           className="w-full flex items-center justify-between p-4 bg-white rounded-2xl border border-slate-200 text-slate-900 shadow-lg group hover:scale-[1.01] transition-all"
         >
           <div className="flex items-center space-x-3.5 min-w-0">
@@ -347,7 +354,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
             displayClasses.map((cls) => (
               <div
                 key={cls.id}
-                onClick={() => onNavigateTab('classes')}
+                onClick={() => openClassOnCalendar(cls)}
                 className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between group hover:border-[var(--brand,#EA580C)] transition-all cursor-pointer"
               >
                 <div className="flex items-center space-x-4">

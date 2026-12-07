@@ -579,3 +579,10 @@ span.text-slate-600:not(.dark-bg-mode *) {
    The swipe itself is the scroll. */
 .shorts-feed { scrollbar-width: none; -ms-overflow-style: none; }
 .shorts-feed::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* Batch 203: the postpone note field pins its own ink. The dark admin canvas
+   flips the root text-slate-900 to near-white, and the field carries no text
+   class of its own, so typed text inherited the flipped colour and vanished
+   on the light field. */
+.tos-note-field { color: #0f172a; }
+.tos-note-field::placeholder { color: #94a3b8; opacity: 1; }

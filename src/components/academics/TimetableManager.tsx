@@ -615,7 +615,7 @@ export const TimetableManager: React.FC = () => {
                                   <span>Live</span>
                                 </div>
                               )}
-                              <span className="text-[9px] font-black text-white/90 uppercase tracking-widest">
+                              <span className="text-[12px] font-black text-white/90 uppercase tracking-widest">
                                 {formatTimeAMPM(sess.startTime || sess.time.split(' - ')[0])}
                               </span>
                             </div>
@@ -625,7 +625,7 @@ export const TimetableManager: React.FC = () => {
                             <div className="flex items-start space-x-4">
                               <div className={`w-14 h-14 rounded-2xl border flex flex-col items-center justify-center shrink-0 ${finished ? 'bg-slate-50 border-slate-100 text-slate-400' : 'bg-orange-50 border-orange-100 text-orange-600'}`}>
                                  <Clock className="w-4 h-4 mb-1" />
-                                 <span className="text-[9px] font-black">
+                                 <span className="text-[12px] font-black">
                                    {new Date(sess.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                                  </span>
                               </div>
@@ -866,7 +866,7 @@ export const TimetableManager: React.FC = () => {
                 value={postponeNote || ''}
                 onChange={(e) => setPostponeNote(e.target.value)}
                 placeholder="e.g. Rescheduled to Saturday 10am due to public holiday..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs font-bold outline-none h-32"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs font-bold outline-none h-32 tos-note-field"
               />
               <div className="flex gap-2">
                 <button type="button" onClick={() => setPostponingSession(null)} className="flex-1 py-3 font-black uppercase text-slate-400">Back</button>
@@ -895,7 +895,7 @@ export const TimetableManager: React.FC = () => {
                    </div>
                    <div>
                       <h3 className="font-black text-slate-900 uppercase tracking-tight">Class Details</h3>
-                      <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{viewingSession.day}, {new Date(viewingSession.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</p>
+                      <p className="text-[12px] font-black text-slate-400 uppercase tracking-widest">{viewingSession.day}, {new Date(viewingSession.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</p>
                    </div>
                 </div>
                 <button onClick={() => setViewingSession(null)} className="p-2 bg-slate-50 text-slate-400 hover:text-rose-500 rounded-xl">
