@@ -922,7 +922,7 @@ export const StudentPortal: React.FC = () => {
               aria-label="Student Mobile Navigation"
               className="relative z-40 shrink-0 bg-slate-950/95 backdrop-blur-md border-t border-slate-800 py-1.5 px-2 shadow-2xl"
             >
-              <div className="max-w-md mx-auto grid grid-cols-5 gap-1 items-center">
+              <div className={`max-w-md mx-auto grid grid-cols-5 gap-1 items-center transition-all duration-200 ${chatFanOpen ? 'opacity-30 blur-[2px]' : ''}`}>
                 {/* 1: Home */}
                 <button
                   type="button"

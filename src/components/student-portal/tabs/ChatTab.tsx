@@ -1436,7 +1436,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             </span>
           )}
           <p className="text-base font-black text-white truncate">{resp?.groupName || group?.name}</p>
-          {!isPersonal && resp?.kind !== 'tos_channel' && <p className="text-[10px] font-bold uppercase tracking-wider text-orange-100">{kindLabel}</p>}
+          {!isPersonal && resp && resp?.kind !== 'tos_channel' && <p className="text-[10px] font-bold uppercase tracking-wider text-orange-100">{kindLabel}</p>}
         </div>
         <button
           onClick={() => setShowInfo(true)}

@@ -8,7 +8,6 @@ import { FocusCard } from './performance/FocusCard';
 import { TimeManagementCard } from './performance/TimeManagementCard';
 import { SubjectSheet } from './performance/SubjectSheet';
 import { AssessmentSheet } from './performance/AssessmentSheet';
-import { EmptyState } from './performance/EmptyState';
 import {
   Period,
   SubjectItem,
@@ -102,10 +101,7 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({
 
   return (
     <div className="space-y-4 px-4 py-3 max-w-lg mx-auto">
-      {studentResults.length === 0 ? (
-        /* Empty State */
-        <EmptyState />
-      ) : (
+      {studentResults.length === 0 ? null : (
         <>
           {/* Period Control (segmented control: Last 8 | This Term | All Time) */}
           <PeriodControl value={period} onChange={setPeriod} />
