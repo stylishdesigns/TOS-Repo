@@ -42,6 +42,7 @@ import { runPushSweep } from "./src/server/pushSender";
 import { registerStudentMockRoutes } from "./src/server/studentMockRoutes";
 import { registerNotificationRoutes } from "./src/server/notificationRoutes";
 import { registerWelcomeRoutes } from "./src/server/welcomeTrio";
+import { registerTosMaterialRoutes } from "./src/server/tosMaterialRoutes";
 import { registerTutorAiRoutes } from "./src/server/tutorAiRoutes";
 import { registerAnnouncementRoutes } from "./src/server/announcementRoutes";
 
@@ -1781,6 +1782,10 @@ RULES:
   registerWelcomeRoutes(app);
   registerAnnouncementRoutes(app);
   registerStudentMockRoutes(app);
+
+  // TOS study materials (batch 210): platform materials students alone can
+  // read, tagged by exam type + subject or General.
+  registerTosMaterialRoutes(app);
 
   // Tutor AI (T1): general study-assistant chat for centre members. Separate
   // module; the existing AI routes above are untouched. Same EXCELLENT_API_KEY

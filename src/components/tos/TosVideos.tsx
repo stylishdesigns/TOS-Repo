@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   MonitorPlay, Plus, Search, Play, Pencil, Trash2, X, CheckCircle2, Film, Check,
-  GraduationCap, BookOpen, Download, Clock,
+  GraduationCap, BookOpen, Download, Clock, FileText, Image as ImageIcon, Link2, Upload,
 } from 'lucide-react';
 import { api, fmtDate, inputCls } from './tosShared';
 import { tiktokPlayerUrl } from '../../lib/videoLinks';
@@ -11,6 +11,36 @@ import { tiktokPlayerUrl } from '../../lib/videoLinks';
 // so every place a subject name is SHOWN maps it. Nothing stored changes.
 const subjectLabel = (s: string) => (s.trim().toLowerCase() === 'generic' ? 'General' : s);
 import type { VideoResource, TosExamType } from '../../types';
+import { uploadTosMaterialFile } from '../../lib/studyMaterialUpload';
+
+/** Batch 210: a platform study material in the console. Students alone read
+ *  these through their server route, and the only label on them is TOS:
+ *  never a tutor's or an admin's name. */
+export interface TosMaterial {
+  id: string;
+  title: string;
+  topic?: string;
+  subject: string;
+  description?: string;
+  materialType?: 'pdf' | 'image' | 'video';
+  type?: 'pdf' | 'image' | 'video';
+  examTypes?: string[];
+  isGeneral?: boolean;
+  files?: Array<{ url: string; name: string; sizeLabel?: string }>;
+  videoUrl?: string;
+  uploadedAt?: string;
+  tutorName?: string;
+}
+
+const emptyMatForm = {
+  materialType: 'pdf' as 'pdf' | 'image' | 'video',
+  subject: 'Mathematics', topic: '', description: '',
+  examTypes: [] as string[], isGeneral: false, videoUrl: '',
+};
+
+const matTypeLabel = (m: TosMaterial): string =>
+  (m.materialType || m.type) === 'video' ? 'Video link'
+  : (m.materialType || m.type) === 'image' ? 'Image' : 'PDF';
 
 
 /**
@@ -109,6 +139,23 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const [examFilter, setExamFilter] = useState<string>('All');
   const [exams, setExams] = useState<TosExamType[]>([]);
 
+  // Batch 210: the platform's own study materials. Loaded the first time
+  // their segment opens, then cached like the shorts list.
+  const [materials, setMaterials] = useState<TosMaterial[]>([]);
+  const [materialsLoaded, setMaterialsLoaded] = useState(false);
+  const [matQuery, setMatQuery] = useState('');
+  const [matSubjectFilter, setMatSubjectFilter] = useState('All');
+  const [matExamFilter, setMatExamFilter] = useState('All');
+  const [matFormOpen, setMatFormOpen] = useState(false);
+  const [matEditing, setMatEditing] = useState<TosMaterial | null>(null);
+  const [matForm, setMatForm] = useState(emptyMatForm);
+  const [matFormErr, setMatFormErr] = useState('');
+  const [matBusy, setMatBusy] = useState(false);
+  const [matConfirmId, setMatConfirmId] = useState('');
+  const [matPicked, setMatPicked] = useState<File[]>([]);
+  const [matSaved, setMatSaved] = useState<Array<{ url: string; name: string; sizeLabel?: string }>>([]);
+  const [matUploadNote, setMatUploadNote] = useState('');
+
   const load = useCallback(() => {
     setLoading(true);
     setErr('');
@@ -142,6 +189,39 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   useEffect(() => {
     if (view === 'shorts' && !shortsLoaded) loadShorts();
   }, [view, shortsLoaded, loadShorts]);
+
+  // Batch 210: the materials list, fetched only when its segment first
+  // opens so the videos tab never pays for it.
+  const loadMaterials = useCallback(() => {
+    setLoading(true);
+    setErr('');
+    api('/api/tos/tos-materials')
+      .then((d: any) => {
+        setMaterials(Array.isArray(d?.materials) ? d.materials : []);
+        setMaterialsLoaded(true);
+      })
+      .catch((e: any) => setErr(e?.message || 'Loading the materials list failed.'))
+      .finally(() => setLoading(false));
+  }, []);
+  useEffect(() => {
+    if (view === 'materials' && !materialsLoaded) loadMaterials();
+  }, [view, materialsLoaded, loadMaterials]);
+
+  const matSubjects = useMemo(
+    () => Array.from(new Set<string>(materials.map((m) => String(m.subject || '')).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+    [materials],
+  );
+
+  const matShown = useMemo(() => {
+    const q = matQuery.trim().toLowerCase();
+    return materials.filter((m) => {
+      if (matSubjectFilter !== 'All' && m.subject !== matSubjectFilter) return false;
+      if (matExamFilter === 'General' && m.isGeneral !== true) return false;
+      if (matExamFilter !== 'All' && matExamFilter !== 'General' && !(m.examTypes || []).includes(matExamFilter)) return false;
+      if (!q) return true;
+      return `${m.topic || ''} ${m.subject} ${(m.examTypes || []).join(' ')} ${m.description || ''}`.toLowerCase().includes(q);
+    });
+  }, [materials, matQuery, matSubjectFilter, matExamFilter]);
 
   // The list under the filters and the cards is the shorts list when the
   // Shorts segment is open, the videos list otherwise.
@@ -290,16 +370,119 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
     } finally { setDurBusy(false); }
   };
 
+  // ---- Study materials handlers (batch 210) ----
+  const openMatAdd = () => {
+    setMatEditing(null);
+    setMatForm(emptyMatForm);
+    setMatPicked([]);
+    setMatSaved([]);
+    setMatFormErr('');
+    setMatUploadNote('');
+    setMatFormOpen(true);
+  };
+
+  const openMatEdit = (m: TosMaterial) => {
+    setMatEditing(m);
+    setMatForm({
+      materialType: (m.materialType || m.type || 'pdf') as 'pdf' | 'image' | 'video',
+      subject: m.subject || 'Mathematics',
+      topic: m.topic || '',
+      description: m.description || '',
+      examTypes: Array.isArray(m.examTypes) ? [...m.examTypes] : [],
+      isGeneral: m.isGeneral === true,
+      videoUrl: m.videoUrl || '',
+    });
+    setMatSaved(Array.isArray(m.files) ? [...m.files] : []);
+    setMatPicked([]);
+    setMatFormErr('');
+    setMatUploadNote('');
+    setMatFormOpen(true);
+  };
+
+  const toggleMatGeneral = () => {
+    setMatForm((f) => (f.isGeneral ? { ...f, isGeneral: false } : { ...f, isGeneral: true, examTypes: [] }));
+  };
+
+  const toggleMatExam = (name: string) => {
+    setMatForm((f) => ({
+      ...f,
+      isGeneral: false,
+      examTypes: f.examTypes.includes(name)
+        ? f.examTypes.filter((x) => x !== name)
+        : [...f.examTypes, name],
+    }));
+  };
+
+  const saveMat = async () => {
+    setMatFormErr('');
+    if (!matForm.topic.trim()) { setMatFormErr('Topic is required. It is the name students see on the material.'); return; }
+    if (!matForm.subject) { setMatFormErr('Choose a subject.'); return; }
+    if (!matForm.isGeneral && !matForm.examTypes.length) { setMatFormErr('Tag this material: pick General, or at least one exam type.'); return; }
+    if (matForm.materialType === 'video' && !parseYoutubeId(matForm.videoUrl)) {
+      setMatFormErr('Paste a YouTube video link, like https://www.youtube.com/watch?v=...');
+      return;
+    }
+    setMatBusy(true);
+    try {
+      // New files upload first, one by one, with a plain progress note; a
+      // failure aborts the save and nothing has been written server-side.
+      const uploaded: Array<{ url: string; name: string; sizeLabel?: string }> = [];
+      if (matForm.materialType !== 'video') {
+        for (let i = 0; i < matPicked.length; i++) {
+          setMatUploadNote(`Uploading file ${i + 1} of ${matPicked.length}…`);
+          uploaded.push(await uploadTosMaterialFile(matPicked[i]));
+        }
+      }
+      setMatUploadNote('');
+      const files = matForm.materialType === 'video' ? [] : [...matSaved, ...uploaded];
+      const body: any = { ...matForm, files };
+      if (matForm.materialType === 'video') body.videoUrl = matForm.videoUrl; else delete body.videoUrl;
+      if (matEditing) {
+        await api(`/api/tos/tos-materials/${matEditing.id}`, { method: 'PATCH', body });
+        setMaterials((l) => l.map((m) => (m.id === matEditing.id
+          ? { ...m, ...body, title: matForm.topic, files: files.length ? files : m.files }
+          : m)));
+      } else {
+        const d: any = await api('/api/tos/tos-materials', { method: 'POST', body });
+        if (d?.material) setMaterials((l) => [d.material, ...l]);
+      }
+      setMatFormOpen(false);
+      setMatEditing(null);
+      setMatForm(emptyMatForm);
+      setMatPicked([]);
+      setMatSaved([]);
+    } catch (e: any) {
+      setMatFormErr(e?.message || 'Saving the material failed.');
+    } finally {
+      setMatBusy(false);
+      setMatUploadNote('');
+    }
+  };
+
+  const removeMat = async (m: TosMaterial) => {
+    setMatFormErr('');
+    setMatBusy(true);
+    try {
+      await api(`/api/tos/tos-materials/${m.id}`, { method: 'DELETE' });
+      setMaterials((l) => l.filter((x) => x.id !== m.id));
+      setMatConfirmId('');
+    } catch (e: any) {
+      setMatFormErr(e?.message || 'Deleting the material failed.');
+    } finally {
+      setMatBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Toolbar: refresh + add on the left, the Exams registry button in the
           top-right corner of the section. */}
       <div className="flex flex-wrap items-center gap-3">
         <button
-          onClick={openAdd}
+          onClick={view === 'materials' ? openMatAdd : openAdd}
           className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-orange-500 text-sm font-extrabold text-white hover:bg-orange-400 transition-colors shadow-sm"
         >
-          <Plus className="w-4 h-4" /> {view === 'shorts' ? 'Add short' : 'Add video'}
+          <Plus className="w-4 h-4" /> {view === 'materials' ? 'Add material' : view === 'shorts' ? 'Add short' : 'Add video'}
         </button>
         {view === 'videos' && (
           <>
@@ -322,7 +505,9 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
         <p className="text-xs text-slate-500 ml-auto">
           {loading
             ? 'Loading…'
-            : `${list.length} ${view === 'shorts' ? 'short' : 'video'}${list.length === 1 ? '' : 's'} · ${subjects.length || 0} categor${subjects.length === 1 ? 'y' : 'ies'}`}
+            : view === 'materials'
+              ? `${materials.length} material${materials.length === 1 ? '' : 's'} · ${matSubjects.length || 0} categor${matSubjects.length === 1 ? 'y' : 'ies'}`
+              : `${list.length} ${view === 'shorts' ? 'short' : 'video'}${list.length === 1 ? '' : 's'} · ${subjects.length || 0} categor${subjects.length === 1 ? 'y' : 'ies'}`}
         </p>
       </div>
 
@@ -413,22 +598,176 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
       {err && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-100 flex items-center justify-between gap-3">
           <span>{err}</span>
-          <button onClick={load} className="underline underline-offset-2 hover:text-white">Retry</button>
+          <button onClick={view === 'materials' ? loadMaterials : load} className="underline underline-offset-2 hover:text-white">Retry</button>
         </div>
       )}
 
       {view === 'materials' ? (
-        /* Study materials: the platform's own materials students and
-           facilities will fetch. Arriving in the next batch. */
-        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-10 text-center">
-          <div className="w-12 h-12 mx-auto rounded-2xl bg-orange-500/15 border border-orange-500/30 grid place-items-center mb-4">
-            <BookOpen className="w-6 h-6 text-orange-400" />
-          </div>
-          <h3 className="text-sm font-bold text-white mb-1">Study materials arrive in the next update</h3>
-          <p className="text-xs text-slate-400 max-w-sm mx-auto">
-            The platform's own study materials, which students and facilities will fetch here, are being built now.
-            Videos are live: switch back to Video resources to keep adding lessons.
-          </p>
+        /* Study materials (batch 210): the platform's own materials. Only
+           students ever see them, filtered to their registered exam type
+           and subject, and every one of them is labelled TOS on the student
+           side, never a person's name. */
+        <div className="space-y-4">
+          {!loading && !err && materials.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex gap-1.5 flex-wrap">
+                {['All', 'General', ...exams.map((e) => e.name)].map((name) => (
+                  <button
+                    key={name}
+                    onClick={() => setMatExamFilter(name)}
+                    className={`inline-flex items-center gap-1 h-8 px-3.5 rounded-full text-xs font-bold transition-colors border ${
+                      matExamFilter === name
+                        ? 'bg-orange-500 text-white border-transparent'
+                        : 'text-slate-300 border-white/10 bg-white/5 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {name === 'General' ? <BookOpen className={`w-3.5 h-3.5 ${matExamFilter === name ? 'text-white' : 'text-orange-400'}`} /> : <GraduationCap className={`w-3.5 h-3.5 ${matExamFilter === name ? 'text-white' : 'text-orange-400'}`} />}
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-1.5 flex-wrap">
+                {['All', ...matSubjects].map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => setMatSubjectFilter(s)}
+                    className={`h-8 px-3.5 rounded-full text-xs font-bold transition-colors border ${
+                      matSubjectFilter === s
+                        ? 'bg-orange-500/15 text-orange-300 border-orange-500/40'
+                        : 'text-slate-400 border-white/10 bg-white/5 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    {subjectLabel(s)}
+                  </button>
+                ))}
+              </div>
+              <div className="relative max-w-md">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                <input
+                  value={matQuery}
+                  onChange={(e) => setMatQuery(e.target.value)}
+                  placeholder="Search by topic, subject or exam"
+                  className={`${inputCls} pl-9`}
+                  aria-label="Search study materials"
+                />
+              </div>
+            </div>
+          )}
+
+          {loading && (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-2.5">
+                  <div className="h-3.5 w-3/4 rounded bg-white/5" />
+                  <div className="h-3 w-1/3 rounded bg-white/5" />
+                  <div className="h-3 w-1/2 rounded bg-white/5" />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {!loading && !err && materials.length === 0 && (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-10 text-center">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-orange-500/15 border border-orange-500/30 grid place-items-center mb-4">
+                <BookOpen className="w-6 h-6 text-orange-400" />
+              </div>
+              <h3 className="text-sm font-bold text-white mb-1">No study materials yet</h3>
+              <p className="text-xs text-slate-400 mb-5 max-w-sm mx-auto">
+                Add the platform's first material. Students see only what matches the exam type and subject they registered for, and every material carries the TOS label.
+              </p>
+              <button
+                onClick={openMatAdd}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-orange-500 text-sm font-extrabold text-white hover:bg-orange-400 transition-colors"
+              >
+                <Plus className="w-4 h-4" /> Add the first material
+              </button>
+            </div>
+          )}
+
+          {!loading && matShown.length > 0 && (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {matShown.map((m) => (
+                <div key={m.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 flex flex-col gap-2 hover:border-white/20 transition-colors">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center h-6 px-2 rounded-full bg-orange-500/10 border border-orange-500/25 text-[10px] font-extrabold text-orange-300">
+                      <BookOpen className="w-3 h-3 mr-1" /> {subjectLabel(m.subject)}
+                    </span>
+                    <span className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold text-slate-300">
+                      {matTypeLabel(m) === 'Video link' ? <Play className="w-3 h-3" /> : matTypeLabel(m) === 'Image' ? <ImageIcon className="w-3 h-3" /> : <FileText className="w-3 h-3" />}
+                      {matTypeLabel(m)}
+                      {m.files && m.files.length > 1 ? ` · ${m.files.length}` : ''}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-white leading-snug line-clamp-2">{m.topic || m.title}</h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {m.isGeneral ? (
+                      <span className="inline-flex items-center h-5 px-2 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-extrabold text-emerald-300">
+                        <BookOpen className="w-3 h-3 mr-1" /> General · every student
+                      </span>
+                    ) : (m.examTypes || []).map((t) => (
+                      <span key={t} className="inline-flex items-center h-5 px-2 rounded-full bg-orange-500/10 border border-orange-500/25 text-[10px] font-extrabold text-orange-300">
+                        <GraduationCap className="w-3 h-3 mr-1" /> {t}
+                      </span>
+                    ))}
+                  </div>
+                  {m.description && <p className="text-[11px] text-slate-500 line-clamp-2">{m.description}</p>}
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {m.files && m.files.length ? m.files.map((f) => f.name).join(', ') : ''}Added {fmtDate(m.uploadedAt)}
+                  </p>
+                  <div className="mt-auto flex items-center gap-2 pt-2">
+                    {m.materialType === 'video' && m.videoUrl ? (
+                      <a
+                        href={m.videoUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-orange-500/15 border border-orange-500/30 text-xs font-bold text-orange-300 hover:bg-orange-500/25 transition-colors"
+                      >
+                        <Link2 className="w-3.5 h-3.5" /> Open
+                      </a>
+                    ) : null}
+                    <button
+                      onClick={() => openMatEdit(m)}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-white/10 bg-white/5 text-xs font-semibold text-slate-300 hover:bg-white/10 transition-colors"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Edit
+                    </button>
+                    {matConfirmId === m.id ? (
+                      <span className="ml-auto inline-flex items-center gap-1.5">
+                        <button
+                          onClick={() => removeMat(m)}
+                          disabled={matBusy}
+                          className="h-8 px-3 rounded-lg bg-rose-600 text-xs font-bold text-white hover:bg-rose-500 transition-colors disabled:opacity-50"
+                        >
+                          Delete for good
+                        </button>
+                        <button
+                          onClick={() => setMatConfirmId('')}
+                          className="h-8 px-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white"
+                        >
+                          Keep
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => setMatConfirmId(m.id)}
+                        title="Delete this material"
+                        className="ml-auto inline-flex items-center justify-center w-8 h-8 rounded-lg border border-white/10 bg-white/5 text-slate-500 hover:text-rose-300 hover:border-rose-500/40 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {!loading && !err && materials.length > 0 && matShown.length === 0 && (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-10 text-center">
+              <p className="text-sm font-bold text-white">No materials match</p>
+              <p className="text-xs text-slate-400 mt-1">Try another subject, exam or clear the search.</p>
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -644,6 +983,202 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
             {watching.description && (
               <p className="px-4 py-3 text-xs text-slate-400 leading-relaxed">{watching.description}</p>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Study-material form (batch 210): material kind, visibility (General
+          or exam chips), subject, topic, description, then the files or the
+          YouTube link. Nothing is written until the save click, and file
+          uploads run first so a failed upload never writes a half material. */}
+      {matFormOpen && (
+        <div className="fixed inset-0 z-[70] flex justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto overscroll-contain" onClick={() => !matBusy && setMatFormOpen(false)}>
+          <div className="m-auto w-full max-w-lg rounded-2xl border border-white/10 bg-slate-900 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/5">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-orange-400" />
+                {matEditing ? 'Edit material' : 'Add a material'}
+              </h3>
+              <button onClick={() => !matBusy && setMatFormOpen(false)} className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5" aria-label="Close form">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-400 mb-1.5">Material kind</label>
+                <div className="flex gap-1.5">
+                  {([['pdf', 'PDF', <FileText key="f" className="w-3.5 h-3.5" />], ['image', 'Image', <ImageIcon key="i" className="w-3.5 h-3.5" />], ['video', 'Video link', <Link2 key="v" className="w-3.5 h-3.5" />]] as const).map(([kind, label, icon]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => setMatForm((f) => ({ ...f, materialType: kind }))}
+                      className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-extrabold transition-all border ${
+                        matForm.materialType === kind
+                          ? 'bg-orange-500 text-white border-orange-400'
+                          : 'text-slate-300 border-white/10 bg-white/5 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {icon} {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-400 mb-1.5">Who sees it</label>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={toggleMatGeneral}
+                    className={`inline-flex items-center gap-1 h-9 px-3.5 rounded-xl text-xs font-extrabold transition-all border ${
+                      matForm.isGeneral
+                        ? 'bg-emerald-600 text-white border-emerald-500'
+                        : 'text-slate-300 border-white/10 bg-white/5 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {matForm.isGeneral && <Check className="w-3.5 h-3.5" />} General
+                  </button>
+                  {exams.map((ex) => {
+                    const on = matForm.examTypes.includes(ex.name);
+                    return (
+                      <button
+                        key={ex.id}
+                        type="button"
+                        onClick={() => toggleMatExam(ex.name)}
+                        className={`inline-flex items-center gap-1 h-9 px-3.5 rounded-xl text-xs font-extrabold transition-all border ${
+                          on
+                            ? 'bg-orange-500 text-white border-orange-400'
+                            : 'text-slate-300 border-white/10 bg-white/5 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        {on && <Check className="w-3.5 h-3.5" />} {ex.name}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
+                  General shows the material to every student. Exam types show it only to students registered for that exam AND this subject.
+                </p>
+                {!exams.length && (
+                  <p className="mt-1.5 text-[11px] text-amber-300">
+                    The exam list could not load or is empty. Register exams first, or tag this material General.
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1.5">Subject</label>
+                  <div className="relative">
+                    <GraduationCap className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                    <select
+                      value={matForm.subject}
+                      onChange={(e) => setMatForm((f) => ({ ...f, subject: e.target.value }))}
+                      className={`${inputCls} pl-9`}
+                    >
+                      {SUBJECTS.map((s) => <option key={s} value={s}>{subjectLabel(s)}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1.5">Topic (required)</label>
+                  <input
+                    value={matForm.topic}
+                    onChange={(e) => setMatForm((f) => ({ ...f, topic: e.target.value }))}
+                    placeholder="e.g. Photosynthesis handout"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-400 mb-1.5">
+                  Short description <span className="text-slate-600">({matForm.description.length}/280)</span>
+                </label>
+                <textarea
+                  value={matForm.description}
+                  onChange={(e) => setMatForm((f) => ({ ...f, description: e.target.value.slice(0, 280) }))}
+                  placeholder="One line students read before they open it"
+                  className={`${inputCls} min-h-[72px] resize-none`}
+                />
+              </div>
+
+              {matForm.materialType === 'video' ? (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1.5">YouTube link</label>
+                  <input
+                    value={matForm.videoUrl}
+                    onChange={(e) => setMatForm((f) => ({ ...f, videoUrl: e.target.value }))}
+                    placeholder="https://www.youtube.com/watch?v=..."
+                    className={inputCls}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  {matForm.videoUrl.trim() && !parseYoutubeId(matForm.videoUrl) && (
+                    <p className="mt-1.5 text-[11px] text-amber-300 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Not a single YouTube video link yet. watch?v= links, youtu.be links and Shorts all work.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1.5">
+                    {matForm.materialType === 'pdf' ? 'PDF files' : 'Image files'}
+                  </label>
+                  <input
+                    type="file"
+                    multiple
+                    accept={matForm.materialType === 'pdf' ? 'application/pdf,.pdf' : 'image/*'}
+                    onChange={(e) => setMatPicked(Array.from(e.target.files || []))}
+                    className="block w-full text-xs text-slate-300 file:mr-3 file:h-9 file:px-4 file:rounded-xl file:border-0 file:bg-orange-500 file:text-white file:text-xs file:font-extrabold file:cursor-pointer cursor-pointer"
+                  />
+                  {(matSaved.length > 0 || matPicked.length > 0) && (
+                    <div className="mt-2 space-y-1.5">
+                      {matSaved.map((f, i) => (
+                        <div key={`s${i}`} className="flex items-center gap-2 text-[11px] text-slate-300 bg-white/5 border border-white/10 rounded-lg px-2.5 h-8">
+                          <FileText className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                          <span className="truncate flex-1">{f.name}{f.sizeLabel ? ` · ${f.sizeLabel}` : ''}</span>
+                          <button type="button" onClick={() => setMatSaved((l) => l.filter((_, j) => j !== i))} className="text-slate-500 hover:text-rose-300 shrink-0" aria-label={`Remove ${f.name}`}>
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                      {matPicked.map((f, i) => (
+                        <div key={`p${i}`} className="flex items-center gap-2 text-[11px] text-orange-300 bg-orange-500/5 border border-orange-500/20 rounded-lg px-2.5 h-8">
+                          <Upload className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate flex-1">{f.name}</span>
+                          <button type="button" onClick={() => setMatPicked((l) => l.filter((_, j) => j !== i))} className="text-orange-400 hover:text-rose-300 shrink-0" aria-label={`Remove ${f.name}`}>
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {matUploadNote && <p className="mt-2 text-[11px] text-amber-300">{matUploadNote}</p>}
+                </div>
+              )}
+
+              {matFormErr && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-100">{matFormErr}</div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  onClick={() => setMatFormOpen(false)}
+                  disabled={matBusy}
+                  className="h-10 px-4 rounded-xl border border-white/10 bg-white/5 text-sm font-semibold text-slate-300 hover:bg-white/10 transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={saveMat}
+                  disabled={matBusy || !matForm.topic.trim() || (!matForm.isGeneral && !matForm.examTypes.length)}
+                  className="h-10 px-5 rounded-xl bg-orange-500 text-sm font-extrabold text-white hover:bg-orange-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {matBusy ? (matUploadNote ? 'Uploading…' : 'Saving…') : matEditing ? 'Save changes' : 'Add material'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

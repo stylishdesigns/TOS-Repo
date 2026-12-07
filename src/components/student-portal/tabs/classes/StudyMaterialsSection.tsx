@@ -108,6 +108,11 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
   const [loading, setLoading] = useState(!seed);
   const [paging, setPaging] = useState(false);
   const [err, setErr] = useState('');
+  // Batch 210: the platform's own materials (TOS), fetched alongside the
+  // facility's and merged into one list. Their server route is students
+  // only, so a tutor or admin never reads them, and every one of them
+  // arrives labelled TOS instead of a person's name.
+  const [tosMaterials, setTosMaterials] = useState<StudyMaterial[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [readingMaterial, setReadingMaterial] = useState<StudyMaterial | null>(null);
   const [viewing, setViewing] = useState<StudyMaterial | null>(null);
@@ -139,6 +144,15 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
       if (!res.ok) throw new Error('Could not load the study materials. Pull down to retry.');
       const data: any = await res.json().catch(() => null);
       const list = Array.isArray(data?.materials) ? data.materials : [];
+      // The TOS library loads beside the facility's: the same subject
+      // filter, its own route, and a failure here never blanks the
+      // facility list below it.
+      fetch(`/api/student/tos-materials?${qs.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((td: any) => setTosMaterials(Array.isArray(td?.materials) ? td.materials : []))
+        .catch(() => setTosMaterials([]));
       const hasMoreNext = !!data?.hasMore;
       cache = { page: nextPage, subject: nextSubject, materials: list, hasMore: hasMoreNext };
       setMaterials(list);
@@ -171,18 +185,27 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
     void fetchPage(next, selectedSubject, 'page');
   };
 
+  // One list to read: the facility's page and the TOS library, sorted
+  // together by upload date. TOS materials carry the TOS label themselves,
+  // so no name ever appears for them here.
+  const mergedMaterials = useMemo(() => {
+    const all = [...materials, ...tosMaterials];
+    all.sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+    return all;
+  }, [materials, tosMaterials]);
+
   // Search runs inside the loaded page; the server decides what a page is.
   const filteredMaterials = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return materials;
-    return materials.filter((m) => {
+    if (!q) return mergedMaterials;
+    return mergedMaterials.filter((m) => {
       const inTitle = m.title?.toLowerCase().includes(q);
       const inTopic = m.topic?.toLowerCase().includes(q);
       const inTutor = m.tutorName?.toLowerCase().includes(q);
       const inDesc = m.description?.toLowerCase().includes(q);
       return inTitle || inTopic || inTutor || inDesc;
     });
-  }, [materials, searchQuery]);
+  }, [mergedMaterials, searchQuery]);
 
   const handleDownload = (material: StudyMaterial, e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -286,7 +309,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
               <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed font-medium">
                 {searchQuery
                   ? `No materials matched "${searchQuery}". Try a different keyword.`
-                  : `Your tutors haven't uploaded study materials for ${selectedSubject === 'All' ? 'your subjects' : selectedSubject} yet. Check back soon.`}
+                  : `No study materials have been added for ${selectedSubject === 'All' ? 'your subjects' : selectedSubject} yet. Check back soon.`}
               </p>
               {onSwitchToTimetable && (
                 <button

@@ -52,6 +52,6 @@ ok((promptBuilder.match(/- Return plain text only: no markdown formatting, no bo
 
 // Chain registration.
 const pkg = readFileSync('package.json', 'utf8');
-ok(pkg.includes('batch208.test.ts && npx tsx src/components/tos/batch209.test.ts"'), 'the npm test chain ends at batch 209');
+ok(pkg.includes('batch208.test.ts && npx tsx src/components/tos/batch209.test.ts && npx tsx src/components/tos/batch210.test.ts"'), 'the npm test chain ends at batch 210');
 
 console.log('batch208: checks done');
