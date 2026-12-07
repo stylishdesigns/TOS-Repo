@@ -113,7 +113,14 @@ export const PublicLandingPage: React.FC<{ centreId: string }> = ({ centreId }) 
           document.head.appendChild(ati);
         }
         ati.href = data.appIcon;
-      }
+      
+  // Batch 196: the desktop browser tab reads rel="icon", which until now
+  // stayed on the TOS default while phones picked the manifest icon up.
+  Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')).forEach((ic) => {
+    ic.href = data.appIcon as string;
+    ic.removeAttribute('sizes');
+  });
+}
     } catch {
       // Manifest swap is progressive; the page still renders without it.
     }

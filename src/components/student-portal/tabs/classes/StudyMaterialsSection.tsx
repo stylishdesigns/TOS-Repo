@@ -44,7 +44,7 @@ const typeLabelOfMaterial = (m: StudyMaterial): string => {
   return m.fileType || 'File';
 };
 
-const materialTypes = (m: StudyMaterial): string[] => {
+export const materialTypes = (m: StudyMaterial): string[] => {
   const out = new Set<string>();
   const byType = typeLabelOfMaterial(m);
   if (Array.isArray(m.files) && m.files.length) {
@@ -78,7 +78,7 @@ interface StudyMaterialsSectionProps {
   registeredSubjects?: string[];
 }
 
-const SUBJECT_COLORS: Record<string, { bg: string; text: string; border: string }> = {
+export const SUBJECT_COLORS: Record<string, { bg: string; text: string; border: string }> = {
   Mathematics: { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200' },
   Physics: { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200' },
   'English Language': { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200' },

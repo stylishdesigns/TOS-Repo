@@ -8,12 +8,12 @@ import {
   Plus,
   X,
   BookOpen,
-  Layers,
   UploadCloud,
   Link2,
   Info,
   Pencil,
   Trash2,
+  User,
 } from 'lucide-react';
 import { Tutor, TimetableSlot, StudyMaterial } from '../../../types';
 import { useApp } from '../../../context/AppContext';
@@ -21,6 +21,8 @@ import { useScrollLock } from '../../../hooks/useScrollLock';
 import { uploadStudyMaterialFile } from '../../../lib/studyMaterialUpload';
 import { MaterialViewer, PdfDocumentView, toEmbedUrl } from '../../common/MaterialViewer';
 import { ShieldedVideoPlayer } from '../../common/ShieldedVideoPlayer';
+import { SubjectDropdown } from '../../student-portal/tabs/classes/SubjectDropdown';
+import { SUBJECT_COLORS, materialTypes } from '../../student-portal/tabs/classes/StudyMaterialsSection';
 
 type MaterialType = 'pdf' | 'image' | 'video';
 
@@ -253,62 +255,82 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
 
   const renderMaterial = (m: StudyMaterial) => {
     const isVideo = m.type === 'video';
-    const isImage = m.type === 'image';
     const target = isVideo ? m.videoUrl : m.downloadUrl;
+    const style = SUBJECT_COLORS[m.subject] || { bg: 'bg-slate-50', text: 'text-slate-700', border: 'border-slate-200' };
     return (
       <div
         key={m.id}
-        className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col gap-3 hover:border-slate-300 transition-all"
+        onClick={() => openDetails(m)}
+        className="bg-white rounded-[20px] p-4.5 border border-[#E2E8F0] shadow-2xs hover:border-slate-300 transition-all cursor-pointer space-y-3 group active:scale-[0.99]"
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start space-x-3.5 min-w-0 flex-1">
-          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-            isVideo ? 'bg-rose-50 text-rose-500' : isImage ? 'bg-sky-50 text-sky-500' : 'bg-slate-100 text-slate-500'
-          }`}>
-            {isVideo ? <PlayCircle className="w-5 h-5" /> : isImage ? <ImageIcon className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-black text-slate-900 leading-tight truncate">{m.title}</p>
-            <div className="flex flex-wrap items-center gap-1.5 mt-1">
-              <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200/70">
-                {m.subject}
+        {/* Top row: subject badge + type chips, the same shape as the
+            student portal's study materials cards. */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${style.bg} ${style.text} ${style.border}`}>
+              {m.subject || 'General'}
+            </span>
+            {m.classDate && <span className="text-[10px] font-bold text-slate-400 shrink-0">{formatDay(m.classDate)}</span>}
+          </span>
+
+          {/* One small chip per type on the material, read from each file's
+              real extension, exactly like the student view. */}
+          <span className="flex flex-wrap gap-1 justify-end shrink-0">
+            {materialTypes(m).map((t) => (
+              <span key={t} className="text-[10px] font-black uppercase tracking-wider text-slate-500 bg-slate-50 px-2 py-0.5 rounded-md border border-slate-200/60">
+                {t}
               </span>
-              {m.classDate && (
-                <span className="text-[9px] font-bold text-slate-500 flex items-center">
-                  {formatDay(m.classDate)}
-                </span>
-              )}
-            </div>
-            <p className="text-[10px] font-bold text-slate-400 mt-1.5">
-              {m.tutorName || 'Tutor'} · {formatUploaded(m.uploadedAt)}{m.fileSize ? ` · ${m.fileSize}` : ''}
-            </p>
-          </div>
-        </div>
-          <button
-            type="button"
-            aria-label="Material details"
-            onClick={(e) => { e.stopPropagation(); openDetails(m); }}
-            className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 hover:bg-slate-200 transition-all cursor-pointer"
-          >
-            <Info className="w-4 h-4" />
-          </button>
+            ))}
+          </span>
         </div>
 
-        {/* View action sits at the bottom of the card, full width. */}
-        {target ? (
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); setViewing(m); }}
-            className="w-full h-8 rounded-lg bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-1.5 hover:brightness-110 transition-all cursor-pointer"
-          >
-            {isVideo ? <PlayCircle className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
-            View
-          </button>
-        ) : (
-          <span className="w-full h-10 rounded-xl bg-slate-50 text-slate-400 text-[10px] font-black uppercase tracking-widest border border-slate-100 flex items-center justify-center">
-            No file
-          </span>
-        )}
+        {/* Title, topic and description */}
+        <div className="space-y-1">
+          <h3 className="text-[15px] font-black text-[#0F172A] tracking-tight group-hover:text-[var(--brand,#EA580C)] transition-colors leading-snug">
+            {m.title}
+          </h3>
+          {m.topic && (
+            <p className="text-xs text-orange-600 font-extrabold">Topic: {m.topic}</p>
+          )}
+          {m.description && (
+            <p className="text-xs text-slate-500 font-medium line-clamp-2 leading-relaxed">{m.description}</p>
+          )}
+        </div>
+
+        {/* Footer: uploader info and actions. The details button keeps the
+            tutor's edit/delete sheet; Open shows the file like the student's. */}
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center space-x-1.5 text-slate-500 font-medium truncate">
+            <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span className="truncate">{m.tutorName || 'Course Tutor'}</span>
+            <span className="text-slate-300">·</span>
+            <span className="text-[11px] text-slate-400 shrink-0">{formatUploaded(m.uploadedAt)}</span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              aria-label="Material details"
+              onClick={(e) => { e.stopPropagation(); openDetails(m); }}
+              className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200 transition-all cursor-pointer"
+            >
+              <Info className="w-4 h-4" />
+            </button>
+            {target ? (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setViewing(m); }}
+                className="px-3 py-1.5 rounded-lg bg-orange-700 hover:bg-orange-600 text-white font-extrabold text-[11px] shadow-2xs cursor-pointer transition-all active:scale-95"
+              >
+                <span>Open</span>
+              </button>
+            ) : (
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 bg-slate-50 px-2 py-1.5 rounded-lg border border-slate-200/60">
+                No file
+              </span>
+            )}
+          </div>
+        </div>
       </div>
     );
   };
@@ -484,51 +506,30 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search by title or subject..."
-          className="w-full h-11 pl-10 pr-4 rounded-xl bg-white border border-[#E2E8F0] text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[var(--brand,#EA580C)] shadow-2xs transition-all"
+          placeholder="Search by topic, keyword, or tutor name..."
+          className="w-full h-11 pl-10 pr-4 rounded-xl bg-[#f8fafc] border border-[#E2E8F0] text-xs font-semibold text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none focus:border-orange-500 shadow-2xs transition-all"
         />
       </div>
 
       {/* Subject filter, keyed to what uploads carry */}
       {filterSubjects.length > 0 && (
-        <div className="flex gap-2 overflow-x-auto -mx-1 px-1 pb-0.5">
-          <button
-            type="button"
-            onClick={() => setSubjectFilter('')}
-            className={`shrink-0 h-8 px-3.5 rounded-full text-[10px] font-black uppercase tracking-widest border transition-all cursor-pointer ${
-              subjectFilter === ''
-                ? 'bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] border-transparent'
-                : 'bg-white text-slate-500 border-slate-200 hover:border-slate-300'
-            }`}
-          >
-            All
-          </button>
-          {filterSubjects.map((sub) => (
-            <button
-              key={sub}
-              type="button"
-              onClick={() => setSubjectFilter(sub)}
-              className={`shrink-0 h-8 px-3.5 rounded-full text-[10px] font-black uppercase tracking-widest border transition-all cursor-pointer ${
-                subjectFilter === sub
-                  ? 'bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] border-transparent'
-                  : 'bg-white text-slate-500 border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              {sub}
-            </button>
-          ))}
-        </div>
+        <SubjectDropdown
+          dark={false}
+          subjects={filterSubjects}
+          value={subjectFilter || 'All'}
+          onChange={(next: string) => setSubjectFilter(next === 'All' ? '' : next)}
+        />
       )}
 
       {/* 4. List */}
       <div className="space-y-3">
         {shownMaterials.length === 0 ? (
-          <div className="py-12 px-6 bg-slate-50 rounded-3xl border border-slate-100 text-center space-y-3">
-            <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center mx-auto shadow-sm">
-              <Layers className="w-8 h-8 text-slate-300" />
+          <div className="text-center py-12 bg-white rounded-2xl border border-slate-200/90 p-6 space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center mx-auto">
+              <BookOpen className="w-6 h-6" />
             </div>
-            <h3 className="font-black text-slate-900">{subjectFilter ? `No ${subjectFilter} materials yet` : 'No materials yet'}</h3>
-            <p className="text-xs text-slate-500 font-medium max-w-[280px] mx-auto leading-relaxed">
+            <h4 className="text-sm font-black text-slate-900">{subjectFilter ? `No ${subjectFilter} materials found` : 'No materials found'}</h4>
+            <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed font-medium">
               {subjectFilter
                 ? 'Nothing has been uploaded for this subject yet. Pick All to see every material.'
                 : 'Upload PDFs, images or lesson video links and they show up here.'}

@@ -118,6 +118,29 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     try { return Number(localStorage.getItem(scheduleSeenKey) || 0); } catch { return 0; }
   });
   const [scheduleNotes, setScheduleNotes] = useState<{ id: string; title: string; body: string; at: number }[]>([]);
+
+  // Batch 196: per-item read marks for the bell. Timetable and channel items
+  // clear by seen date, but requests, payments and salary dates carry no
+  // timestamp, so each is marked read on its own, on this device, the same
+  // way the student bell does it.
+  const [bellReadIds, setBellReadIds] = useState<Set<string>>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('tos:admin-bell-read') || '[]');
+      return new Set<string>(Array.isArray(raw) ? raw.filter((v) => typeof v === 'string') : []);
+    } catch { return new Set<string>(); }
+  });
+  const bellListRef = React.useRef<BellNotification[]>([]);
+  const persistBellRead = (next: Set<string>) => {
+    try { localStorage.setItem('tos:admin-bell-read', JSON.stringify([...next].slice(-500))); } catch { /* private mode */ }
+  };
+  const markBellItemRead = (id: string) => {
+    setBellReadIds((prev) => {
+      const next = new Set<string>(prev);
+      next.add(id);
+      persistBellRead(next);
+      return next;
+    });
+  };
   useEffect(() => {
     if (!isAdminPortal || !activeCentreId) return;
     let alive = true;
@@ -144,6 +167,14 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     // Batch 194: the same mark lands on the account, so every other device
     // starts from here too.
     void api('/api/bell/seen', { method: 'POST', body: { scope: 'all' } }).catch(() => { /* local markers hold */ });
+    // Batch 196: the timestamped items clear above; the rest are marked read
+    // one by one so the badge empties completely.
+    setBellReadIds((prev) => {
+      const next = new Set<string>(prev);
+      bellListRef.current.forEach((n) => next.add(n.id));
+      persistBellRead(next);
+      return next;
+    });
   };
 
   // Batch 194: the read position travels with the account. The localStorage
@@ -166,7 +197,22 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     return () => { alive = false; };
   }, [isAdminPortal]);
 
-  const notifications: BellNotification[] = React.useMemo(() => {
+  // Batch 196: the browser tab on the admin dashboard carries the facility's
+  // own icon, the same way phones already pick it up from the app manifest.
+  // The stored logo is the Cloudinary original; the same square 512px variant
+  // the landing page's install icon uses reads cleanly at tab size.
+  useEffect(() => {
+    const raw = String((activeCentre as any)?.branding?.logo || (activeCentre as any)?.logo || '');
+    if (!raw) return;
+    const m = raw.match(/^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.+)$/);
+    const href = m ? `${m[1]}w_512,h_512,c_pad,b_white,f_png/${m[2]}` : raw;
+    Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')).forEach((ic) => {
+      ic.href = href;
+      ic.removeAttribute('sizes');
+    });
+  }, [activeCentre]);
+
+  const rawNotifications: BellNotification[] = React.useMemo(() => {
     const list: BellNotification[] = [];
 
     // 0. Timetable updates (batch 179): schedule changes reach the bell like
@@ -243,6 +289,15 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     // change always reaches the bell it was sent to.
     return list.filter((n) => n.kind === 'schedule' || isSectionInList(adminAllowedSections, n.section));
   }, [pendingAdmissions, payments, admins, channelGroups, channelSeenAt, adminAllowedSections, scheduleNotes, scheduleSeenAt]);
+
+  // Read items leave the pool, so the badge and the dropdown count only what
+  // this admin has not opened yet.
+  const notifications = React.useMemo(
+    () => rawNotifications.filter((n) => !bellReadIds.has(n.id)),
+    [rawNotifications, bellReadIds],
+  );
+
+  useEffect(() => { bellListRef.current = rawNotifications; }, [rawNotifications]);
 
   const handleLogout = async () => {
     setShowLogoutConfirm(false);
@@ -382,7 +437,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
                     <p className="text-[13px] text-slate-700 mt-0.5">New requests, payments, salary dates, timetable updates and channel messages will land here.</p>
                   </div>
                 )}
-                {notifications.map((n) => {
+                {notifications.slice(0, 3).map((n) => {
                   const Icon = n.kind === 'admission' ? User
                     : n.kind === 'payment' ? Wallet
                     : n.kind === 'salary' ? Clock
@@ -397,6 +452,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
                     <div
                       key={n.id}
                       onClick={() => {
+                        markBellItemRead(n.id);
                         setAdminSection(n.section as any);
                         setShowNotifications(false);
                       }}

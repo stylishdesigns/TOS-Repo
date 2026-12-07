@@ -157,8 +157,7 @@ export function NotificationsCenter({ onClose }: { onClose: () => void }) {
             <BellRing className="w-5 h-5" />
             <div>
               <h2 className="text-sm font-black leading-tight">Notifications</h2>
-              <p className="text-[11px] text-orange-100 font-medium">Everything the bell has seen, in full detail</p>
-            </div>
+                          </div>
           </div>
           <button onClick={onClose} aria-label="Close notifications" className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center transition-colors">
             <X className="w-4 h-4" />
@@ -203,6 +202,7 @@ export function NotificationsCenter({ onClose }: { onClose: () => void }) {
                     <p className="text-[13px] font-black text-slate-900 leading-snug flex-1">{n.title}</p>
                     {isUnread(n) && <span className="w-2 h-2 rounded-full bg-orange-500 mt-1.5 shrink-0" title="Unread" />}
                   </div>
+                  {n.detail && <p className="text-xs text-slate-600 leading-relaxed mt-1 whitespace-pre-wrap break-words">{n.detail}</p>}
                   <p className="text-[10px] text-slate-400 mt-1 font-bold uppercase tracking-wide">{chip.label} · {n.when}</p>
                 </div>
               </div>
