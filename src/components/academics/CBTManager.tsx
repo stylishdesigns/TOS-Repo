@@ -875,7 +875,7 @@ export const CBTManager: React.FC = () => {
           centreId: activeCentreId,
           type: 'mock',
           title: 'New CBT exam',
-          body: `${examData.title} - ${examData.questionCount} questions, ${examData.durationMinutes} minutes`,
+          body: `${(examData.subjects || []).length ? examData.subjects.join(', ') + ' - ' : ''}${examData.title} - ${examData.questionCount} questions, ${examData.durationMinutes} minutes`,
           subjects: examData.subjects || [],
         } }).catch(() => {});
       }
@@ -1227,8 +1227,8 @@ export const CBTManager: React.FC = () => {
                         </div>
 
                         {/* Top Right Tip - Start Time or Created Date (Deep Grey Color) */}
-                        <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[8px] font-black uppercase tracking-widest flex items-center gap-1 border-b border-l border-slate-600">
-                          <Clock className="w-2.5 h-2.5 text-orange-400" />
+                        <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600">
+                          <Clock className="w-3.5 h-3.5 text-orange-400" />
                           {isPast 
                             ? <span>Created: <span className="text-orange-300">{exam.createdAt ? new Date(exam.createdAt).toLocaleDateString() : 'N/A'}</span></span>
                             : !isToday && !isLive

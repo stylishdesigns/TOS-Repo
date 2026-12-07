@@ -28,7 +28,7 @@ check('video player: no allowFullScreen left', !video.includes('allowFullScreen'
 check('video player: fullscreen swap-guard present', video.includes('wrapRef.current.contains(fsEl)'));
 
 const student = read('src/components/student-portal/StudentPortal.tsx');
-check('student portal: header hidden while the AI screen is open (batch 104 widened this to the whole chat tab; batch 112 also hides it while the status screen is open)', student.includes("{(!titoOpen && !statusScreenOpen && activeTab !== 'chat') && (") && student.indexOf("{(!titoOpen && !statusScreenOpen && activeTab !== 'chat') && (") < student.indexOf('<header className="bg-slate-950'));
+check('student portal: header hidden while the AI screen is open (batch 104 widened this to the whole chat tab; batch 112 also hides it while the status screen is open; batch 211 also stands it down while an assessment is running)', student.includes("{(!titoOpen && !statusScreenOpen && activeTab !== 'chat' && !hideTopBar) && (") && student.indexOf("{(!titoOpen && !statusScreenOpen && activeTab !== 'chat' && !hideTopBar) && (") < student.indexOf('<header className="bg-slate-950'));
 const tutor = read('src/components/tutor-portal/TutorPortal.tsx');
 check('tutor portal: header hidden while the AI screen is open (batch 104 widened this to the whole chat tab)', tutor.includes("{activeTab !== 'chat' && (") && tutor.indexOf("{activeTab !== 'chat' && (") < tutor.indexOf('<header className="bg-slate-950'));
 

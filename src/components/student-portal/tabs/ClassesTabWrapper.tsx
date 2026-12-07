@@ -12,6 +12,7 @@ interface ClassesTabWrapperProps {
   assessmentView: 'assessments' | 'performance';
   onAssessmentViewChange: (view: 'assessments' | 'performance') => void;
   onHideBottomNav?: (hide: boolean) => void;
+  onHideTopBar?: (hide: boolean) => void;
   cbtSubjectFilter?: string | null;
   cbtReviewTarget?: {
     result: StudentResult;
@@ -30,6 +31,7 @@ export const ClassesTabWrapper: React.FC<ClassesTabWrapperProps> = ({
   assessmentView,
   onAssessmentViewChange,
   onHideBottomNav,
+  onHideTopBar,
   cbtSubjectFilter,
   cbtReviewTarget,
   returnToAssessmentResult,
@@ -81,6 +83,7 @@ export const ClassesTabWrapper: React.FC<ClassesTabWrapperProps> = ({
           try { sessionStorage.setItem('tos:defer-pwa-reload', hide ? '1' : '0'); } catch {}
           onHideBottomNav?.(hide);
         }}
+        onHideTopBar={onHideTopBar}
         initialSubjectFilter={cbtSubjectFilter}
         directReviewResult={cbtReviewTarget?.result}
         directReviewExamId={cbtReviewTarget?.result?.examId}

@@ -689,7 +689,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
           centreId: activeCentreId,
           type: 'mock',
           title: 'New CBT exam',
-          body: `${examData.title} - ${examData.questionCount} questions, ${examData.durationMinutes} minutes`,
+          body: `${(examData.subjects || []).length ? examData.subjects.join(', ') + ' - ' : ''}${examData.title} - ${examData.questionCount} questions, ${examData.durationMinutes} minutes`,
           subjects: examData.subjects || [],
         } }).catch(() => {});
       }
@@ -1020,7 +1020,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                   return (
                     <div key={exam.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden transition-all shadow-lg hover:border-orange-200 relative">
                        {/* Top Right Corner - Created Date */}
-                       <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[8px] font-black uppercase tracking-widest flex items-center gap-1 border-b border-l border-slate-600 rounded-bl-lg z-10">
+                       <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600 rounded-bl-lg z-10">
                           <Clock className="w-2.5 h-2.5 text-orange-400" />
                           <span>Created: <span className="text-orange-300">{exam.createdAt ? new Date(exam.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : (exam.startTime ? new Date(exam.startTime).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A')}</span></span>
                        </div>
@@ -1168,8 +1168,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       </div>
 
                       {/* Top Right Tip - Start Time or Created Date (Deep Grey Color) */}
-                      <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[8px] font-black uppercase tracking-widest flex items-center gap-1 border-b border-l border-slate-600">
-                        <Clock className="w-2.5 h-2.5 text-orange-500" />
+                      <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600">
+                        <Clock className="w-3.5 h-3.5 text-orange-500" />
                         {isActuallyPast 
                           ? <span>Created: <span className="text-orange-300">{exam.createdAt ? new Date(exam.createdAt).toLocaleDateString() : 'N/A'}</span></span>
                           : !isTodayNow && !isLiveNow

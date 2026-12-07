@@ -91,6 +91,9 @@ export const StudentPortal: React.FC = () => {
   const [portalMode, setPortalMode] = useState<'student' | 'parent'>('student');
   const [desktopViewMode] = useState<'mobile_frame' | 'expanded'>('mobile_frame');
   const [hideBottomNav, setHideBottomNav] = useState(false);
+  // Batch 211: the top bar (facility name + bell) stands down while an
+  // assessment is running, same trigger as the bottom nav.
+  const [hideTopBar, setHideTopBar] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   // Orb badge: seeded from the chat overview's last good copy (no new reads);
   // ChatTab reports each fresh total through onUnreadTotal after its loads.
@@ -683,7 +686,7 @@ export const StudentPortal: React.FC = () => {
           bottom nav (with the chat orb) stays.
           Batch 112: it also steps aside while the Status screen is open, so
           the status sender's name and profile picture are never covered. */}
-      {(!titoOpen && !statusScreenOpen && activeTab !== 'chat') && (
+      {(!titoOpen && !statusScreenOpen && activeTab !== 'chat' && !hideTopBar) && (
       <header className="bg-slate-950 text-white px-4 py-3 z-[55] sticky top-0 overflow-hidden shadow-md border-b border-slate-800">
         <div className="max-w-7xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 relative">
           {/* Facility name, dead centre of the header menu, always shown in full.
@@ -760,6 +763,13 @@ export const StudentPortal: React.FC = () => {
                       sessionStorage.setItem('EXCELLENCE_student_cbt_subpage', 'mock');
                     } catch {}
                     setActiveTab('cbt');
+                  } else if (tab === 'assessment') {
+                    setClassesSubPage('assessment');
+                    setAssessmentView('assessments');
+                    try {
+                      sessionStorage.setItem('EXCELLENCE_student_classes_subpage', 'assessment');
+                    } catch {}
+                    setActiveTab('classes');
                   } else {
                     setActiveTab(tab as TabType);
                   }
@@ -779,6 +789,7 @@ export const StudentPortal: React.FC = () => {
                 }}
                 assessmentView={assessmentView}
                 onAssessmentViewChange={setAssessmentView}
+                onHideTopBar={setHideTopBar}
                 onHideBottomNav={setHideBottomNav}
                 cbtSubjectFilter={cbtSubjectFilter}
                 cbtReviewTarget={cbtReviewTarget}
@@ -855,6 +866,7 @@ export const StudentPortal: React.FC = () => {
                 }}
                 assessmentView="performance"
                 onAssessmentViewChange={setAssessmentView}
+                onHideTopBar={setHideTopBar}
                 onHideBottomNav={setHideBottomNav}
                 cbtSubjectFilter={cbtSubjectFilter}
                 cbtReviewTarget={cbtReviewTarget}
@@ -869,6 +881,15 @@ export const StudentPortal: React.FC = () => {
                   setAssessmentView('performance');
                 }}
                 onNavigateTab={(tab, filterSubject) => {
+                  if (tab === 'practice') {
+                    setCbtSubPage('practice');
+                    setPracticeView('practice');
+                    try {
+                      sessionStorage.setItem('EXCELLENCE_student_cbt_subpage', 'practice');
+                    } catch {}
+                    setActiveTab('cbt');
+                    return;
+                  }
                   if (filterSubject) setCbtSubjectFilter(filterSubject);
                   setActiveTab(tab as TabType);
                 }}

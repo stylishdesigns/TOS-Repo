@@ -35,7 +35,7 @@ const ok = (name: string, cond: boolean) => {
 
 // 1. Student header steps aside while the status screen is open.
 ok('the student header hides while the status screen is open',
-  studentPortal.includes("!titoOpen && !statusScreenOpen && activeTab !== 'chat'"));
+  studentPortal.includes("!titoOpen && !statusScreenOpen && activeTab !== 'chat' && !hideTopBar"));
 ok('the bottom nav stays while status is open',
   studentPortal.includes('!hideBottomNav && !bellOpen && (!titoOpen || chatFanOpen)'));
 

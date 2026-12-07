@@ -43,6 +43,7 @@ import { db, auth } from '../../../firebase';
 interface CbtTabProps {
   student: Student;
   onHideBottomNav?: (hide: boolean) => void;
+  onHideTopBar?: (hide: boolean) => void;
   initialSubjectFilter?: string | null;
   directReviewExamId?: string | null;
   directReviewResult?: StudentResult | null;
@@ -58,6 +59,7 @@ type ExamState = 'select' | 'in_progress' | 'submitted';
 export const CbtTab: React.FC<CbtTabProps> = ({
   student,
   onHideBottomNav,
+  onHideTopBar,
   initialSubjectFilter,
   directReviewExamId,
   directReviewResult,
@@ -145,10 +147,12 @@ export const CbtTab: React.FC<CbtTabProps> = ({
   useEffect(() => {
     const shouldHide = examState === 'in_progress' || examState === 'submitted' || isReviewMode;
     onHideBottomNav?.(shouldHide);
+    onHideTopBar?.(shouldHide);
     return () => {
       onHideBottomNav?.(false);
+      onHideTopBar?.(false);
     };
-  }, [examState, isReviewMode, onHideBottomNav]);
+  }, [examState, isReviewMode, onHideBottomNav, onHideTopBar]);
 
   useEffect(() => {
     if (directReviewExamId || directReviewResult) {
@@ -1041,7 +1045,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     const pct = total > 0 ? Math.round((score / total) * 100) : 0;
 
     return (
-      <div className="fixed inset-0 z-50 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] flex flex-col overflow-y-auto pb-32 animate-in fade-in duration-300">
+      <div className="fixed inset-0 z-50 bg-white text-slate-900 flex flex-col overflow-y-auto pb-32 animate-in fade-in duration-300">
         {renderModals()}
         <div className="max-w-3xl mx-auto w-full p-4 space-y-6">
           <div className="bg-slate-900/80 rounded-3xl p-6 text-white text-center shadow-2xl border border-slate-800 space-y-4">
@@ -1087,13 +1091,13 @@ export const CbtTab: React.FC<CbtTabProps> = ({
                 className="w-full py-4 bg-orange-600 text-white rounded-2xl font-black text-[10px] uppercase tracking-[0.2em] shadow-2xl shadow-orange-950/40 hover:scale-105 active:scale-95 transition-all flex items-center justify-center gap-2 border border-orange-400/20"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>Back to CBT</span>
+                <span>Back to assessment</span>
               </button>
             </div>
           </div>
 
           <div className="space-y-4">
-            <h3 className="text-xs font-black uppercase tracking-widest text-white px-1 flex items-center gap-2">
+            <h3 className="text-xs font-black uppercase tracking-widest text-slate-900 px-1 flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-orange-600" />
               Explanations & Corrections
             </h3>
@@ -1324,7 +1328,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
             className="w-full py-4 bg-orange-600 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-2xl shadow-orange-950/40 hover:scale-105 active:scale-95 transition-all flex items-center justify-center space-x-2 border border-orange-400/20"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
-            <span>Back to CBT</span>
+            <span>Back to assessment</span>
           </button>
         </div>
       </div>

@@ -78,7 +78,7 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({
   }, [studentResults, examsMap]);
 
   const handlePractiseSubject = (subject: string) => {
-    onNavigateTab?.('cbt', subject);
+    onNavigateTab?.('practice', subject);
   };
 
   const handleTriggerReview = (result: StudentResult) => {

@@ -23,6 +23,7 @@ import {
   LogIn,
   LogOut,
   Star,
+  ClipboardList,
 } from 'lucide-react';
 
 import { CalendarView } from '../../common/CalendarView';
@@ -31,13 +32,13 @@ import { ClassRatingSheet } from './classes/ClassRatingSheet';
 
 interface HomeTabProps {
   student: Student;
-  onNavigateTab: (tab: 'home' | 'timetable' | 'cbt' | 'results' | 'more' | 'profile') => void;
+  onNavigateTab: (tab: 'home' | 'timetable' | 'cbt' | 'results' | 'more' | 'profile' | 'assessment') => void;
 }
 
 
 export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   // Attendance & Clock logic
-  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, classRatings, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName, programmes } = useApp();
+  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, classRatings, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName, programmes, exams } = useApp();
   const [showAttendanceInfo, setShowAttendanceInfo] = React.useState(false);
   const [showCalendar, setShowCalendar] = React.useState(false);
 
@@ -58,6 +59,33 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // Batch 211: the home assessment card. Same pool the assessments screen
+  // reads: cbt_exams for this centre on the General frequency, matched to
+  // the student's department and subjects. A live assessment wins, then the
+  // next one to start, then the most recent finished one.
+  const myExams = React.useMemo(() => {
+    return (exams || []).filter((ex: any) => {
+      const matchesDept = !ex.department || ex.department === 'All' ||
+        String(ex.department).toLowerCase() === (student.department || '').toLowerCase();
+      const matchesSubjects = (ex.subjects || []).some((sub: string) => (student.subjects || []).includes(sub));
+      const mappedFreq = (ex.frequency === 'General' || ex.frequency === 'Daily' || ex.frequency === 'Weekly') ? 'General' : 'Mock';
+      return matchesDept && matchesSubjects && mappedFreq === 'General';
+    });
+  }, [exams, student.department, student.subjects]);
+
+  const homeAssessment = React.useMemo(() => {
+    const nowMs = currentTime.getTime();
+    const startOf = (ex: any) => (ex.startTime ? new Date(ex.startTime).getTime() : 0);
+    const endOf = (ex: any) => (ex.endTime ? new Date(ex.endTime).getTime() : new Date(9999, 11, 31).getTime());
+    const live = myExams.filter((ex: any) => nowMs >= startOf(ex) && nowMs < endOf(ex)).sort((a: any, b: any) => startOf(a) - startOf(b))[0];
+    if (live) return { exam: live, state: 'live' as const };
+    const upcoming = myExams.filter((ex: any) => startOf(ex) > nowMs).sort((a: any, b: any) => startOf(a) - startOf(b))[0];
+    if (upcoming) return { exam: upcoming, state: 'upcoming' as const };
+    const past = myExams.filter((ex: any) => endOf(ex) <= nowMs).sort((a: any, b: any) => startOf(b) - startOf(a))[0];
+    if (past) return { exam: past, state: 'past' as const };
+    return null;
+  }, [myExams, currentTime]);
 
   // Greeting based on current local hour
   const currentHour = currentTime.getHours();
@@ -622,15 +650,30 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
         </button>
 
         <button
-          onClick={() => onNavigateTab('classes')}
-          className="flex items-center justify-between p-4 bg-gradient-to-br from-slate-50 via-slate-100/70 to-slate-50 rounded-2xl border border-slate-200/90 hover:border-slate-300 hover:shadow-md transition-all text-left shadow-2xs group active:scale-98"
+          onClick={() => onNavigateTab('assessment')}
+          className={`flex items-center justify-between p-4 rounded-2xl border transition-all text-left shadow-2xs group active:scale-98 ${
+            homeAssessment?.state === 'live'
+              ? 'bg-gradient-to-br from-emerald-50 via-emerald-50/70 to-emerald-50 border-emerald-300/90 hover:border-emerald-400 hover:shadow-md'
+              : 'bg-gradient-to-br from-slate-50 via-slate-100/70 to-slate-50 border-slate-200/90 hover:border-slate-300 hover:shadow-md'
+          }`}
         >
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <div className="flex items-center space-x-2 text-sm font-black text-slate-900">
-              <Calendar className="w-5 h-5 text-slate-700" />
-              <span>Timetable</span>
+              <ClipboardList className={`w-5 h-5 shrink-0 ${homeAssessment?.state === 'live' ? 'text-emerald-600' : 'text-slate-700'}`} />
+              <span>Assessment</span>
+              {homeAssessment?.state === 'live' && (
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-black uppercase tracking-widest animate-pulse">Live</span>
+              )}
             </div>
-            <p className="text-xs text-slate-600 font-medium">Daily lecture halls</p>
+            <p className="text-xs text-slate-600 font-medium truncate">
+              {homeAssessment
+                ? homeAssessment.state === 'live'
+                  ? `Now: ${(homeAssessment.exam.subjects || []).join(' • ') || homeAssessment.exam.title}`
+                  : homeAssessment.state === 'upcoming'
+                    ? `Starts ${new Date(homeAssessment.exam.startTime).toLocaleString([], { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${(homeAssessment.exam.subjects || []).join(' • ') || homeAssessment.exam.title}`
+                    : `Last: ${(homeAssessment.exam.subjects || []).join(' • ') || homeAssessment.exam.title}`
+                : 'No assessment right now'}
+            </p>
           </div>
           <ArrowRight className="w-4 h-4 text-slate-600 group-hover:translate-x-1 transition-transform shrink-0 ml-1" />
         </button>
