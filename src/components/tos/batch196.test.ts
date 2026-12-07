@@ -66,8 +66,8 @@ ok('student badge shows a clock icon', student.includes('<Clock className="w-4 h
 ok('student imports the clock icon', student.includes('  Clock,\n'));
 
 // Chain
-ok('chain tail is the parallel session\'s while batch 196 waits to register', pkg.includes('batch195.test.ts && npx tsx src/components/tos/batch197.test.ts"'));
-ok('batch 196 registers in the chain at push time, after the parallel batch lands', !pkg.includes('batch196.test.ts &&') && pkg.includes('batch197.test.ts'));
+ok('the chain runs batch 196 after 195 and before 197', pkg.includes('batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts"'));
+ok('nothing in the chain extends beyond batch 197', pkg.includes('batch196.test.ts && npx tsx src/components/tos/batch197.test.ts') && !pkg.includes('batch197.test.ts &&'));
 
 
 console.log(`batch196: ${passed.length} passed, ${failed.length} failed`);
