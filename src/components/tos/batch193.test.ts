@@ -1,0 +1,27 @@
+// Batch 193: retire the Netlify schedules on the five background sweeps.
+// The same sweeps run as Google Cloud Function twins (functions/src/index.ts),
+// which fire on their own from Cloud Scheduler, so the Netlify copies no
+// longer need a schedule. Netlify only fires scheduled functions from the
+// site's production deploy, so the credit burn stops once this reaches main.
+import { readFileSync } from 'fs';
+const passed: string[] = []; const failed: string[] = [];
+const ok = (name: string, cond: boolean) => (cond ? passed : failed).push(name);
+const pkg = readFileSync('package.json', 'utf8');
+const sweeps = ['fee-reminder-sweep', 'mock-release', 'push-sender', 'seat-policy-sweep', 'staff-pay-reminders'];
+for (const f of sweeps) {
+  const s = readFileSync(`netlify/functions/${f}.mts`, 'utf8');
+  ok(`${f}: Netlify schedule retired`, !/export const config = \{ schedule/.test(s));
+  ok(`${f}: batch 193 note present`, s.includes('Batch 193: the Netlify schedule is retired'));
+  ok(`${f}: header reworded to the twin`, s.includes("Google Cloud twin's scheduler"));
+  ok(`${f}: handler kept as fallback`, s.includes('export default async'));
+}
+const fns = readFileSync('functions/src/index.ts', 'utf8');
+for (const t of ['feeReminderSweep', 'mockReleaseSweep', 'pushSenderSweep', 'seatPolicySweep', 'staffPayRemindersSweep']) {
+  ok(`twin ${t} still scheduled on Google`, new RegExp(`export const ${t} = onSchedule\\(`).test(fns));
+}
+ok('the npm test chain ends at batch 193', pkg.includes('npx tsx src/components/tos/batch192.test.ts && npx tsx src/components/tos/batch193.test.ts"'));
+ok('no test extends beyond batch 193', !pkg.includes("batch193.test.ts &&'") && !pkg.includes('batch193.test.ts &&"'));
+ok('the Netlify api fallback keeps its path config, no schedule', readFileSync('netlify/functions/api.mts', 'utf8').includes("export const config = { path: ['/api/*', '/proposal/*'] };"));
+console.log(`batch193: ${passed.length} passed, ${failed.length} failed`);
+for (const f of failed) console.log('FAILED:', f);
+if (failed.length) process.exit(1);

@@ -1,5 +1,5 @@
 /**
- * Daily mock release, fired by Netlify's scheduler at 05:00 UTC = 06:00 in
+ * Daily mock release, fired by its Google Cloud twin's scheduler at 05:00 UTC = 06:00 in
  * Africa/Lagos (Lagos has no daylight saving). Releases every past-dated
  * mock whose attempts have all left their deadline windows: sums the score
  * tally, builds the leaderboard, flips the mock to released.
@@ -23,4 +23,6 @@ export default async () => {
   });
 };
 
-export const config = { schedule: '0 5 * * *' };
+// Batch 193: the Netlify schedule is retired. The same sweep runs as a Google
+// Cloud Function twin (functions/src/index.ts), which fires on its own from
+// Cloud Scheduler, so nothing on Netlify needs to run it anymore.
