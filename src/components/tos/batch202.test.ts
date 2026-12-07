@@ -29,6 +29,6 @@ ok('tapping a history row opens the full notifications panel', tn.includes("if (
 ok('history rows show a real date, not a blank', tn.includes("month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'"));
 ok('the badge and New chip keep their unread-only meaning on the action feed', tn.includes('{notifications.length > 0 && (') && tn.includes("notifications.length > 9 ? '9+' : notifications.length}"));
 ok('batch 196 still holds: per-item read marks live on this device', tn.includes("localStorage.getItem('tos:admin-bell-read')"));
-ok('the npm test chain ends at batch 206', pkg.includes('batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts && npx tsx src/components/tos/batch203.test.ts && npx tsx src/components/tos/batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts"'));
-ok('no test extends beyond batch 205', !pkg.includes('batch206.test.ts &&'));
+ok('the npm test chain ends at batch 207', pkg.includes('batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts && npx tsx src/components/tos/batch203.test.ts && npx tsx src/components/tos/batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts"'));
+ok('no test extends beyond batch 205', !pkg.includes('batch207.test.ts &&'));
 console.log('batch202: checks done');
