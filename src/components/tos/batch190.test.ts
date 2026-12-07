@@ -19,7 +19,7 @@ ok('/api/health stays public for the cutover whistle', server.includes('if (path
 ok('tosApi still normalizes run.app paths back to /api routes', fnIdx.includes("if (p.startsWith('/api/')) return p + query;") && fnIdx.includes("if (p.startsWith('/proposal/')) return '/api/public' + p + query;"));
 
 // Batch 193: the chain now ends at batch 195.
-ok('the npm test chain ends at batch 199', pkg.includes('npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch192.test.ts && npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch198.test.ts && npx tsx src/components/tos/batch199.test.ts"'));
+ok('the npm test chain ends at batch 200', pkg.includes('npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch199.test.ts && npx tsx src/components/tos/batch200.test.ts"'));
 ok('no test extends beyond batch 197', !pkg.includes("batch198.test.ts &&'") && !pkg.includes('batch198.test.ts &&"'));
 
 console.log(`batch190: ${passed.length} passed, ${failed.length} failed`);

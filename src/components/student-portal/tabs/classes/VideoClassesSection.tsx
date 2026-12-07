@@ -4,7 +4,7 @@ import {
   Search, Play, X, MonitorPlay, RefreshCw, BookOpen, WifiOff,
   ChevronUp, ChevronDown, RotateCcw, Maximize, Minimize,
 } from 'lucide-react';
-import { parseTikTokId, tiktokPlayerUrl } from '../../../../lib/videoLinks';
+import { tiktokPlayerUrl } from '../../../../lib/videoLinks';
 import type { VideoResource } from '../../../../types';
 import { SubjectDropdown } from './SubjectDropdown';
 import { ShortsFeed } from './ShortsFeed';
@@ -562,7 +562,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
       {!err && shown.length > 0 && (
         <div className="space-y-3">
           {shown.map((v) => {
-            const id = v.videoId || parseVideoId(v.youtubeUrl) || parseTikTokId(v.youtubeUrl) || '';
+            const id = v.videoId || parseVideoId(v.youtubeUrl) || '';
             const open = openIds.has(v.id);
             return (
               <div key={v.id} className={`rounded-[20px] border p-3 ${cardBg}`}>

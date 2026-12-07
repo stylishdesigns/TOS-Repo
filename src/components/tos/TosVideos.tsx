@@ -4,7 +4,7 @@ import {
   GraduationCap, BookOpen, Download, Clock,
 } from 'lucide-react';
 import { api, fmtDate, inputCls } from './tosShared';
-import { parseTikTokId, isTikTokShortLink, tiktokPlayerUrl } from '../../lib/videoLinks';
+import { tiktokPlayerUrl } from '../../lib/videoLinks';
 
 // Batch 195: the everyone-subject is stored as 'Generic' (legacy shorts and
 // the server matching keep that value) but it reads to people as "General",
@@ -23,9 +23,8 @@ import type { VideoResource, TosExamType } from '../../types';
  * the tagging chips. TOS adds learning resources for -
  * JAMB, WAEC, NECO, IJMB, JUPEB out of the box - and every video is tagged
  * with the exams it prepares students for, which is how students see only
- * what matches their own programme. One video = one link, YouTube or
- * (batch 192) TikTok; it previews and plays right here, nothing has to be
- * checked on the platform first.
+ * what matches their own programme. One video = one YouTube link; it
+ * previews and plays right here, nothing has to be checked on YouTube first.
  * Data lives in server-only collections (videoResources, examTypes); the
  * student side reads them through the student server route, so no Firestore
  * rules release is needed for any of this to work.
@@ -163,16 +162,6 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
     });
   }, [list, query, subjectFilter, examFilter]);
 
-  // Batch 192: the link box takes YouTube and TikTok. A full TikTok link
-  // (tiktok.com/@user/video/ID) parses offline; a TikTok share short link
-  // (vt.tiktok.com) keeps its id behind a redirect, which the server
-  // follows at save time, so the console accepts it without an id to
-  // preview. Everything else is judged exactly as before.
-  const linkKind: 'youtube' | 'tiktok' | 'tiktok-short' | null =
-    parseYoutubeId(form.link) ? 'youtube'
-      : parseTikTokId(form.link) ? 'tiktok'
-        : isTikTokShortLink(form.link.trim()) ? 'tiktok-short'
-          : null;
   const parsedLink = parseYoutubeId(form.link);
 
   const openAdd = () => {
@@ -209,35 +198,24 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
     if (!form.examTypes.length) { setFormErr('Pick at least one exam type for this video.'); return; }
     if (!form.subject) { setFormErr('Choose a subject.'); return; }
     if (!form.topic.trim()) { setFormErr('Topic is required. It is the name students see on the video.'); return; }
-    if (!linkKind) { setFormErr('Paste a YouTube video link (https://www.youtube.com/watch?v=...) or a TikTok video link (https://www.tiktok.com/@user/video/...).'); return; }
+    if (!parsedLink) { setFormErr('Paste a YouTube video link, like https://www.youtube.com/watch?v=...'); return; }
     setBusy(true);
     try {
       if (view === 'shorts') {
         if (editing) {
           const d: any = await api(`/api/tos/short-resources/${editing.id}`, { method: 'PATCH', body: form });
-          setShorts((l) => l.map((v) => (v.id === editing.id ? { ...v, ...form,
-            ...(linkKind === 'youtube'
-              ? { youtubeUrl: `https://www.youtube.com/watch?v=${parseYoutubeId(form.link) || v.videoId}` }
-              : { youtubeUrl: form.link.trim(), tiktokUrl: form.link.trim(), videoKind: 'tiktok' as const }),
-            ...(d?.short || {}) } : v)));
+          setShorts((l) => l.map((v) => (v.id === editing.id ? { ...v, ...form, youtubeUrl: `https://www.youtube.com/watch?v=${parseYoutubeId(form.link) || v.videoId}`, ...(d?.short || {}) } : v)));
         } else {
           const d: any = await api('/api/tos/short-resources', { method: 'POST', body: form });
           if (d?.short) setShorts((l) => [d.short, ...l]);
         }
       } else if (editing) {
         const d: any = await api(`/api/tos/video-resources/${editing.id}`, { method: 'PATCH', body: form });
-        setVideos((l) => l.map((v) => (v.id === editing.id ? { ...v, ...form,
-          ...(linkKind === 'youtube'
-            ? { youtubeUrl: `https://www.youtube.com/watch?v=${parseYoutubeId(form.link) || v.videoId}` }
-            : { youtubeUrl: form.link.trim(), tiktokUrl: form.link.trim(), videoKind: 'tiktok' as const }),
-          ...(d?.video || {}) } : v)));
+        setVideos((l) => l.map((v) => (v.id === editing.id ? { ...v, ...form, youtubeUrl: `https://www.youtube.com/watch?v=${parseYoutubeId(form.link) || v.videoId}`, ...(d?.video || {}) } : v)));
       } else {
         const d: any = await api('/api/tos/video-resources', { method: 'POST', body: form });
         if (d?.video) setVideos((l) => [d.video, ...l]);
       }
-      // A TikTok share short link is resolved on the server (its video id
-      // is behind a redirect), so refetch to show the resolved record.
-      if (linkKind === 'tiktok-short') void load();
       setFormOpen(false);
       setEditing(null);
       setForm(emptyForm);
@@ -763,23 +741,23 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-400 mb-1.5">Video link (YouTube or TikTok)</label>
+                <label className="block text-[11px] font-bold text-slate-400 mb-1.5">YouTube link</label>
                 <input
                   value={form.link}
                   onChange={(e) => setForm((f) => ({ ...f, link: e.target.value }))}
-                  placeholder="https://www.youtube.com/watch?v=... or a TikTok video link"
+                  placeholder="https://www.youtube.com/watch?v=..."
                   className={inputCls}
                   autoComplete="off"
                   spellCheck={false}
                 />
-                {form.link.trim() && !linkKind && (
+                {form.link.trim() && !parsedLink && (
                   <p className="mt-1.5 text-[11px] text-amber-300 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Not a video link yet. YouTube watch?v=, youtu.be and Shorts links work, and so do TikTok video links (tiktok.com/@user/video/...); playlist links do not.
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Not a single YouTube video link yet. watch?v= links, youtu.be links and Shorts all work; playlist links do not.
                   </p>
                 )}
               </div>
 
-              {linkKind === 'youtube' && parsedLink && (
+              {parsedLink && (
                 <div>
                   <p className="text-[11px] font-bold text-slate-400 mb-1.5">Preview: this is exactly what students will see</p>
                   <div className="rounded-xl overflow-hidden border border-white/10 aspect-video bg-black">
@@ -793,28 +771,6 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                     />
                   </div>
                 </div>
-              )}
-
-              {linkKind === 'tiktok' && (
-                <div>
-                  <p className="text-[11px] font-bold text-slate-400 mb-1.5">Preview: this is exactly what students will see</p>
-                  <div className="rounded-xl overflow-hidden border border-white/10 aspect-video bg-black">
-                    <iframe
-                      key={parseTikTokId(form.link) || 'tiktok'}
-                      src={tiktokPlayerUrl(parseTikTokId(form.link) || '')}
-                      title="Video preview"
-                      className="w-full h-full pointer-events-none"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                      allowFullScreen
-                    />
-                  </div>
-                </div>
-              )}
-
-              {linkKind === 'tiktok-short' && (
-                <p className="text-[11px] text-slate-400">
-                  TikTok share link detected. The player preview shows up after you save, once the server resolves the video id behind it.
-                </p>
               )}
 
               {formErr && (
@@ -831,7 +787,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                 </button>
                 <button
                   onClick={save}
-                  disabled={busy || !linkKind || !form.examTypes.length || !form.topic.trim()}
+                  disabled={busy || !parsedLink || !form.examTypes.length || !form.topic.trim()}
                   className="h-10 px-5 rounded-xl bg-orange-500 text-sm font-extrabold text-white hover:bg-orange-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {busy ? 'Saving…' : editing ? 'Save changes' : view === 'shorts' ? 'Add short' : 'Add video'}

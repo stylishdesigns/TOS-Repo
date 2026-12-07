@@ -328,10 +328,11 @@ export interface VideoResource {
   addedAt: string;
   addedBy?: string;
   updatedAt?: string;
-  /** BATCH 192: how the video plays. Missing (or 'youtube') means the
-   *  original YouTube player everywhere; 'tiktok' means videoId carries the
-   *  TikTok numeric video id and tiktokUrl the canonical TikTok link, and
-   *  youtubeUrl holds that same TikTok link for display. */
+  /** How the video plays. Missing (or 'youtube') means the original YouTube
+   *  player everywhere; 'tiktok' is a record saved while TikTok intake was
+   *  live (batch 192, removed again in batch 200): videoId carries the TikTok
+   *  numeric video id and tiktokUrl the canonical TikTok link, and youtubeUrl
+   *  holds that same TikTok link for display. New records are YouTube-only. */
   videoKind?: 'youtube' | 'tiktok';
   tiktokUrl?: string;
 }

@@ -29,7 +29,6 @@ ok('a centre without a logo never resets the tab to TOS orange', tn.includes('if
 ok('batch 196 still holds: the admin tab icon follows the facility logo', tn.includes("link[rel=\"icon\"]"));
 ok('the landing favicon write only happens with a real URL', land.includes("if (typeof data.appIcon === 'string' && data.appIcon) {"));
 ok('index.html ships the 192px icon exactly once', (idx.match(/href="\/pwa-192x192\.png"/g) || []).length === 1);
-ok('batch 198 still holds: the video save button gates on the link kind', readFileSync(join('src', 'components', 'tos', 'TosVideos.tsx'), 'utf8').includes('disabled={busy || !linkKind || !form.examTypes.length || !form.topic.trim()}'));
-ok('the npm test chain ends at batch 199', pkg.includes('npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch198.test.ts && npx tsx src/components/tos/batch199.test.ts"'));
-ok('no test extends beyond batch 199', !pkg.includes('batch199.test.ts &&'));
+ok('the npm test chain ends at batch 200', pkg.includes('npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch199.test.ts && npx tsx src/components/tos/batch200.test.ts"'));
+ok('no test extends beyond batch 200', !pkg.includes('batch200.test.ts &&'));
 console.log('batch199: checks done');
