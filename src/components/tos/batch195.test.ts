@@ -29,9 +29,9 @@ const routes = readFileSync('src/server/extendedRoutes.ts', 'utf8');
 ok('server: both subject errors say General', (routes.match(/Pick a subject, or pick General\./g) || []).length === 2);
 ok('server: the Generic matching is untouched', routes.includes("subj.toLowerCase() === 'generic'"));
 
-ok('the npm test chain ends at batch 195', pkg.includes('npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts"'));
-ok('no test extends beyond batch 195', !pkg.includes("batch195.test.ts &&'") && !pkg.includes('batch195.test.ts &&"'));
-ok('batch 194 chain check realigned', readFileSync('src/components/tos/batch194.test.ts', 'utf8').includes('npx tsx src/components/tos/batch195.test.ts"'));
+ok('the npm test chain ends at batch 197', pkg.includes('npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch197.test.ts"'));
+ok('no test extends beyond batch 197', !pkg.includes("batch197.test.ts &&'") && !pkg.includes('batch197.test.ts &&"'));
+ok('batch 194 chain check realigned', readFileSync('src/components/tos/batch194.test.ts', 'utf8').includes('npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch197.test.ts"'));
 
 console.log(`batch195: ${passed.length} passed, ${failed.length} failed`);
 if (failed.length) { console.log('FAILED:\n' + failed.join('\n')); process.exit(1); }

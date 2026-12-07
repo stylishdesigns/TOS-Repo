@@ -640,8 +640,8 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
 
       {/* Watch modal: the video plays here in the console, never sent out to YouTube */}
       {watching && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setWatching(null)}>
-          <div className="w-full max-w-3xl rounded-2xl border border-white/10 bg-slate-900 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[70] flex justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto overscroll-contain" onClick={() => setWatching(null)}>
+          <div className="m-auto w-full max-w-3xl rounded-2xl border border-white/10 bg-slate-900 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/5">
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-white truncate">{watching.topic}</h3>
@@ -670,12 +670,15 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
         </div>
       )}
 
-      {/* Add / edit modal. Batch 42 form: exam types with check marks
+      {/* Add / edit modal. Batch 197: the overlay centres the card with auto
+          margins, not items-center, so a card taller than the window (the
+          preview can do that) falls back to a scrollable top-aligned layout
+          instead of pinning its top half above the viewport. Batch 42 form: exam types with check marks
           (multi-select), subject, required topic, short description, then the
           YouTube link with its live preview last. No title any more. */}
       {formOpen && (
-        <div className="fixed inset-0 z-[70] flex items-start md:items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto" onClick={() => !busy && setFormOpen(false)}>
-          <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-slate-900 shadow-2xl overflow-hidden my-4" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[70] flex justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto overscroll-contain" onClick={() => !busy && setFormOpen(false)}>
+          <div className="m-auto w-full max-w-lg rounded-2xl border border-white/10 bg-slate-900 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/5">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <Film className="w-4 h-4 text-orange-400" />
