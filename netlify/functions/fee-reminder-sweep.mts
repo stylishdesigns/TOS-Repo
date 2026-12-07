@@ -1,5 +1,5 @@
 /**
- * Automated payment reminders, fired by Netlify's scheduler once a day.
+ * Automated payment reminders, fired by its Google Cloud twin's scheduler once a day.
  *
  * For every facility whose automatic-reminder settings are enabled, sends
  * the due email, device-push and in-chat reminders to students with an
@@ -24,4 +24,6 @@ export default async () => {
   });
 };
 
-export const config = { schedule: '0 6 * * *' };
+// Batch 193: the Netlify schedule is retired. The same sweep runs as a Google
+// Cloud Function twin (functions/src/index.ts), which fires on its own from
+// Cloud Scheduler, so nothing on Netlify needs to run it anymore.

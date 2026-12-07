@@ -1,5 +1,5 @@
 /**
- * Automated staff pay reminders, fired by Netlify's scheduler once a day.
+ * Automated staff pay reminders, fired by its Google Cloud twin's scheduler once a day.
  *
  * For every facility, finds staff members whose pay is due today or overdue
  * (from their pay cycle and the last recorded payment) and sends the
@@ -24,4 +24,6 @@ export default async () => {
   });
 };
 
-export const config = { schedule: '0 6 * * *' };
+// Batch 193: the Netlify schedule is retired. The same sweep runs as a Google
+// Cloud Function twin (functions/src/index.ts), which fires on its own from
+// Cloud Scheduler, so nothing on Netlify needs to run it anymore.
