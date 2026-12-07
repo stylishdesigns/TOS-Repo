@@ -384,6 +384,18 @@ const STORAGE_KEY = 'EXCELLENCE_TUTORIAL_DATA_V1';
 // every student and tutor who signed in on the same device.
 export const bgThemeStorageKey = (uid?: string) => `${STORAGE_KEY}_bgTheme_${uid || 'anon'}`;
 
+// Batch 204 brake on the study-materials self-heal read (batch 178's
+// backfill): it fired once per snapshot error and once per effect re-run with
+// no shared guard, so a failing stream (an expired token, a denied rules
+// release) triggered hundreds of overlapping reads in minutes, drowned the
+// phone's browser with ERR_INSUFFICIENT_RESOURCES and took the tutor portal
+// down right after a timetable save. One read in flight, and at most one
+// attempt per 30 seconds, no matter how many error callbacks or re-mounts
+// arrive; the live snapshot listener stays the everyday data path.
+const STUDY_MATERIALS_BACKFILL_COOLDOWN_MS = 30_000;
+let studyMaterialsBackfillInFlight = false;
+let studyMaterialsBackfillLastAttempt = 0;
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Tenant-scoped cache keys: each centre's cached records live under their
   // own key, so one centre's dashboard never hydrates another centre's data.
@@ -2503,6 +2515,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // release. The student list already reads a server route.
     const backfillStudyMaterials = async () => {
       if (!activeCentreId) return;
+      const now = Date.now();
+      if (studyMaterialsBackfillInFlight) return;
+      if (now - studyMaterialsBackfillLastAttempt < STUDY_MATERIALS_BACKFILL_COOLDOWN_MS) return;
+      studyMaterialsBackfillInFlight = true;
+      studyMaterialsBackfillLastAttempt = now;
       try {
         const res: any = await api(`/api/centre/study-materials?centreId=${encodeURIComponent(activeCentreId)}`);
         const docs: StudyMaterial[] = Array.isArray(res?.materials) ? res.materials : [];
@@ -2520,6 +2537,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       } catch (e: any) {
         console.warn('Study material server backfill failed:', e?.message || e);
+      } finally {
+        studyMaterialsBackfillInFlight = false;
       }
     };
     void backfillStudyMaterials();
