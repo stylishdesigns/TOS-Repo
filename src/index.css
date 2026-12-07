@@ -586,3 +586,8 @@ span.text-slate-600:not(.dark-bg-mode *) {
    on the light field. */
 .tos-note-field { color: #0f172a; }
 .tos-note-field::placeholder { color: #94a3b8; opacity: 1; }
+/* Batch 205: on the dark canvas the reason field itself goes dark with light
+   ink (the user asked for the field to be dark in dark mode, not a white
+   leftover); two-class specificity beats the utility backgrounds. */
+.tos-canvas-dark .tos-note-field { background-color: #0f172a; color: #f1f5f9; border-color: #334155; }
+.tos-canvas-dark .tos-note-field::placeholder { color: #94a3b8; opacity: 1; }

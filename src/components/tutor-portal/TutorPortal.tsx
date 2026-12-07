@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { fireFirstLook } from '../../lib/welcome';
 import { useFirebase } from '../../context/FirebaseContext';
@@ -122,15 +122,21 @@ export const TutorPortal: React.FC = () => {
   // Shortcut targets handed over from the tutor homepage ('materials' opens
   // Classes on the Study Materials view, 'performance' opens Assessment on the
   // Performance view). Read once when the target tab mounts, then cleared.
-  const homeFocusRef = useRef<string | null>(null);
+  // Batch 205: the hand-off now rides state, not a ref wiped on every render.
+  // A live snapshot re-render landing between the tap and the tab switch used
+  // to erase the target before the Classes tab mounted, which is why homepage
+  // jumps (upcoming cards, the consent splash, the next-class banner)
+  // sometimes opened the wrong week. State survives interleaved renders; the
+  // focus clears only when the tutor leaves the tab it points at.
+  const [homeFocus, setHomeFocus] = useState<string | null>(null);
   const navigateFromHome = (tab: string, focus?: string) => {
-    homeFocusRef.current = focus || null;
+    setHomeFocus(focus || null);
     setActiveTab(tab as TabType);
   };
 
   useEffect(() => {
-    homeFocusRef.current = null;
-  });
+    if (activeTab !== 'classes' && activeTab !== 'assessment') setHomeFocus(null);
+  }, [activeTab]);
 
   useEffect(() => {
     const hash = window.location.hash.toLowerCase();
@@ -248,8 +254,8 @@ export const TutorPortal: React.FC = () => {
           {/* Scrollable Content */}
           <div className="flex-1 overflow-y-auto pb-24 relative scroll-smooth">
             {activeTab === 'home' && <HomeTab tutor={activeTutor} onNavigateTab={navigateFromHome} />}
-            {activeTab === 'classes' && <ScheduleTab tutor={activeTutor} initialSection={homeFocusRef.current} dark={bgTheme === 'dark'} />}
-            {activeTab === 'assessment' && <AssessmentTab tutor={activeTutor} initialView={homeFocusRef.current} />}
+            {activeTab === 'classes' && <ScheduleTab tutor={activeTutor} initialSection={activeTab === 'classes' ? homeFocus : null} dark={bgTheme === 'dark'} />}
+            {activeTab === 'assessment' && <AssessmentTab tutor={activeTutor} initialView={activeTab === 'assessment' ? homeFocus : null} />}
             {activeTab === 'chat' && (
               <>
                 <div className="sticky top-0 z-20 bg-slate-50/95 backdrop-blur px-4 py-3 -mt-1">

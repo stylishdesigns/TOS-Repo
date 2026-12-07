@@ -802,7 +802,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
                            )}
                            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
                               <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">{actionType === 'reject' ? 'Reason for rejection' : 'Reason for postponement'} <span className="text-rose-500">*</span></label>
-                              <textarea value={actionReason || ''} onChange={(e) => setActionReason(e.target.value)} placeholder={actionType === 'reject' ? 'Why are you rejecting this class?' : 'Why are you requesting for a postponement?'} className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs font-bold focus:outline-none focus:border-orange-500 h-24" />
+                              <textarea value={actionReason || ''} onChange={(e) => setActionReason(e.target.value)} placeholder={actionType === 'reject' ? 'Why are you rejecting this class?' : 'Why are you requesting for a postponement?'} className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs font-bold focus:outline-none focus:border-orange-500 h-24 tos-note-field" />
                            </div>
                            <div className="grid grid-cols-2 gap-3">
                               <button onClick={() => setActionType('none')} className="py-3 text-slate-400 font-black text-[10px] uppercase tracking-widest">Back</button>

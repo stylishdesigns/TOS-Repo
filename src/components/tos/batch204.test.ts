@@ -28,6 +28,6 @@ ok('backfill releases the flag in finally', /} finally \{\s*\n\s*studyMaterialsB
 ok('snapshot error still heals from the route', ctx.includes('void backfillStudyMaterials();') && ctx.includes("console.warn('studyMaterials snapshot error:', error);"));
 
 // chain guards
-ok('the npm test chain ends at batch 204', pkg.includes('batch203.test.ts && npx tsx src/components/tos/batch204.test.ts"'));
-ok('no test extends beyond batch 203', !pkg.includes('batch204.test.ts &&'));
+ok('the npm test chain runs batch 204 on the way to 205', pkg.includes('batch204.test.ts && npx tsx src/components/tos/batch205.test.ts'));
+ok('no test extends beyond batch 204', !pkg.includes('batch205.test.ts &&'));
 console.log('batch204: checks done');

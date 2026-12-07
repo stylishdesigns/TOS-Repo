@@ -24,15 +24,15 @@ ok('consent tap keeps its own jump', home.includes('`class:${c.id}|${c.date}`'))
 ok('full timetable link stays generic', home.includes("onClick={() => onNavigateTab('classes')}"));
 
 // (2) admin schedule: bigger date and time.
-ok('card header time reads bigger', tm.includes('text-[12px] font-black text-white/90 uppercase tracking-widest'));
-ok('clock-box date reads bigger', tm.includes('className="text-[12px] font-black"') && !tm.includes('className="text-[9px] font-black"'));
-ok('view-modal date reads bigger', tm.includes('text-[12px] font-black text-slate-400 uppercase tracking-widest">{viewingSession.day}'));
+ok('card header time reads bigger', tm.includes('text-[14px] font-black text-white/90 uppercase tracking-widest'));
+ok('clock-box date reads bigger', tm.includes('className="text-[14px] font-black"') && !tm.includes('className="text-[9px] font-black"'));
+ok('view-modal date reads bigger', tm.includes('text-[14px] font-black text-slate-400 uppercase tracking-widest">{viewingSession.day}'));
 
 // (3) postpone note field keeps dark ink in both appearances.
 ok('note field carries its pinned ink class', tm.includes('outline-none h-32 tos-note-field'));
 ok('index.css pins the note field ink', css.includes('.tos-note-field { color: #0f172a; }') && css.includes('.tos-note-field::placeholder'));
 
 // chain guards
-ok('the npm test chain ends at batch 204', pkg.includes('batch203.test.ts && npx tsx src/components/tos/batch204.test.ts"'));
-ok('no test extends beyond batch 203', !pkg.includes('batch204.test.ts &&'));
+ok('the npm test chain ends at batch 205', pkg.includes('batch204.test.ts && npx tsx src/components/tos/batch205.test.ts"'));
+ok('no test extends beyond batch 205', !pkg.includes('batch205.test.ts &&'));
 console.log('batch203: checks done');
