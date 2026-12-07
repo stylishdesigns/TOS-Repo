@@ -18,6 +18,6 @@ ok('parsedLink stays the YouTube preview value, never the gate', admin.includes(
 ok('the TikTok preview and the share-link note stay in place', admin.includes("linkKind === 'tiktok' &&") && admin.includes("linkKind === 'tiktok-short' &&"));
 ok('batch 195 still holds: both form preview iframes stay view-only', (admin.match(/className="w-full h-full pointer-events-none"/g) || []).length === 2);
 ok('batch 197 still holds: both pop-up overlays scroll and keep their scroll inside', admin.split('fixed inset-0 z-[70] flex justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto overscroll-contain').length - 1 === 2);
-ok('the npm test chain ends at batch 198', pkg.includes('npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch198.test.ts"'));
-ok('no test extends beyond batch 198', !pkg.includes('batch198.test.ts &&'));
+ok('the npm test chain ends at batch 199', pkg.includes('npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch198.test.ts && npx tsx src/components/tos/batch199.test.ts"'));
+ok('no test extends beyond batch 199', !pkg.includes('batch199.test.ts &&'));
 console.log('batch198: checks done');

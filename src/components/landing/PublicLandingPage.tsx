@@ -116,10 +116,15 @@ export const PublicLandingPage: React.FC<{ centreId: string }> = ({ centreId }) 
       
   // Batch 196: the desktop browser tab reads rel="icon", which until now
   // stayed on the TOS default while phones picked the manifest icon up.
-  Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')).forEach((ic) => {
-    ic.href = data.appIcon as string;
-    ic.removeAttribute('sizes');
-  });
+  // Batch 199: a refetch without the icon must never blank the href (a
+  // broken favicon reads as the TOS default again on desktop), so the
+  // write only happens with a real URL in hand.
+  if (typeof data.appIcon === 'string' && data.appIcon) {
+    Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')).forEach((ic) => {
+      ic.href = data.appIcon as string;
+      ic.removeAttribute('sizes');
+    });
+  }
 }
     } catch {
       // Manifest swap is progressive; the page still renders without it.

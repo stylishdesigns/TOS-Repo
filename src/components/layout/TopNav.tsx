@@ -201,16 +201,42 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
   // own icon, the same way phones already pick it up from the app manifest.
   // The stored logo is the Cloudinary original; the same square 512px variant
   // the landing page's install icon uses reads cleanly at tab size.
+  const appliedIconHref = React.useRef<string>('');
+  const applyFacilityIcon = React.useCallback((href: string) => {
+    if (!href) return;
+    appliedIconHref.current = href;
+    Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')).forEach((ic) => {
+      ic.href = href;
+      ic.removeAttribute('sizes');
+    });
+  }, []);
   useEffect(() => {
     const raw = String((activeCentre as any)?.branding?.logo || (activeCentre as any)?.logo || '');
     if (!raw) return;
     const m = raw.match(/^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.+)$/);
     const href = m ? `${m[1]}w_512,h_512,c_pad,b_white,f_png/${m[2]}` : raw;
-    Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')).forEach((ic) => {
-      ic.href = href;
-      ic.removeAttribute('sizes');
-    });
-  }, [activeCentre]);
+    applyFacilityIcon(href);
+    // Batch 199: the user watched the facility icon appear on the desktop
+    // tab and then fall back to the TOS orange mid-session. No code path
+    // writes the TOS default back, so the tab now defends itself: the
+    // applied href is remembered and re-asserted on focus, when the tab
+    // becomes visible again, and whenever the head's icon links are
+    // replaced or removed. A re-run without a logo never resets it.
+    const reassertIcon = () => {
+      if (!appliedIconHref.current) return;
+      const current = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (!current || current.getAttribute('href') !== appliedIconHref.current) applyFacilityIcon(appliedIconHref.current);
+    };
+    window.addEventListener('focus', reassertIcon);
+    document.addEventListener('visibilitychange', reassertIcon);
+    const headWatcher = new MutationObserver(reassertIcon);
+    headWatcher.observe(document.head, { childList: true });
+    return () => {
+      window.removeEventListener('focus', reassertIcon);
+      document.removeEventListener('visibilitychange', reassertIcon);
+      headWatcher.disconnect();
+    };
+  }, [activeCentre, applyFacilityIcon]);
 
   const rawNotifications: BellNotification[] = React.useMemo(() => {
     const list: BellNotification[] = [];
@@ -417,9 +443,11 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
               <div className="px-4 pb-2.5 border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center space-x-2">
                   <h2 className="text-xs font-bold text-slate-900">Notifications</h2>
-                  <span className="px-2 py-0.5 text-[10px] font-bold bg-orange-50 text-orange-600 rounded-md">
-                    {notifications.length} New
-                  </span>
+                  {notifications.length > 0 && (
+                    <span className="px-2 py-0.5 text-[10px] font-bold bg-orange-50 text-orange-600 rounded-md">
+                      {notifications.length} New
+                    </span>
+                  )}
                 </div>
                 <button
                   onClick={markChannelsRead}
@@ -430,14 +458,14 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
               </div>
 
               <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                {notifications.length === 0 && (
+                {rawNotifications.length === 0 && (
                   <div className="p-6 text-center">
                     <CheckCircle2 className="w-8 h-8 text-slate-200 mx-auto mb-2" />
                     <p className="text-xs font-bold text-slate-700">You're all caught up</p>
                     <p className="text-[13px] text-slate-700 mt-0.5">New requests, payments, salary dates, timetable updates and channel messages will land here.</p>
                   </div>
                 )}
-                {notifications.slice(0, 3).map((n) => {
+                {rawNotifications.slice(0, 3).map((n) => {
                   const Icon = n.kind === 'admission' ? User
                     : n.kind === 'payment' ? Wallet
                     : n.kind === 'salary' ? Clock
@@ -448,6 +476,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
                     : n.kind === 'salary' ? 'bg-rose-100 text-rose-600'
                     : n.kind === 'schedule' ? 'bg-amber-100 text-amber-600'
                     : 'bg-indigo-100 text-indigo-600';
+                  const isRead = bellReadIds.has(n.id);
                   return (
                     <div
                       key={n.id}
@@ -462,8 +491,8 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
                         <Icon className="w-4 h-4" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 leading-snug">{n.title}</p>
-                        <p className="text-[11px] text-slate-500 leading-snug">{n.detail}</p>
+                        <p className={`text-xs leading-snug ${isRead ? 'font-medium text-slate-500' : 'font-semibold text-slate-900'}`}>{n.title}</p>
+                        <p className={`text-[11px] leading-snug ${isRead ? 'text-slate-400' : 'text-slate-500'}`}>{n.detail}</p>
                         <p className="text-[10px] text-slate-400 mt-0.5 font-semibold">{n.when}</p>
                       </div>
                     </div>

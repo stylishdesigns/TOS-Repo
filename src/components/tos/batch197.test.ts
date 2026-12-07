@@ -18,6 +18,6 @@ const overlay = 'fixed inset-0 z-[70] flex justify-center p-4 bg-black/80 backdr
 ok('both video pop-up overlays scroll and keep their scroll inside', admin.split(overlay).length - 1 === 2);
 ok('both video pop-up cards centre with auto margins, not items-center', (admin.match(/m-auto w-full max-w-/g) || []).length === 2 && !admin.includes('md:items-center'));
 ok('batch 195 still holds: both form preview iframes stay view-only', (admin.match(/className="w-full h-full pointer-events-none"/g) || []).length === 2);
-ok('the npm test chain ends at batch 198', pkg.includes('npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch198.test.ts"'));
-ok('no test extends beyond batch 198', !pkg.includes("batch197.test.ts &&'") && !pkg.includes('batch197.test.ts &&"'));
+ok('the npm test chain ends at batch 199', pkg.includes('npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch198.test.ts && npx tsx src/components/tos/batch199.test.ts"'));
+ok('no test extends beyond batch 199', !pkg.includes("batch197.test.ts &&'") && !pkg.includes('batch197.test.ts &&"'));
 console.log('batch197: checks done');

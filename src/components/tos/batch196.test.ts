@@ -30,7 +30,7 @@ ok('mark-all-read still wired', nc.includes("scope: 'all'"));
 // Batch 196 revisions: bell shows the last three, read items clear, and the
 // facility favicon reaches the desktop tab.
 const tn = readFileSync('src/components/layout/TopNav.tsx', 'utf8');
-ok('bell dropdown shows the last three only', tn.includes('notifications.slice(0, 3).map'));
+ok('bell dropdown shows the last three of all notifications', tn.includes('rawNotifications.slice(0, 3).map'));
 ok('bell still offers View all notifications', tn.includes('notifications-view-all-btn'));
 ok('per-item read marks live on this device', tn.includes("localStorage.getItem('tos:admin-bell-read')"));
 ok('tapping a notification marks it read', tn.includes('markBellItemRead(n.id)'));
@@ -67,7 +67,7 @@ ok('student imports the clock icon', student.includes('  Clock,\n'));
 
 // Chain
 ok('the chain runs batch 196 after 195 and before 197', pkg.includes('batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx'));
-ok('nothing in the chain extends beyond batch 198', pkg.includes('batch197.test.ts && npx tsx src/components/tos/batch198.test.ts') && !pkg.includes('batch198.test.ts &&'));
+ok('nothing in the chain extends beyond batch 198', pkg.includes('batch198.test.ts && npx tsx src/components/tos/batch199.test.ts') && !pkg.includes('batch199.test.ts &&'));
 
 
 console.log(`batch196: ${passed.length} passed, ${failed.length} failed`);
