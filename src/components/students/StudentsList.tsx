@@ -10,8 +10,6 @@ import {
   Users,
   Search,
   Plus,
-  ChevronLeft,
-  ChevronRight,
   ChevronDown,
   X,
   GraduationCap,
@@ -24,11 +22,12 @@ import {
   UserCheck,
   Eye,
 } from 'lucide-react';
+import { useStudentsPageData } from '../../lib/studentPages';
 import { SeatsManagementPanel } from './SeatsManagementPanel';
 import { SeatPaymentsHistoryPanel } from './SeatPaymentsHistoryPanel';
 
 export const StudentsList: React.FC = () => {
-  const { students, programmes, branches, subjects, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast, activeUser, brandAccent, inviteStudent } = useApp();
+  const { students, programmes, branches, subjects, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast, activeUser, user, brandAccent, inviteStudent } = useApp();
   // BATCH 116: the facility's fee packages price a multi-programme student.
   const packages = useProgrammePackages(activeCentreId);
   // Batch 94: the enrolment form matches the sign-up flow's branded controls,
@@ -37,13 +36,24 @@ export const StudentsList: React.FC = () => {
   // Batch 83: the seat control room is the owner's area. Any other role sees
   // a blank space here, and the server refuses them anyway.
   const seatAreaAllowed = activeUser?.role === 'Super Admin';
+  // BATCH 222: the directory renders from bounded server pages (25 records at
+  // a time, cursor held by the server), not from the whole streamed collection.
+  const {
+    students: pagedStudents,
+    nextCursor: studentsNextCursor,
+    summary: studentsSummary,
+    loading: studentsLoading,
+    loadingMore: studentsLoadingMore,
+    error: studentsError,
+    loaded: studentsLoaded,
+    loadMore: loadMoreStudentPage,
+    reload: reloadStudentPages,
+  } = useStudentsPageData(activeCentreId, user);
 
   const [activeViewTab, setActiveViewTab] = useState<'directory' | 'seats' | 'payments'>('directory');
   const [programmeFilter, setProgrammeFilter] = useState('All Programmes');
   const [statusFilter, setStatusFilter] = useState('All Status');
   const [search, setSearch] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(7);
   const [showAddModal, setShowAddModal] = useState(false);
   // Batch 99: the Enroll Student button shows a busy state so the admin
   // sees the enrolment working instead of a dead click.
@@ -154,7 +164,7 @@ export const StudentsList: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCentreId]);
 
-  const filteredStudents = (students || []).filter((s) => {
+  const filteredStudents = (pagedStudents || []).filter((s) => {
     // BATCH 121: the filter matches however the registration was recorded
     // (multi-programme array picks included), and the row shows every
     // programme the student belongs to that still exists, so a deleted
@@ -175,6 +185,8 @@ export const StudentsList: React.FC = () => {
   const feeBalanceValue = seatsSummary
     ? seatFeeBalance(students, programmes as any, seatsSummary.seats)
     : NaN;
+  // BATCH 222: the count-only summary drives the total; the average still
+  // rides the centre list until per-page aggregation lands in firebase-admin.
   const avgAttendance = (students || []).length
     ? Math.round((students || []).reduce((sum, s) => sum + (s.attendancePercent || 0), 0) / (students || []).length)
     : 0;
@@ -191,12 +203,6 @@ export const StudentsList: React.FC = () => {
   const subjectOptions = selectableSubjects.length > 0
     ? selectableSubjects
     : Array.from(new Set((programmes || []).flatMap((p: any) => p.subjects || []).map(String))).sort();
-  const totalPages = Math.ceil(filteredStudents.length / itemsPerPage) || 1;
-  const paginatedStudents = filteredStudents.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  );
-
   // Access state comes from the live seat pool when it is loaded; the legacy
   // student status is the fallback.
   const isAccessOn = (st: Student) => {
@@ -373,7 +379,6 @@ export const StudentsList: React.FC = () => {
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
-                setCurrentPage(1);
               }}
               placeholder="Search student..." 
               className="bg-transparent text-xs outline-none w-full text-slate-800 placeholder:text-slate-400"
@@ -388,7 +393,6 @@ export const StudentsList: React.FC = () => {
             value={programmeFilter}
             onChange={(val) => {
               setProgrammeFilter(val);
-              setCurrentPage(1);
             }}
             options={[
               { value: 'All Programmes', label: 'All Programmes' },
@@ -402,7 +406,6 @@ export const StudentsList: React.FC = () => {
             value={statusFilter}
             onChange={(val) => {
               setStatusFilter(val);
-              setCurrentPage(1);
             }}
             options={[
               { value: 'All Status', label: 'All Status' },
@@ -498,7 +501,7 @@ export const StudentsList: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {paginatedStudents.map((st) => {
+              {filteredStudents.map((st) => {
                 const initials = st.name
                   .split(' ')
                   .map((n) => n[0])
@@ -617,59 +620,37 @@ export const StudentsList: React.FC = () => {
           </table>
         </div>
 
-        {/* Pagination controls (outside the clipping wrappers so the dropdown shows fully) */}
+        {/* BATCH 222: the server holds the pages, so the client shows what is
+            loaded and asks for the next slice instead of a page grid. */}
         <div className="p-4 border-t border-slate-100 rounded-b-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500">
           <div>
-            Page {currentPage} of {totalPages} ({filteredStudents.length} total students)
+            {studentsLoading
+              ? 'Loading students...'
+              : `Loaded ${pagedStudents.length}${studentsSummary ? ` of ${studentsSummary.total}` : ''} students${filteredStudents.length !== pagedStudents.length ? ` · ${filteredStudents.length} matching` : ''}`}
           </div>
-
           <div className="flex items-center space-x-2">
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 transition-colors"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+            {studentsError ? (
               <button
-                key={page}
-                onClick={() => setCurrentPage(page)}
-                className={`w-7 h-7 rounded-md text-xs font-bold transition-colors ${
-                  currentPage === page
-                    ? 'bg-orange-600 text-white shadow-xs'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
+                type="button"
+                onClick={reloadStudentPages}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 transition-colors"
               >
-                {page}
+                Retry
               </button>
-            ))}
-
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 transition-colors"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="flex items-center space-x-1.5">
-            <ModernSelect
-              value={itemsPerPage}
-              onChange={(val) => {
-                setItemsPerPage(Number(val));
-                setCurrentPage(1);
-              }}
-              options={[
-                { value: 7, label: '7 / page' },
-                { value: 15, label: '15 / page' },
-                { value: 25, label: '25 / page' },
-                { value: 50, label: '50 / page' }
-              ]}
-              className="w-24"
-            />
+            ) : null}
+            {studentsNextCursor ? (
+              <button
+                type="button"
+                onClick={loadMoreStudentPage}
+                disabled={studentsLoadingMore}
+                className="px-4 py-1.5 rounded-lg text-xs font-bold text-white shadow-xs transition-colors disabled:opacity-60"
+                style={{ backgroundColor: brandAccent || '#f97316' }}
+              >
+                {studentsLoadingMore ? 'Loading more...' : 'Load more students'}
+              </button>
+            ) : studentsLoaded && !studentsLoading && pagedStudents.length > 0 ? (
+              <span>All students loaded</span>
+            ) : null}
           </div>
         </div>
       </div>

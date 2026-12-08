@@ -57,8 +57,8 @@ check('the every-10-minutes schedule is gone', !fnIdx.includes("schedule: '*/10 
 
 // Chain guard
 check('batch 215 is registered in the test chain', pkg.includes('batch215.test.ts'));
-check('the npm test chain ends at batch 221', pkgJson.scripts.test.trim().endsWith('batch221.test.ts'));
-check('no newer batch claims the chain', !pkg.includes('batch221.test.ts &&'));
+check('the npm test chain ends at batch 222', pkgJson.scripts.test.trim().endsWith('batch222.test.ts'));
+check('no newer batch claims the chain', !pkg.includes('batch222.test.ts &&'));
 
 console.log(`batch215: ${passed} passed, ${failed} failed`);
 if (failed > 0) {

@@ -5,6 +5,9 @@ import { initialsAvatar } from '../lib/avatar';
 import { api } from '../components/tos/tosShared';
 import { resolveStudentFee, resolveStudentPaid, studentProgrammeSet } from '../lib/fees';
 import { useProgrammePackages } from '../lib/programmePackages';
+// BATCH 222: student changes drop the directory's server-page cache so the
+// paged list re-asks the server instead of showing a stale record.
+import { invalidateStudentsPageCache } from '../lib/studentPages';
 import {
   TenantSettings,
   Branch,
@@ -1841,6 +1844,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return s;
       })
     );
+    // BATCH 222: the paged directory re-reads this facility's first page.
+    invalidateStudentsPageCache(cId);
   };
 
   const setSeatSwitch = async (seatId: string, active: boolean) => {
@@ -1907,6 +1912,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     await refreshSeatsSummary(cId);
+    // BATCH 222: the paged directory re-reads this facility's first page.
+    invalidateStudentsPageCache(cId);
     return data;
   };
 
@@ -2714,6 +2721,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const data = await res.json().catch(() => ({}) as any);
     if (!res.ok) throw new Error(data.error || 'Could not enrol the student.');
     refreshSeatsSummary(centreId);
+    // BATCH 222: the paged directory re-reads this facility's first page.
+    invalidateStudentsPageCache(centreId);
     logActivity({
       title: `Student Enrolled: ${(payload as any).name || 'New student'}`,
       subtitle: `${(payload as any).programmeName || 'Programme'} • Registered by ${activeUser?.name || 'Admin'} • Login created`,
@@ -2730,6 +2739,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // list, so a saved change (a new profile picture, for instance) shows
       // everywhere at once instead of only after a reload.
       setStudents((prev) => prev.map((st) => (st.id === id ? { ...st, ...studentData } : st)));
+      // BATCH 222: the paged directory re-reads this facility's first page.
+      invalidateStudentsPageCache(activeCentreId);
       logActivity({
         title: `Student Record Updated: ${studentData.name || 'a student'}`,
         subtitle: `Changed ${(Object.keys(studentData) as string[]).slice(0, 3).join(', ') || 'profile details'} • By ${activeUser?.name || 'Admin'}`,
@@ -2753,6 +2764,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteStudent = async (id: string) => {
     try {
       await deleteDoc(doc(db, 'students', id));
+      // BATCH 222: the paged directory re-reads this facility's first page.
+      invalidateStudentsPageCache(activeCentreId);
       addToast({
         type: 'info',
         title: 'Student Removed',
