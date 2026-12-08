@@ -60,13 +60,26 @@ const ASSESSMENT_TIME_OPTIONS = Array.from({ length: 36 }, (_, i) => {
   return { value: t, label: t };
 });
 
+// Batch 222: the weekly date picker defaults to the CURRENT week instead of
+// "All Assessments" on the Performance and Archive views. Same Monday-start
+// week and en-GB label shape the generateWeeks dropdown uses, so the default
+// always matches one of its entries.
+function currentWeekRange(): string {
+  const now = new Date();
+  const start = new Date(now);
+  start.setDate(now.getDate() - (now.getDay() === 0 ? 6 : now.getDay() - 1));
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return `${start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} - ${end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+}
+
 export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView }) => {
   const { programmes, subjects: allSubjects, addToast, exams, results, students, activeCentreId, centreName, bgTheme } = useApp();
   const [activeFrequency] = useState<'General'>('General');
   const [activeTab, setActiveTab] = useState<'Assessment' | 'Performance'>(initialView === 'performance' ? 'Performance' : 'Assessment');
   const [expandedExamId, setExpandedExamId] = useState<string | null>(null);
   const [showArchive, setShowArchive] = useState(false);
-  const [selectedWeek, setSelectedWeek] = useState<string>('all');
+  const [selectedWeek, setSelectedWeek] = useState<string>(currentWeekRange());
   const [currentTime, setCurrentTime] = useState(new Date());
   const [archivePage, setArchivePage] = useState(1);
   const [performancePage, setPerformancePage] = useState(1);
@@ -203,7 +216,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     const isActuallyPast = currentTime.getTime() > examEnd.getTime() || isPastDay;
 
     // 1. Weekly Filter (Consolidated)
-    if (selectedWeek && selectedWeek !== 'all' && selectedWeek.includes(' - ')) {
+    if ((activeTab === 'Performance' || showArchive) && selectedWeek && selectedWeek !== 'all' && selectedWeek.includes(' - ')) {
       const [startStr, endStr] = selectedWeek.split(' - ');
       const now = new Date();
       const currentYear = now.getFullYear();
@@ -1024,7 +1037,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                   return (
                     <div key={exam.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden transition-all shadow-lg hover:border-orange-200 relative">
                        {/* Top Right Corner - Created Date */}
-                       <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600 rounded-bl-lg z-10">
+                       <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600 rounded-bl-lg z-10">
                           <Clock className="w-3.5 h-3.5 text-orange-400" />
                           <span>Created: <span className="text-orange-300">{exam.createdAt ? new Date(exam.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : (exam.startTime ? new Date(exam.startTime).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A')}</span></span>
                        </div>
@@ -1047,7 +1060,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                 </span>
                              </div>
                          <h3 className="text-slate-900 font-black text-base truncate">{exam.title}</h3>
-                         <p className="text-[10px] text-slate-500 font-bold uppercase tracking-tighter mt-1">{exam.targetExam}</p>
+                         {/* Batch 222: the programme type shows in full: the name of the programme this assessment is attached to, not the short category code. */}
+                         <p className="text-[10px] text-slate-500 font-bold uppercase tracking-tighter mt-1">{(() => { const cardProgramme = programmes.find(p => p.name === exam.title.split(' - ')[0]); return cardProgramme?.name || exam.targetExam; })()}</p>
                       </div>
 
                       <div className="flex items-center gap-6 shrink-0">
@@ -1103,7 +1117,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                                 </div>
                                              </td>
                                              <td className="px-4 py-4 text-center">
-                                                <span className="px-2.5 py-1 rounded-md bg-white border border-slate-100 text-[9px] font-black uppercase text-slate-500 tracking-tighter">
+                                                <span className="px-2.5 py-1 rounded-md bg-white border border-slate-100 text-[11px] font-black uppercase text-slate-500 tracking-tighter">
                                                    {res.timeTakenSeconds ? (
                                                      `${Math.floor(res.timeTakenSeconds / 60)}m ${res.timeTakenSeconds % 60}s`
                                                    ) : (
@@ -1126,9 +1140,9 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                                             <Pencil className="w-3 h-3" />
                                                          </button>
                                                       )}
-                                                      <span className="text-sm font-black text-orange-600">{res.totalScore}</span>
+                                                      <span className="text-base font-black text-orange-600">{res.totalScore}</span>
                                                    </div>
-                                                   <span className="text-[9px] font-bold text-slate-400 uppercase">{res.averagePercent}% Acc.</span>
+                                                   <span className="text-[11px] font-bold text-slate-400 uppercase">{res.averagePercent}% Acc.</span>
                                                 </div>
                                              </td>
                                           </tr>
@@ -1172,7 +1186,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       </div>
 
                       {/* Top Right Tip - Start Time or Created Date (Deep Grey Color) */}
-                      <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600">
+                      <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600">
                         <Clock className="w-3.5 h-3.5 text-orange-500" />
                         {(() => {
                           // Batch 213: start AND end always show on the card, so a tutor can
@@ -1194,7 +1208,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="px-3 py-1 rounded-lg text-[10px] font-black bg-slate-50 text-slate-600 border border-slate-200 uppercase tracking-tighter">
-                        {exam.targetExam}
+                        {/* Batch 222: full programme name, not the short category code. */}
+                        {(() => { const cardProgramme = programmes.find(p => p.name === exam.title.split(' - ')[0]); return cardProgramme?.name || exam.targetExam; })()}
                       </span>
                     </div>
 
@@ -1358,7 +1373,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                       {res.studentName}
                                     </td>
                                     <td className="px-4 py-3 text-center">
-                                      <span className="px-2.5 py-1 rounded-md bg-white border border-slate-100 text-[9px] font-black uppercase text-slate-500 tracking-tighter">
+                                      <span className="px-2.5 py-1 rounded-md bg-white border border-slate-100 text-[11px] font-black uppercase text-slate-500 tracking-tighter">
                                          {res.timeTakenSeconds ? (
                                            `${Math.floor(res.timeTakenSeconds / 60)}m ${res.timeTakenSeconds % 60}s`
                                          ) : (
@@ -1368,8 +1383,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                     </td>
                                     <td className="px-4 py-3 text-right">
                                       <div className="flex flex-col items-end">
-                                        <span className="text-sm font-black text-orange-600">{res.totalScore}</span>
-                                        <span className="text-[9px] text-slate-400 uppercase font-bold tracking-tighter">{res.averagePercent}% Acc.</span>
+                                        <span className="text-base font-black text-orange-600">{res.totalScore}</span>
+                                        <span className="text-[11px] text-slate-400 uppercase font-bold tracking-tighter">{res.averagePercent}% Acc.</span>
                                       </div>
                                     </td>
                                   </tr>

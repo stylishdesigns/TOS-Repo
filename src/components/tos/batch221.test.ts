@@ -54,8 +54,8 @@ const pkg = read('package.json');
 ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts"'),
   'the npm test chain ends at batch 222');
 ok(!pkg.includes('batch222.test.ts &&'), 'nothing runs after batch 221 in the chain');
-ok(pkg.includes('npx tsx src/components/tos/batch220.test.ts && npx tsx src/components/tos/batch221.test.ts'),
-  'batch 220 still runs right before batch 221');
+ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts'),
+  'batch 221 still runs right before batch 222');
 const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[3-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 

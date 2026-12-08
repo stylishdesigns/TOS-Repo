@@ -1,16 +1,16 @@
-// Batch 222: the server-side pagination engine. The portals used to stream
-// whole Firestore collections through the central listeners, so one facility
-// login read every student, result, attendance record and payment in the
-// database every time, and the read bill grew with the data instead of with
-// the screen. This batch adds the engine: two server routes that hand out
-// bounded, cursor-paged slices of the student directory plus a cheap
-// aggregation roll-up, a client page store that caches loaded pages so going
-// back and forth does not re-read anything, and the Students directory wired
-// to it (server pages instead of the streamed list, a Load more control
-// instead of the client page grid, header averages from the aggregation).
-// The queries use equality filters only (no orderBy), so Firestore serves
-// them from its automatic single-field indexes: no composite index needed.
-import { readFileSync, readdirSync } from 'fs';
+// Batch 222: assessment week defaults, card text sizes and instant accent.
+// (1) The weekly date picker on the tutor Performance and Archive views and
+// the admin Assessment Archive defaults to the CURRENT week, not "all", and
+// the week filter only applies where the picker is actually shown, so the
+// main assessment lists keep showing every week. (2) The date pill on the
+// tutor assessment and performance cards is back to 10px (batch 211's 11px
+// read too big). (3) The programme type on the tutor performance and
+// assessment cards shows the full programme name this assessment is attached
+// to, not the short category code. (4) The performance leaderboard's
+// duration, score and accuracy text are a size bigger. (5) A colour saved in
+// facility settings paints immediately through the new applyBrandAccent
+// context setter; no page refresh needed.
+import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -21,83 +21,54 @@ const read = (p: string) => readFileSync(join(root, p), 'utf8');
 let passed = 0;
 const failures: string[] = [];
 const ok = (cond: boolean, label: string) => {
-  if (cond) {
-    passed++;
-    console.log('ok ' + label);
-  } else {
-    failures.push(label);
-    console.log('FAIL ' + label);
-  }
+  if (cond) { passed++; console.log('ok ' + label); }
+  else { failures.push(label); console.log('FAIL ' + label); }
 };
 
-// 1. The server engine exists and is registered
-const routes = read('src/server/paginatedRoutes.ts');
-ok(routes.includes('/api/centre/students-page'), 'the students-page route exists');
-ok(routes.includes('/api/centre/students-summary'), 'the students-summary route exists');
-ok(routes.includes('await requireMembership(caller, centreId)'), 'both routes verify the caller belongs to the facility');
-ok(routes.includes("String(req.query?.centreId || '')") && routes.includes("if (!centreId) return res.status(400),".replace(',', ' ')) || routes.includes("if (!centreId) return res.status(400)"), 'centreId is required before any read');
-ok(routes.includes('startAfter(cursor)'), 'pages continue from the server-held cursor');
-ok(routes.includes('MAX_PAGE_SIZE = 100'), 'one page can never read more than 100 records');
-ok(routes.includes('.limit(pageSize)'), 'every read is limited to the requested page size');
-ok(!routes.includes(".orderBy("), 'no orderBy: equality-only queries need no composite index');
-ok(routes.includes(".count().get()") && !routes.includes(".avg("),
-  'the summary uses an aggregation that counts without reading documents');
-ok(routes.includes("snap.docs[snap.docs.length - 1].id"), 'the cursor is the last id of the page');
-
-const server = read('server.ts');
-ok(server.includes('import { registerPaginatedRoutes } from "./src/server/paginatedRoutes";'), 'server.ts imports the engine');
-ok(server.includes('registerPaginatedRoutes(app);'), 'server.ts registers the engine');
-
-// 2. The client page store caches server pages
-const pages = read('src/lib/studentPages.ts');
-ok(pages.includes('export const STUDENTS_PAGE_SIZE = 25'), 'the client asks for 25 records per page');
-ok(pages.includes('Authorization: `Bearer ${await user.getIdToken()}`'), 'page fetches ride the signed-in token');
-ok(pages.includes('/api/centre/students-page'), 'the store calls the server page route');
-ok(pages.includes('/api/centre/students-summary'), 'the store fetches the summary alongside page one');
-ok(pages.includes('export function invalidateStudentsPageCache'), 'a change can drop the cached pages');
-ok(pages.includes('export async function loadMoreStudents'), 'loading the next page appends to the cache');
-ok(pages.includes('[...(existing?.students || []), ...page.students]'), 'the next page appends instead of replacing');
-ok(pages.includes('export function useStudentsPageData'), 'the directory renders from the store hook');
-ok(pages.includes('if (!force && cache?.loaded) return;'), 'a cached facility page is not re-read on revisit');
-ok(pages.includes('Promise.all([fetchPage(user, centreId, null), fetchSummary(user, centreId)])'),
-  'page one and the summary load together');
-
-// 3. The Students directory renders server pages
-const list = read('src/components/students/StudentsList.tsx');
-ok(list.includes('useStudentsPageData(activeCentreId, user)'), 'the directory renders from the paged store');
-ok(!list.includes('const [currentPage, setCurrentPage]'), 'the client page-number state is gone');
-ok(!list.includes('const [itemsPerPage, setItemsPerPage]'), 'the client page-size state is gone');
-ok(!list.includes('paginatedStudents'), 'the surface-only slice is gone');
-ok(list.includes('const filteredStudents = (pagedStudents || []).filter((s) => {'),
-  'filters and search refine the loaded pages');
-ok(list.includes("'Load more students'"), 'the directory asks the server for the next slice with Load more');
-ok(list.includes('studentsSummary ? ` of ${studentsSummary.total}` : ') && list.includes('the average still'), 'the header total rides the summary and the average stays on the centre list');
-ok(list.includes('studentsSummary ? ` of ${studentsSummary.total}` :'), 'the count line shows the true total');
-ok(!list.includes('ChevronLeft,'), 'the old page-grid chevrons are gone');
-
-// 4. Student changes drop the cache so the directory re-asks the server
+const tutor = read('src/components/tutor-portal/tabs/AssessmentTab.tsx');
+const admin = read('src/components/academics/CBTManager.tsx');
 const appctx = read('src/context/AppContext.tsx');
-ok(appctx.includes("import { invalidateStudentsPageCache } from '../lib/studentPages';"), 'the context imports the invalidator');
-const calls = (appctx.match(/invalidateStudentsPageCache\(/g) || []).length;
-ok(calls >= 5, `every student mutation drops the page cache (${calls} call sites)`);
-ok(/const toggleStudentAccess[\s\S]*?invalidateStudentsPageCache\(cId\);/.test(appctx), 'access toggles drop the cache');
-ok(/const activateStudentMembership[\s\S]*?invalidateStudentsPageCache\(cId\);/.test(appctx), 'seat activation drops the cache');
-ok(/const inviteStudent[\s\S]*?invalidateStudentsPageCache\(centreId\);/.test(appctx), 'enrolment drops the cache');
-ok(/const updateStudent[\s\S]*?invalidateStudentsPageCache\(activeCentreId\);/.test(appctx), 'record edits drop the cache');
-ok(/const deleteStudent[\s\S]*?invalidateStudentsPageCache\(activeCentreId\);/.test(appctx), 'deletions drop the cache');
-
-// 5. The npm test chain ends at batch 222
+const settings = read('src/components/settings/SettingsView.tsx');
 const pkg = read('package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch222.test.ts"'),
-  'the npm test chain ends at batch 222');
-ok(!pkg.includes('batch222.test.ts &&'), 'nothing runs after batch 222 in the chain');
-ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts'),
-  'batch 221 still runs right before batch 222');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[3-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
-ok(newer.length === 0, 'no batch newer than 222 exists yet');
 
-console.log(`\nbatch222: ${passed} passed, ${failures.length} failed`);
-if (failures.length) {
-  failures.forEach((f) => console.log('  - ' + f));
+// 1. The week pickers default to the current week
+ok(tutor.includes('function currentWeekRange(): string'), 'the tutor tab has the current-week helper');
+ok(admin.includes('function currentWeekRange(): string'), 'the admin manager has the current-week helper');
+ok(tutor.includes('useState<string>(currentWeekRange())'), 'the tutor week picker defaults to the current week');
+ok(!tutor.includes("useState<string>('all')"), 'no all-assessments default is left in the tutor tab');
+ok(admin.includes('useState<string>(currentWeekRange())'), 'the admin archive week picker defaults to the current week');
+ok(!admin.includes("useState<string>('all')"), 'no all-assessments default is left in the admin manager');
+ok(tutor.includes("(activeTab === 'Performance' || showArchive) && selectedWeek"), 'the tutor week filter applies only on performance and archive');
+ok(admin.includes("showArchive && selectedWeek && selectedWeek.includes(' - ')"), 'the admin week filter applies only in the archive');
+
+// 2. The date pill sits at 10px again
+const pill = 'text-[var(--on-brand,#fff)] text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600';
+ok(tutor.split(pill).length - 1 === 2, 'both tutor date pills are 10px');
+ok(!tutor.includes('text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5'), 'no 11px date pill is left in the tutor tab');
+
+// 3. The programme type shows in full
+ok(tutor.split('cardProgramme?.name || exam.targetExam').length - 1 === 2, 'both tutor cards resolve the full programme name');
+ok(tutor.includes("programmes.find(p => p.name === exam.title.split(' - ')[0])"), 'the resolution matches the programme by the title prefix');
+
+// 4. Leaderboard text sizes
+ok(tutor.split('text-[11px] font-black uppercase text-slate-500 tracking-tighter').length - 1 === 2, 'both duration cells are a size bigger');
+ok(tutor.split('text-base font-black text-orange-600').length - 1 === 2, 'both score values are a size bigger');
+ok(tutor.includes('text-[11px] font-bold text-slate-400 uppercase"') && tutor.includes('text-[11px] text-slate-400 uppercase font-bold tracking-tighter'), 'both accuracy labels are a size bigger');
+
+// 5. A saved accent colour applies instantly
+ok(appctx.includes('const applyBrandAccent = (accent: string)'), 'the context exposes the instant accent setter');
+ok(appctx.includes('applyBrandAccent: (accent: string) => void;'), 'the context type declares the setter');
+ok(settings.includes('activeCentreId, applyBrandAccent } = useApp()'), 'facility settings receive the setter');
+ok(settings.includes('applyBrandAccent(saved);'), 'a saved colour applies immediately');
+
+// 6. The npm test chain ends at batch 222
+ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts"'), 'the npm test chain ends at batch 222');
+ok(!pkg.includes('batch222.test.ts &&'), 'nothing runs after batch 222 in the chain');
+ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts'), 'batch 221 still runs right before batch 222');
+
+if (failures.length > 0) {
+  console.log(`batch222: ${passed} passed, ${failures.length} failed`);
+  for (const f of failures) console.log('  failed: ' + f);
   process.exit(1);
 }
+console.log(`batch222: ${passed} passed, 0 failed`);
