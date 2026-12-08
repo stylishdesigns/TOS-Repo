@@ -1,10 +1,11 @@
 // Batch 227: greeting cards on all three portals, the popup Completed tag,
 // the accent repeat bug and the View Details button.
 //
-// (1) Greeting card redesign on the student, tutor and admin portals: the
-//     profile photo fills the card top to bottom on the left edge, every other
-//     line sits right-aligned, and the programme/session tag closes the card
-//     at the bottom centre.
+// (1) Greeting cards on the student, tutor and admin portals (batch 227
+//     shipped them; batch 230 restyled them: the photo is a proper round
+//     avatar instead of a full-height strip, every line of text sits centred,
+//     and the programme/session tag still closes the card at the bottom
+//     centre).
 // (2) The Completed status inside the timetable class-details popup (student
 //     timetable, tutor schedule, admin timetable manager) drops the grey pill
 //     and carries the emerald check icon, matching the batch 226 card style.
@@ -36,27 +37,34 @@ const app = p('src/App.tsx');
 
 // 1a. student greeting card: full-height photo, right text, centre tag
 const stuCard = studentHome.slice(studentHome.indexOf('Student Hero Welcome Card'), studentHome.indexOf('Attendance Check Card'));
-ok(stuCard.includes('absolute inset-0 w-full h-full object-cover'), 'student card photo fills the card top to bottom');
-ok(stuCard.includes('flex items-stretch'), 'the student card lays out photo and content side by side');
-ok(stuCard.includes('text-right'), 'student card text sits right');
-ok(stuCard.includes('justify-end gap-1'), 'the date line right-aligns its icon and text');
+ok(stuCard.includes('absolute inset-0 w-full h-full object-cover'), 'student card photo still fills its circle with object-cover');
+ok(stuCard.includes('rounded-full overflow-hidden border-2 border-orange-500/70'), 'the student card photo is a round avatar');
+ok(!stuCard.includes('flex items-stretch') && !stuCard.includes('border-r-2 border-orange-500/70'), 'the old full-height photo strip is gone from the student card');
+ok(stuCard.includes('flex items-center gap-5 px-5 py-5'), 'the student card lays out photo and content side by side');
+ok(stuCard.includes('text-center') && !stuCard.includes('text-right'), 'student card text sits centred');
+ok(stuCard.includes('justify-center gap-1'), 'the date line centres its icon and text');
 ok(stuCard.includes('mt-auto pt-4 flex justify-center'), 'the programme tag closes the student card bottom centre');
 ok(!stuCard.includes('w-14 h-14 rounded-2xl object-cover'), 'the small corner avatar is gone from the student card');
 ok(!stuCard.includes('border-t border-slate-800/80'), 'the old left-aligned programme banner row is gone');
 
 // 1b. tutor greeting card
 const tutCard = tutorHome.slice(tutorHome.indexOf('Tutor Hero Welcome Card'), tutorHome.indexOf('1b. Pay flash'));
-ok(tutCard.includes('absolute inset-0 w-full h-full object-cover'), 'tutor card photo fills the card top to bottom');
-ok(tutCard.includes('text-right'), 'tutor card text sits right');
+ok(tutCard.includes('absolute inset-0 w-full h-full object-cover'), 'tutor card photo still fills its circle with object-cover');
+ok(tutCard.includes('rounded-full overflow-hidden border-2 border-orange-500/70'), 'the tutor card photo is a round avatar');
+ok(!tutCard.includes('flex items-stretch') && !tutCard.includes('border-r-2 border-orange-500/70'), 'the old full-height photo strip is gone from the tutor card');
+ok(tutCard.includes('text-center') && !tutCard.includes('text-right'), 'tutor card text sits centred');
 ok(tutCard.includes('mt-auto pt-4 flex justify-center'), 'the department/session tag closes the tutor card bottom centre');
 ok(!tutCard.includes('w-14 h-14 rounded-2xl object-cover'), 'the small corner avatar is gone from the tutor card');
 ok(tutCard.includes("bg-slate-50 flex items-center justify-center text-2xl font-black"), 'the initials fallback fills the photo column');
 
 // 1c. admin greeting card
 const admCard = adminDash.slice(adminDash.indexOf('admin-greeting-card'), adminDash.indexOf('My Pay flash'));
-ok(admCard.includes('absolute inset-0 w-full h-full object-cover'), 'admin card photo fills the card top to bottom');
-ok(admCard.includes('justify-end gap-2.5'), 'the admin badge row right-aligns');
-ok(admCard.includes('tracking-tight flex flex-wrap items-center justify-end gap-2'), 'the admin greeting right-aligns');
+ok(admCard.includes('absolute inset-0 w-full h-full object-cover'), 'admin card photo still fills its circle with object-cover');
+ok(admCard.includes('rounded-full overflow-hidden border-2 border-orange-600/70'), 'the admin card photo is a round avatar');
+ok(!admCard.includes('flex items-stretch') && !admCard.includes('border-r-2 border-orange-600/70'), 'the old full-height photo strip is gone from the admin card');
+ok(admCard.includes('justify-center gap-2.5'), 'the admin badge row centres');
+ok(admCard.includes('tracking-tight flex flex-wrap items-center justify-center gap-2'), 'the admin greeting centres');
+ok(admCard.includes('leading-relaxed text-center') && !admCard.includes('leading-relaxed text-right'), 'the admin snapshot line sits centred');
 ok(admCard.includes('pt-4 flex justify-center'), 'the session tag closes the admin card bottom centre');
 ok(!admCard.includes('absolute top-6 right-6'), 'the duplicated top-right session text is gone');
 ok(!admCard.includes('w-1.5 h-full bg-orange-600'), 'the old left strip is gone under the photo');
@@ -85,8 +93,8 @@ ok(!schedule.includes('px-6 py-2 bg-[var(--brand,#0f172a)]'), 'the oversized Vie
 
 // 5. the npm test chain ends at batch 229
 const pkg = p('package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch227.test.ts && npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts"'), 'the npm test chain ends at batch 229');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23\d|[3-9]\d\d)\.test\.ts$/.test(f));
+ok(pkg.includes('npx tsx src/components/tos/batch227.test.ts && npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts && npx tsx src/components/tos/batch230.test.ts"'), 'the npm test chain ends at batch 230');
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23[1-9]|[4-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 
 console.log(`\nbatch227: ${passed} passed, ${failures.length} failed`);

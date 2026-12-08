@@ -187,11 +187,12 @@ export const DashboardOverview: React.FC = () => {
         <div className="absolute top-0 right-0 w-96 h-full bg-gradient-to-l from-orange-50/80 via-amber-50/30 to-transparent pointer-events-none" />
         <div className="absolute -top-12 -right-12 w-40 h-40 bg-orange-400/10 rounded-full blur-2xl pointer-events-none" />
 
-        {/* Batch 227: the admin's photo fills the card top to bottom on the
-            left edge; every other line sits right; the session tag closes the
-            card at the bottom centre. */}
-        <div className="relative z-10 flex items-stretch">
-          <div className="relative w-24 sm:w-32 shrink-0 border-r-2 border-orange-600/70">
+        {/* Batch 230: the admin's photo is a proper circle now (the old tall
+            strip cropped every picture like a zoom) and every line of text
+            sits centred; the session tag closes the card at the bottom
+            centre. */}
+        <div className="relative z-10 flex items-center gap-5 px-6 py-6 sm:px-7 sm:py-7">
+          <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-600/70 bg-orange-50">
             {activeUser?.avatar ? (
               <img
                 src={activeUser.avatar}
@@ -204,9 +205,9 @@ export const DashboardOverview: React.FC = () => {
               </div>
             )}
           </div>
-          <div className="flex-1 min-w-0 p-6 sm:p-7">
+          <div className="flex-1 min-w-0">
           <div className="space-y-2.5 max-w-3xl">
-            <div className="flex flex-wrap items-center justify-end gap-2.5">
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
               <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-600 border border-orange-200/80">
                 <Shield className="w-3.5 h-3.5" />
                 <span>{centreName} Admin Hub</span>
@@ -229,15 +230,15 @@ export const DashboardOverview: React.FC = () => {
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center justify-end gap-2">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center justify-center gap-2">
                   <span>{getGreeting()}, {activeUser?.name || 'Administrator'}</span>
                   <span className="text-2xl">👋</span>
                 </h1>
-                <p className="text-xs font-bold text-orange-600 uppercase tracking-[0.15em] mt-1.5 flex items-center justify-end gap-2">
+                <p className="text-xs font-bold text-orange-600 uppercase tracking-[0.15em] mt-1.5 flex items-center justify-center gap-2">
                   <Calendar className="w-3.5 h-3.5" />
                   <span>{now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
                 </p>
-                <p className="text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-right">
+                <p className="text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-center">
                   A live snapshot of students, tutors, classes and money in {centreName}.
                 </p>
 

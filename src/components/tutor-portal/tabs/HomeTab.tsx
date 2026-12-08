@@ -167,12 +167,13 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
         <div className="absolute top-0 right-0 w-36 h-36 bg-orange-500/15 rounded-full blur-2xl pointer-events-none" />
         <div className="absolute bottom-0 left-10 w-24 h-24 bg-amber-500/10 rounded-full blur-xl pointer-events-none" />
 
-        {/* Batch 227: the profile photo fills the card top to bottom on the
-            left edge; every other line sits right; the department and session
-            tag closes the card at the bottom centre. The card tap still opens
-            the full greetings (Batch 112 kept). */}
-        <div className="relative z-10 flex items-stretch">
-          <div className="relative w-24 sm:w-28 shrink-0 border-r-2 border-orange-500/70">
+        {/* Batch 230: the profile photo is a proper circle now (the old tall
+            strip cropped every picture like a zoom) and every line of text
+            sits centred; the department and session tag closes the card at
+            the bottom centre. The card tap still opens the full greetings
+            (Batch 112 kept). */}
+        <div className="relative z-10 flex items-center gap-5 px-5 py-5">
+          <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-500/70 bg-slate-50">
             {tutor.avatar ? (
               <img
                 src={tutor.avatar}
@@ -185,13 +186,13 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
               </div>
             )}
           </div>
-          <div className="flex-1 min-w-0 flex flex-col p-5">
-            <div className="text-right">
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="text-center">
               <span className="text-xs text-orange-400 font-semibold">{`Good ${timeOfDay},`}</span>
               <h2 className="text-lg font-black tracking-tight text-slate-900 line-clamp-1">
                 {tutor.name}
               </h2>
-              <p className="text-[10px] font-bold text-slate-500 mt-0.5 flex items-center justify-end gap-1">
+              <p className="text-[10px] font-bold text-slate-500 mt-0.5 flex items-center justify-center gap-1">
                 <Calendar className="w-3 h-3 text-orange-400" />
                 <span>Day: {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
               </p>

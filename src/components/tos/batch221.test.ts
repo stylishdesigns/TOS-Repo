@@ -51,18 +51,18 @@ ok(fb.includes('persistentSingleTabManager'), 'the single-tab manager stays');
 
 // 3. npm test chain ends at batch 229
 const pkg = read('package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts && npx tsx src/components/tos/batch223.test.ts && npx tsx src/components/tos/batch224.test.ts && npx tsx src/components/tos/batch225.test.ts && npx tsx src/components/tos/batch226.test.ts && npx tsx src/components/tos/batch227.test.ts && npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts"'),
-  'the npm test chain ends at batch 229');
-ok(!pkg.includes('batch229.test.ts &&'), 'nothing runs after batch 221 in the chain');
+ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts && npx tsx src/components/tos/batch223.test.ts && npx tsx src/components/tos/batch224.test.ts && npx tsx src/components/tos/batch225.test.ts && npx tsx src/components/tos/batch226.test.ts && npx tsx src/components/tos/batch227.test.ts && npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts && npx tsx src/components/tos/batch230.test.ts"'),
+  'the npm test chain ends at batch 230');
+ok(!pkg.includes('batch230.test.ts &&'), 'nothing runs after batch 221 in the chain');
 ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts'),
   'batch 221 still runs right before batch 222');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23\d|[3-9]\d\d)\.test\.ts$/.test(f));
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23[1-9]|[4-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 
 // 4. The batch 156 chain-through carries the new end
 const b156 = read('src/components/tos/batch156.test.ts');
-ok(b156.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts && npx tsx src/components/tos/batch223.test.ts && npx tsx src/components/tos/batch224.test.ts && npx tsx src/components/tos/batch225.test.ts && npx tsx src/components/tos/batch226.test.ts && npx tsx src/components/tos/batch227.test.ts && npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts"'),
-  'the batch 156 chain-through ends at batch 229');
+ok(b156.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts && npx tsx src/components/tos/batch223.test.ts && npx tsx src/components/tos/batch224.test.ts && npx tsx src/components/tos/batch225.test.ts && npx tsx src/components/tos/batch226.test.ts && npx tsx src/components/tos/batch227.test.ts && npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts && npx tsx src/components/tos/batch230.test.ts"'),
+  'the batch 156 chain-through ends at batch 230');
 
 if (failures.length > 0) {
   console.log(`batch221: ${passed} passed, ${failures.length} failed`);

@@ -331,27 +331,28 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
         <div className="absolute top-0 right-0 w-36 h-36 bg-orange-500/15 rounded-full blur-2xl pointer-events-none" />
         <div className="absolute bottom-0 left-10 w-24 h-24 bg-amber-500/10 rounded-full blur-xl pointer-events-none" />
 
-        {/* Batch 227: the profile photo fills the card top to bottom on the
-            left edge; every other line sits right; the programme tag closes
-            the card at the bottom centre. */}
-        <div className="relative z-10 flex items-stretch">
-          <div className="relative w-24 sm:w-28 shrink-0 border-r-2 border-orange-500/70">
+        {/* Batch 230: the profile photo is a proper circle now (the old tall
+            strip cropped every picture like a zoom) and every line of text
+            sits centred; the programme tag closes the card at the bottom
+            centre. */}
+        <div className="relative z-10 flex items-center gap-5 px-5 py-5">
+          <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-500/70 bg-slate-800">
             <img
               src={studentAvatar}
               alt={student.name}
               className="absolute inset-0 w-full h-full object-cover"
             />
-            <span className="absolute bottom-2 right-2 w-4 h-4 bg-emerald-500 border-2 border-slate-900 rounded-full flex items-center justify-center">
+            <span className="absolute bottom-0.5 right-0.5 w-4 h-4 bg-emerald-500 border-2 border-slate-900 rounded-full flex items-center justify-center">
               <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
             </span>
           </div>
-          <div className="flex-1 min-w-0 flex flex-col p-5">
-            <div className="text-right">
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="text-center">
               <span className="text-xs text-orange-400 font-semibold">{timeGreeting},</span>
               <h2 className="text-lg font-black tracking-tight text-white line-clamp-1">
                 {student.name}
               </h2>
-              <p className="text-[10px] font-bold text-slate-400 mt-0.5 flex items-center justify-end gap-1">
+              <p className="text-[10px] font-bold text-slate-400 mt-0.5 flex items-center justify-center gap-1">
                 <Calendar className="w-3 h-3 text-orange-400" />
                 <span>Day: {dateStr}</span>
               </p>

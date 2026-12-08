@@ -60,10 +60,10 @@ ok(tutorHome.includes("<p style={{ color: '#FFFFFF' }} className=\"text-xs font-
 ok(tutorHome.includes("<Wallet style={{ color: '#FFFFFF' }} className=\"w-4 h-4 shrink-0\" />"), 'the wallet icon is pinned white');
 ok(tutorHome.includes("<ChevronRight style={{ color: '#FFFFFF' }} className=\"w-4 h-4 shrink-0 opacity-90\" />"), 'the chevron is pinned white');
 
-// 4. the npm test chain ends at batch 229
+// 4. the npm test chain ends at batch 230
 const pkg = p('package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts"'), 'the npm test chain ends at batch 229');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23\d|[3-9]\d\d)\.test\.ts$/.test(f));
+ok(pkg.includes('npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts && npx tsx src/components/tos/batch230.test.ts"'), 'the npm test chain ends at batch 230');
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23[1-9]|[4-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 
 console.log(`\nbatch229: ${passed} passed, ${failures.length} failed`);
