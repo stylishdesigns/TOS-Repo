@@ -41,10 +41,12 @@ ok(!admin.includes("useState<string>('all')"), 'no all-assessments default is le
 ok(tutor.includes("(activeTab === 'Performance' || showArchive) && selectedWeek"), 'the tutor week filter applies only on performance and archive');
 ok(admin.includes("showArchive && selectedWeek && selectedWeek.includes(' - ')"), 'the admin week filter applies only in the archive');
 
-// 2. The date pill sits at 10px again
+// 2. The date pill sits at 10px again. Scope corrected by batch 224: only the
+// Performance card's Created-date pill was the user's ask; the Assessments
+// tab's start-time pill is batch 211's 11px legibility design and stays 11px.
 const pill = 'text-[var(--on-brand,#fff)] text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600';
-ok(tutor.split(pill).length - 1 === 2, 'both tutor date pills are 10px');
-ok(!tutor.includes('text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5'), 'no 11px date pill is left in the tutor tab');
+ok(tutor.split(pill).length - 1 === 1, 'the tutor date pill (Performance card) is 10px');
+ok(tutor.includes('text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600'), 'the tutor start-time pill keeps batch 211\'s 11px');
 
 // 3. The programme type shows in full
 ok(tutor.split('cardProgramme?.name || exam.targetExam').length - 1 === 2, 'both tutor cards resolve the full programme name');
@@ -61,9 +63,9 @@ ok(appctx.includes('applyBrandAccent: (accent: string) => void;'), 'the context 
 ok(settings.includes('activeCentreId, applyBrandAccent } = useApp()'), 'facility settings receive the setter');
 ok(settings.includes('applyBrandAccent(saved);'), 'a saved colour applies immediately');
 
-// 6. The npm test chain ends at batch 223
-ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts"'), 'the npm test chain ends at batch 223');
-ok(!pkg.includes('batch223.test.ts &&'), 'nothing runs after batch 222 in the chain');
+// 6. The npm test chain ends at batch 224
+ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts && npx tsx src/components/tos/batch223.test.ts && npx tsx src/components/tos/batch224.test.ts"'), 'the npm test chain ends at batch 224');
+ok(!pkg.includes('batch224.test.ts &&'), 'nothing runs after batch 222 in the chain');
 ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts'), 'batch 221 still runs right before batch 222');
 
 if (failures.length > 0) {

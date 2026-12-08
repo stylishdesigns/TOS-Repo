@@ -30,6 +30,24 @@ import { CalendarView } from '../../common/CalendarView';
 import { dayNameFromDate, localDateKey, slotsToActivities } from '../../../lib/planner';
 import { ClassRatingSheet } from './classes/ClassRatingSheet';
 
+// Batch 224: parseTo24H moved to module scope. The slot helpers above it
+// (isFinished / isInSession / isNextUp / slotEndTime) call it, and the
+// unratedFinishedToday useMemo runs during render before this const used to
+// initialise, so any student whose timetable carries a dated class crashed the
+// portal with "Cannot access 'parseTo24H' before initialization" (the
+// minified 'Ue' on the crash screen). A hoisted module function has no
+// temporal-dead-zone ordering hazard.
+function parseTo24H(timeStr: string): string {
+  if (!timeStr) return "00:00";
+  const cleaned = timeStr.trim().toUpperCase();
+  if (!cleaned.includes('AM') && !cleaned.includes('PM')) return cleaned;
+  const [time, modifier] = cleaned.split(' ');
+  let [hours, minutes] = time.split(':').map(Number);
+  if (modifier === 'PM' && hours < 12) hours += 12;
+  if (modifier === 'AM' && hours === 12) hours = 0;
+  return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
+}
+
 interface HomeTabProps {
   student: Student;
   onNavigateTab: (tab: 'home' | 'timetable' | 'cbt' | 'results' | 'more' | 'profile' | 'assessment') => void;
@@ -238,18 +256,6 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
     if (expected === 0) return null;
     return Math.min(100, Math.round((checked.size / expected) * 100));
   }, [attendanceLogs, student.id, student.createdAt, currentUid, timetable]);
-
-  const parseTo24H = (timeStr: string) => {
-    if (!timeStr) return "00:00";
-    const cleaned = timeStr.trim().toUpperCase();
-    if (!cleaned.includes('AM') && !cleaned.includes('PM')) return cleaned;
-    
-    const [time, modifier] = cleaned.split(' ');
-    let [hours, minutes] = time.split(':').map(Number);
-    if (modifier === 'PM' && hours < 12) hours += 12;
-    if (modifier === 'AM' && hours === 12) hours = 0;
-    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
-  };
 
   // Helper to parse AM/PM time to minutes from midnight
   const parseTimeToMinutes = (timeStr: string) => {

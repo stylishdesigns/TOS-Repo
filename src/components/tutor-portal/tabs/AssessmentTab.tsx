@@ -1186,7 +1186,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       </div>
 
                       {/* Top Right Tip - Start Time or Created Date (Deep Grey Color) */}
-                      <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600">
+                      <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600">
                         <Clock className="w-3.5 h-3.5 text-orange-500" />
                         {(() => {
                           // Batch 213: start AND end always show on the card, so a tutor can
