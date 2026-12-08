@@ -99,6 +99,7 @@ import { setThemeColor } from '../lib/brand';
 import { setLastGoodOwner, clearAllLastGood } from '../lib/lastGood';
 import { signOutAndReset } from '../lib/authReset';
 import { deviceKey } from '../lib/sessions';
+import { applyAccentToRoot } from '../lib/brandCache';
 
 // -------------------------------------------------------------------------
 // CONSTANTS
@@ -1047,6 +1048,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!/^#[0-9a-fA-F]{6}$/.test(a)) return;
     setBrandAccent(a);
     setThemeColor(a);
+    // Batch 227: paint the shared surface variables (--brand, the orange
+    // scale) in the same tick, so the change lands everywhere at once and the
+    // remembered-accent paint below can never win back an older colour.
+    if (typeof document !== 'undefined') { try { applyAccentToRoot(a); } catch { /* no DOM */ } }
   };
 
   // Batch 226: live brand accent on every portal. The facility settings save

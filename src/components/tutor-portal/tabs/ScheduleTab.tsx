@@ -608,7 +608,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
                                 Add Material
                               </button>
                             )}
-                            <button className="px-6 py-2 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-orange-600 transition-colors">View Details</button>
+                            <button className="px-4 py-1.5 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-orange-600 transition-colors">View Details</button>
                           </div>
                         </div>
                       </div>
@@ -682,7 +682,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Schedule Status</span>
                          <div className={`inline-flex w-fit items-center gap-2 px-3.5 py-2 rounded-full border-2 shadow-sm ${
                             inSession ? 'bg-emerald-600 border-emerald-500 text-white' : consentExpired(viewingSession) ? 'bg-slate-500 border-slate-400 text-white' : 
-                            finished ? 'bg-slate-400 border-slate-300 text-white' : 
+                            finished ? 'bg-transparent border-transparent text-slate-600 shadow-none' : 
                             isNextUp(viewingSession.time, viewingSession.date) ? 'bg-slate-50 border-slate-200 text-slate-700' : 
                             viewingSession.status === 'pending_tutor_consent' ? 'bg-amber-500 border-amber-400 text-white' : 
                             viewingSession.status === 'reschedule_requested' ? 'bg-amber-600 border-amber-500 text-white' : 
@@ -692,6 +692,10 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
                             <div className="flex items-center space-x-2">
                                {isNextUp(viewingSession.time, viewingSession.date) ? (
                                   <Clock className="w-4 h-4 text-slate-500 shrink-0" />
+                               ) : finished ? (
+                                  /* Batch 227: the popup's Completed drops the grey
+                                     pill for the plain check-icon style the cards use. */
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                                ) : (
                                   <div className={`w-2.5 h-2.5 rounded-full bg-white shadow-xs ${
                                      (inSession || (viewingSession.status === 'pending_tutor_consent' && !consentExpired(viewingSession))) ? 'animate-pulse' : ''

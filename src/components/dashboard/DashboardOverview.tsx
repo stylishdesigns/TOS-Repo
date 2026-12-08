@@ -182,19 +182,31 @@ export const DashboardOverview: React.FC = () => {
       {/* 1. Greeting card */}
       <div
         id="admin-greeting-card"
-        className="bg-white rounded-2xl p-6 sm:p-7 border border-slate-200/90 shadow-sm relative overflow-hidden transition-all hover:shadow-md"
+        className="bg-white rounded-2xl border border-slate-200/90 shadow-sm relative overflow-hidden transition-all hover:shadow-md"
       >
-        <div className="absolute top-6 right-6 text-right hidden sm:block">
-          <span className="text-sm font-black text-orange-600">{settings.academicSession}</span>
-        </div>
-
         <div className="absolute top-0 right-0 w-96 h-full bg-gradient-to-l from-orange-50/80 via-amber-50/30 to-transparent pointer-events-none" />
         <div className="absolute -top-12 -right-12 w-40 h-40 bg-orange-400/10 rounded-full blur-2xl pointer-events-none" />
-        <div className="absolute top-0 left-0 w-1.5 h-full bg-orange-600" />
 
-        <div className="relative z-10">
+        {/* Batch 227: the admin's photo fills the card top to bottom on the
+            left edge; every other line sits right; the session tag closes the
+            card at the bottom centre. */}
+        <div className="relative z-10 flex items-stretch">
+          <div className="relative w-24 sm:w-32 shrink-0 border-r-2 border-orange-600/70">
+            {activeUser?.avatar ? (
+              <img
+                src={activeUser.avatar}
+                alt={activeUser?.name || 'Administrator'}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            ) : (
+              <div className="absolute inset-0 bg-orange-50 flex items-center justify-center text-3xl font-black text-orange-600">
+                {(activeUser?.name || 'A').split(' ').map(n => n[0]).slice(0, 2).join('')}
+              </div>
+            )}
+          </div>
+          <div className="flex-1 min-w-0 p-6 sm:p-7">
           <div className="space-y-2.5 max-w-3xl">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
               <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-600 border border-orange-200/80">
                 <Shield className="w-3.5 h-3.5" />
                 <span>{centreName} Admin Hub</span>
@@ -217,20 +229,20 @@ export const DashboardOverview: React.FC = () => {
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center justify-end gap-2">
                   <span>{getGreeting()}, {activeUser?.name || 'Administrator'}</span>
                   <span className="text-2xl">👋</span>
                 </h1>
-                <p className="text-xs font-bold text-orange-600 uppercase tracking-[0.15em] mt-1.5 flex items-center gap-2">
+                <p className="text-xs font-bold text-orange-600 uppercase tracking-[0.15em] mt-1.5 flex items-center justify-end gap-2">
                   <Calendar className="w-3.5 h-3.5" />
                   <span>{now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
                 </p>
-                <p className="text-[15px] font-bold text-slate-700 mt-2 leading-relaxed">
+                <p className="text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-right">
                   A live snapshot of students, tutors, classes and money in {centreName}.
                 </p>
 
               {/* Calendar planner: open the facility day planner from here */}
-              <div className="shrink-0">
+              <div className="shrink-0 flex justify-end">
                 <button
                   id="dashboard-planner-btn"
                   onClick={() => setShowPlanner(true)}
@@ -241,6 +253,13 @@ export const DashboardOverview: React.FC = () => {
                 </button>
               </div>
             </div>
+            <div className="pt-4 flex justify-center">
+              <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-600 border border-orange-200/80">
+                <Calendar className="w-3.5 h-3.5" />
+                <span>{settings.academicSession}</span>
+              </span>
+            </div>
+          </div>
           </div>
         </div>
       </div>

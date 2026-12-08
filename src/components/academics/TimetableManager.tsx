@@ -947,7 +947,7 @@ export const TimetableManager: React.FC = () => {
                       <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Schedule Status</span>
                        <div className={`p-3 rounded-xl border-2 flex items-center justify-between shadow-sm ${
                           inSession ? 'bg-emerald-600 border-emerald-500 text-white' :
-                          finished ? 'bg-slate-400 border-slate-300 text-white' :
+                          finished ? 'bg-transparent border-transparent text-slate-600 shadow-none' :
                           isNextUp(viewingSession.time, viewingSession.date) ? 'bg-slate-50 border-slate-200 text-slate-700' :
                           viewingSession.status === 'pending_tutor_consent' ? 'bg-amber-500 border-amber-400 text-white' :
                           viewingSession.status === 'reschedule_requested' ? 'bg-amber-600 border-amber-500 text-white' :
@@ -957,6 +957,10 @@ export const TimetableManager: React.FC = () => {
                           <div className="flex items-center space-x-2">
                              {isNextUp(viewingSession.time, viewingSession.date) ? (
                                 <Clock className="w-4 h-4 text-slate-500 shrink-0" />
+                             ) : finished ? (
+                                /* Batch 227: the popup's Completed drops the grey
+                                   pill for the plain check-icon style the cards use. */
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                              ) : (
                                 <div className={`w-2.5 h-2.5 rounded-full bg-white shadow-xs ${
                                    (inSession || viewingSession.status === 'pending_tutor_consent') ? 'animate-pulse' : ''

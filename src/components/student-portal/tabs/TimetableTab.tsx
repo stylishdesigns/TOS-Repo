@@ -14,6 +14,7 @@ import {
   MonitorPlay,
   Zap,
   ChevronRight,
+  CheckCircle2,
 } from 'lucide-react';
 import { StudyMaterialsSection } from './classes/StudyMaterialsSection';
 import { VideoClassesSection } from './classes/VideoClassesSection';
@@ -665,17 +666,19 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                         inSession
                           ? 'bg-emerald-600 border-emerald-500 text-white'
                           : finished
-                          ? 'bg-slate-400 border-slate-300 text-white'
+                          ? 'bg-transparent border-transparent text-slate-600 shadow-none'
                           : 'bg-slate-50 border-slate-200 text-slate-700'
                       }`}
                     >
                       <div className="flex items-center space-x-2">
                         {inSession || finished ? (
-                          <div
-                            className={`w-2.5 h-2.5 rounded-full bg-white shadow-xs ${
-                              inSession ? 'animate-pulse' : ''
-                            }`}
-                          />
+                          inSession ? (
+                            <div className="w-2.5 h-2.5 rounded-full bg-white shadow-xs animate-pulse" />
+                          ) : (
+                            /* Batch 227: Completed in the popup drops the grey
+                               pill for the plain check-icon style the cards use. */
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          )
                         ) : (
                           <Clock className="w-4 h-4 text-slate-500 shrink-0" />
                         )}

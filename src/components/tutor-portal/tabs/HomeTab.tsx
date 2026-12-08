@@ -162,45 +162,46 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
       {/* 1. Tutor Hero Welcome Card: the same design language as the student portal */}
       <div
         onClick={() => setShowGreeting(true)}
-        className="relative overflow-hidden rounded-2xl bg-white text-slate-900 p-5 shadow-lg border border-slate-200 cursor-pointer active:scale-[0.99] transition-transform"
+        className="relative overflow-hidden rounded-2xl bg-white text-slate-900 shadow-lg border border-slate-200 cursor-pointer active:scale-[0.99] transition-transform"
       >
         <div className="absolute top-0 right-0 w-36 h-36 bg-orange-500/15 rounded-full blur-2xl pointer-events-none" />
         <div className="absolute bottom-0 left-10 w-24 h-24 bg-amber-500/10 rounded-full blur-xl pointer-events-none" />
 
-        <div className="relative z-10 flex items-start justify-between gap-3">
-          <div className="flex items-center space-x-3.5 min-w-0">
-            <div className="relative shrink-0">
-              {tutor.avatar ? (
-                <img
-                  src={tutor.avatar}
-                  alt={tutor.name}
-                  className="w-14 h-14 rounded-2xl object-cover border-2 border-orange-500/70 shadow-md"
-                />
-              ) : (
-                <div className="w-14 h-14 rounded-2xl bg-slate-50 border-2 border-orange-500/70 flex items-center justify-center text-lg font-black text-slate-500">
-                  {tutor.name.split(' ').map(n => n[0]).slice(0, 2).join('')}
-                </div>
-              )}
-            </div>
-            <div className="min-w-0">
+        {/* Batch 227: the profile photo fills the card top to bottom on the
+            left edge; every other line sits right; the department and session
+            tag closes the card at the bottom centre. The card tap still opens
+            the full greetings (Batch 112 kept). */}
+        <div className="relative z-10 flex items-stretch">
+          <div className="relative w-24 sm:w-28 shrink-0 border-r-2 border-orange-500/70">
+            {tutor.avatar ? (
+              <img
+                src={tutor.avatar}
+                alt={tutor.name}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            ) : (
+              <div className="absolute inset-0 bg-slate-50 flex items-center justify-center text-2xl font-black text-slate-400">
+                {tutor.name.split(' ').map(n => n[0]).slice(0, 2).join('')}
+              </div>
+            )}
+          </div>
+          <div className="flex-1 min-w-0 flex flex-col p-5">
+            <div className="text-right">
               <span className="text-xs text-orange-400 font-semibold">{`Good ${timeOfDay},`}</span>
               <h2 className="text-lg font-black tracking-tight text-slate-900 line-clamp-1">
                 {tutor.name}
               </h2>
-              <p className="text-[10px] font-bold text-slate-500 mt-0.5 flex items-center gap-1">
+              <p className="text-[10px] font-bold text-slate-500 mt-0.5 flex items-center justify-end gap-1">
                 <Calendar className="w-3 h-3 text-orange-400" />
                 <span>Day: {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
               </p>
             </div>
-          </div>
-          {/* Batch 112: the Award ("tie") icon button is gone, matching the
-              student card; the card tap still opens the full greetings. */}
-        </div>
-
-        <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between text-xs">
-          <div className="flex items-center space-x-1.5 text-slate-500 min-w-0">
-            <BookOpen className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-            <span className="font-semibold truncate">{tutor.department || 'Academics'} • {settings.academicSession}</span>
+            <div className="mt-auto pt-4 flex justify-center">
+              <div className="inline-flex items-center space-x-1.5 text-slate-500 text-xs bg-slate-50 border border-slate-200 rounded-full px-3 py-1">
+                <BookOpen className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                <span className="font-semibold truncate">{tutor.department || 'Academics'} • {settings.academicSession}</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>

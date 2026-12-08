@@ -327,43 +327,41 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   return (
     <div className="space-y-4 px-4 py-3">
       {/* 1. Student Hero Welcome Card */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-[#0F172A] text-white p-5 shadow-lg border border-slate-700/60">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-[#0F172A] text-white shadow-lg border border-slate-700/60">
         <div className="absolute top-0 right-0 w-36 h-36 bg-orange-500/15 rounded-full blur-2xl pointer-events-none" />
         <div className="absolute bottom-0 left-10 w-24 h-24 bg-amber-500/10 rounded-full blur-xl pointer-events-none" />
 
-        <div className="relative z-10 flex items-start justify-between gap-3">
-          <div className="flex items-center space-x-3.5">
-            <div className="relative">
-              <img
-                src={studentAvatar}
-                alt={student.name}
-                className="w-14 h-14 rounded-2xl object-cover border-2 border-orange-500/70 shadow-md"
-              />
-              <span className="absolute -bottom-1 -right-1 w-4 h-4 bg-emerald-500 border-2 border-slate-900 rounded-full flex items-center justify-center">
-                <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
-              </span>
-            </div>
-            <div>
-              <div className="flex items-center space-x-1.5">
-                <span className="text-xs text-orange-400 font-semibold">{timeGreeting},</span>
-              </div>
+        {/* Batch 227: the profile photo fills the card top to bottom on the
+            left edge; every other line sits right; the programme tag closes
+            the card at the bottom centre. */}
+        <div className="relative z-10 flex items-stretch">
+          <div className="relative w-24 sm:w-28 shrink-0 border-r-2 border-orange-500/70">
+            <img
+              src={studentAvatar}
+              alt={student.name}
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+            <span className="absolute bottom-2 right-2 w-4 h-4 bg-emerald-500 border-2 border-slate-900 rounded-full flex items-center justify-center">
+              <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
+            </span>
+          </div>
+          <div className="flex-1 min-w-0 flex flex-col p-5">
+            <div className="text-right">
+              <span className="text-xs text-orange-400 font-semibold">{timeGreeting},</span>
               <h2 className="text-lg font-black tracking-tight text-white line-clamp-1">
                 {student.name}
               </h2>
-              <p className="text-[10px] font-bold text-slate-400 mt-0.5 flex items-center gap-1">
+              <p className="text-[10px] font-bold text-slate-400 mt-0.5 flex items-center justify-end gap-1">
                 <Calendar className="w-3 h-3 text-orange-400" />
                 <span>Day: {dateStr}</span>
               </p>
             </div>
-          </div>
-
-        </div>
-
-        {/* Programme Banner Pill */}
-        <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
-          <div className="flex items-center space-x-1.5 text-slate-300">
-            <BookOpen className="w-3.5 h-3.5 text-orange-400" />
-            <span className="font-semibold">{student.programmeName}</span>
+            <div className="mt-auto pt-4 flex justify-center">
+              <div className="inline-flex items-center space-x-1.5 text-slate-300 text-xs bg-white/5 border border-white/10 rounded-full px-3 py-1">
+                <BookOpen className="w-3.5 h-3.5 text-orange-400" />
+                <span className="font-semibold truncate">{student.programmeName}</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
