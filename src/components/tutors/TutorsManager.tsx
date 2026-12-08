@@ -298,9 +298,13 @@ export const TutorsManager: React.FC = () => {
                   >
                     <td className="py-3.5 px-5">
                       <div className="flex items-center space-x-3">
-                        <div className="w-8 h-8 rounded-lg bg-orange-100 text-orange-600 font-bold text-xs flex items-center justify-center shrink-0">
-                          {initials}
-                        </div>
+                        {tutor.avatar ? (
+                          <img src={tutor.avatar} alt={tutor.name} className="w-8 h-8 rounded-lg object-cover shrink-0" referrerPolicy="no-referrer" />
+                        ) : (
+                          <div className="w-8 h-8 rounded-lg bg-orange-100 text-orange-600 font-bold text-xs flex items-center justify-center shrink-0">
+                            {initials}
+                          </div>
+                        )}
                         <div>
                           <p className="font-bold text-slate-900">{tutor.name}</p>
                           <p className="text-[11px] text-slate-400">{tutor.email}</p>

@@ -15,6 +15,7 @@ import {
   GraduationCap,
   Bell,
   BookOpen,
+  CheckCircle2,
 } from 'lucide-react';
 import { ModernSelect } from '../../ui/ModernSelect';
 import { BrandDatePicker } from '../../ui/BrandDatePicker';
@@ -568,7 +569,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
                                     ● In-Session
                                   </span>
                                 ) : finished ? (
-                                  <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-slate-400 text-white border-2 border-slate-300">
+                                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase text-slate-600">
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                                     Completed
                                   </span>
                                 ) : isNextUp(cls.time, cls.date) ? (

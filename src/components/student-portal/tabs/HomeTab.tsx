@@ -729,7 +729,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
                           ● In-Session
                         </span>
                       ) : finished ? (
-                        <span className="inline-flex items-center px-2 py-1 rounded-full text-[9px] font-black uppercase bg-slate-200 text-slate-600 border border-slate-300">
+                        <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase text-slate-600">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                           Completed
                         </span>
                       ) : isNextUp(slot.time, slot.date) ? (

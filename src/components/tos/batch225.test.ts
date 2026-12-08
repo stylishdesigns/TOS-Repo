@@ -127,12 +127,12 @@ ok(!nav.includes('    payments,\n'), 'the notification bell no longer takes the 
 // 6. The npm test chain ends at this batch.
 const pkg = read('package.json');
 const pkgJson = JSON.parse(pkg);
-ok(pkgJson.scripts.test.trim().endsWith('batch225.test.ts'),
-  'the npm test chain ends at batch 225');
-ok(!pkg.includes('batch225.test.ts &&'), 'nothing runs after batch 225 in the chain');
+ok(pkgJson.scripts.test.trim().endsWith('batch226.test.ts'),
+  'the npm test chain ends at batch 226');
+ok(!pkg.includes('batch226.test.ts &&'), 'nothing runs after batch 226 in the chain');
 ok(pkg.includes('npx tsx src/components/tos/batch222.test.ts && npx tsx src/components/tos/batch223.test.ts'),
   'batch 222 still runs right before batch 223');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[6-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[7-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no batch newer than 225 exists yet');
 
 console.log(`\nbatch225: ${passed} passed, ${failures.length} failed`);

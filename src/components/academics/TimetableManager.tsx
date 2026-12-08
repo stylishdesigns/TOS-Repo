@@ -8,6 +8,7 @@ import {
   Plus,
   Filter,
   CheckCircle,
+  CheckCircle2,
   X,
   GraduationCap,
   Edit2,
@@ -633,7 +634,8 @@ export const TimetableManager: React.FC = () => {
                                 <div className="flex items-center space-x-2">
                                    <h4 className={`font-black text-sm leading-tight ${finished ? 'text-slate-400' : 'text-slate-900'}`}>{sess.subject}</h4>
                                    {finished && (
-                                     <span className="px-2 py-0.5 rounded-full text-[8px] font-black uppercase bg-slate-100 text-slate-400 border border-slate-200">
+                                     <span className="inline-flex items-center gap-1 text-[8px] font-black uppercase text-slate-500">
+                                       <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                                        Completed
                                      </span>
                                    )}

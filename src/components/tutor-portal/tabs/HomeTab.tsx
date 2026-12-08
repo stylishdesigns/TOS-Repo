@@ -34,7 +34,13 @@ const QUICK_ACCESS = [
 ];
 
 export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
-  const { timetable, settings, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder } = useApp();
+  const { timetable, settings, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, getTutorRatingStats } = useApp();
+
+  // Batch 226: the rating card reads the live classRatings pool through
+  // getTutorRatingStats, so the average shown is the real average of every
+  // rating left on this tutor's classes. tutor.rating was a field nothing
+  // ever updated, which is why the card stayed at 0.0 after a rating.
+  const tutorRatingStats = getTutorRatingStats(tutor.id);
   const [showSchedule, setShowSchedule] = useState(false);
   const [consentSplash, setConsentSplash] = useState(false);
   const [nextPayOpen, setNextPayOpen] = useState(false);
@@ -265,7 +271,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
             </div>
             <ChevronRight strokeWidth={2.75} className="w-3.5 h-3.5 text-slate-700" />
           </div>
-          <p className="text-3xl font-black tracking-tighter text-slate-900">{tutor.rating?.toFixed(1) || '0.0'}</p>
+          <p className="text-3xl font-black tracking-tighter text-slate-900">{tutorRatingStats.totalRatings > 0 ? tutorRatingStats.averageRating.toFixed(1) : (typeof tutor.rating === 'number' ? tutor.rating.toFixed(1) : '0.0')}</p>
           <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">Tutor Rating</p>
         </button>
       </div>
@@ -467,7 +473,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
                   { label: 'Next class', value: nextClass ? `${nextClass.subject} · ${formatTimeAMPM(nextClass.startTime || nextClass.time.split(' - ')[0])}` : 'Nothing else today' },
                   { label: 'Awaiting your consent', value: `${pendingCount}` },
                   { label: 'Classes this week', value: `${weekCount}` },
-                  { label: 'Tutor rating', value: tutor.rating?.toFixed(1) || '0.0' },
+                  { label: 'Tutor rating', value: tutorRatingStats.totalRatings > 0 ? tutorRatingStats.averageRating.toFixed(1) : (typeof tutor.rating === 'number' ? tutor.rating.toFixed(1) : '0.0') },
                 ].map(row => (
                   <div key={row.label} className="flex items-center justify-between p-4 bg-white rounded-2xl border border-slate-200">
                     <span className="text-xs font-black text-slate-500 uppercase tracking-wider">{row.label}</span>

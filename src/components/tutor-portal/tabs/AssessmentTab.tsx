@@ -1043,6 +1043,16 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                 const isLive = currentTime >= examStart && !isPast;
                 const examResults = (resultsByExam[exam.id] || []).slice().sort((a, b) => b.totalScore - a.totalScore);
 
+                // Batch 226: the programme already renders as its own tag on the
+                // card, so the title no longer repeats it ("SS2 Science - CBT
+                // Assessment" -> "CBT Assessment"), and with the shorter title
+                // nothing truncates into dots any more.
+                const cardProgrammeObj = programmes.find(p => p.name === exam.title.split(' - ')[0]);
+                const cardTitle = (cardProgrammeObj && exam.title.startsWith(cardProgrammeObj.name + ' - ')
+                  ? exam.title.slice(cardProgrammeObj.name.length + 3)
+                  : exam.title
+                ).replace(/General Assessment/g, 'CBT Assessment').replace(/General/g, 'CBT');
+
                 if (activeTab === 'Performance') {
                   return (
                     <div key={exam.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden transition-all shadow-lg hover:border-orange-200 relative">
@@ -1069,7 +1079,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                    {exam.subjects.join(', ')}
                                 </span>
                              </div>
-                         <h3 className="text-slate-900 font-black text-base truncate">{exam.title}</h3>
+                         <h3 className="text-slate-900 font-black text-base break-words">{cardTitle}</h3>
                          {/* Batch 222: the programme type shows in full: the name of the programme this assessment is attached to, not the short category code. */}
                          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-tighter mt-1">{(() => { const cardProgramme = programmes.find(p => p.name === exam.title.split(' - ')[0]); return cardProgramme?.name || exam.targetExam; })()}</p>
                       </div>
@@ -1231,7 +1241,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
 
                   <div className="mt-3 space-y-1">
                     <h3 className="font-black text-slate-900 text-lg group-hover:text-orange-600 transition-colors leading-tight">
-                      {exam.title.replace(/General Assessment/g, 'CBT Assessment').replace(/General/g, 'CBT')}
+                      {cardTitle}
                     </h3>
                     {exam.topic && (
                       <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tight flex items-center gap-1">
@@ -1242,14 +1252,6 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 mt-3">
-                    {exam.subjects.map((sub, idx) => (
-                      <span
-                        key={idx}
-                        className="px-2.5 py-1 rounded-md bg-orange-50/50 text-orange-600 text-[11px] font-bold border border-orange-100"
-                      >
-                        {sub}
-                      </span>
-                    ))}
                     {exam.isClasswork && (
                       <span className="px-2.5 py-1 rounded-md bg-purple-50 text-purple-600 text-[10px] font-black border border-purple-100 uppercase tracking-tighter">
                         Classwork
@@ -1265,6 +1267,17 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                   <div className="flex items-center gap-1.5 mt-3 text-[10px] font-bold text-slate-400">
                     <Users className="w-3.5 h-3.5 text-slate-400" />
                     <span className="uppercase tracking-tight">Tutor: {tutor.name}</span>
+                  </div>
+                  {/* Batch 226: subject chips live at the bottom of the card */}
+                  <div className="flex flex-wrap gap-1.5 mt-3">
+                    {exam.subjects.map((sub, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2.5 py-1 rounded-md bg-orange-50/50 text-orange-600 text-[11px] font-bold border border-orange-100"
+                      >
+                        {sub}
+                      </span>
+                    ))}
                   </div>
                 </div>
 

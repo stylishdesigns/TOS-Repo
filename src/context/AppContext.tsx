@@ -1048,6 +1048,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setBrandAccent(a);
     setThemeColor(a);
   };
+
+  // Batch 226: live brand accent on every portal. The facility settings save
+  // writes accentColor straight onto the centre document, so a listener on that
+  // document pushes every change into the same brandAccent state all portals
+  // paint from. Tutors and students see the new colour the moment it is saved,
+  // with no refresh, on any device.
+  useEffect(() => {
+    if (!activeCentreId) return;
+    const centreDocRef = doc(db, 'centres', activeCentreId);
+    const unsubAccent = onSnapshot(centreDocRef, (snap) => {
+      const a = String((snap.data() as any)?.accentColor || '').trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(a)) applyBrandAccent(a);
+    }, (error: any) => console.warn('[brand] centre accent listener:', error?.message || error));
+    return () => unsubAccent();
+  }, [activeCentreId]);
   const [adminSection, setAdminSectionState] = useState<AdminSection>(initialNav.adminSection);
   const [adminAllowedSections, setAdminAllowedSections] = useState<string[]>([]);
 
