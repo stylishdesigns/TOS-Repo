@@ -66,7 +66,7 @@ ok(!ctx.includes("centreQuery('cbt_questions')"), 'the dead question-bank listen
 ok(!ctx.includes('cbtQuestions'), 'the dead question-bank state is gone');
 ok(ctx.includes("where('studentId', '==', user.uid)") && ctx.includes("'attendance_logs'"),
   'a student still streams their own attendance live');
-ok(ctx.includes("query(collection(db, 'results'), where('studentId', '==', user.uid))"),
+ok(ctx.includes("query(collection(db, 'results'), where('studentId', 'in', ids))"),
   'a student still streams their own results live');
 ok(ctx.includes("query(collection(db, 'payments'), where('studentId', '==', ownStudentId))"),
   'a student still streams their own fees live');
@@ -127,12 +127,12 @@ ok(!nav.includes('    payments,\n'), 'the notification bell no longer takes the 
 // 6. The npm test chain ends at this batch.
 const pkg = read('package.json');
 const pkgJson = JSON.parse(pkg);
-ok(pkgJson.scripts.test.trim().endsWith('batch226.test.ts') || pkgJson.scripts.test.trim().endsWith('batch227.test.ts'),
-  'the npm test chain ends at batch 227');
-ok(!pkg.includes('batch227.test.ts &&'), 'nothing runs after batch 227 in the chain');
+ok(pkgJson.scripts.test.trim().endsWith('batch226.test.ts') || pkgJson.scripts.test.trim().endsWith('batch228.test.ts'),
+  'the npm test chain ends at batch 228');
+ok(!pkg.includes('batch228.test.ts &&'), 'nothing runs after batch 227 in the chain');
 ok(pkg.includes('npx tsx src/components/tos/batch222.test.ts && npx tsx src/components/tos/batch223.test.ts'),
   'batch 222 still runs right before batch 223');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[8-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[9-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no batch newer than 225 exists yet');
 
 console.log(`\nbatch225: ${passed} passed, ${failures.length} failed`);

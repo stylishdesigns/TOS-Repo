@@ -2514,21 +2514,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTimetable(data);
     }, (error) => handleFirestoreError(error, OperationType.GET, 'timetable'));
 
-    // Results listener. Batch 224: only a student's own results stream live.
-    // The staff assessment views ask the server for one exam's results at a
-    // time (see src/lib/centrePages.ts), so no staff session keeps the
-    // facility's whole results collection alive any more.
-    const isStaff = isAdmin || !!activeTutor || tutors.some(t => t.id === user?.uid || t.email === user?.email);
-    const unsubResults = isStaff || !user
-      ? () => {}
-      : onSnapshot(
-          query(collection(db, 'results'), where('studentId', '==', user.uid)),
-          (snapshot) => {
-            const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudentResult)));
-            setResults(data);
-          },
-          (error) => handleFirestoreError(error, OperationType.GET, 'results')
-        );
+    // Results listener. Batch 227: nothing subscribes here any more. Staff
+    // views fetch one exam's results at a time from the server
+    // (src/lib/centrePages.ts), and a student's own results stream in the
+    // dedicated effect below by their student-record id. Results are written
+    // with the students-collection doc id, so batch 225's auth-uid query
+    // matched nothing and the student Performance tab went empty.
+    const unsubResults = () => {};
 
     // CBT Questions listener. Batch 224: nothing reads the centre question
     // bank through the context any more, so the whole-collection listener is
@@ -2686,6 +2678,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPayments(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as PaymentRecord)));
     }, (error) => handleFirestoreError(error, OperationType.GET, 'payments'));
     return unsubOwnPayments;
+  }, [user, isAdmin, ownStudentId]);
+
+  // Batch 227: a signed-in student's own results stream live by their
+  // student-record id (the students-collection doc id results are written
+  // with), with the auth uid kept in the same 'in' query for older rows.
+  // Staff keep no listener here; their assessment views read the server.
+  useEffect(() => {
+    if (!user || isAdmin) return;
+    setResults([]);
+    const ids = ownStudentId ? [ownStudentId, user.uid] : [user.uid];
+    const qOwnResults = query(collection(db, 'results'), where('studentId', 'in', ids));
+    const unsubOwnResults = onSnapshot(qOwnResults, (snapshot) => {
+      const docs = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudentResult));
+      setResults(activeCentreId ? docs.filter((d: any) => d.centreId === activeCentreId) : []);
+    }, (error) => handleFirestoreError(error, OperationType.GET, 'results'));
+    return unsubOwnResults;
   }, [user, isAdmin, ownStudentId]);
 
   const addStudent = async (studentData: Omit<Student, 'id' | 'registrationDate'>) => {
