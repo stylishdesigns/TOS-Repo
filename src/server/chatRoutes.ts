@@ -3005,6 +3005,7 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
       audioUrl: o.audioUrl, durationSeconds: o.durationSeconds,
       views, replyCount,
       lovedByMe: lovedSet.has(`${o.centreId}:${o.statusId}`),
+      avatar: me.avatar || '',
     });
   }
 
@@ -3013,6 +3014,7 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
     uid: o.uid,
     name: o.centreId === TOS_STATUS_CENTRE ? 'TOS' : (names.get(o.uid)?.name || names.get(o.uid)?.emailPrefix || ''),
     username: o.centreId === TOS_STATUS_CENTRE ? '' : (names.get(o.uid)?.username || ''),
+    avatar: o.centreId === TOS_STATUS_CENTRE ? '' : (names.get(o.uid)?.avatar || ''),
     statusId: o.statusId,
     kind: o.kind,
     at: o.at,

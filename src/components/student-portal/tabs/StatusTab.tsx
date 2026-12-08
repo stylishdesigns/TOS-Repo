@@ -23,6 +23,7 @@ interface StatusEntry {
   name: string;
   username: string;
   centreId?: string;
+  avatar?: string;
   // How many live updates this person has up in the feed (more than one
   // when they posted several today); shown on the row as a small count.
   count?: number;
@@ -127,6 +128,7 @@ interface MineEntry {
   audioUrl?: string;
   durationSeconds?: number;
   centreId?: string;
+  avatar?: string;
   views?: number;
   replyCount?: number;
 }
@@ -654,6 +656,11 @@ export const StatusViewer: React.FC<{
   const [repliesLocked, setRepliesLocked] = useState(false);
   const seenFired = React.useRef<Set<string>>(new Set());
   const [ownerSheet, setOwnerSheet] = useState<'viewers' | 'replies' | null>(null);
+  // Batch 228: the reply box opens through the Comment button now, and a
+  // profile photo that fails to load falls back to the initials disc.
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [avatarBroken, setAvatarBroken] = useState(false);
+  React.useEffect(() => { setAvatarBroken(false); }, [person.uid, person.avatar]);
 
   // While an owner sheet (who saw it / replies and loves) is open, the
   // update holds still: the white progress line stops and a playing video
@@ -787,6 +794,24 @@ export const StatusViewer: React.FC<{
     }
   };
 
+  // Batch 228: the two viewer actions are big white circles with real
+  // shadows, so they read clearly over any photo or colour background.
+  const loveButton = (
+    <button
+      onClick={toggleLove}
+      disabled={lovingBusy}
+      aria-label={current?.lovedByMe ? 'Remove your love' : 'Love this update'}
+      className="relative w-14 h-14 rounded-full bg-white shadow-xl flex items-center justify-center active:scale-95 transition shrink-0 disabled:opacity-50"
+    >
+      <Heart className={`w-6 h-6 ${current?.lovedByMe ? 'text-red-500 fill-red-500' : 'text-[#0F172A]'}`} />
+      {current && (current.loves || []).length > 0 && (
+        <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-orange-600 text-white text-[9px] font-black flex items-center justify-center">
+          {(current.loves || []).length}
+        </span>
+      )}
+    </button>
+  );
+
   const bg =
     current && (current.kind === 'text' || current.kind === 'music') && /^#[0-9a-fA-F]{6}$/.test(String(current.bg || ''))
       ? String(current.bg)
@@ -914,8 +939,8 @@ export const StatusViewer: React.FC<{
       <div className="p-4 space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5 min-w-0">
-            {person.avatar ? (
-              <img src={person.avatar} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" />
+            {person.avatar && !avatarBroken ? (
+              <img src={person.avatar} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" onError={() => setAvatarBroken(true)} />
             ) : (
               <div
                 className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-black shrink-0"
@@ -1150,57 +1175,70 @@ export const StatusViewer: React.FC<{
         </>
       )}
       {!mine && current && settings.allowReplies && (
-        <div className="p-4 pb-8 space-y-2 flex items-center gap-2">
-          <button
-            onClick={toggleLove}
-            disabled={lovingBusy}
-            aria-label={current.lovedByMe ? 'Remove your love' : 'Love this update'}
-            className="w-11 h-11 rounded-full flex items-center justify-center active:scale-95 transition shrink-0 disabled:opacity-50"
-            style={{ backgroundColor: current.lovedByMe ? '#FEE2E2' : (dark ? 'rgba(255,255,255,0.15)' : 'rgba(15,23,42,0.06)') }}
-          >
-            <Heart className={`w-5 h-5 ${current.lovedByMe ? 'text-red-500 fill-red-500' : (dark ? 'text-white' : 'text-[#0F172A]')}`} />
-          </button>
-          <div className="flex-1 space-y-2 min-w-0">
+        <div className="p-4 pb-8 space-y-3">
           {replyNote && (
             <p className="text-[11px] font-bold text-center" style={{ color: dark ? '#FFFFFF' : '#0F172A' }}>{replyNote}</p>
           )}
           {repliesLocked ? (
-            <div className="flex items-center justify-center gap-1.5 h-11 rounded-full px-4"
-                 style={{ backgroundColor: dark ? 'rgba(255,255,255,0.15)' : 'rgba(15,23,42,0.06)' }}>
-              <Lock className="w-4 h-4 shrink-0" style={{ color: dark ? 'rgba(255,255,255,0.8)' : 'rgba(15,23,42,0.6)' }} />
-              <p className="text-xs font-bold truncate" style={{ color: dark ? 'rgba(255,255,255,0.8)' : 'rgba(15,23,42,0.6)' }}>
+            /* Replies are off on this update: the love button stands alone,
+               with a line saying why the reply box is not there. */
+            <div className="flex flex-col items-center gap-2">
+              {loveButton}
+              <p className="text-xs font-bold text-center" style={{ color: dark ? 'rgba(255,255,255,0.8)' : 'rgba(15,23,42,0.6)' }}>
                 Replies are switched off on this status
               </p>
             </div>
+          ) : replyOpen ? (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => { replyInputRef.current?.blur(); pausedRef.current = false; setReplyOpen(false); }}
+                aria-label="Close the reply box"
+                className="w-11 h-11 rounded-full bg-white shadow-xl flex items-center justify-center active:scale-95 transition shrink-0"
+              >
+                <X className="w-5 h-5 text-[#0F172A]" />
+              </button>
+              <input
+                ref={replyInputRef}
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                onFocus={() => { pausedRef.current = true; }}
+                onBlur={() => { pausedRef.current = false; }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    sendReply();
+                  }
+                }}
+                placeholder="Reply to status"
+                className="flex-1 h-11 rounded-full px-4 text-sm font-medium outline-none shadow-lg"
+                style={{ color: '#0F172A', backgroundColor: '#FFFFFF' }}
+              />
+              <button
+                onClick={sendReply}
+                disabled={!replyText.trim() || replyBusy}
+                className="px-4 h-11 rounded-full font-black text-sm active:scale-95 transition disabled:opacity-40 shadow-lg"
+                style={{ color: '#0F172A', backgroundColor: '#FFFFFF' }}
+              >
+                {replyBusy ? 'Sending...' : 'Send'}
+              </button>
+            </div>
           ) : (
-          <div className="flex items-center gap-2">
-            <input
-              ref={replyInputRef}
-              value={replyText}
-              onChange={(e) => setReplyText(e.target.value)}
-              onFocus={() => { pausedRef.current = true; }}
-              onBlur={() => { pausedRef.current = false; }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  sendReply();
-                }
-              }}
-              placeholder="Reply to status"
-              className="flex-1 h-11 rounded-full px-4 text-sm font-medium outline-none"
-              style={{ color: dark ? '#FFFFFF' : '#0F172A', backgroundColor: dark ? 'rgba(255,255,255,0.15)' : 'rgba(15,23,42,0.06)' }}
-            />
-            <button
-              onClick={sendReply}
-              disabled={!replyText.trim() || replyBusy}
-              className="px-4 h-11 rounded-full font-black text-sm active:scale-95 transition disabled:opacity-40"
-              style={{ color: dark ? '#0F172A' : '#FFFFFF', backgroundColor: dark ? '#FFFFFF' : 'rgba(255,255,255,0.25)' }}
-            >
-              {replyBusy ? 'Sending...' : 'Send'}
-            </button>
-          </div>
+            <div className="flex items-center justify-center gap-6">
+              {loveButton}
+              <button
+                onClick={() => { setReplyOpen(true); window.setTimeout(() => replyInputRef.current?.focus(), 60); }}
+                aria-label="Reply to this update"
+                className="relative w-14 h-14 rounded-full bg-white shadow-xl flex items-center justify-center active:scale-95 transition shrink-0"
+              >
+                <MessageCircle className="w-6 h-6 text-[#0F172A]" />
+                {(typeof current.replyCount === 'number' ? current.replyCount : (current.replies || []).length) > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-orange-600 text-white text-[9px] font-black flex items-center justify-center">
+                    {typeof current.replyCount === 'number' ? current.replyCount : (current.replies || []).length}
+                  </span>
+                )}
+              </button>
+            </div>
           )}
-          </div>
         </div>
       )}
       {ownerSheet && mine && current && (
@@ -1333,13 +1371,13 @@ const StatusRail: React.FC<{ label: string; items: StatusEntry[]; dimmed?: boole
   }, []);
   const live = items.filter((it) => it.expiresAt > now);
   if (!live.length) return null;
-  const groups: { key: string; name: string; username: string; centreId?: string; statuses: StatusEntry[] }[] = [];
-  const byKey = new Map<string, { key: string; name: string; username: string; centreId?: string; statuses: StatusEntry[] }>();
+  const groups: { key: string; name: string; username: string; avatar?: string; centreId?: string; statuses: StatusEntry[] }[] = [];
+  const byKey = new Map<string, { key: string; name: string; username: string; avatar?: string; centreId?: string; statuses: StatusEntry[] }>();
   for (const it of live) {
     const k = `${it.centreId || ''}:${it.uid}`;
     let g = byKey.get(k);
     if (!g) {
-      g = { key: k, name: it.name || (it.username ? `@${it.username}` : 'Student'), username: it.username, centreId: it.centreId, statuses: [] };
+      g = { key: k, name: it.name || (it.username ? `@${it.username}` : 'Student'), username: it.username, avatar: it.avatar, centreId: it.centreId, statuses: [] };
       byKey.set(k, g);
       groups.push(g);
     }
@@ -1355,12 +1393,16 @@ const StatusRail: React.FC<{ label: string; items: StatusEntry[]; dimmed?: boole
             className={`shrink-0 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3 ${dimmed ? 'opacity-75' : ''}`}
           >
             <div className="flex items-center gap-2 max-w-[168px]">
-              <div
-                className={`w-7 h-7 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${dimmed ? 'bg-slate-100 text-slate-400 border border-slate-200' : 'bg-orange-50 text-orange-700 border border-orange-600/40'}`}
-                aria-hidden="true"
-              >
-                {initials(g.name)}
-              </div>
+              {g.avatar ? (
+                <img src={g.avatar} alt="" className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200" />
+              ) : (
+                <div
+                  className={`w-7 h-7 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${dimmed ? 'bg-slate-100 text-slate-400 border border-slate-200' : 'bg-orange-50 text-orange-700 border border-orange-600/40'}`}
+                  aria-hidden="true"
+                >
+                  {initials(g.name)}
+                </div>
+              )}
               <p className="text-[11px] font-black text-slate-900 truncate">{g.name}</p>
             </div>
             <div className="flex gap-2 mt-2.5">
@@ -1457,7 +1499,7 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
     replyCount: (e as MineEntry).replyCount,
   });
   const openViewer = (entry: StatusEntry) => setViewer({
-    person: { uid: entry.uid, name: entry.name, username: entry.username, centreId: entry.centreId },
+    person: { uid: entry.uid, name: entry.name, username: entry.username, avatar: entry.avatar, centreId: entry.centreId },
     mine: false,
     startStatusId: entry.statusId,
     seed: [...recent, ...viewed]

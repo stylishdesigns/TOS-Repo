@@ -231,14 +231,14 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
                 : 'bg-[var(--brand,#EA580C)] border-black/10 text-white'
             }`}
           >
-            <Wallet className="w-4 h-4 shrink-0" />
+            <Wallet style={{ color: '#FFFFFF' }} className="w-4 h-4 shrink-0" />
             <div className="min-w-0">
-              <p className="text-[10px] font-black uppercase tracking-widest opacity-90">Next Pay</p>
-              <p className="text-xs font-bold truncate">
+              <p style={{ color: '#FFFFFF' }} className="text-[10px] font-black uppercase tracking-widest opacity-90">Next Pay</p>
+              <p style={{ color: '#FFFFFF' }} className="text-xs font-bold truncate">
                 {formatDateLong(nextPay)}{amount ? ` · ${amount}` : ''}
               </p>
             </div>
-            <ChevronRight className="w-4 h-4 shrink-0 opacity-90" />
+            <ChevronRight style={{ color: '#FFFFFF' }} className="w-4 h-4 shrink-0 opacity-90" />
           </button>
         );
       })()}

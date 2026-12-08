@@ -83,10 +83,10 @@ ok(!app.includes("String(appFacility?.accent || authCentre?.accent || brandAccen
 ok(schedule.includes('px-4 py-1.5 bg-[var(--brand,#0f172a)]'), 'the schedule View Details button is medium now');
 ok(!schedule.includes('px-6 py-2 bg-[var(--brand,#0f172a)]'), 'the oversized View Details padding is gone');
 
-// 5. the npm test chain ends at batch 228
+// 5. the npm test chain ends at batch 229
 const pkg = p('package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch227.test.ts && npx tsx src/components/tos/batch228.test.ts"'), 'the npm test chain ends at batch 228');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[9-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
+ok(pkg.includes('npx tsx src/components/tos/batch227.test.ts && npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts"'), 'the npm test chain ends at batch 229');
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23\d|[3-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 
 console.log(`\nbatch227: ${passed} passed, ${failures.length} failed`);
