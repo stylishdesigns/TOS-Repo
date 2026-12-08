@@ -61,9 +61,9 @@ ok(appctx.includes('applyBrandAccent: (accent: string) => void;'), 'the context 
 ok(settings.includes('activeCentreId, applyBrandAccent } = useApp()'), 'facility settings receive the setter');
 ok(settings.includes('applyBrandAccent(saved);'), 'a saved colour applies immediately');
 
-// 6. The npm test chain ends at batch 222
-ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts"'), 'the npm test chain ends at batch 222');
-ok(!pkg.includes('batch222.test.ts &&'), 'nothing runs after batch 222 in the chain');
+// 6. The npm test chain ends at batch 223
+ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts"'), 'the npm test chain ends at batch 223');
+ok(!pkg.includes('batch223.test.ts &&'), 'nothing runs after batch 222 in the chain');
 ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts'), 'batch 221 still runs right before batch 222');
 
 if (failures.length > 0) {

@@ -74,7 +74,7 @@ const b165 = readFileSync(join('src', 'components', 'tos', 'batch165.test.ts'), 
 ok(b155.includes('The chain-end check is superseded'), 'batch 155 chain check superseded in place');
 ok(b156.includes('batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts'), 'batch 156 points the chain at 170');
 ok(b163.includes("batch 155's chain check superseded in place"), 'batch 163 checks 155 superseded');
-ok(b163.includes("batch 156's chain check points at batch 171"), 'batch 163 checks 156 for 170');ok(b165.includes('the npm test chain ends at batch 222'), 'batch 165 expects the chain to end at 193');
+ok(b163.includes("batch 156's chain check points at batch 171"), 'batch 163 checks 156 for 170');ok(b165.includes('the npm test chain ends at batch 223'), 'batch 165 expects the chain to end at 193');
 
 console.log(`batch 166: ${passed} checks, ${failed} failed`);
 process.exit(failed ? 1 : 0);

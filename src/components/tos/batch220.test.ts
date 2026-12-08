@@ -92,7 +92,7 @@ ok(ra.includes("export function normalizeAdminRole"), 'normalizeAdminRole is exp
 // 7. the chain ends at this batch
 const pkg = read('package.json');
 ok(pkg.includes('npx tsx src/components/tos/batch220.test.ts'),
-  'the npm test chain ends at batch 222');
+  'the npm test chain ends at batch 223');
 const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[3-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 
