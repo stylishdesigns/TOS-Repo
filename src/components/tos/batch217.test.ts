@@ -97,8 +97,8 @@ ok(rs.includes('<TutorMaterialsSection tutor={adminTutor} />'),
   'the uploads tool itself stays in place');
 
 // 9. the chain ends at this batch
-ok(pkg.includes('npx tsx src/components/tos/batch217.test.ts'),
-  'the npm test chain ends at batch 217');
+ok(pkg.includes('npx tsx src/components/tos/batch218.test.ts'),
+  'the npm test chain ends at batch 218');
 const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(1[8-9]|[2-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 

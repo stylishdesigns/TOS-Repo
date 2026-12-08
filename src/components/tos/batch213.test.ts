@@ -57,7 +57,7 @@ ok('the migration covers registered and programme-picked subjects', routes.inclu
 ok('the console button drives the migration', reg.includes('/api/tos/subjects/normalize-casing') && reg.includes("runCasing('dry_run')") && reg.includes("runCasing('execute')"));
 
 // chain guard
-ok('the npm test chain ends at batch 217', pkg.includes('batch212.test.ts && npx tsx src/components/tos/batch213.test.ts && npx tsx src/components/tos/batch214.test.ts && npx tsx src/components/tos/batch215.test.ts && npx tsx src/components/tos/batch217.test.ts"'));
+ok('the npm test chain ends at batch 218', pkg.includes('batch212.test.ts && npx tsx src/components/tos/batch213.test.ts && npx tsx src/components/tos/batch214.test.ts && npx tsx src/components/tos/batch215.test.ts && npx tsx src/components/tos/batch218.test.ts"'));
 
 console.log(` batch213: ${pass} passed, ${fail} failed`);
 if (fail > 0) throw new Error(`FAIL: batch213 has ${fail} failing checks`);

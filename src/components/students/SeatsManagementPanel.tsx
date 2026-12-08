@@ -25,6 +25,7 @@ const PLAN_FEATURES_PREMIUM = [
   'Everything in Standard',
   'WhatsApp notifications for parents',
   '500 AI credits per seat',
+  'Video classes',
 ];
 
 const PLAN_FEATURES: Record<string, string[]> = {
@@ -34,6 +35,7 @@ const PLAN_FEATURES: Record<string, string[]> = {
     'Student, tutor and admin portals',
     'Email notifications',
     '50 AI credits per seat',
+    'Video classes',
   ],
   centre_standard: [
     'Everything in Free',
@@ -41,6 +43,7 @@ const PLAN_FEATURES: Record<string, string[]> = {
     'Email and push notifications',
     '200 AI credits per seat',
     'AI question generation and performance analysis',
+    'Video classes',
   ],
   // Batch 60: the Premium plan's Firestore id is centre_plus (the
   // centre_premium alias stays for any older plan doc).
