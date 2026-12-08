@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 
 export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode = 'profile' }) => {
-  const { settings, updateSettings, addToast, authMethod, activeUser, activeCentre, updateAdmin, uploadCentreImage, getCentreSessions, revokeCentreSession, getCentreLogo, saveCentreLogo, getCentreWelcomeImage, saveCentreWelcomeImage, activeCentreId } = useApp();
+  const { settings, updateSettings, addToast, authMethod, activeUser, activeCentre, updateAdmin, uploadCentreImage, getCentreSessions, revokeCentreSession, getCentreLogo, saveCentreLogo, getCentreWelcomeImage, saveCentreWelcomeImage, activeCentreId, applyBrandAccent } = useApp();
 
   const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'sessions'>('profile');
   // Facility mode shows two panels: the facility's identity settings and
@@ -134,6 +134,8 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
       const saved = String(d.accent || accentDraft).toUpperCase();
       setAccent(saved);
       setAccentDraft(saved);
+      // Batch 222: the new colour paints immediately, no page refresh needed.
+      applyBrandAccent(saved);
       return null;
     } catch (err: any) {
       return err?.message || 'The colour could not be saved. Please try again.';

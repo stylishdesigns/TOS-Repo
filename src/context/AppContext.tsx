@@ -311,6 +311,7 @@ interface AppContextType {
   // Navigation & View mode
   viewMode: 'portal' | 'website' | 'student' | 'tutor';
   brandAccent: string;
+  applyBrandAccent: (accent: string) => void;
   setViewMode: (mode: 'portal' | 'website' | 'student' | 'tutor') => void;
   adminSection: AdminSection;
   setAdminSection: (section: AdminSection) => void;
@@ -1033,6 +1034,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch(() => {});
     return () => { dead = true; };
   }, [activeCentreId]);
+
+  // Batch 222: a colour saved in facility settings paints immediately. The
+  // effect above only re-fetches when the centre changes, so a fresh accent
+  // kept the old value until a page refresh; this setter pushes the new
+  // colour into the same state every portal paints from, live.
+  const applyBrandAccent = (accent: string) => {
+    const a = String(accent || '').trim();
+    if (!/^#[0-9a-fA-F]{6}$/.test(a)) return;
+    setBrandAccent(a);
+    setThemeColor(a);
+  };
   const [adminSection, setAdminSectionState] = useState<AdminSection>(initialNav.adminSection);
   const [adminAllowedSections, setAdminAllowedSections] = useState<string[]>([]);
 
@@ -4209,6 +4221,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isAuthLoading,
         activeCentreId,
         brandAccent,
+        applyBrandAccent,
         activeCentre,
         centreName,
         userCentres,

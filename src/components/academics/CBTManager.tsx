@@ -188,6 +188,19 @@ const AppDateTimePicker: React.FC<{
   );
 };
 
+// Batch 222: the archive date picker defaults to the CURRENT week instead of
+// "All Calendar Dates". Same Monday-start week and en-GB label shape the
+// generateWeeks dropdown uses, so the default always matches one of its
+// entries.
+function currentWeekRange(): string {
+  const now = new Date();
+  const start = new Date(now);
+  start.setDate(now.getDate() - (now.getDay() === 0 ? 6 : now.getDay() - 1));
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return `${start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} - ${end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+}
+
 export const CBTManager: React.FC = () => {
   const { programmes, subjects: allSubjects, tutors, settings, addToast, exams, results, students, activeCentreId } = useApp();
 
@@ -197,7 +210,7 @@ export const CBTManager: React.FC = () => {
   const [programmeTypeFilter, setProgrammeTypeFilter] = useState('All');
   const [subjectFilter, setSubjectFilter] = useState('All');
   const [tutorFilter, setTutorFilter] = useState('All');
-  const [selectedWeek, setSelectedWeek] = useState<string>('all');
+  const [selectedWeek, setSelectedWeek] = useState<string>(currentWeekRange());
   const [showAnalyticsModal, setShowAnalyticsModal] = useState<CBTExam | null>(null);
   const [showGlobalGradingModal, setShowGlobalGradingModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -457,7 +470,7 @@ export const CBTManager: React.FC = () => {
     }
 
     // Weekly Filter (Consolidated)
-    if (selectedWeek && selectedWeek.includes(' - ')) {
+    if (showArchive && selectedWeek && selectedWeek.includes(' - ')) {
       const [startStr, endStr] = selectedWeek.split(' - ');
       const now = new Date();
       const currentYear = now.getFullYear();
