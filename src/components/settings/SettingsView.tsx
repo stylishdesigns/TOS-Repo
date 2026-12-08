@@ -26,7 +26,6 @@ import {
   Calendar,
   X,
   ImagePlus,
-  Trash2,
   RefreshCw,
 } from 'lucide-react';
 
@@ -47,7 +46,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
 
   // ---- Facility logo: one image feeding the facility landing page and the
   // app icon families see when they install. Upload, replace and remove live
-  // here alongside the facility photos.
+  // here.
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [centreLogo, setCentreLogo] = useState('');
   const [logoBusy, setLogoBusy] = useState(false);
@@ -103,6 +102,7 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
   // the shared default, once the centre record is in.
   const [policyDraft, setPolicyDraft] = useState<string | null>(null);
   const [policyBusy, setPolicyBusy] = useState(false);
+  const [savingAll, setSavingAll] = useState(false); // batch 217: the one Save button in the Facility Identity card
   useEffect(() => {
     if (policyDraft === null && activeCentre) {
       setPolicyDraft(String(activeCentre.facilityPolicy || DEFAULT_FACILITY_POLICY));
@@ -119,11 +119,13 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
     }).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, activeCentreId]);
-  const handleAccentSave = async () => {
-    if (!/^#[0-9a-fA-F]{6}$/i.test(accentDraft)) {
-      addToast({ type: 'error', title: 'Pick a Colour', description: 'Choose a preset or a custom colour before saving.' });
-      return;
-    }
+  // Batch 217: the per-card Save colour button is gone; the accent colour now
+  // saves through the one Save button in the Facility Identity card. Runs
+  // silently and returns an error message, or null when the part saved fine.
+  const saveAccentSilent = async (): Promise<string | null> => {
+    // Untouched picker (or the colour already live): nothing to save.
+    if (!accentDraft || accentDraft.toUpperCase() === String(accent).toUpperCase()) return null;
+    if (!/^#[0-9a-fA-F]{6}$/i.test(accentDraft)) return 'Choose a preset or a custom colour before saving.';
     try {
       setAccentBusy(true);
       const r = await fetch('/api/centre/branding-accent', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accent: accentDraft }) });
@@ -132,15 +134,18 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
       const saved = String(d.accent || accentDraft).toUpperCase();
       setAccent(saved);
       setAccentDraft(saved);
-      addToast({ type: 'success', title: 'Colour Is Live', description: 'The landing page, portals, login page and install pages now use this colour.' });
+      return null;
     } catch (err: any) {
-      addToast({ type: 'error', title: 'Save Failed', description: err?.message || 'The colour could not be saved. Please try again.' });
+      return err?.message || 'The colour could not be saved. Please try again.';
     } finally {
       setAccentBusy(false);
     }
   };
 
-  const handlePolicySave = async () => {
+  // Batch 217: the per-card Save policy button is gone; the policy now saves
+  // through the one Save button in the Facility Identity card. Runs silently
+  // and returns an error message, or null when the part saved fine.
+  const savePolicySilent = async (): Promise<string | null> => {
     try {
       setPolicyBusy(true);
       const r = await fetch('/api/centre/facility-policy', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ policy: policyDraft ?? '' }) });
@@ -148,9 +153,9 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
       if (!r.ok || d?.error) throw new Error(d?.error || 'The policy could not be saved. Please try again.');
       const saved = String(d.facilityPolicy ?? '');
       setPolicyDraft(saved || DEFAULT_FACILITY_POLICY);
-      addToast({ type: 'success', title: 'Policy Saved', description: 'Students now see this policy on their More tab.' });
+      return null;
     } catch (err: any) {
-      addToast({ type: 'error', title: 'Save Failed', description: err?.message || 'The policy could not be saved. Please try again.' });
+      return err?.message || 'The policy could not be saved. Please try again.';
     } finally {
       setPolicyBusy(false);
     }
@@ -312,52 +317,6 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
     }
   };
 
-  // ---- Facility photos: up to 5 images of the facility, hosted on Cloudinary.
-  const facilityInputRef = useRef<HTMLInputElement>(null);
-  const [facilityPhotos, setFacilityPhotos] = useState<string[]>(settings.centrePhotos || []);
-  const [facilityBusy, setFacilityBusy] = useState(false);
-  const [lightbox, setLightbox] = useState<string>('');
-  React.useEffect(() => {
-    setFacilityPhotos(settings.centrePhotos || []);
-  }, [settings.centrePhotos]);
-  const saveFacilityPhotos = (next: string[]) => {
-    setFacilityPhotos(next);
-    updateSettings({ centrePhotos: next });
-  };
-  const handleFacilityPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files: File[] = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (!files.length) return;
-    const room = 5 - facilityPhotos.length;
-    if (room <= 0) {
-      addToast({ type: 'error', title: 'Photo Limit Reached', description: 'A facility holds up to 5 photos. Remove one to add another.' });
-      return;
-    }
-    const picked = files.slice(0, room);
-    if (files.length > room) {
-      addToast({ type: 'info', title: 'Some Photos Skipped', description: `Only ${room} more photo${room === 1 ? '' : 's'} fit. Remove one to add more.` });
-    }
-    setFacilityBusy(true);
-    const added: string[] = [];
-    for (const file of picked) {
-      try {
-        if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
-          addToast({ type: 'error', title: 'Unsupported Image', description: `${file.name} is not a PNG, JPG or WebP picture.` });
-          continue;
-        }
-        if (file.size > 4 * 1024 * 1024) {
-          addToast({ type: 'error', title: 'Image Too Large', description: `${file.name} is over 4 MB. Choose a smaller picture.` });
-          continue;
-        }
-        const dataUrl = await readFileAsDataUrl(file);
-        added.push(await uploadCentreImage(dataUrl, 'facility'));
-      } catch (err: any) {
-        addToast({ type: 'error', title: 'Upload Failed', description: err?.message || 'One photo could not be uploaded. Please try again.' });
-      }
-    }
-    if (added.length) saveFacilityPhotos([...facilityPhotos, ...added]);
-    setFacilityBusy(false);
-  };
 
   const handleUpdateProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -399,7 +358,10 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
     setConfirmPassword('');
   };
 
-  const handleSaveCentreSettings = (e: React.FormEvent) => {
+  // Batch 217: ONE Save button for the whole facility settings section. It
+  // saves the identity fields, the accent colour and the facility policy
+  // together; the per-card Save buttons were removed.
+  const handleSaveCentreSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     // The WhatsApp number is compulsory and must be exactly 11 digits
     // (batch 74): the save is refused until it is.
@@ -411,26 +373,38 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
       });
       return;
     }
-    updateSettings({
-      centreName: centreForm.centreName,
-      tagline: centreForm.tagline,
-      academicSession: centreForm.academicSession,
-      currencySymbol: centreForm.currencySymbol,
-      address: centreForm.address,
-      state: centreForm.state,
-      phone: centreForm.phone,
-      email: centreForm.email,
-      whatsapp: centreForm.whatsapp,
-      whatsappNumber: centreForm.whatsapp,
-      smsNotifications: centreForm.smsNotifications,
-      emailNotifications: centreForm.emailNotifications,
-    }, { silent: true });
+    setSavingAll(true);
+    try {
+      updateSettings({
+        centreName: centreForm.centreName,
+        tagline: centreForm.tagline,
+        academicSession: centreForm.academicSession,
+        currencySymbol: centreForm.currencySymbol,
+        address: centreForm.address,
+        state: centreForm.state,
+        phone: centreForm.phone,
+        email: centreForm.email,
+        whatsapp: centreForm.whatsapp,
+        whatsappNumber: centreForm.whatsapp,
+        smsNotifications: centreForm.smsNotifications,
+        emailNotifications: centreForm.emailNotifications,
+      }, { silent: true });
 
-    addToast({
-      type: 'success',
-      title: 'Facility Settings Saved',
-      description: 'Global facility configuration and session parameters updated.',
-    });
+      const accentError = await saveAccentSilent();
+      const policyError = await savePolicySilent();
+      const firstError = accentError || policyError;
+      if (firstError) {
+        addToast({ type: 'error', title: 'Partly Saved', description: `The facility details saved, but the rest did not: ${firstError}` });
+        return;
+      }
+      addToast({
+        type: 'success',
+        title: 'Facility Settings Saved',
+        description: 'Identity details, accent colour and facility policy updated.',
+      });
+    } finally {
+      setSavingAll(false);
+    }
   };
 
   const handleAddNewSession = (e: React.FormEvent) => {
@@ -802,7 +776,6 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
       {mode === 'facility' && (
         <div>
           <h2 className="text-xl font-bold text-slate-900">Facility Settings</h2>
-          <p className="text-sm sm:text-[15px] font-bold text-slate-900 mt-0.5">Facility parameters, branding and your website landing page.</p>
           {/* Two-way toggle: the facility's own settings or the landing page
               editor, both reachable from the top. */}
           <div className="mt-4 flex justify-center">
@@ -849,9 +822,6 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
               />
               <span className="text-xs text-slate-400">{accentDraft || 'Pick a colour'}</span>
               <div className="flex-1" />
-              <button type="button" onClick={handleAccentSave} disabled={accentBusy || accentDraft === accent} className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] hover:brightness-110 disabled:opacity-50 transition-colors">
-                {accentBusy ? 'Saving…' : 'Save colour'}
-              </button>
             </div>
           </div>
 
@@ -877,20 +847,21 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
             />
             <div className="flex items-center justify-between gap-3">
               <p className="text-[11px] text-slate-400">{(policyDraft ?? '').length}/5000 characters</p>
-              <button type="button" onClick={handlePolicySave} disabled={policyBusy} className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] hover:brightness-110 disabled:opacity-50 transition-colors">
-                {policyBusy ? 'Saving…' : 'Save policy'}
-              </button>
             </div>
           </div>
 
-          {/* Facility logo: upload, replace or remove; the landing page and app icon follow it. */}
+          {/* Facility Logo & Welcome Image: one card (batch 217). The logo
+              feeds the landing page and the app icon; the welcome image is the
+              picture on the app's welcome screen. */}
           <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
             <div className="border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Facility Logo</h3>
+              <h3 className="text-base font-bold text-slate-900">Facility Logo &amp; Welcome Image</h3>
               <p className="text-[13px] text-slate-700">
-                Your logo appears on your facility's landing page and becomes the app icon when families install your app. A square image works best.
+                Your logo appears on your facility's landing page and becomes the app icon when families install your app. The welcome image is the picture families see when your app opens, above Get Started and Log In. A square image works best for the logo; a tall portrait image (three by four) fills the welcome card best, and every facility starts with a default students image until you change it.
               </p>
             </div>
+            <div>
+              <h4 className="text-[11px] font-black uppercase tracking-widest text-slate-500 mb-2">Facility Logo</h4>
             <div className="flex items-center gap-4">
               {centreLogo ? (
                 <img src={centreLogo} alt="Facility logo" className="w-20 h-20 rounded-xl object-contain border border-slate-200 bg-white p-1.5 shrink-0" />
@@ -921,17 +892,9 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
               </div>
             </div>
             <input ref={logoInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleLogoPick} />
-          </div>
-
-          {/* Welcome image: the picture on the app's welcome screen. Every
-              facility starts on a default students image and can replace it. */}
-          <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
-            <div className="border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Welcome Image</h3>
-              <p className="text-[13px] text-slate-700">
-                The picture families see when your app opens, above Get Started and Log In. A photo of your centre or a graphic both work. A tall portrait image (three by four) fills the card best; every facility starts with a default students image until you change it.
-              </p>
             </div>
+            <div className="border-t border-slate-100 pt-4">
+              <h4 className="text-[11px] font-black uppercase tracking-widest text-slate-500 mb-2">Welcome Image</h4>
             <div className="flex items-center gap-4">
               {centreWelcome ? (
                 <img src={centreWelcome} alt="Welcome image" className="w-20 h-28 rounded-xl object-cover border border-slate-200 shrink-0" />
@@ -960,71 +923,11 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
               </div>
             </div>
             <input ref={welcomeInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleWelcomePick} />
-          </div>
-
-          {/* Facility photos: up to 5 images of the facility, hosted on Cloudinary. */}
-          <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
-            <div className="border-b border-slate-100 pb-3 flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Facility Photos</h3>
-                <p className="text-[13px] text-slate-700">
-                  Show families what your facility looks like. Add up to 5 photos, one at a time or several at once. Tap a photo to preview it large.
-                </p>
-              </div>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 shrink-0">
-                {facilityPhotos.length}/5
-              </span>
             </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {facilityPhotos.map((url, i) => (
-                <div key={url} className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100" style={{ aspectRatio: '4 / 3' }}>
-                  <img
-                    src={url}
-                    alt={`Facility photo ${i + 1}`}
-                    onClick={() => setLightbox(url)}
-                    className="w-full h-full object-cover cursor-zoom-in"
-                  />
-                  <button
-                    type="button"
-                    aria-label={`Remove photo ${i + 1}`}
-                    onClick={() => saveFacilityPhotos(facilityPhotos.filter((u) => u !== url))}
-                    className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/95 text-rose-600 shadow flex items-center justify-center hover:bg-rose-50 transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-              {facilityBusy && (
-                <div className="rounded-xl border border-orange-200 bg-orange-50 grid place-items-center" style={{ aspectRatio: '4 / 3' }}>
-                  <div className="w-6 h-6 rounded-full border-2 border-orange-300 border-t-transparent animate-spin" />
-                </div>
-              )}
-              {!facilityBusy && facilityPhotos.length < 5 && (
-                <button
-                  type="button"
-                  onClick={() => facilityInputRef.current?.click()}
-                  className="rounded-xl border-2 border-dashed border-slate-300 hover:border-orange-400 hover:bg-orange-50/40 transition-colors grid place-items-center text-slate-400 hover:text-orange-500"
-                  style={{ aspectRatio: '4 / 3' }}
-                >
-                  <span className="flex flex-col items-center gap-1.5">
-                    <ImagePlus className="w-6 h-6" />
-                    <span className="text-[11px] font-semibold">Add photo{facilityPhotos.length === 4 ? '' : 's'}</span>
-                  </span>
-                </button>
-              )}
-            </div>
-            <input ref={facilityInputRef} type="file" accept="image/png,image/jpeg,image/webp" multiple className="hidden" onChange={handleFacilityPick} />
-            {facilityPhotos.length === 0 && !facilityBusy && (
-              <p className="text-[11px] text-slate-400">PNG, JPG or WebP, up to 4 MB each.</p>
-            )}
           </div>
           <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-5">
           <div className="border-b border-slate-100 pb-3">
-            <h3 className="text-base font-bold text-slate-900">Facility Identity & Academic Parameters</h3>
-            <p className="text-[13px] text-slate-700">
-              Global Facility name, active academic session, and official contact lines.
-            </p>
+            <h3 className="text-base font-bold text-slate-900">Facility Identity</h3>
           </div>
 
           <form onSubmit={handleSaveCentreSettings} className="space-y-4 text-xs">
@@ -1133,10 +1036,11 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
             <div className="flex justify-end pt-3 border-t border-slate-100">
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm flex items-center space-x-1.5"
+                disabled={savingAll || accentBusy || policyBusy}
+                className="px-4 py-2 text-xs font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm flex items-center space-x-1.5 disabled:opacity-60"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>Save Facility Parameters</span>
+                <span>{savingAll ? 'Saving…' : 'Save'}</span>
               </button>
             </div>
           </form>
@@ -1149,7 +1053,6 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
         <div className="space-y-3">
           <div>
             <h3 className="text-base font-bold text-slate-900">Website Landing Page</h3>
-            <p className="text-[13px] text-slate-700">The public page families see at your facility's address. Edit what it says below.</p>
           </div>
           <WebsiteLanding />
         </div>
@@ -1207,25 +1110,6 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
         </div>
       )}
 
-      {/* Facility photo lightbox */}
-      {lightbox && (
-        <div className="fixed inset-0 z-[100] bg-slate-950/90 flex items-center justify-center p-4" onClick={() => setLightbox('')}>
-          <img
-            src={lightbox}
-            alt="Facility photo preview"
-            onClick={(e) => e.stopPropagation()}
-            className="max-h-[88vh] max-w-full rounded-xl shadow-2xl"
-          />
-          <button
-            type="button"
-            aria-label="Close preview"
-            onClick={() => setLightbox('')}
-            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/10 text-white grid place-items-center hover:bg-white/20"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-      )}
     </div>
   );
 };

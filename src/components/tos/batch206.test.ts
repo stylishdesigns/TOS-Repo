@@ -66,6 +66,6 @@ ok('the feed route itself is untouched in shape', nr.includes("app.get('/api/tut
 
 // chain guards
 ok('the npm test chain runs batch 206', pkg.includes('batch205.test.ts && npx tsx src/components/tos/batch206.test.ts'));
-ok('the npm test chain ends at batch 216', pkg.includes('batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts && npx tsx src/components/tos/batch209.test.ts && npx tsx src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts && npx tsx src/components/tos/batch214.test.ts && npx tsx src/components/tos/batch215.test.ts && npx tsx src/components/tos/batch216.test.ts"'));
-ok('no test extends beyond batch 215', !pkg.includes('batch216.test.ts &&'));
+ok('the npm test chain ends at batch 217', pkg.includes('batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts && npx tsx src/components/tos/batch209.test.ts && npx tsx src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts && npx tsx src/components/tos/batch214.test.ts && npx tsx src/components/tos/batch215.test.ts && npx tsx src/components/tos/batch217.test.ts"'));
+ok('no test extends beyond batch 215', !pkg.includes('batch217.test.ts &&'));
 console.log('batch206: checks done');

@@ -65,7 +65,7 @@ ok(lib.includes('export function policyBlocks'), 'policyBlocks splitter exists')
 ok(more.includes('policyBlocks(activeCentre?.facilityPolicy || DEFAULT_FACILITY_POLICY)'),
   'student More tab renders the saved policy with the default fallback');
 ok(sv.includes('>Facility policy</h3>'), 'facility console has the policy card');
-ok(sv.includes("'Save policy'"), 'policy card has a Save button');
+ok(!sv.includes("'Save policy'"), 'per-card policy Save button removed (batch 217: the one Save button saves it)');
 ok(sv.includes('DEFAULT_FACILITY_POLICY'), 'policy editor seeds with the shared default');
 
 console.log(`batch144: ${passed} passed, 0 failed`);
