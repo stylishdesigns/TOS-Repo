@@ -31,7 +31,7 @@ const root = resolve(process.cwd());
 const fb = readFileSync(`${root}/src/firebase.ts`, 'utf8');
 check('persistence: initializeFirestore is used', fb.includes('initializeFirestore('));
 check('persistence: persistentLocalCache configured', fb.includes('persistentLocalCache('));
-check('persistence: multi-tab manager shares one cache', fb.includes('persistentMultipleTabManager('));
+check('persistence: single-tab manager on the persistent cache (batch 219 swap)', fb.includes('persistentSingleTabManager('));
 check('persistence: named database id still passed through', fb.includes('firebaseConfig.firestoreDatabaseId || undefined'));
 check('persistence: in-memory fallback kept for browsers without IndexedDB', fb.includes('getFirestore(app, firebaseConfig.firestoreDatabaseId)') && /catch \{/.test(fb));
 check('persistence: the exported db carries the new instance', /let dbInstance: Firestore;/.test(fb) && /export const db = dbInstance;/.test(fb));
@@ -64,8 +64,8 @@ check('toast: green identity for the back-online variant', oi.includes('emerald'
 const pkg = readFileSync(`${root}/package.json`, 'utf8');
 check('batch 214 is registered in the test chain', pkg.includes('batch214.test.ts'));
 const pkgJson = JSON.parse(pkg);
-check('the npm test chain ends at batch 218', pkgJson.scripts.test.trim().endsWith('batch218.test.ts'));
-check('no newer batch claims the chain', !pkg.includes('batch218.test.ts &&'));
+check('the npm test chain ends at batch 219', pkgJson.scripts.test.trim().endsWith('batch219.test.ts'));
+check('no newer batch claims the chain', !pkg.includes('batch219.test.ts &&'));
 
 console.log(`batch214: ${passed} passed, ${failed} failed`);
 if (failed > 0) {

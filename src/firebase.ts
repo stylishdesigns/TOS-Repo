@@ -10,7 +10,7 @@ import {
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
-  persistentMultipleTabManager,
+  persistentSingleTabManager,
   type Firestore,
 } from 'firebase/firestore';
 
@@ -67,16 +67,25 @@ const app = initializeApp(firebaseConfig);
 // (IndexedDB) of everything a portal has read, so reopening offline no longer
 // empties data screens, and writes made offline (chats, marks, statuses,
 // check-ins) queue on the device and sync by themselves when data returns.
-// Several tabs of the same portal share one cache through the multi-tab
-// manager. Browsers that refuse IndexedDB fall back to the plain in-memory
+// Browsers that refuse IndexedDB fall back to the plain in-memory
 // instance so sign-in never breaks on them.
+// Batch 219: batch 214's multi-tab cache sharing is replaced with the
+// single-tab manager. On firebase 12.19.0 the multi-tab setup crashes the
+// page's Firestore client when a listener is refused by the security rules
+// (every portal has one: tutors and students are refused the admins feed),
+// and the crash kills every live listener in the page, so screens fed by
+// listeners came up empty while one-shot reads kept working: tutor home
+// showed 0 classes and empty lists though the greeting and Next Pay (one-shot
+// reads at sign-in) still rendered. The single-tab manager keeps the same
+// offline cache and offline write queueing; a second tab of the same portal
+// just gets a normal in-memory copy.
 let dbInstance: Firestore;
 try {
   dbInstance = initializeFirestore(
     app,
     {
       localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager(),
+        tabManager: persistentSingleTabManager(undefined),
       }),
     },
     firebaseConfig.firestoreDatabaseId || undefined,

@@ -55,9 +55,9 @@ ok(seats.includes("const PLAN_FEATURES: Record<string, string[]> ="),
   'the plan checklist map is intact');
 
 // 4. the chain ends at this batch
-ok(pkg.includes('npx tsx src/components/tos/batch218.test.ts'),
-  'the npm test chain ends at batch 218');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(1[9]|[2-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
+ok(pkg.includes('npx tsx src/components/tos/batch219.test.ts'),
+  'the npm test chain ends at batch 219');
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2\d|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 
 if (failures.length > 0) {
