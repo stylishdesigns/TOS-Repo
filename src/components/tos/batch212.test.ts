@@ -23,7 +23,7 @@ ok('the divider between the two lines is gone', !ind.includes('border-l border-s
 ok('it still says only Offline Mode', ind.includes('Offline Mode'));
 ok('it clears itself on a timer', ind.includes('setPhase(\'out\')') && ind.includes('setPhase(\'hidden\')'));
 ok('the show window is a few seconds, not permanent', /const SHOW_MS = \d+;/.test(ind));
-ok('it renders nothing while online', ind.includes("if (isOnline || phase === 'hidden') return null;"));
+ok('it renders nothing while online', ind.includes("if (isOnline || phase === 'hidden')") && ind.includes("onlinePhase === 'hidden') return null;"));
 ok('it reacts to the drop, not to every render', ind.includes('const dropped = prevOnline.current === true && isOnline === false;'));
 ok('opening the app already offline flashes it once too', ind.includes('const firstRead = prevOnline.current === null;'));
 ok('reconnecting hides it at once', ind.includes('clearTimeout(t1)') && ind.includes('clearTimeout(t2)'));
@@ -33,7 +33,7 @@ ok('it keeps the polite status role for screen readers', ind.includes('role="sta
 ok('the offline toast is still mounted on all five app surfaces', app.split('<OfflineIndicator />').length - 1 === 5);
 
 // --- chain guard ---
-ok('the npm test chain ends at batch 213', pkg.includes('batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts"'));
+ok('the npm test chain ends at batch 214', pkg.includes('batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts && npx tsx src/components/tos/batch214.test.ts"'));
 
 console.log(` batch212: ${pass} passed, ${fail} failed`);
 if (fail > 0) throw new Error(`FAIL: batch212 has ${fail} failing checks`);

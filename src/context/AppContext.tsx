@@ -1,4 +1,5 @@
 import { allowedSectionsFor, isSectionInList } from '../lib/roleAccess';
+import { warmStudentOfflineCache } from '../lib/offlineWarmup';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { initialsAvatar } from '../lib/avatar';
 import { api } from '../components/tos/tosShared';
@@ -1352,6 +1353,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               setViewMode('tutor');
             } else {
               setViewMode('student');
+              // Batch 214: quietly prime this device's offline copy of the
+              // practice bank while the connection is up. Fire-and-forget:
+              // warm-up must never delay or break sign-in.
+              warmStudentOfflineCache(u.uid).catch(() => {});
             }
           }
         } catch (e: any) {

@@ -6,7 +6,13 @@ import {
   browserSessionPersistence,
   inMemoryPersistence,
 } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 
 // Firebase web config is supplied at build time through environment variables
 // (see .env.example). No config values are committed to the repository.
@@ -57,9 +63,31 @@ export const firebaseConfigValues = firebaseConfig;
 const app = initializeApp(firebaseConfig);
 
 // Use the specific database ID when provided, otherwise the (default) database.
-export const db = firebaseConfig.firestoreDatabaseId
-  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-  : getFirestore(app);
+// Batch 214: Firestore offline persistence. The device keeps a local copy
+// (IndexedDB) of everything a portal has read, so reopening offline no longer
+// empties data screens, and writes made offline (chats, marks, statuses,
+// check-ins) queue on the device and sync by themselves when data returns.
+// Several tabs of the same portal share one cache through the multi-tab
+// manager. Browsers that refuse IndexedDB fall back to the plain in-memory
+// instance so sign-in never breaks on them.
+let dbInstance: Firestore;
+try {
+  dbInstance = initializeFirestore(
+    app,
+    {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    },
+    firebaseConfig.firestoreDatabaseId || undefined,
+  );
+} catch {
+  dbInstance = firebaseConfig.firestoreDatabaseId
+    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+    : getFirestore(app);
+}
+
+export const db = dbInstance;
 
 export const auth = getAuth(app);
 
