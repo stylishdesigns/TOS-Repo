@@ -129,6 +129,15 @@ interface FirestoreErrorInfo {
   }
 }
 
+// Batch 221: key-sorted JSON so an unchanged record can never look new just
+// because a snapshot listed its fields in a different order.
+function stableStringify(v: any): string {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v) ?? 'null';
+  if (Array.isArray(v)) return '[' + v.map(stableStringify).join(',') + ']';
+  const keys = Object.keys(v).sort();
+  return '{' + keys.map((k) => JSON.stringify(k) + ':' + stableStringify(v[k])).join(',') + '}';
+}
+
 function handleFirestoreError(error: any, operationType: OperationType, path: string | null) {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
@@ -2334,7 +2343,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (user && !isAdmin) {
         const myTutorData = data.find(t => t.id === user.uid || t.email === user.email);
         if (myTutorData) {
-          setActiveTutor(myTutorData);
+          // Batch 221: only swap the record when its content actually changed.
+          // Every snapshot built a fresh object, and because activeTutor sits
+          // in the big listeners effect's dependency array, each identical
+          // swap re-ran the effect and tore down and reopened every Firestore
+          // listener in an endless resubscribe loop, so the tutor portal's
+          // listener-fed screens (Classes, Assessment) never filled while
+          // one-shot reads (greeting, Next Pay) kept working. Returning the
+          // previous value makes React bail out of the state update, so the
+          // listeners stay up.
+          setActiveTutor((prev) =>
+            prev && stableStringify(prev) === stableStringify(myTutorData)
+              ? prev
+              : myTutorData
+          );
         }
       }
     }, (error) => handleFirestoreError(error, OperationType.GET, 'tutors'));
