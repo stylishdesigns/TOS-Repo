@@ -89,8 +89,8 @@ ok('the portal routes the practice tab call to the practice sub-page',
   portal.includes("if (tab === 'practice') {") && portal.includes("sessionStorage.setItem('EXCELLENCE_student_cbt_subpage', 'practice');"));
 
 // --- chain registration ---
-ok('the npm test chain ends at batch 212', pkg.includes('batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts"'));
-ok('no newer batch claims the chain', !pkg.includes('batch212.test.ts &&'));
+ok('the npm test chain ends at batch 213', pkg.includes('batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts"'));
+ok('no newer batch claims the chain', !pkg.includes('batch213.test.ts &&'));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

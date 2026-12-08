@@ -90,10 +90,13 @@ export const PerformanceManager: React.FC = () => {
   const currentTime = new Date();
 
   const filteredExams = exams.filter(exam => {
-    // Live assessment or upcoming ones should never show in the performance section of the admin until after it has finished
+    // Batch 213: live results show in the admin performance tab too, matching
+    // the tutor's Performance view: an unfinished exam appears once students
+    // start submitting. Upcoming exams with no attempts stay out.
     const examEnd = exam.endTime ? new Date(exam.endTime) : new Date(9999, 11, 31);
     const isFinished = currentTime.getTime() > examEnd.getTime();
-    if (!isFinished) return false;
+    const hasAttempts = (exam.attemptsCount || 0) > 0;
+    if (!isFinished && !hasAttempts) return false;
 
     const matchesFreq = exam.frequency === activeToggle;
     const matchesDept = selectedDepartment === 'All' || exam.department === selectedDepartment;

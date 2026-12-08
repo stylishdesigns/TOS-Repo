@@ -17,7 +17,7 @@ ok('no service account key material is copied anywhere', !invoker.includes('priv
 ok('no gcloud sign-in is needed anywhere in the pipeline', !script.includes('gcloud') && !invoker.includes('gcloud'));
 
 // The chain-end check is superseded: the chain now ends at batch 195.
-ok('no test extends beyond batch 212', !pkg.includes("batch212.test.ts &&'") && !pkg.includes('batch212.test.ts &&"'));
+ok('no test extends beyond batch 213', !pkg.includes("batch213.test.ts &&'") && !pkg.includes('batch213.test.ts &&"'));
 
 console.log(`batch189: ${passed.length} passed, ${failed.length} failed`);
 failed.forEach((f) => console.log('FAIL: ' + f));

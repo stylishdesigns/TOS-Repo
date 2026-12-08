@@ -46,6 +46,6 @@ ok('the tutor reject/postponement reason field joins the pin', st.includes('h-24
 
 // chain guards
 ok('the npm test chain runs batch 205', pkg.includes('batch204.test.ts && npx tsx src/components/tos/batch205.test.ts'));
-ok('the npm test chain ends at batch 212', pkg.includes('batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts && npx tsx src/components/tos/batch209.test.ts && npx tsx src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts"'));
-ok('no test extends beyond batch 212', !pkg.includes('batch212.test.ts &&'));
+ok('the npm test chain ends at batch 213', pkg.includes('batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts && npx tsx src/components/tos/batch209.test.ts && npx tsx src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts"'));
+ok('no test extends beyond batch 213', !pkg.includes('batch213.test.ts &&'));
 console.log('batch205: checks done');

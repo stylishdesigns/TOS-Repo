@@ -33,7 +33,7 @@ ok('it keeps the polite status role for screen readers', ind.includes('role="sta
 ok('the offline toast is still mounted on all five app surfaces', app.split('<OfflineIndicator />').length - 1 === 5);
 
 // --- chain guard ---
-ok('the npm test chain ends at batch 212', pkg.includes('batch211.test.ts && npx tsx src/components/tos/batch212.test.ts"'));
+ok('the npm test chain ends at batch 213', pkg.includes('batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts"'));
 
 console.log(` batch212: ${pass} passed, ${fail} failed`);
 if (fail > 0) throw new Error(`FAIL: batch212 has ${fail} failing checks`);

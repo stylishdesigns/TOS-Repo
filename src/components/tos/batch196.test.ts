@@ -67,7 +67,7 @@ ok('student imports the clock icon', student.includes('  Clock,\n'));
 
 // Chain
 ok('the chain runs batch 196 after 195 and before 197', pkg.includes('batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx'));
-ok('nothing in the chain extends beyond batch 212', pkg.includes('batch199.test.ts && npx tsx src/components/tos/batch200.test.ts') && !pkg.includes('batch212.test.ts &&'));
+ok('nothing in the chain extends beyond batch 213', pkg.includes('batch199.test.ts && npx tsx src/components/tos/batch200.test.ts') && !pkg.includes('batch213.test.ts &&'));
 
 
 console.log(`batch196: ${passed.length} passed, ${failed.length} failed`);

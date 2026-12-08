@@ -1229,14 +1229,17 @@ export const CBTManager: React.FC = () => {
                         {/* Top Right Tip - Start Time or Created Date (Deep Grey Color) */}
                         <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600">
                           <Clock className="w-3.5 h-3.5 text-orange-400" />
-                          {isPast 
-                            ? <span>Created: <span className="text-orange-300">{exam.createdAt ? new Date(exam.createdAt).toLocaleDateString() : 'N/A'}</span></span>
-                            : !isToday && !isLive
-                              ? <span>Starts: <span className="text-orange-300">{examStart.toLocaleDateString([], { day: '2-digit', month: '2-digit' })} {examStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</span></span>
-                              : isLive
-                                ? <span>Live Since: <span className="text-orange-300">{examStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</span></span>
-                                : <span>Starts: <span className="text-orange-300">{examStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</span></span>
-                          }
+                          {(() => {
+                            // Batch 213: start AND end always show on the card, so a tutor can
+                            // see exactly when a live assessment ends without opening anything.
+                            const fmtTime = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+                            if (isPast) return <span>Created: <span className="text-orange-300">{exam.createdAt ? new Date(exam.createdAt).toLocaleDateString() : 'N/A'}</span></span>;
+                            const realEnd = exam.endTime ? new Date(exam.endTime) : ((exam.durationMinutes || 0) > 0 ? new Date(examStart.getTime() + (exam.durationMinutes || 0) * 60000) : null);
+                            const endPart = realEnd ? <> <span className="text-orange-200">→</span> <span className="text-orange-300">Ends {fmtTime(realEnd)}</span></> : null;
+                            if (isLive) return <span>Live: <span className="text-orange-300">{fmtTime(examStart)}</span>{endPart}</span>;
+                            if (!isToday) return <span>Starts: <span className="text-orange-300">{examStart.toLocaleDateString([], { day: '2-digit', month: '2-digit' })} {fmtTime(examStart)}</span>{endPart}</span>;
+                            return <span>Starts: <span className="text-orange-300">{fmtTime(examStart)}</span>{endPart}</span>;
+                          })()}
                         </div>
                       </>
                     );

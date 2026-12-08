@@ -970,6 +970,10 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                   onClick={() => {
                     setActiveTab(tab);
                     if (tab === 'Performance') setShowArchive(false);
+                    // Batch 213: performance details live only under the
+                    // Performance toggle. Switching tabs collapses any expanded
+                    // leaderboard so nothing leaks under an assessment card.
+                    setExpandedExamId(null);
                   }}
                   className={`h-10 rounded-[10px] text-xs font-extrabold transition-all flex items-center justify-center cursor-pointer ${
                     activeTab === tab
@@ -1021,7 +1025,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                     <div key={exam.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden transition-all shadow-lg hover:border-orange-200 relative">
                        {/* Top Right Corner - Created Date */}
                        <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600 rounded-bl-lg z-10">
-                          <Clock className="w-2.5 h-2.5 text-orange-400" />
+                          <Clock className="w-3.5 h-3.5 text-orange-400" />
                           <span>Created: <span className="text-orange-300">{exam.createdAt ? new Date(exam.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : (exam.startTime ? new Date(exam.startTime).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A')}</span></span>
                        </div>
 
@@ -1038,7 +1042,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                 }`}>
                                    {exam.mode === 'Both' ? 'MCQ & Essay' : exam.mode}
                                 </span>
-                                <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight truncate">
+                                <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight break-words">
                                    {exam.subjects.join(', ')}
                                 </span>
                              </div>
@@ -1170,14 +1174,17 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       {/* Top Right Tip - Start Time or Created Date (Deep Grey Color) */}
                       <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600">
                         <Clock className="w-3.5 h-3.5 text-orange-500" />
-                        {isActuallyPast 
-                          ? <span>Created: <span className="text-orange-300">{exam.createdAt ? new Date(exam.createdAt).toLocaleDateString() : 'N/A'}</span></span>
-                          : !isTodayNow && !isLiveNow
-                            ? <span>Starts: <span className="text-orange-300">{examStart.toLocaleDateString([], { day: '2-digit', month: '2-digit' })} {examStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</span></span>
-                            : isLiveNow
-                              ? <span>Live Since: <span className="text-orange-300">{examStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</span></span>
-                              : <span>Starts: <span className="text-orange-300">{examStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</span></span>
-                        }
+                        {(() => {
+                          // Batch 213: start AND end always show on the card, so a tutor can
+                          // see exactly when a live assessment ends without opening anything.
+                          const fmtTime = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+                          if (isActuallyPast) return <span>Created: <span className="text-orange-300">{exam.createdAt ? new Date(exam.createdAt).toLocaleDateString() : 'N/A'}</span></span>;
+                          const realEnd = exam.endTime ? new Date(exam.endTime) : ((exam.durationMinutes || 0) > 0 ? new Date(examStart.getTime() + (exam.durationMinutes || 0) * 60000) : null);
+                          const endPart = realEnd ? <> <span className="text-orange-200">→</span> <span className="text-orange-300">Ends {fmtTime(realEnd)}</span></> : null;
+                          if (isLiveNow) return <span>Live: <span className="text-orange-300">{fmtTime(examStart)}</span>{endPart}</span>;
+                          if (!isTodayNow) return <span>Starts: <span className="text-orange-300">{examStart.toLocaleDateString([], { day: '2-digit', month: '2-digit' })} {fmtTime(examStart)}</span>{endPart}</span>;
+                          return <span>Starts: <span className="text-orange-300">{fmtTime(examStart)}</span>{endPart}</span>;
+                        })()}
                       </div>
                     </>
                   );
@@ -1297,8 +1304,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                   </div>
                 </div>
 
-                {/* Consolidated Collapsible Leaderboard for ALL modes */}
-                {expandedExamId === exam.id && (
+                {/* Consolidated Collapsible Leaderboard for ALL modes (Performance tab only since batch 212) */}
+                {activeTab === 'Performance' && expandedExamId === exam.id && (
                   <div className="mt-4 pt-4 border-t border-slate-100 animate-in slide-in-from-top-4 duration-300">
                     <div className="flex items-center justify-between mb-4">
                        <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-900 flex items-center gap-2">
@@ -2077,7 +2084,7 @@ Number of Questions: ${setupData.questionCount}`;
       {showAnalyticsModal && (
         <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4 backdrop-blur-sm">
           <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95">
-            <div className="bg-blue-600 p-6 text-white relative">
+            <div className="bg-[var(--brand,#0f172a)] p-6 text-white relative">
               <div className="flex items-center space-x-3">
                 <div className="w-12 h-12 bg-white/20 rounded-2xl flex items-center justify-center backdrop-blur-md">
                   <BarChart2 className="w-6 h-6 text-white" />

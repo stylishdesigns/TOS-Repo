@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  GraduationCap, Plus, Trash2, X, Check, Loader2, BookOpen, RefreshCw, Sparkles,
+  GraduationCap, Plus, Trash2, X, Check, Loader2, BookOpen, RefreshCw, Sparkles, Type,
 } from 'lucide-react';
 import { api, Card, inputCls } from './tosShared';
 import type { TosExamType } from '../../types';
@@ -59,6 +59,26 @@ const TosExamRegistry: React.FC = () => {
   const [subjDept, setSubjDept] = useState<string>('General');
   const [subjBusy, setSubjBusy] = useState('');
   const [subjSaved, setSubjSaved] = useState('');
+  // Batch 213: subject-casing normaliser. Uppercase is enforced on every
+  // save now; this pass fixes what older saves stored and merges the
+  // lowercase subjects students already picked into their uppercase
+  // counterpart. Scan reads and reports; Apply writes.
+  const [casingScan, setCasingScan] = useState<any>(null);
+  const [casingBusy, setCasingBusy] = useState(false);
+  const [casingErr, setCasingErr] = useState('');
+  const runCasing = async (mode: 'dry_run' | 'execute') => {
+    setCasingBusy(true);
+    setCasingErr('');
+    try {
+      const d: any = await api('/api/tos/subjects/normalize-casing', { method: 'POST', body: { mode } });
+      setCasingScan(d);
+      if (mode === 'execute') load();
+    } catch (e: any) {
+      setCasingErr(String(e?.message || 'The scan failed.'));
+    } finally {
+      setCasingBusy(false);
+    }
+  };
   // Batch 64: custom exams facilities typed on signup, waiting for review.
   const [pendingReqs, setPendingReqs] = useState<ExamRequest[]>([]);
   const [reqBusy, setReqBusy] = useState('');
@@ -323,6 +343,53 @@ const TosExamRegistry: React.FC = () => {
             >
               <Sparkles className="w-3.5 h-3.5" /> Auto-fill subject lists ({fillPlan.length})
             </button>
+          )}
+        </div>
+        {/* Batch 213: subject casing normaliser. One-time data pass; the
+            save path uppercases from now on. */}
+        <div className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-bold text-orange-300 flex items-center gap-1.5">
+              <Type className="w-3.5 h-3.5" /> Subject casing
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => runCasing('dry_run')}
+                disabled={casingBusy}
+                className="h-7 px-3 rounded-lg border border-white/10 bg-white/5 text-[11px] font-bold text-slate-300 hover:text-white hover:bg-white/10 disabled:opacity-50"
+              >
+                {casingBusy ? 'Working...' : 'Scan'}
+              </button>
+              {casingScan && casingScan.mode === 'dry_run' && (casingScan.registry.examsChanged > 0 || casingScan.students.updated > 0) && (
+                <button
+                  onClick={() => runCasing('execute')}
+                  disabled={casingBusy}
+                  className="h-7 px-3 rounded-lg bg-orange-600 text-[11px] font-bold text-white hover:bg-orange-500 disabled:opacity-50"
+                >
+                  Apply fixes
+                </button>
+              )}
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-400 leading-relaxed">
+            Subject names store uppercase. This pass uppercases the registry lists saved before that and merges the lowercase subjects students already picked into their uppercase counterpart. Scan first, then apply.
+          </p>
+          {casingErr && <p className="text-[11px] font-bold text-rose-400">{casingErr}</p>}
+          {casingScan && !casingErr && (
+            <div className="text-[11px] text-slate-300 space-y-1">
+              <p>
+                Registry: {casingScan.registry.namesChanged} name{casingScan.registry.namesChanged === 1 ? '' : 's'} to uppercase across {casingScan.registry.examsChanged} exam list{casingScan.registry.examsChanged === 1 ? '' : 's'}{casingScan.registry.duplicatesMerged > 0 ? `, ${casingScan.registry.duplicatesMerged} duplicate${casingScan.registry.duplicatesMerged === 1 ? '' : 's'} merged` : ''}.
+              </p>
+              <p>
+                Students: {casingScan.students.stringsRewritten} subject entr{casingScan.students.stringsRewritten === 1 ? 'y' : 'ies'} across {casingScan.students.updated} student{casingScan.students.updated === 1 ? '' : 's'} {casingScan.mode === 'dry_run' ? 'would be' : 'were'} merged to uppercase ({casingScan.students.scanned} scanned).
+              </p>
+              {Array.isArray(casingScan.students.samples) && casingScan.students.samples.length > 0 && (
+                <p className="text-slate-400 break-words">{casingScan.students.samples.join(' · ')}</p>
+              )}
+              {casingScan.mode === 'execute' && (
+                <p className="font-bold text-emerald-400">Saved. The registry and every student record now carry uppercase subjects.</p>
+              )}
+            </div>
           )}
         </div>
         {pendingReqs.length > 0 && (

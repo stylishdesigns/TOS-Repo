@@ -654,6 +654,154 @@ export function registerTosRoutes2(app: express.Express): void {
       res.status(500).json({ error: 'Action failed.' });
     }
   });
+
+  // ==========================================================================
+  // Batch 213: normalise subject casing across the platform. Subject names
+  // store uppercase from now on (normalizeExamSubjects uppercases every
+  // save); this one-time pass fixes what is already stored: each exam's
+  // registry subject list, and the subject strings students carry (their
+  // registered subjects plus each exam programme's picked subjects), which
+  // merge into the existing uppercase subject of their kind. A dry_run reads
+  // and reports; execute writes the same pass. Idempotent: a second run
+  // reports nothing to change.
+  // ==========================================================================
+  app.post('/api/tos/subjects/normalize-casing', async (req, res) => {
+    try {
+      requireTos(req);
+      const mode = String((req.body || {}).mode || 'dry_run') === 'execute' ? 'execute' : 'dry_run';
+      const now = new Date().toISOString();
+
+      // Registry pass: uppercase every subject name in each exam's list and
+      // merge case variants of the same subject inside one list (the first
+      // spelling's department wins).
+      const typesSnap = await adminDb.collection('examTypes').get();
+      const canonicalByLower = new Map<string, string>();
+      const registryDetail: Array<{ examId: string; examName: string; changed: string[]; duplicatesMerged: number }> = [];
+      const registryOps: Array<{ ref: FirebaseFirestore.DocumentReference; subjects: unknown[] }> = [];
+      typesSnap.forEach((d) => {
+        const data = d.data() as any;
+        const subjects = Array.isArray(data.subjects) ? data.subjects : null;
+        if (!subjects || subjects.length === 0) return;
+        const seen = new Map<string, Record<string, unknown>>();
+        let duplicatesMerged = 0;
+        const changed: string[] = [];
+        for (const rawItem of subjects) {
+          const obj = (rawItem && typeof rawItem === 'object' ? rawItem : { name: String(rawItem ?? '') }) as Record<string, unknown>;
+          const raw = String(obj.name ?? '').trim();
+          if (!raw) { duplicatesMerged += 1; continue; }
+          const canon = raw.toUpperCase();
+          if (seen.has(canon)) { duplicatesMerged += 1; continue; }
+          seen.set(canon, { ...obj, name: canon });
+          canonicalByLower.set(canon.toLowerCase(), canon);
+          if (raw !== canon) changed.push(raw + ' -> ' + canon);
+        }
+        const merged = Array.from(seen.values());
+        if (changed.length > 0 || duplicatesMerged > 0 || merged.length !== subjects.length) {
+          registryDetail.push({ examId: d.id, examName: String(data.name || d.id), changed, duplicatesMerged });
+          if (mode === 'execute') registryOps.push({ ref: d.ref, subjects: merged });
+        }
+      });
+
+      const canonOf = (raw: string): string => {
+        const t = String(raw || '').trim();
+        if (!t) return t;
+        return canonicalByLower.get(t.toLowerCase()) || t.toUpperCase();
+      };
+
+      // Student pass: their registered subjects plus each exam programme's
+      // picked subjects. A lowercase spelling whose uppercase counterpart
+      // exists anywhere in the registry merges into it; anything else simply
+      // uppercases in place.
+      const canonicalizeList = (list: unknown): { next: unknown; changedCount: number } => {
+        if (!Array.isArray(list)) return { next: list, changedCount: 0 };
+        let changedCount = 0;
+        const next = list.map((item) => {
+          const before = String(item ?? '');
+          const after = canonOf(before);
+          if (after !== before) changedCount += 1;
+          return after;
+        });
+        return { next, changedCount };
+      };
+
+      let studentsScanned = 0;
+      let studentsUpdated = 0;
+      let stringsRewritten = 0;
+      let programmeEntriesRewritten = 0;
+      const samples: string[] = [];
+      const studentOps: Array<{ ref: FirebaseFirestore.DocumentReference; data: Record<string, unknown> }> = [];
+      let cursor: QueryDocumentSnapshot | undefined;
+      for (;;) {
+        let q: Query = adminDb.collection('students').limit(400);
+        if (cursor) q = (q as any).startAfter(cursor);
+        const snap = await q.get();
+        if (snap.empty) break;
+        cursor = snap.docs[snap.docs.length - 1];
+        for (const doc of snap.docs) {
+          studentsScanned += 1;
+          const data = doc.data() as any;
+          const patch: Record<string, unknown> = {};
+          let docChanges = 0;
+          const subj = canonicalizeList(data.subjects);
+          if (subj.changedCount > 0) {
+            patch.subjects = subj.next;
+            docChanges += subj.changedCount;
+          }
+          if (Array.isArray(data.programmes)) {
+            let progChanges = 0;
+            const programmes = data.programmes.map((p: any) => {
+              if (!p || typeof p !== 'object' || !Array.isArray(p.subjects)) return p;
+              const r = canonicalizeList(p.subjects);
+              if (r.changedCount === 0) return p;
+              progChanges += r.changedCount;
+              return { ...p, subjects: r.next };
+            });
+            if (progChanges > 0) {
+              patch.programmes = programmes;
+              docChanges += progChanges;
+              programmeEntriesRewritten += progChanges;
+            }
+          }
+          if (docChanges > 0) {
+            studentsUpdated += 1;
+            stringsRewritten += docChanges;
+            if (samples.length < 8) {
+              samples.push(String(data.fullName || data.name || doc.id) + ' (' + String(data.centreId || 'unknown centre') + '): ' + docChanges + ' subject' + (docChanges === 1 ? '' : 's'));
+            }
+            if (mode === 'execute') studentOps.push({ ref: doc.ref, data: patch });
+          }
+        }
+        if (snap.size < 400) break;
+      }
+
+      if (mode === 'execute') {
+        const ops: Array<{ ref: FirebaseFirestore.DocumentReference; data: Record<string, unknown> }> = [
+          ...registryOps.map((r) => ({ ref: r.ref, data: { subjects: r.subjects, updatedAt: now } as Record<string, unknown> })),
+          ...studentOps,
+        ];
+        for (let i = 0; i < ops.length; i += 400) {
+          const batch = adminDb.batch();
+          for (const op of ops.slice(i, i + 400)) batch.set(op.ref, op.data, { merge: true });
+          await batch.commit();
+        }
+      }
+
+      res.json({
+        ok: true,
+        mode,
+        registry: {
+          examsChanged: registryDetail.length,
+          namesChanged: registryDetail.reduce((a, r) => a + r.changed.length, 0),
+          duplicatesMerged: registryDetail.reduce((a, r) => a + r.duplicatesMerged, 0),
+          detail: registryDetail,
+        },
+        students: { scanned: studentsScanned, updated: studentsUpdated, stringsRewritten, programmeEntriesRewritten, samples },
+      });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Normalising subject casing failed.' });
+    }
+  });
 }
 
 // ============================================================================

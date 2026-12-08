@@ -727,7 +727,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
                           Completed
                         </span>
                       ) : isNextUp(slot.time, slot.date) ? (
-                        <span className="inline-flex items-center px-2 py-1 rounded-full text-[9px] font-black uppercase bg-blue-600 text-white border-2 border-blue-500 shadow-sm">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[9px] font-black uppercase bg-white text-slate-700 border border-slate-300 shadow-sm">
+                          <Clock className="w-3 h-3 text-slate-500" />
                           Next Up
                         </span>
                       ) : null}

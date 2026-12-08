@@ -29,7 +29,9 @@ export const normalizeExamSubjects = (raw: unknown): ExamSubject[] => {
   const out: ExamSubject[] = [];
   for (const item of raw.slice(0, EXAM_SUBJECT_CAP)) {
     const obj = (item && typeof item === 'object' ? item : { name: item }) as Record<string, unknown>;
-    const name = String(obj.name ?? '').trim().slice(0, 60);
+    // Batch 213: subject names always store uppercase, so every portal
+    // reads the same casing straight from the registry.
+    const name = String(obj.name ?? '').trim().toUpperCase().slice(0, 60);
     if (!name) continue;
     const key = name.toLowerCase();
     if (seen.has(key)) continue;
