@@ -54,7 +54,7 @@ ok('a TOS material failure never blanks the facility list', student.includes('.c
 
 // --- the chain keeps growing (registered when this batch ships) ---
 const pkg = readFileSync('package.json', 'utf8');
-ok('the npm test chain runs batch 156 through 214', pkg.includes('src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts && npx tsx src/components/tos/batch214.test.ts"'));
+ok('the npm test chain runs batch 156 through 215', pkg.includes('src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts && npx tsx src/components/tos/batch214.test.ts && npx tsx src/components/tos/batch215.test.ts"'));
 
 console.log(`batch210: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

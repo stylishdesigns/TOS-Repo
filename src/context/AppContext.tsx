@@ -72,7 +72,10 @@ import {
   addDoc,
   getDocFromServer,
   arrayUnion,
-  arrayRemove
+  arrayRemove,
+  orderBy,
+  limit,
+  documentId
 } from 'firebase/firestore';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { 
@@ -2483,8 +2486,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setExams(data);
     }, (error) => handleFirestoreError(error, OperationType.LIST, 'cbt_exams'));
 
-    // Activities listener
-    let qActivities = centreQuery('activities');
+    // Activities listener. Batch 215: bounded to the newest 60 documents by
+    // document id (ids are act-<ms>, so id order is time order); the dashboard
+    // feed shows the latest handful, and the unbounded whole-centre read was
+    // one of the heaviest costs of every admin portal load.
+    const ACTIVITY_LISTEN_CAP = 60;
+    const qActivities = query(
+      centreQuery('activities'),
+      orderBy(documentId(), 'desc'),
+      limit(ACTIVITY_LISTEN_CAP)
+    );
     const unsubActivities = isAdmin ? onSnapshot(qActivities, (snapshot) => {
       // Newest first, and every record carries the real moment it happened.
       // Older records hold the moment only inside their id (act-<ms>), so the

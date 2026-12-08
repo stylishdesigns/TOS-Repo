@@ -33,6 +33,6 @@ ok('note field carries its pinned ink class', tm.includes('outline-none h-32 tos
 ok('index.css pins the note field ink', css.includes('.tos-note-field { color: #0f172a; }') && css.includes('.tos-note-field::placeholder'));
 
 // chain guards
-ok('the npm test chain ends at batch 214', pkg.includes('batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts && npx tsx src/components/tos/batch209.test.ts && npx tsx src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts && npx tsx src/components/tos/batch214.test.ts"'));
-ok('no test extends beyond batch 214', !pkg.includes('batch214.test.ts &&'));
+ok('the npm test chain ends at batch 215', pkg.includes('batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts && npx tsx src/components/tos/batch209.test.ts && npx tsx src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts && npx tsx src/components/tos/batch214.test.ts && npx tsx src/components/tos/batch215.test.ts"'));
+ok('no test extends beyond batch 215', !pkg.includes('batch215.test.ts &&'));
 console.log('batch203: checks done');

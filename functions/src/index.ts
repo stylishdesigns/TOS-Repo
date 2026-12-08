@@ -105,7 +105,7 @@ export const mockReleaseSweep = onSchedule(
 );
 
 export const pushSenderSweep = onSchedule(
-  { schedule: '*/10 * * * *', memory: '256MiB', timeoutSeconds: 540 },
+  { schedule: '0 * * * *', memory: '256MiB', timeoutSeconds: 540 },
   async () => {
     const { runPushSweep } = await import('../../src/server/pushSender');
     const { runAnnouncementSweep } = await import('../../src/server/announcementRoutes');
