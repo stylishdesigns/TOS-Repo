@@ -9,6 +9,11 @@ import { useProgrammePackages } from '../lib/programmePackages';
 // paged list re-asks the server instead of showing a stale record.
 import { invalidateStudentsPageCache } from '../lib/studentPages';
 import {
+  invalidateAttendanceDay,
+  invalidateExamResults,
+  invalidatePayments,
+} from '../lib/centrePages';
+import {
   TenantSettings,
   Branch,
   CMSContent,
@@ -52,7 +57,6 @@ import {
   INITIAL_ADMISSIONS,
   INITIAL_TIMETABLE,
   INITIAL_RESULTS,
-  INITIAL_CBT_QUESTIONS,
   INITIAL_PAYMENTS,
   INITIAL_ANNOUNCEMENTS,
   INITIAL_ADMINS,
@@ -275,7 +279,6 @@ interface AppContextType {
   results: StudentResult[];
   addResult: (result: Omit<StudentResult, 'id'>) => void;
 
-  cbtQuestions: CBTQuestion[];
   addCBTQuestion: (question: Omit<CBTQuestion, 'id'>) => void;
 
   payments: PaymentRecord[];
@@ -558,14 +561,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
-  const [cbtQuestions, setCbtQuestions] = useState<CBTQuestion[]>(() => {
-    try {
-      const saved = localStorage.getItem(scopedKey('cbt'));
-      return saved ? JSON.parse(saved) : INITIAL_CBT_QUESTIONS;
-    } catch {
-      return INITIAL_CBT_QUESTIONS;
-    }
-  });
+  // Batch 224: the centre question bank state is gone. Nothing in the
+  // portals read it through the context (exam questions load on demand),
+  // so the whole-collection listener behind it was pure read cost.
 
   const [payments, setPayments] = useState<PaymentRecord[]>(() => {
     try {
@@ -851,6 +849,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       await setDoc(doc(db, 'attendance_logs', logId), tenantWrite(newLog));
+      invalidateAttendanceDay(today);
       
       // Update student total count
       const student = students.find(s => s.id === studentId);
@@ -904,6 +903,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           clockOutAt: nowISO,
           status: finalStatus
         });
+        invalidateAttendanceDay(today);
         addToast({
           type: 'success',
           title: 'Clocked Out',
@@ -1980,7 +1980,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem(scopedKey('programmes'), JSON.stringify(programmes));
       localStorage.setItem(scopedKey('timetable'), JSON.stringify(timetable));
       localStorage.setItem(scopedKey('results'), JSON.stringify(results));
-      localStorage.setItem(scopedKey('cbt'), JSON.stringify(cbtQuestions));
       if (isAdmin) localStorage.setItem(scopedKey('payments'), JSON.stringify(payments)); // A student's device keeps no fee cache
       localStorage.setItem(scopedKey('announcements'), JSON.stringify(announcements));
       localStorage.setItem(scopedKey('admins'), JSON.stringify(admins));
@@ -2000,7 +1999,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     programmes,
     timetable,
     results,
-    cbtQuestions,
     payments,
     announcements,
     admins,
@@ -2093,7 +2091,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProgrammes(INITIAL_PROGRAMMES);
     setTimetable(INITIAL_TIMETABLE);
     setResults(INITIAL_RESULTS);
-    setCbtQuestions(INITIAL_CBT_QUESTIONS);
     setPayments(INITIAL_PAYMENTS);
     setAnnouncements(INITIAL_ANNOUNCEMENTS);
     setAdmins(INITIAL_ADMINS);
@@ -2428,18 +2425,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }, (error) => handleFirestoreError(error, OperationType.GET, 'facility attendance settings')) : () => {};
 
-    // Payments listener: admins load their centre's payment records. A
-    // non-admin's own fees are loaded by the dedicated listener below once
-    // their own student record is known, so a student's session never asks
-    // the database for the centre's whole payment list.
+    // Payments listener. Batch 224: the fees views no longer keep the
+    // facility's whole payment book alive. A student's own fees still stream
+    // live below, and staff views ask the server for summaries and
+    // per-student history (see src/lib/centrePages.ts); every payment change
+    // invalidates that cache.
     let unsubPayments = () => {};
-    if (isAdmin) {
-      const qPayments = centreQuery('payments');
-      unsubPayments = onSnapshot(qPayments, (snapshot) => {
-        const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as PaymentRecord)));
-        setPayments(data);
-      }, (error) => handleFirestoreError(error, OperationType.GET, 'payments'));
-    }
 
     // Programmes listener
     const unsubProgrammes = onSnapshot(centreQuery('programmes'), (snapshot) => {
@@ -2464,17 +2455,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }, (error) => handleFirestoreError(error, OperationType.GET, 'facility website content')) : () => {};
 
-    // Attendance Logs listener
-    let qAttendance = query(collection(db, 'attendance_logs'));
-    if (!isAdmin) {
-      qAttendance = query(collection(db, 'attendance_logs'), where('studentId', '==', user.uid));
-    } else if (activeCentreId) {
-      qAttendance = centreQuery('attendance_logs');
-    }
-    const unsubAttendance = onSnapshot(qAttendance, (snapshot) => {
-      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as AttendanceLog)));
-      setAttendanceLogs(data);
-    }, (error) => handleFirestoreError(error, OperationType.GET, 'attendance_logs'));
+    // Attendance Logs listener. Batch 224: only a student's own clock-ins
+    // stream live. The staff attendance views ask the server for one
+    // attendance date at a time (see src/lib/centrePages.ts), so no session
+    // keeps the facility's whole attendance history alive any more.
+    const unsubAttendance = !user || isAdmin
+      ? () => {}
+      : onSnapshot(
+          query(collection(db, 'attendance_logs'), where('studentId', '==', user.uid)),
+          (snapshot) => {
+            const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as AttendanceLog)));
+            setAttendanceLogs(data);
+          },
+          (error) => handleFirestoreError(error, OperationType.GET, 'attendance_logs')
+        );
 
     // Announcements listener
     const unsubAnnouncements = onSnapshot(centreQuery('announcements'), (snapshot) => {
@@ -2500,26 +2494,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTimetable(data);
     }, (error) => handleFirestoreError(error, OperationType.GET, 'timetable'));
 
-    // Results listener
-    let qResults = query(collection(db, 'results'));
-    // Staff (Admins and Tutors) should see all results.
-    // Students should only see their own results.
+    // Results listener. Batch 224: only a student's own results stream live.
+    // The staff assessment views ask the server for one exam's results at a
+    // time (see src/lib/centrePages.ts), so no staff session keeps the
+    // facility's whole results collection alive any more.
     const isStaff = isAdmin || !!activeTutor || tutors.some(t => t.id === user?.uid || t.email === user?.email);
-    if (!isStaff && user) {
-      qResults = query(collection(db, 'results'), where('studentId', '==', user.uid));
-    } else if (activeCentreId) {
-      qResults = centreQuery('results');
-    }
-    const unsubResults = onSnapshot(qResults, (snapshot) => {
-      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudentResult)));
-      setResults(data);
-    }, (error) => handleFirestoreError(error, OperationType.GET, 'results'));
+    const unsubResults = isStaff || !user
+      ? () => {}
+      : onSnapshot(
+          query(collection(db, 'results'), where('studentId', '==', user.uid)),
+          (snapshot) => {
+            const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudentResult)));
+            setResults(data);
+          },
+          (error) => handleFirestoreError(error, OperationType.GET, 'results')
+        );
 
-    // CBT Questions listener
-    const unsubCBT = onSnapshot(centreQuery('cbt_questions'), (snapshot) => {
-      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as CBTQuestion)));
-      setCbtQuestions(data);
-    }, (error) => handleFirestoreError(error, OperationType.GET, 'cbt_questions'));
+    // CBT Questions listener. Batch 224: nothing reads the centre question
+    // bank through the context any more, so the whole-collection listener is
+    // gone (exam questions load on demand where they are taken).
+    const unsubCBT = () => {};
 
     // CBT Exams listener
     const unsubCBTExams = onSnapshot(centreQuery('cbt_exams'), (snapshot) => {
@@ -3659,6 +3653,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       await setDoc(doc(db, 'results', id), tenantWrite(newResult));
+      invalidateExamResults();
       addToast({
         type: 'success',
         title: 'Test Score Recorded',
@@ -3717,6 +3712,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || 'The payment could not be recorded. Please try again.');
       }
+      invalidatePayments();
       return {
         pending: data.pending === true,
         receiptNumber: data.payment?.receiptNumber || '',
@@ -3748,6 +3744,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || 'The payment could not be updated. Please try again.');
       }
+      invalidatePayments();
       addToast({
         type: action === 'confirm' ? 'success' : 'info',
         title: action === 'confirm' ? 'Payment Confirmed' : 'Payment Rejected',
@@ -4179,8 +4176,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clockOut,
         results,
         addResult,
-        cbtQuestions,
-        addCBTQuestion,
+            addCBTQuestion,
         payments,
         recordPayment,
         setStudentTotalFee,

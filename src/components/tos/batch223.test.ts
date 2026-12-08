@@ -86,15 +86,15 @@ ok(/const inviteStudent[\s\S]*?invalidateStudentsPageCache\(centreId\);/.test(ap
 ok(/const updateStudent[\s\S]*?invalidateStudentsPageCache\(activeCentreId\);/.test(appctx), 'record edits drop the cache');
 ok(/const deleteStudent[\s\S]*?invalidateStudentsPageCache\(activeCentreId\);/.test(appctx), 'deletions drop the cache');
 
-// 5. The npm test chain ends at batch 224
+// 5. The npm test chain ends at batch 225
 const pkg = read('package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch224.test.ts"'),
-  'the npm test chain ends at batch 224');
-ok(!pkg.includes('batch224.test.ts &&'), 'nothing runs after batch 224 in the chain');
+ok(pkg.includes('npx tsx src/components/tos/batch223.test.ts && npx tsx src/components/tos/batch224.test.ts && npx tsx src/components/tos/batch225.test.ts"'),
+  'the npm test chain ends at batch 225');
+ok(!pkg.includes('batch225.test.ts &&'), 'nothing runs after batch 225 in the chain');
 ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts'),
-  'batch 221 still runs right before batch 224');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[5-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
-ok(newer.length === 0, 'no batch newer than 224 exists yet');
+  'batch 221 still runs right before batch 223');
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[6-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
+ok(newer.length === 0, 'no batch newer than 225 exists yet');
 
 console.log(`\nbatch223: ${passed} passed, ${failures.length} failed`);
 if (failures.length) {

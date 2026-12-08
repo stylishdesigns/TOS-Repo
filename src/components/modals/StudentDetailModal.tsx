@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useStudentPayments } from '../../lib/centrePages';
 import { resolveStudentFee, studentProgrammeCount, resolveStudentProgrammeNames } from '../../lib/fees';
 import { useProgrammePackages } from '../../lib/programmePackages';
 import { todayISO } from '../../lib/paymentDates';
@@ -33,7 +34,7 @@ export const StudentDetailModal: React.FC = () => {
     updateStudent,
     setStudentTotalFee,
     recordPayment,
-    payments,
+    user,
     addToast,
     programmes,
   } = useApp();
@@ -81,9 +82,13 @@ export const StudentDetailModal: React.FC = () => {
   const [proofName, setProofName] = useState('');
   const [proofBusy, setProofBusy] = useState(false);
 
+  // Batch 224: this panel reads one student's payment history from the
+  // server instead of the facility's whole payment book.
+  const studentPaymentHistory = useStudentPayments(selectedStudent?.centreId, selectedStudent?.id || '', user);
+
   if (!selectedStudent) return null;
 
-  const studentPayments = payments.filter((p) => p.studentId === selectedStudent.id);
+  const studentPayments = studentPaymentHistory.payments;
 
   const handleProofPick = async (file: File | null) => {
     if (!file) return;

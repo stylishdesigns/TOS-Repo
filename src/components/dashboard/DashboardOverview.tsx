@@ -26,6 +26,8 @@ import { computeNextPayDate, payDueStatus, overdueDays } from '../../lib/staffPa
 import { CalendarView } from '../common/CalendarView';
 import { slotsToActivities } from '../../lib/planner';
 import { seatFeeBalance } from '../../lib/fees';
+import { useAttendanceDay, usePaymentsSummary, useResultsSummary } from '../../lib/centrePages';
+import type { StudentResult } from '../../types';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -36,12 +38,10 @@ export const DashboardOverview: React.FC = () => {
     admissions,
     programmes,
     activities,
-    payments,
     timetable,
-    results,
-    attendanceLogs,
     activeUser,
     activeCentreId,
+    user,
     viewMode,
     setViewMode,
     setAdminSection,
@@ -55,6 +55,14 @@ export const DashboardOverview: React.FC = () => {
     removePlannerReminder,
   } = useApp();
 
+  // Batch 224: the dashboard reads exactly the slices it shows from the
+  // server: today's clock-ins, the collected total and the four best
+  // results, so no session keeps the facility's whole collections alive.
+  const dashTodayISO = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
+  const todayAttendance = useAttendanceDay(activeCentreId, dashTodayISO, user);
+  const paySummary = usePaymentsSummary(activeCentreId, user, false);
+  const resultsSummary = useResultsSummary(activeCentreId, user);
+
   // Calendar planner: the same facility master timetable and day planner the
   // timetable page uses, opened straight from the greeting card.
   const [showPlanner, setShowPlanner] = React.useState(false);
@@ -67,9 +75,7 @@ export const DashboardOverview: React.FC = () => {
   const activeStudents = students.filter((s) => s.status === 'Active');
 
   // Only confirmed money counts as revenue; pending or rejected claims do not.
-  const totalRevenue = payments
-    .filter((p) => p.status === 'Paid' || p.status === 'Partial')
-    .reduce((sum, p) => sum + p.amountPaid, 0);
+  const totalRevenue = paySummary.totalCollected;
   // Batch 101: outstanding fees count only students holding a running seat;
   // while the seat pool is still loading, show a dash rather than a total
   // that would wrongly count seatless students as owing.
@@ -125,6 +131,7 @@ export const DashboardOverview: React.FC = () => {
   // Live "today" for the facility's own clock.
   const now = new Date();
   const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
   const todayName = WEEKDAYS[now.getDay()];
 
   // Today's timetable: match the slot's exact date, fall back to its weekday.
@@ -137,16 +144,14 @@ export const DashboardOverview: React.FC = () => {
     .sort((a, b) => (a.startTime || a.time).localeCompare(b.startTime || b.time));
 
   // Today's attendance from the facility's own clock-in logs.
-  const todayLogs = attendanceLogs.filter((l) => l.date === todayISO);
+  const todayLogs = todayAttendance.logs;
   const attendedToday = todayLogs.filter((l) => l.status === 'Present' || l.status === 'Late').length;
   const attendancePct = todayLogs.length > 0 ? Math.round((attendedToday / todayLogs.length) * 100) : null;
 
-  // Top performers straight from recorded results, best average first.
-  const topPerformers = results
-    .slice()
-    .sort((a, b) => b.averagePercent - a.averagePercent)
-    .slice(0, 4);
-  const maxScoreOf = (r: typeof results[number]) =>
+  // Top performers straight from recorded results, best average first; the
+  // server sorts and returns the best four.
+  const topPerformers = resultsSummary.topPerformers;
+  const maxScoreOf = (r: StudentResult) =>
     r.scores && r.scores.length > 0 ? r.scores.reduce((s, x) => s + (x.maxScore || 0), 0) : 0;
 
   // Live programme enrollment, most enrolled first. Suspended students and

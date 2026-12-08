@@ -3,6 +3,7 @@ import { api } from '../../tos/tosShared';
 import { ModernSelect } from '../../ui/ModernSelect';
 import { BrandDatePicker } from '../../ui/BrandDatePicker';
 import { useApp } from '../../../context/AppContext';
+import { useExamResults, invalidateExamResults } from '../../../lib/centrePages';
 import {
   Laptop,
   Clock,
@@ -74,7 +75,7 @@ function currentWeekRange(): string {
 }
 
 export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView }) => {
-  const { programmes, subjects: allSubjects, addToast, exams, results, students, activeCentreId, centreName, bgTheme } = useApp();
+  const { programmes, subjects: allSubjects, addToast, exams, students, activeCentreId, centreName, bgTheme, user } = useApp();
   const [activeFrequency] = useState<'General'>('General');
   const [activeTab, setActiveTab] = useState<'Assessment' | 'Performance'>(initialView === 'performance' ? 'Performance' : 'Assessment');
   const [expandedExamId, setExpandedExamId] = useState<string | null>(null);
@@ -285,6 +286,14 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     if (startA !== startB) return startA - startB;
     return createB - createA;
   });
+
+  // Batch 224: results arrive per exam from the server; the view asks for
+  // the exams it shows plus the analytics modal's exam, in one batch.
+  const resultsExamIds = [
+    ...filteredExams.map((e) => e.id),
+    ...(showAnalyticsModal ? [showAnalyticsModal.id] : []),
+  ].filter((id, i, arr) => arr.indexOf(id) === i);
+  const { byExam: resultsByExam, loading: resultsLoading } = useExamResults(activeCentreId, resultsExamIds, user);
 
   const handleOpenSetup = () => {
     setEditingExamId(null);
@@ -764,6 +773,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
         gradingMethod: 'manual_override',
         updatedAt: new Date().toISOString()
       }, { merge: true });
+      invalidateExamResults();
 
       addToast({ type: 'success', title: 'Override Saved', description: 'Student result has been updated.' });
       setShowOverrideModal(null);
@@ -1031,7 +1041,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                 const examEnd = exam.endTime ? new Date(exam.endTime) : new Date(9999, 11, 31);
                 const isPast = currentTime > examEnd;
                 const isLive = currentTime >= examStart && !isPast;
-                const examResults = results.filter(r => r.examId === exam.id).sort((a, b) => b.totalScore - a.totalScore);
+                const examResults = (resultsByExam[exam.id] || []).slice().sort((a, b) => b.totalScore - a.totalScore);
 
                 if (activeTab === 'Performance') {
                   return (
@@ -1263,7 +1273,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                     <div className="flex flex-col">
                       <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">Attempts</span>
                       <span className="text-sm font-black text-slate-700">
-                         {results.filter(r => r.examId === exam.id).length}
+                         {(resultsByExam[exam.id] || []).length}
                       </span>
                     </div>
                   </div>
@@ -1342,9 +1352,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                           </thead>
                           <tbody className="divide-y divide-slate-200">
                             {(() => {
-                              const examResults = results
-                                .filter(r => r.examId === exam.id)
-                                .sort((a, b) => b.totalScore - a.totalScore);
+                              const examResults = (resultsByExam[exam.id] || []).slice().sort((a, b) => b.totalScore - a.totalScore);
                               
                               if (examResults.length === 0) {
                                 return (
@@ -2122,14 +2130,14 @@ Number of Questions: ${setupData.questionCount}`;
                 <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
                   <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Total Attempts</span>
                   <span className="text-2xl font-black text-slate-900">
-                    {results.filter(r => r.examId === showAnalyticsModal.id).length}
+                    {(resultsByExam[showAnalyticsModal.id] || []).length}
                   </span>
                 </div>
                 <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
                   <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Avg. Score</span>
                   <span className="text-2xl font-black text-emerald-600">
                     {(() => {
-                      const examResults = results.filter(r => r.examId === showAnalyticsModal.id);
+                      const examResults = resultsByExam[showAnalyticsModal.id] || [];
                       return examResults.length > 0 
                         ? Math.round(examResults.reduce((acc, curr) => acc + curr.averagePercent, 0) / examResults.length) 
                         : 0;
@@ -2142,7 +2150,7 @@ Number of Questions: ${setupData.questionCount}`;
                 <h4 className="font-black text-slate-900 text-sm uppercase tracking-widest">Performance Snapshot</h4>
                 <div className="space-y-3">
                   {(() => {
-                    const examResults = results.filter(r => r.examId === showAnalyticsModal.id);
+                    const examResults = resultsByExam[showAnalyticsModal.id] || [];
                     const avgAccuracy = examResults.length > 0 
                       ? Math.round(examResults.reduce((acc, curr) => acc + curr.averagePercent, 0) / examResults.length) 
                       : 0;

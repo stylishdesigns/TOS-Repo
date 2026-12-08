@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { usePaymentsSummary } from '../../lib/centrePages';
 import { isSectionInList } from '../../lib/roleAccess';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { useScrollLock } from '../../hooks/useScrollLock';
@@ -41,7 +42,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     globalSearch,
     setGlobalSearch,
     admissions,
-    payments,
+    user,
     admins,
     adminAllowedSections,
     activeCentreId,
@@ -54,6 +55,11 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     toggleBgTheme,
     logout,
   } = useApp();
+
+  // Batch 224: the bell reads the pending payment claims from the server's
+  // payment summary instead of keeping the facility's whole payment book
+  // alive in every session.
+  const paySummary = usePaymentsSummary(activeCentreId, user, false);
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -287,8 +293,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     }));
 
     // 2. New payments students submitted (awaiting confirmation)
-    payments
-      .filter((p) => p.status === 'Pending')
+    paySummary.pendingPayments
       .forEach((p) => list.push({
         id: `pay-${p.id}`,
         kind: 'payment',
@@ -335,7 +340,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     // Batch 179: schedule notes bypass the role filter, so a timetable
     // change always reaches the bell it was sent to.
     return list.filter((n) => n.kind === 'schedule' || isSectionInList(adminAllowedSections, n.section));
-  }, [pendingAdmissions, payments, admins, channelGroups, channelSeenAt, adminAllowedSections, scheduleNotes, scheduleSeenAt]);
+  }, [pendingAdmissions, paySummary.pendingPayments, admins, channelGroups, channelSeenAt, adminAllowedSections, scheduleNotes, scheduleSeenAt]);
 
   // Read items leave the pool, so the badge and the dropdown count only what
   // this admin has not opened yet.

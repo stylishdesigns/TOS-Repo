@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../tos/tosShared';
 import { ModernSelect } from '../ui/ModernSelect';
 import { useApp } from '../../context/AppContext';
+import { useExamResults } from '../../lib/centrePages';
 import {
   Laptop,
   Clock,
@@ -202,7 +203,7 @@ function currentWeekRange(): string {
 }
 
 export const CBTManager: React.FC = () => {
-  const { programmes, subjects: allSubjects, tutors, settings, addToast, exams, results, students, activeCentreId } = useApp();
+  const { programmes, subjects: allSubjects, tutors, settings, addToast, exams, students, activeCentreId, user } = useApp();
 
   const [activeFrequency, setActiveFrequency] = useState<'General' | 'Mock'>('General');
   const [activeTimeFilter, setActiveTimeFilter] = useState<'Current' | 'Upcoming'>('Current');
@@ -518,6 +519,14 @@ export const CBTManager: React.FC = () => {
     // Main View: show today's AND future assessments
     return !isPastDay && matchesFreq && matchesProg && matchesSub && matchesTutor;
   });
+
+  // Batch 224: results arrive per exam from the server; the view asks for
+  // the exams it shows plus the analytics modal's exam, in one batch.
+  const resultsExamIds = [
+    ...filteredExams.map((e) => e.id),
+    ...(showAnalyticsModal ? [showAnalyticsModal.id] : []),
+  ].filter((id, i, arr) => arr.indexOf(id) === i);
+  const { byExam: resultsByExam, loading: resultsLoading } = useExamResults(activeCentreId, resultsExamIds, user);
 
   const handleStartExam = (exam: CBTExam) => {
     setActiveQuizModal(exam);
@@ -1319,7 +1328,7 @@ export const CBTManager: React.FC = () => {
                       <div className="flex flex-col">
                         <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">Attempts</span>
                         <span className="text-sm font-black text-slate-700">
-                           {results.filter(r => r.examId === exam.id).length}
+                           {(resultsByExam[exam.id] || []).length}
                         </span>
                       </div>
                     </div>
@@ -1424,14 +1433,14 @@ export const CBTManager: React.FC = () => {
                 <div className="bg-slate-50 p-5 rounded-3xl border border-slate-100 shadow-inner">
                   <span className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] block mb-1">Attempt Count</span>
                   <span className="text-3xl font-black text-slate-900 tracking-tighter">
-                    {results.filter(r => r.examId === showAnalyticsModal.id).length}
+                    {(resultsByExam[showAnalyticsModal.id] || []).length}
                   </span>
                 </div>
                 <div className="bg-slate-50 p-5 rounded-3xl border border-slate-100 shadow-inner">
                   <span className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] block mb-1">Average Acc.</span>
                   <span className="text-3xl font-black text-emerald-600 tracking-tighter">
                     {(() => {
-                      const examResults = results.filter(r => r.examId === showAnalyticsModal.id);
+                      const examResults = resultsByExam[showAnalyticsModal.id] || [];
                       return examResults.length > 0 
                         ? Math.round(examResults.reduce((acc, curr) => acc + curr.averagePercent, 0) / examResults.length) 
                         : 0;
@@ -1447,7 +1456,7 @@ export const CBTManager: React.FC = () => {
                 </h4>
                 <div className="space-y-4">
                   {(() => {
-                    const examResults = results.filter(r => r.examId === showAnalyticsModal.id).sort((a, b) => b.totalScore - a.totalScore);
+                    const examResults = (resultsByExam[showAnalyticsModal.id] || []).slice().sort((a, b) => b.totalScore - a.totalScore);
                     const avgAccuracy = examResults.length > 0 
                       ? Math.round(examResults.reduce((acc, curr) => acc + curr.averagePercent, 0) / examResults.length) 
                       : 0;

@@ -58,13 +58,13 @@ ok(ttDecl !== -1 && ttFirstUse !== -1 && ttDecl < ttFirstUse,
 
 // chain: 223 still there, 224 appended, nothing beyond
 const pkg = p('package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch223.test.ts && npx tsx src/components/tos/batch224.test.ts"'),
-  'the npm test chain ends at batch 224');
-ok(!pkg.includes('batch224.test.ts &&'), 'nothing runs after batch 224 in the chain');
+ok(pkg.includes('npx tsx src/components/tos/batch223.test.ts && npx tsx src/components/tos/batch224.test.ts && npx tsx src/components/tos/batch225.test.ts"'),
+  'the npm test chain ends at batch 225');
+ok(!pkg.includes('batch225.test.ts &&'), 'nothing runs after batch 225 in the chain');
 ok(pkg.includes('npx tsx src/components/tos/batch222.test.ts && npx tsx src/components/tos/batch223.test.ts'),
   'batch 222 still runs right before batch 224 via batch 223');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[5-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
-ok(newer.length === 0, 'no batch newer than 224 exists yet');
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(2(2[6-9]|[3-9]\d)|[3-9]\d\d)\.test\.ts$/.test(f));
+ok(newer.length === 0, 'no batch newer than 225 exists yet');
 
 console.log(`\nbatch224: ${passed} passed, ${failures.length} failed`);
 if (failures.length) {
