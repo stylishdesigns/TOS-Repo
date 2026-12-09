@@ -64,8 +64,8 @@ check('toast: green identity for the back-online variant', oi.includes('emerald'
 const pkg = readFileSync(`${root}/package.json`, 'utf8');
 check('batch 214 is registered in the test chain', pkg.includes('batch214.test.ts'));
 const pkgJson = JSON.parse(pkg);
-check('the npm test chain ends at batch 234', pkgJson.scripts.test.trim().endsWith('batch235.test.ts'));
-check('no newer batch claims the chain', !pkg.includes('batch235.test.ts &&'));
+check('the npm test chain ends at batch 234', pkgJson.scripts.test.trim().endsWith('batch236.test.ts'));
+check('no newer batch claims the chain', !pkg.includes('batch236.test.ts &&'));
 
 console.log(`batch214: ${passed} passed, ${failed} failed`);
 if (failed > 0) {

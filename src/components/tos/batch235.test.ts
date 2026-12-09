@@ -63,8 +63,8 @@ ok(prof.includes("collection('tutors').where('email', '==', cleanStr(caller.emai
 ok(prof.includes("cleanStr(d.avatar || d.photoUrl, 400)"), 'the tutor picture is read the same way the admins picture is');
 
 // ---- 7. chain discipline
-ok(pkg.includes('npx tsx src/components/tos/batch234.test.ts && npx tsx src/components/tos/batch235.test.ts"'), 'batch 235 is registered in the npm test chain');
-ok(!pkg.includes('batch235.test.ts &&'), 'no newer batch claims the chain');
+ok(pkg.includes('npx tsx src/components/tos/batch234.test.ts && npx tsx src/components/tos/batch235.test.ts && npx tsx src/components/tos/batch236.test.ts"'), 'batch 235 is registered in the npm test chain');
+ok(!pkg.includes('batch236.test.ts &&'), 'no newer batch claims the chain');
 
 console.log(`batch235: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { failures.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }

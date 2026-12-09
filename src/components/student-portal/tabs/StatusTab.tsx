@@ -671,7 +671,7 @@ export const StatusViewer: React.FC<{
   useEscape(onClose);
   useLockBodyScroll();
   const [statuses, setStatuses] = useState<ViewerStatus[] | null>(seed && seed.length ? seed : null);
-  // Batch 235: the viewer is anchored to the update it is showing by the
+  // Batch 236: the viewer is anchored to the update it is showing by the
   // update's id, never by its position in the list. When the person's full
   // list arrives after the open, the viewer stays on exactly the update it
   // was showing instead of shuffling to wherever that update now sits.
@@ -892,7 +892,7 @@ export const StatusViewer: React.FC<{
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const [vidMuted, setVidMuted] = useState(false);
   const [mediaLoaded, setMediaLoaded] = useState(false);
-  // Batch 235: a video that cannot be fetched or played says so instead of
+  // Batch 236: a video that cannot be fetched or played says so instead of
   // spinning forever, and a slow one admits it is still loading.
   const [videoFailed, setVideoFailed] = useState(false);
   const [videoSlow, setVideoSlow] = useState(false);
@@ -1766,7 +1766,7 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
                   role="button"
                   className="w-full text-left bg-white rounded-3xl p-4 border border-slate-200/90 shadow-sm flex items-center gap-3 active:scale-[0.99] transition cursor-pointer"
                 >
-                  {/* Batch 235: once there is a status up, the row icon shows
+                  {/* Batch 236: once there is a status up, the row icon shows
                     what was posted (the photo, a video frame, or the text's
                     own background colour); the profile picture only leads
                     when nothing is posted, which is the empty row above. */}

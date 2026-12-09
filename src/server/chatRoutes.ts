@@ -2645,7 +2645,7 @@ async function staffDisplayProfile(caller: Caller): Promise<{ name: string; user
         };
       }
     }
-    // Batch 235: a tutor is not in the admins collection, so their own
+    // Batch 236: a tutor is not in the admins collection, so their own
     // profile picture never reached their status tab and the row fell back
     // to initials. Look in the tutors collection the same way the chat
     // directory does, by uid first and then by email.
