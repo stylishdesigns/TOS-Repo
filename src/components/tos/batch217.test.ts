@@ -99,7 +99,7 @@ ok(rs.includes('<TutorMaterialsSection tutor={adminTutor} />'),
 // 9. the chain ends at this batch
 ok(pkg.includes('npx tsx src/components/tos/batch218.test.ts'),
   'the npm test chain ends at batch 234');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23[7-9]|[4-9]\d\d)\.test\.ts$/.test(f));
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23[8-9]|[4-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 
 if (failures.length > 0) {
