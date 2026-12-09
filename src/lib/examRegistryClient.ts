@@ -29,7 +29,14 @@ export function registrySubjectsForExam(list: any[], name: string): string[] {
       .map((x) => String(x || '').trim().toLowerCase().replace(/^exam-/, ''));
     if (!cands.some((c) => keys.includes(c))) return;
     (Array.isArray(doc?.subjects) ? doc.subjects : []).forEach((s: any) => {
-      const up = String(s || '').trim().toUpperCase();
+      // Batch 261: the registry serves each subject as {name, department}
+      // (normalizeExamSubjects' shape), not a bare string. Stringifying the
+      // object turned every entry into "[OBJECT OBJECT]", so the composers'
+      // matched subject lists came out empty while the Subjects page (which
+      // reads s.name directly) counted the same registry fine. Read the name
+      // off the object; bare strings still pass through.
+      const raw = typeof s === 'string' ? s : String(s?.name ?? s?.NAME ?? '');
+      const up = raw.trim().toUpperCase();
       if (up && !out.includes(up)) out.push(up);
     });
   });
@@ -44,8 +51,18 @@ export function collapseWaecNecoChips<T extends { name?: string; subjects?: stri
       const waec = out.find((w: any) => String(w?.name || '').toUpperCase() === 'WAEC & NECO');
       if (waec && Array.isArray((doc as any)?.subjects)) {
         (doc as any).subjects.forEach((s: any) => {
-          const up = String(s || '').toUpperCase();
-          if (up && !((waec as any).subjects || []).some((x: any) => String(x || '').toUpperCase() === up)) (waec as any).subjects.push(up);
+          // Batch 261: same object-aware name read as registrySubjectsForExam;
+          // stringifying the entry pushed "[OBJECT OBJECT]" into the merged
+          // chip's list and dropped the real NECO subjects from it. Keep the
+          // entry's own shape (objects stay objects) and dedupe by name.
+          const raw = typeof s === 'string' ? s : String(s?.name ?? s?.NAME ?? '');
+          const up = raw.trim().toUpperCase();
+          if (!up) return;
+          const have = ((waec as any).subjects || []).some((x: any) => {
+            const xr = typeof x === 'string' ? x : String(x?.name ?? x?.NAME ?? '');
+            return xr.trim().toUpperCase() === up;
+          });
+          if (!have) (waec as any).subjects.push(s);
         });
       }
       return;
