@@ -40,7 +40,7 @@ import {
 import { BankQuestionFetcher } from '../common/BankQuestionPicker';
 import { bankTopicCounts, type BankSourceQuestion } from '../../utils/bankPick';
 import { loadBankForSubject } from '../../lib/bankLoader';
-import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme } from '../../lib/examRegistryClient';
+import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme, programmeRegistryExamName } from '../../lib/examRegistryClient';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, query, where, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { CBTExam, QuizQuestion, EssayPart, EssaySubPart } from '../../types';
@@ -338,13 +338,25 @@ export const CBTManager: React.FC = () => {
     loadExamRegistry().then((list) => { if (alive) setRegistryExams(list); }).catch(() => {});
     return () => { alive = false; };
   }, []);
-  const programmeName = (() => { const p = programmes.find((x) => x.id === setupData.programmeId); return String(p?.category || p?.name || ''); })();
+  // Batch 263: resolve the registry exam by the programme's NAME first, then
+  // its category. A programme named NECO that still carries category JAMB used
+  // to draw the JAMB subject list (Use of English, no English Language).
+  const programmeName = programmeRegistryExamName(registryExams, programmes.find((x) => x.id === setupData.programmeId));
   const registrySubjectNames = useMemo(() => registrySubjectsForExam(registryExams, programmeName), [registryExams, programmeName]);
   // Batch 255: the subject list follows the exam registry exactly. With no
   // programme picked, or an exam the registry does not list, the select
   // offers nothing instead of falling back to the facility's whole list.
+  const seenSubjectNames = new Set<string>();
   const subjectChoices = setupData.programmeId && registrySubjectNames.length > 0
-    ? allSubjects.filter((s) => registrySubjectNames.includes(String(s.name).toUpperCase()))
+    ? allSubjects.filter((s) => {
+        const up = String(s.name).toUpperCase();
+        // Batch 263: dedupe by name — the facility list can carry two docs
+        // with the same subject (a stray second Use of English), which
+        // printed the subject twice in the dropdown.
+        if (!registrySubjectNames.includes(up) || seenSubjectNames.has(up)) return false;
+        seenSubjectNames.add(up);
+        return true;
+      })
     : [];
   const bankTopics = useMemo(() => bankTopicCounts(bankQuestions), [bankQuestions]);
   const bankUsedTexts = useMemo(
@@ -371,7 +383,7 @@ export const CBTManager: React.FC = () => {
   }, [setupData.questionInputMode, bankSubjectName, bankFetchedSubject]);
   
   // State for Mock Exam multi-subject setup
-  const [mockSubjectData, setMockSubjectData] = useState<Record<string, { pastedText: string; questions: QuizQuestion[] }>>({});
+  const [mockSubjectData, setMockSubjectData] = useState<Record<string, { pastedText: string; questions: QuizQuestion[]; ai?: boolean }>>({});
   const [activeMockSubjectId, setActiveMockSubjectId] = useState<string>('');
 
   const [showFormatGuide, setShowFormatGuide] = useState(false);
@@ -477,7 +489,7 @@ export const CBTManager: React.FC = () => {
     if (subjectId) {
       setMockSubjectData(prev => ({
         ...prev,
-        [subjectId]: { ...prev[subjectId], questions }
+        [subjectId]: { ...prev[subjectId], questions, ai: false }
       }));
     } else {
       setPasteQ(questions);
@@ -857,7 +869,7 @@ export const CBTManager: React.FC = () => {
       if (subjectId) {
         setMockSubjectData(prev => ({
           ...prev,
-          [subjectId]: { ...prev[subjectId], questions: formattedQuestions }
+          [subjectId]: { ...prev[subjectId], questions: formattedQuestions, ai: true }
         }));
       }
       // Batch 255: AI questions live only in generatedQuestions, so they never
@@ -1817,7 +1829,7 @@ export const CBTManager: React.FC = () => {
                         value={setupData.programmeId}
                         onChange={(val) => {
                           const np = programmes.find((x) => x.id === val);
-                          const allowed = registrySubjectsForExam(registryExams, String(np?.category || np?.name || ''));
+                          const allowed = registrySubjectsForExam(registryExams, programmeRegistryExamName(registryExams, np));
                           const cur = allSubjects.find((s) => s.id === setupData.subjectIds[0]);
                           const keep = Boolean(cur && allowed.includes(String(cur.name).toUpperCase()));
                           setSetupData({...setupData, programmeId: val, subjectIds: keep ? setupData.subjectIds : []});
@@ -1961,10 +1973,6 @@ export const CBTManager: React.FC = () => {
                     </div>
                   )}
 {setupData.questionInputMode !== 'Bank' && (
-                  // Batch 243: bank mode is bank-only. The paste box and the AI prompt
-                  // panel never render under the bank fetcher; switching back to Paste or AI
-                  // brings them back.
-
                   <div className="p-5 bg-slate-50 border border-slate-100 rounded-2xl">
                     <div className="flex items-center justify-between mb-4">
                        <label className="font-black text-slate-700 uppercase tracking-widest text-[10px]">
@@ -2193,9 +2201,15 @@ Number of Questions: ${setupData.questionCount}`;
                             </p>
                           )}
                           {(() => {
-                            const hasGeneratedBefore = setupData.frequency === 'Mock' 
-                              ? Boolean(activeMockSubjectId && (mockSubjectData[activeMockSubjectId]?.questions?.length || 0) > 0) 
-                              : (parsedQuestions.length > 0 || generatedQuestions.length > 0);
+                            // Batch 263: "Regenerate" means an earlier AI run produced
+                            // the questions in hand. Bank picks and pasted text used to
+                            // flip the label even when AI never ran, so the check reads
+                            // AI provenance only (per-subject flag in Mock mode). The
+                            // button also honours the free-plan AI lock like the tutor.
+                            const hasGeneratedBefore = setupData.frequency === 'Mock'
+                              ? Boolean(activeMockSubjectId && mockSubjectData[activeMockSubjectId]?.ai && (mockSubjectData[activeMockSubjectId]?.questions?.length || 0) > 0)
+                              : generatedQuestions.length > 0;
+                            const aiLocked = !!(qgenCredits && !qgenCredits.available);
                             return (
                               <button 
                                 type="button" 
@@ -2206,7 +2220,7 @@ Number of Questions: ${setupData.questionCount}`;
                                     handleGenerateAIQuestions();
                                   }
                                 }}
-                                disabled={generatingAI}
+                                disabled={generatingAI || aiLocked}
                                 className={`w-full py-4 text-white font-black uppercase tracking-widest rounded-xl shadow-md transition-all flex items-center justify-center space-x-2 disabled:opacity-50 ${
                                   hasGeneratedBefore ? 'bg-slate-900 hover:brightness-110' : 'bg-orange-500 hover:bg-orange-600'
                                 }`}
@@ -2229,6 +2243,11 @@ Number of Questions: ${setupData.questionCount}`;
                       </div>
                     )}
 
+                  </div>
+)}
+                  {/* Batch 263: the preview used to sit inside the paste/AI-only
+                  wrapper, so bank fetches had nothing to preview before publishing.
+                  It now renders in every acquisition mode. */}
                     {(setupData.frequency === 'Mock' ? (mockSubjectData[activeMockSubjectId]?.questions?.length || 0) : activeModeQ.length) > 0 && (
                       <div className="space-y-4 pt-4 border-t border-slate-100">
                         <div className="flex items-center justify-between">
@@ -2288,8 +2307,6 @@ Number of Questions: ${setupData.questionCount}`;
                         </div>
                       </div>
                     )}
-                  </div>
-)}
                 </div>
               </div>
             </form>

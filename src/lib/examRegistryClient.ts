@@ -73,6 +73,23 @@ export function collapseWaecNecoChips<T extends { name?: string; subjects?: stri
   return out;
 }
 
+
+// Batch 263: resolve the registry exam a facility programme plays. The
+// programme's NAME is what the facility sees and picked, so when it matches a
+// registry exam exactly (JAMB, NECO, WAEC...) it wins over the stored
+// category: a programme named NECO that still carries category JAMB must draw
+// the NECO registry (English Language), not JAMB's (Use of English). Falls
+// back to the category, then to the raw category-or-name, so the "no subjects
+// in the registry" states behave as before.
+export function programmeRegistryExamName(list: any[], p: { name?: string; category?: string } | null | undefined): string {
+  if (!p) return '';
+  const name = String(p.name || '').trim();
+  if (name && registrySubjectsForExam(list, name).length > 0) return name;
+  const category = String(p.category || '').trim();
+  if (category && registrySubjectsForExam(list, category).length > 0) return category;
+  return String(p.category || p.name || '');
+}
+
 // Batch 259: the public registry endpoint answers for every signed-in user.
 // The authed /api/tos/exam-types 403s for facility admins and tutors, which
 // left the composers with an empty registry and no subjects to pick. The

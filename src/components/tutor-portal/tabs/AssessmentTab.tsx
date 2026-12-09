@@ -36,7 +36,7 @@ import {
 import { BankQuestionFetcher } from '../../common/BankQuestionPicker';
 import { bankTopicCounts, type BankSourceQuestion } from '../../../utils/bankPick';
 import { loadBankForSubject } from '../../../lib/bankLoader';
-import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme } from '../../../lib/examRegistryClient';
+import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme, programmeRegistryExamName } from '../../../lib/examRegistryClient';
 import { 
   collection, 
   onSnapshot, 
@@ -225,13 +225,25 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     loadExamRegistry().then((list) => { if (alive) setRegistryExams(list); }).catch(() => {});
     return () => { alive = false; };
   }, []);
-  const programmeName = (() => { const p = programmes.find((x) => x.id === setupData.programmeId); return String(p?.category || p?.name || ''); })();
+  // Batch 263: resolve the registry exam by the programme's NAME first, then
+  // its category. A programme named NECO that still carries category JAMB used
+  // to draw the JAMB subject list (Use of English, no English Language).
+  const programmeName = programmeRegistryExamName(registryExams, programmes.find((x) => x.id === setupData.programmeId));
   const registrySubjectNames = useMemo(() => registrySubjectsForExam(registryExams, programmeName), [registryExams, programmeName]);
   // Batch 255: the subject list follows the exam registry exactly. With no
   // programme picked, or an exam the registry does not list, the select
   // offers nothing instead of falling back to the facility's whole list.
+  const seenSubjectNames = new Set<string>();
   const subjectChoices = setupData.programmeId && registrySubjectNames.length > 0
-    ? allSubjects.filter((s) => registrySubjectNames.includes(String(s.name).toUpperCase()))
+    ? allSubjects.filter((s) => {
+        const up = String(s.name).toUpperCase();
+        // Batch 263: dedupe by name — the facility list can carry two docs
+        // with the same subject (a stray second Use of English), which
+        // printed the subject twice in the dropdown.
+        if (!registrySubjectNames.includes(up) || seenSubjectNames.has(up)) return false;
+        seenSubjectNames.add(up);
+        return true;
+      })
     : [];
   const bankTopics = useMemo(() => bankTopicCounts(bankQuestions), [bankQuestions]);
   const bankUsedTexts = useMemo(
@@ -1713,7 +1725,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                           value={setupData.programmeId}
                           onChange={(val) => {
                             const np = programmes.find((x) => x.id === val);
-                            const allowed = registrySubjectsForExam(registryExams, String(np?.category || np?.name || ''));
+                            const allowed = registrySubjectsForExam(registryExams, programmeRegistryExamName(registryExams, np));
                             const cur = allSubjects.find((s) => s.id === setupData.subjectIds[0]);
                             const keep = Boolean(cur && allowed.includes(String(cur.name).toUpperCase()));
                             setSetupData({ ...setupData, programmeId: val, subjectIds: keep ? setupData.subjectIds : [] });
@@ -1813,10 +1825,6 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       onClear={() => setBankQ([])}
                     />
                   )}
-
-                  // Batch 243: bank mode is bank-only. The paste box and the AI prompt
-                  // panel never render under the bank fetcher; switching back to Paste or AI
-                  // brings them back.
                   {setupData.questionInputMode !== 'Bank' && (setupData.questionInputMode === 'AI' ? (
                     <div className="p-5 bg-orange-50 border border-orange-100 rounded-2xl space-y-4 animate-in slide-in-from-top-2">
                        <div className="flex items-center justify-between">
@@ -1859,7 +1867,9 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                          </p>
                        )}
                        {(() => {
-                         const hasGeneratedBefore = parsedQuestions.length > 0 || generatedQuestions.length > 0;
+                         // Batch 263: "Regenerate" means an earlier AI run produced the
+                         // questions in hand; bank picks and pasted text no longer flip it.
+                         const hasGeneratedBefore = generatedQuestions.length > 0;
                          const aiLocked = !!(qgenCredits && !qgenCredits.available);
                          return (
                            <button 
