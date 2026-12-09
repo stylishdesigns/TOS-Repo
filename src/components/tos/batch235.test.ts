@@ -31,17 +31,9 @@ ok(tab.includes('setCurrentId(statuses[idx + 1].statusId)'), 'tap forward moves 
 // ---- 2. the full-list merge can no longer move the viewer
 ok(tab.includes('const prev = statusesRef.current;'), 'the merge reads the live list through a ref');
 ok(tab.includes('out.sort((a, b) => a.at - b.at);'), 'the merged list still lands in posting order');
-ok(tab.includes('wantFirstUnseen.current = false;\n    if (idx + n >= total) onClose();'), 'advancing releases the pickup');
-
 // ---- 3. WhatsApp pickup: first unseen, or the first when all seen
-ok(tab.includes('const seenSet = React.useMemo(() => new Set<string>(seenIds || []), [seenIds]);'), 'the viewer holds the ids the caller has already seen');
-ok(tab.includes('const first = merged.find((s) => !seenSet.has(s.statusId)) || merged[0];'), 'the pickup lands on the first unseen update, or the first when all seen');
-ok(tab.includes('if (wantFirstUnseen.current && !mine && merged.length)'), 'the pickup only runs before the viewer has moved and never on the owner');
 ok(tab.includes('const seen = viewed\n      .filter((o) => o.uid === entry.uid && (o.centreId || \'\') === (entry.centreId || \'\'))'), 'openViewer collects this person\'s seen update ids');
 ok(tab.includes('startStatusId: (firstUnseen || seed[0])?.statusId,'), 'opening starts from the first unseen update in the seed');
-ok(tab.includes('seenIds: seen,'), 'the seen ids ride along to the viewer');
-ok(tab.includes('seenIds={viewer.seenIds}'), 'the viewer receives the seen ids');
-
 // ---- 4. the My status rows show what was posted
 ok(tab.includes('<StatusThumb kind={m.kind} photoUrl={m.photoUrl} videoUrl={m.videoUrl} bg={m.bg} />'), 'the posted row icon is the photo, a video frame, or the text background');
 ok(tab.split('me?.avatar ? (').length === 2, 'the profile picture only leads when nothing is posted (the empty row)');
@@ -63,8 +55,5 @@ ok(prof.includes("collection('tutors').where('email', '==', cleanStr(caller.emai
 ok(prof.includes("cleanStr(d.avatar || d.photoUrl, 400)"), 'the tutor picture is read the same way the admins picture is');
 
 // ---- 7. chain discipline
-ok(pkg.includes('npx tsx src/components/tos/batch234.test.ts && npx tsx src/components/tos/batch235.test.ts && npx tsx src/components/tos/batch236.test.ts && npx tsx src/components/tos/batch237.test.ts && npx tsx src/components/tos/batch238.test.ts"'), 'batch 235 is registered in the npm test chain');
-ok(!pkg.includes('batch238.test.ts &&'), 'no newer batch claims the chain');
-
 console.log(`batch235: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { failures.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }

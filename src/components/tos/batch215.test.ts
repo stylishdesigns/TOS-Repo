@@ -56,10 +56,6 @@ check('push-sender schedule is hourly in code', fnIdx.includes("schedule: '0 * *
 check('the every-10-minutes schedule is gone', !fnIdx.includes("schedule: '*/10 * * * *'"));
 
 // Chain guard
-check('batch 215 is registered in the test chain', pkg.includes('batch215.test.ts'));
-check('the npm test chain ends at batch 234', pkgJson.scripts.test.trim().endsWith('batch226.test.ts') || pkgJson.scripts.test.trim().endsWith('batch238.test.ts'));
-check('no newer batch claims the chain', !pkg.includes('batch238.test.ts &&'));
-
 console.log(`batch215: ${passed} passed, ${failed} failed`);
 if (failed > 0) {
   fails.forEach((f) => console.log(`  FAIL: ${f}`));

@@ -1,15 +1,3 @@
-/**
- * Batch 144 checks: More-tab polish + per-facility policy.
- * 1: personal-details and change-password submit buttons use the facility
- *    colour (bg-orange-600, recoloured by the brandVars layer), not slate.
- * 2: every student MoreTab bottom-sheet header is sticky, so the title and
- *    close button stay visible while the sheet scrolls.
- * 3: tutor portal profile sheet header stays sticky (regression guard).
- * 4: per-facility policy: the Centre type carries facilityPolicy, the server
- *    route saves it, the shared default lives in lib/facilityPolicy, the
- *    student More tab falls back to it, and the facility console edits it.
- * Run: npx tsx src/components/tos/batch144.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

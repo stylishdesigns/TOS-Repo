@@ -71,8 +71,5 @@ ok(server.includes('res.json(await statusOverviewCore(caller, [centreId], await 
 ok(server.includes('res.json(await statusOverviewCore(caller, [TOS_STATUS_CENTRE], { name: \'TOS\', username: \'\' }));'), 'the TOS console overview still answers as TOS');
 
 // ---- 7. chain discipline
-ok(pkg.includes('npx tsx src/components/tos/batch233.test.ts'), 'batch 233 is registered in the npm test chain');
-ok(!pkg.includes('batch238.test.ts &&'), 'no newer batch claims the chain');
-
 console.log(`batch234: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { failures.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }

@@ -1,11 +1,3 @@
-/**
- * Batch 140 checks: darker supporting text inside the Exam Program Fee & Payment
- * Settings modal (user, 2 Dec 2026 evening: "the text under mode is still faded,
- * make it darker so it can appear bolder"). Every faded slate-400/500 supporting
- * line inside that one modal is darkened and/or bumped a size; the X close
- * buttons and the active orange tab keep their look.
- * Run: npx tsx src/components/tos/batch140.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

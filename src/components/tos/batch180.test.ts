@@ -1,13 +1,3 @@
-/**
- * Batch 180 checks: a tutor homepage consent tap lands on the week actually
- * holding that class (bottom splash when two or more wait); the postponement
- * proposal form is fully app-branded (branded date picker, branded time
- * dropdowns, no native browser inputs); timetable updates reach the admin
- * bell; tutor matching never drops a tutor whose doc id is the uid; every
- * tutor-directed schedule event also emails the assigned tutor; and a failed
- * schedule notification is surfaced instead of swallowed.
- * Run: npx tsx src/components/tos/batch179.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

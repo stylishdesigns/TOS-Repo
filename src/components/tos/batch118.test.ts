@@ -1,13 +1,3 @@
-/**
- * Batch 118 checks: subjects driven by the exam programme on the student
- * side. The Registered Subjects card sits at the top of the academic-details
- * editor and is the pick surface (one app-branded chip section per ticked
- * exam programme), Save stays pinned at the bottom. Batch 121 then removed
- * the subject-completeness gate entirely: practice and mocks are always
- * open, scoped to the programme's picks with no lock, so this file now
- * asserts the gate is gone and the pick scoping survives.
- * Run: npx tsx src/components/tos/batch118.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

@@ -1,14 +1,3 @@
-/**
- * Batch 125 checks: the academic-details editor leads with the exam
- * programmes and every ticked programme lists its own subjects out beneath
- * its checkbox row (batch 175: the dropdown became a listed-out chip list)
- * (subjects + checkmarking together, registered summary below); the practice
- * session gets Previous at the left edge, Next at the right edge, a floating
- * answered/unanswered question dropdown between them, a back button, no
- * bottom nav and no Practice | Analytics toggle while it runs, and a
- * submit-anytime button that saves the session to Analytics.
- * Run: npx tsx src/components/tos/batch125.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

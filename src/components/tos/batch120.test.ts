@@ -1,12 +1,3 @@
-/**
- * Batch 120 checks: per-programme subject tracks in the student academic
- * view, and outstanding fees that follow the facility's programmes. Only
- * ACTIVE programmes count toward a student's fee, a payment tied to a
- * deleted or archived programme stops counting with it, and archiving or
- * restoring a programme rebases every affected student's stored fee fields
- * the same way on the client and on the server.
- * Run: npx tsx src/components/tos/batch120.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

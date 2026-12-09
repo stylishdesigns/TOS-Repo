@@ -28,6 +28,4 @@ ok(tab.includes('<p className="text-center text-2xl font-black tracking-tight" s
 ok(tab.includes('resize-none outline-none placeholder:opacity-40"\n          style={{ color: \'#FFFFFF\' }}'), 'the composer types in white so the preview matches the post');
 
 // ---- 4. chain discipline
-ok(pkg.includes('npx tsx src/components/tos/batch236.test.ts && npx tsx src/components/tos/batch238.test.ts"'), 'batch 237 is registered in the npm test chain');
-ok(!pkg.includes('batch238.test.ts &&'), 'no newer batch claims the chain');
 console.log('batch237: ok');

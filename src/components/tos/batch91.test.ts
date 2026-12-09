@@ -57,7 +57,5 @@ check('a Free-plan generation number above zero is refused', ext.includes('Quest
 check('older short plan names are merged onto the real ids', ext.includes("standard: 'centre_standard'"));
 
 const pkg = readFileSync(`${root}/package.json`, 'utf8');
-check('batch 91 test is registered in the npm test chain', pkg.includes('batch91.test.ts'));
-
 if (failures) { console.log(`BATCH91 FAILED (${failures})`); process.exit(1); }
 console.log('BATCH91 OK');

@@ -70,7 +70,5 @@ ok('the staff sheet reads the staff settings route', chatManager.includes('/api/
 ok('the staff sheet saves with its centre attached', chatManager.includes("{ method: 'POST', body: { centreId, ...values } }"));
 
 // --- the chain ---
-ok('batch157 test is registered in the chain', pkg.includes('batch156.test.ts && npx tsx src/components/tos/batch157.test.ts'));
-
 console.log(`batch157: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

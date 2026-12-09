@@ -51,8 +51,5 @@ check('the boot splash treats a facility-landing address as a facility door',
   boot.includes('var hex = wantFacility && brandOk && !pFacility && !qFacility ? String(b.accent)')); // batch 78: ?centre= doors stay neutral until the lookup lands
 check('the reserved addresses still load on the TOS splash',
   boot.includes("['app', 'start', 'api', 'tos', 'login', 'admin', 'support', 'preview', 'terms', 'privacy']"));
-check('batch 71 registered in the test chain',
-  (pkg.scripts.test || '').includes('batch71.test.ts'));
-
 if (failed) { console.log(`batch 71: ${failed} check(s) failed`); process.exit(1); }
 console.log('batch 71: all checks pass');

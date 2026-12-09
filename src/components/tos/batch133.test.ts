@@ -80,7 +80,5 @@ check('facility: one programme dropdown open at a time', subjectsMgr.includes("s
 check('facility: already-added subjects show the Added chip with its check mark and stay untouchable', subjectsMgr.includes('<Check className="w-3 h-3" /> Added'));
 check('facility: a programme with no registry list tells the truth', subjectsMgr.includes('no subject list for'));
 
-check('pkg: batch133.test.ts in the chain', pkg.includes('batch133.test.ts'));
-
 if (failures > 0) { console.log(`batch133: ${failures} checks failed`); process.exit(1); }
 console.log('batch133: all checks passed');

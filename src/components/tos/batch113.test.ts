@@ -1,8 +1,3 @@
-/**
- * Batch 113 checks: student ID card text legibility, the planner push
- * cross-account leak, and the never-fire-a-past-reminder rule.
- * Run: npx tsx src/components/tos/batch113.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

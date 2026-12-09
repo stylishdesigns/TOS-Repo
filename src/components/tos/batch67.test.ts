@@ -73,7 +73,5 @@ check('the facility gate shows the facility logo when it has one',
 check('the install page remembers the facility launch brand',
   install.includes("localStorage.setItem('tos:launch-brand'"));
 
-check('batch67 registered in the chain', pkg.scripts.test.includes('batch67.test.ts'));
-
 if (failed) { console.error(`batch67: ${failed} check(s) failed`); process.exit(1); }
 console.log('batch67: all checks pass');

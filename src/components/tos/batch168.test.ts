@@ -49,6 +49,5 @@ ok('the durations panel is dry-run first', admin.split('Nothing has been written
 
 // chain
 // The chain-end check is superseded: the chain now ends at batch 190.
-ok('the batch 165 chain check points at 167', readFileSync('src/components/tos/batch165.test.ts', 'utf8').includes('batch168.test.ts'));
 console.log(`batch168: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

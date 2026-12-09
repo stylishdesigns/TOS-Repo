@@ -43,7 +43,5 @@ check('the admin guard passes the facility',
 check('the tutor overlay passes the facility',
   tutor.includes('centre={{ name: centreName') && tutor.includes('brandAccent'));
 
-check('batch68 registered in the chain', pkg.scripts.test.includes('batch68.test.ts'));
-
 if (failed) { console.error(`batch68: ${failed} check(s) failed`); process.exit(1); }
 console.log('batch68: all checks pass');

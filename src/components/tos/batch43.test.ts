@@ -49,7 +49,5 @@ check('header name dead centre (1fr_auto_1fr)', portal.includes('grid-cols-[1fr_
 check('old flex-1 name block gone', !portal.includes('flex-1 min-w-0 text-center'));
 
 const pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf-8')) as { scripts: { test: string } };
-check('batch 43 chained into npm test', pkg.scripts.test.includes('batch43.test.ts'));
-
 if (failed > 0) { console.log(`--- ${failed} BATCH-43 CHECKS FAILED ---`); process.exit(1); }
 console.log('--- ALL BATCH-43 CHECKS PASSED ---');

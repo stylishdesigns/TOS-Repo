@@ -53,7 +53,5 @@ check('sdm: BrandDatePicker imported', sdm.includes("import { BrandDatePicker } 
 check('sdm: no native date inputs left', !sdm.includes('type="date"'));
 check('sdm: manual window pickers', sdm.includes('ariaLabel="Manual payment takes effect from"') && sdm.includes('ariaLabel="Manual payment expires on"'));
 
-check('pkg: batch128.test.ts in the chain', pkg.includes('batch128.test.ts'));
-
 if (failures > 0) { console.log(`batch128: ${failures} checks failed`); process.exit(1); }
 console.log('batch128: all checks passed');

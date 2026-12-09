@@ -24,7 +24,5 @@ check('library: trim loop still anchors on the last matched document',
   qb.includes('const anchor = trimLoopAnchor(lastReturned, lastDoc);'));
 check('library: nextCursor still built from orderByValues', qb.includes('orderByValues(sort, words.length > 0 || status === '));
 
-check('pkg: batch132.test.ts in the chain', pkg.includes('batch132.test.ts'));
-
 if (failures > 0) { console.log(`batch132: ${failures} checks failed`); process.exit(1); }
 console.log('batch132: all checks passed');

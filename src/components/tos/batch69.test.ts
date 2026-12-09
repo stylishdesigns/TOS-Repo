@@ -41,8 +41,5 @@ check('brand vars are set on the screen',
   first.includes('style={brandVars(accent)}'));
 check('App passes the resolved facility branding to the screen',
   app.includes('centre={authCentre ? { name: authCentre.centreName, accent: authCentre.accent || \'\', logo: authCentre.logoUrl || \'\' } : null}'));
-check('batch 69 registered in the test chain',
-  (pkg.scripts.test || '').includes('batch69.test.ts'));
-
 if (failed) { console.log(`batch 69: ${failed} check(s) failed`); process.exit(1); }
 console.log('batch 69: all checks pass');
