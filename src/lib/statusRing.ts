@@ -74,7 +74,7 @@ export function buildRingGroups<T extends RingSource>(
 // neighbours just touch, and a small ring keeps a comfortable size.
 export function ringLayout(count: number, box: number): { size: number; x: number; y: number }[] {
   const n = Math.max(1, count);
-  const size = Math.max(10, Math.min(26, Math.floor((0.99 * Math.PI * box) / (n + Math.PI))));
+  const size = Math.max(10, Math.min(34, Math.floor((0.99 * Math.PI * box) / (n + Math.PI))));
   const r = box / 2 - size / 2;
   const out: { size: number; x: number; y: number }[] = [];
   for (let i = 0; i < n; i++) {

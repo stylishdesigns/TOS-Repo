@@ -1182,7 +1182,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
           </button>
           <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
             {isPersonal ? (
-              <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
+              <span className="w-12 h-12 rounded-full bg-white/20 text-white flex items-center justify-center text-sm font-black overflow-hidden shrink-0">
                 {(resp as any)?.peerAvatar || group?.peerAvatar ? <img src={((resp as any)?.peerAvatar || group?.peerAvatar) as string} alt="" className="w-full h-full object-cover" /> : initialsOf(resp?.groupName || group?.name || '')}
               </span>
             ) : (
@@ -1190,7 +1190,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                 {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon((resp?.kind || (group as any)?.kind || 'custom') as 'custom', 'w-5 h-5')}
               </span>
             )}
-            <p className="text-base font-black text-white truncate">{resp?.groupName || group?.name}</p>
+            <p className={`${isPersonal ? 'text-lg' : 'text-base'} font-black text-white truncate`}>{resp?.groupName || group?.name}</p>
           </div>
           <button onClick={() => setShowInfo(true)} className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition shrink-0" aria-label="Group info">
             <Info className="w-4 h-4" />
@@ -1427,7 +1427,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
         </button>
         <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
           {isPersonal ? (
-            <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
+            <span className="w-12 h-12 rounded-full bg-white/20 text-white flex items-center justify-center text-sm font-black overflow-hidden shrink-0">
               {(resp as any)?.peerAvatar || group?.peerAvatar ? <img src={((resp as any)?.peerAvatar || group?.peerAvatar) as string} alt="" className="w-full h-full object-cover" /> : initialsOf(resp?.groupName || group?.name || '')}
             </span>
           ) : (
@@ -1435,7 +1435,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon(resp?.kind || 'custom', 'w-5 h-5')}
             </span>
           )}
-          <p className="text-base font-black text-white truncate">{resp?.groupName || group?.name}</p>
+          <p className={`${isPersonal ? 'text-lg' : 'text-base'} font-black text-white truncate`}>{resp?.groupName || group?.name}</p>
           {!isPersonal && resp && resp?.kind !== 'tos_channel' && <p className="text-[10px] font-bold uppercase tracking-wider text-orange-100">{kindLabel}</p>}
         </div>
         <button

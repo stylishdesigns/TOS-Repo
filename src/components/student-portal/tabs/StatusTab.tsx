@@ -3,7 +3,7 @@ import { Plus, X, Eye, Heart, Loader2, MessageCircle, Lock, Image as ImageIcon, 
 import { Student } from '../../../types';
 import { api } from '../../tos/tosShared';
 import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
-import { statusVideoSrc, statusVideoPoster } from '../../../lib/statusMedia';
+import { statusVideoSrc, statusVideoPoster, statusVideoSources } from '../../../lib/statusMedia';
 import { buildRingGroups, ringLayout } from '../../../lib/statusRing';
 import type { RingGroup } from '../../../lib/statusRing';
 import { useApp } from '../../../context/AppContext';
@@ -893,11 +893,15 @@ export const StatusViewer: React.FC<{
   // spinning forever, and a slow one admits it is still loading.
   const [videoFailed, setVideoFailed] = useState(false);
   const [videoSlow, setVideoSlow] = useState(false);
+  // Batch 251: the playback ladder. The compressed copy is tried first and
+  // the stored original is the step-down before the failure message.
+  const [videoSrcIdx, setVideoSrcIdx] = useState(0);
   React.useEffect(() => {
     setVidMuted(false);
     setMediaLoaded(false);
     setVideoFailed(false);
     setVideoSlow(false);
+    setVideoSrcIdx(0);
   }, [current?.statusId]);
   React.useEffect(() => {
     if (!current || current.kind !== 'video' || mediaLoaded) return;
@@ -913,6 +917,9 @@ export const StatusViewer: React.FC<{
         : null
     : null;
   const mediaReady = !mediaUrl || mediaLoaded;
+  // Batch 251: the ladder of playback addresses for the current video.
+  const videoSources = current && current.videoUrl ? statusVideoSources(current.videoUrl) : [];
+  const videoSrc = videoSources.length ? videoSources[Math.min(videoSrcIdx, videoSources.length - 1)] : '';
   const playVideo = () => {
     const el = videoRef.current;
     if (!el) return;
@@ -1138,9 +1145,9 @@ export const StatusViewer: React.FC<{
         )}
         {current && current.kind === 'video' && current.videoUrl && (
           <video
-            key={current.statusId}
+            key={`${current.statusId}-${videoSrcIdx}`}
             ref={videoRef}
-            src={statusVideoSrc(current.videoUrl)}
+            src={videoSrc}
             poster={statusVideoPoster(current.videoUrl)}
             autoPlay
             playsInline
@@ -1150,7 +1157,7 @@ export const StatusViewer: React.FC<{
             onLoadedMetadata={playVideo}
             onCanPlay={() => setMediaLoaded(true)}
             onLoadedData={() => setMediaLoaded(true)}
-            onError={() => setVideoFailed(true)}
+            onError={() => { if (videoSrcIdx < videoSources.length - 1) setVideoSrcIdx(videoSrcIdx + 1); else setVideoFailed(true); }}
             onTimeUpdate={mediaTime}
             onEnded={() => advance(1)}
           />
@@ -1459,13 +1466,13 @@ const StatusBubble: React.FC<{ entry: StatusEntry; dimmed?: boolean; now: number
 // first unseen one. The order is fixed by posting time and viewing only
 // changes a circle's colour, never the layout. The viewer's own updates keep
 // the rows above.
-const RING_BOX = 104;
+const RING_BOX = 116;
 const PersonRing: React.FC<{ group: RingGroup<StatusEntry>; now: number; onOpen: (e: StatusEntry, startStatusId?: string) => void }> = ({ group, now, onOpen }) => {
   const spots = ringLayout(group.entries.length, RING_BOX);
   const firstUnseen = group.entries.find((it) => !it.seen) || group.entries[0];
   // The name sits under the picture in the middle; it narrows only when a
   // crowded ring brings the circles closer to the centre.
-  const nameMax = Math.max(34, Math.min(60, 2 * (RING_BOX / 2 - spots[0].size - 6)));
+  const nameMax = Math.max(40, Math.min(64, 2 * (RING_BOX / 2 - spots[0].size - 6)));
   return (
     <div className="relative" style={{ width: RING_BOX, height: RING_BOX, maxWidth: '100%' }}>
       <button
@@ -1475,16 +1482,16 @@ const PersonRing: React.FC<{ group: RingGroup<StatusEntry>; now: number; onOpen:
         className="absolute inset-0 flex flex-col items-center justify-center cursor-pointer focus:outline-none rounded-full"
       >
         {group.avatar ? (
-          <img src={group.avatar} alt="" className="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-200" />
+          <img src={group.avatar} alt="" className="w-10 h-10 rounded-full object-cover shrink-0 border border-slate-200" />
         ) : (
           <div
-            className="w-8 h-8 rounded-full bg-orange-50 text-orange-700 border border-orange-600/40 text-[10px] font-black flex items-center justify-center shrink-0"
+            className="w-10 h-10 rounded-full bg-orange-50 text-orange-700 border border-orange-600/40 text-xs font-black flex items-center justify-center shrink-0"
             aria-hidden="true"
           >
             {initials(group.name)}
           </div>
         )}
-        <span className="text-[8px] font-black text-slate-900 leading-tight truncate" style={{ maxWidth: nameMax }} title={group.name}>
+        <span className="text-[9px] font-black text-slate-900 leading-tight truncate" style={{ maxWidth: nameMax }} title={group.name}>
           {group.name}
         </span>
       </button>

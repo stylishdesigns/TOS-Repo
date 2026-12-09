@@ -34,7 +34,7 @@ ok(tab.includes("return <img src={poster} alt=\"\" loading=\"lazy\" className=\"
 ok(tab.includes("preload=\"metadata\"\n        muted"), 'the video element stays as the fallback when no poster can be built');
 
 // ---- 3. the viewer plays the compressed copy with the poster behind it
-ok(tab.includes('src={statusVideoSrc(current.videoUrl)}'), 'the viewer video element uses the compressed playback copy');
+ok(tab.includes('statusVideoSources(current.videoUrl)') && tab.includes('src={videoSrc}'), 'the viewer video element climbs the playback ladder (compressed copy first, stored original as the step-down)');
 ok(tab.includes('poster={statusVideoPoster(current.videoUrl)}'), 'the viewer video element carries the poster frame');
 ok(!tab.includes('            src={current.videoUrl}\n            autoPlay'), 'the viewer no longer fetches the raw upload as-is');
 ok(tab.includes('This video could not be played.'), 'the batch 236 playback failure message stays put');
@@ -88,7 +88,7 @@ ok(tab.includes('onClick={() => onOpen(firstUnseen)}'), 'tapping the middle open
 }
 {
   const one = ringLayout(1, 104);
-  ok(one.length === 1 && one[0].size === 26 && Math.abs(one[0].x - 52) < 0.01 && Math.abs(one[0].y - 13) < 0.01, "a single circle sits at the top of its person's ring");
+  ok(one.length === 1 && one[0].size === 34 && Math.abs(one[0].x - 52) < 0.01 && Math.abs(one[0].y - 17) < 0.01, "a single circle sits at the top of its person's ring");
   const nine = ringLayout(9, 104);
   ok(nine.every((p) => p.size === 26), 'a small ring keeps its circles close and comfortable');
   const ids = new Set(nine.map((p) => `${p.x.toFixed(2)}:${p.y.toFixed(2)}`));

@@ -41,7 +41,7 @@ ok(tab.split('me?.avatar ? (').length === 2, 'the profile picture only leads whe
 // ---- 5. status videos say what is happening
 ok(tab.includes('preload="auto"'), 'the viewer video asks for the full file up front');
 ok(tab.includes('onCanPlay={() => setMediaLoaded(true)}'), 'the spinner clears as soon as the video can play');
-ok(tab.includes('onError={() => setVideoFailed(true)}'), 'a video that cannot be fetched is marked failed');
+ok(tab.includes('if (videoSrcIdx < videoSources.length - 1) setVideoSrcIdx(videoSrcIdx + 1); else setVideoFailed(true);'), 'a video that cannot be fetched is marked failed after the playback ladder runs out');
 ok(tab.includes('!mediaReady && !videoFailed'), 'the spinner stands down when the video failed');
 ok(tab.includes('The video is still loading...'), 'a slow video admits it is still loading');
 ok(tab.includes('This video could not be played.'), 'a failed video says so instead of spinning forever');

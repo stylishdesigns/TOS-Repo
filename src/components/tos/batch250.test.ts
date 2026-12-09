@@ -32,7 +32,7 @@ ok(!tab.includes('showLabel={showLabels}'), 'the old time-left labels no longer 
 
 // ---- 2. three per row, phone-sized rings, students and admin alike
 ok(tab.includes('grid grid-cols-3 gap-2'), 'the rings line up three per row');
-ok(tab.includes('const RING_BOX = 104;'), 'each ring stays phone-sized inside its cell');
+ok(tab.includes('const RING_BOX = 116;'), 'each ring stays phone-sized inside its cell');
 ok(!tab.includes('maxWidth: 100%, height: BOX + 18'), 'the old full-width centred ring is gone');
 
 // ---- 3. a person with one status shows one circle, three shows three
@@ -58,12 +58,12 @@ ok(!tab.includes('maxWidth: 100%, height: BOX + 18'), 'the old full-width centre
 // ---- 4. the circles pack close together on their ring
 {
   const three = ringLayout(3, 104);
-  ok(three.every((p) => p.size === 26), 'a small ring keeps its circles close and comfortable');
+  ok(three.every((p) => p.size === 34), 'a small ring keeps its circles close and comfortable');
   const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-  ok(Math.abs(dist(three[0], three[1]) - 2 * 39 * Math.sin(Math.PI / 3)) < 0.5, 'a small ring spreads its three circles evenly at a comfortable size');
+  ok(Math.abs(dist(three[0], three[1]) - 2 * 35 * Math.sin(Math.PI / 3)) < 0.5, 'a small ring spreads its three circles evenly at a comfortable size');
   const twenty = ringLayout(20, 104);
   ok(twenty.every((p) => p.size === 13) && dist(twenty[0], twenty[1]) < 13 * 1.2, 'a crowded ring shrinks so neighbours still just touch');
-  ok(ringLayout(1, 104).every((p) => Math.abs(p.x - 52) < 0.01 && Math.abs(p.y - 13) < 0.01), "the first circle sits at 12 o'clock");
+  ok(ringLayout(1, 104).every((p) => Math.abs(p.x - 52) < 0.01 && Math.abs(p.y - 17) < 0.01), "the first circle sits at 12 o'clock");
 }
 
 // ---- 5. the middle is the big tap target; a circle still lands exactly
