@@ -2935,6 +2935,11 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
   const now = Date.now();
   interface One { centreId: string; uid: string; statusId: string; kind: string; at: number; expiresAt: number; text: string; bg: string; photoUrl: string; videoUrl: string; audioUrl: string; durationSeconds: number; }
   const latestByUid = new Map<string, One>();
+  // Batch 238: the overview carries EVERY live update each person has up,
+  // not only their latest one, so a viewer picks its WhatsApp-style start
+  // (first unseen, or the first one for a replay) the moment it is tapped,
+  // with the whole list in hand and no jump afterwards.
+  const othersAll: One[] = [];
   // Every live update the caller themself posted, across all their feeds;
   // the overview lists each one separately for the owner.
   const mineAll: One[] = [];
@@ -2970,6 +2975,7 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
         const ck = `${centreId}:${uid}`;
         counts.set(ck, (counts.get(ck) || 0) + 1);
         if (uid === caller.uid) mineAll.push(item);
+        else othersAll.push(item);
         const prev = latestByUid.get(uid);
         if (!prev || item.at > prev.at) latestByUid.set(uid, item);
       });
@@ -2981,11 +2987,9 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
   }
 
   const myLatest = latestByUid.get(caller.uid) || null;
-  const others = [...latestByUid.values()]
-    .filter((o) => o.uid !== caller.uid)
-    .sort((a, b) => b.at - a.at);
+  const others = [...othersAll].sort((a, b) => b.at - a.at);
 
-  const names = await statusNamesFor(others.map((o) => o.uid));
+  const names = await statusNamesFor([...new Set(others.map((o) => o.uid))]);
   // The owner tracks their own latest update: how many people have seen it
   // and how many replies it has collected.
   let myViews = 0;

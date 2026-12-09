@@ -302,7 +302,7 @@ export const TextComposer: React.FC<{
           placeholder="Type an update"
           rows={4}
           className="w-full bg-transparent text-center text-2xl font-black tracking-tight resize-none outline-none placeholder:opacity-40"
-          style={{ color: dark ? '#FFFFFF' : '#0F172A' }}
+          style={{ color: '#FFFFFF' }}
         />
       </div>
       {err && (
@@ -664,10 +664,7 @@ export const StatusViewer: React.FC<{
   // The updates as the status page already holds them, so the viewer paints
   // the moment it is tapped instead of waiting on the network.
   seed?: ViewerStatus[];
-  // The ids of this person's updates the viewer has already seen, so the
-  // WhatsApp-style pickup can start from the first unseen one.
-  seenIds?: string[];
-}> = ({ person, mine, call, settings, onClose, onSeenUpdate, startStatusId, seed, seenIds }) => {
+}> = ({ person, mine, call, settings, onClose, onSeenUpdate, startStatusId, seed }) => {
   useEscape(onClose);
   useLockBodyScroll();
   const [statuses, setStatuses] = useState<ViewerStatus[] | null>(seed && seed.length ? seed : null);
@@ -682,13 +679,12 @@ export const StatusViewer: React.FC<{
     }
     return seed && seed.length ? seed[0].statusId : null;
   });
-  // WhatsApp-style pickup: while the viewer has not started moving yet, it
-  // belongs on the first update the viewer has not seen; a viewer who has
-  // seen everything replays from the first. The seed only carries the
-  // person's latest update (the overview sends one row per person), so the
-  // pick is redone the moment their full list arrives.
-  const seenSet = React.useMemo(() => new Set<string>(seenIds || []), [seenIds]);
-  const wantFirstUnseen = React.useRef<boolean>(!mine);
+  // Batch 238: the pick happens once, at open. The overview carries every
+  // live update the person has up, so the seed is the whole list and the
+  // first-unseen pick made in openViewer is on complete information. The
+  // viewer never moves again after that: when the /user fetch lands it only
+  // refreshes replies and seen counts, and the id anchor holds the update
+  // that is showing exactly where it is.
   const idx = statuses ? statuses.findIndex((s) => s.statusId === currentId) : -1;
   const statusesRef = React.useRef<ViewerStatus[] | null>(statuses);
   const currentIdRef = React.useRef<string | null>(currentId);
@@ -757,15 +753,6 @@ export const StatusViewer: React.FC<{
               const at = merged.findIndex((x: ViewerStatus) => x.statusId === startStatusId);
               if (at >= 0) setCurrentId(merged[at].statusId);
             }
-          }
-          // The pickup: once the person's full list is in, the viewer lands
-          // on the first update the viewer has not seen (or the first one
-          // when everything has been seen), but only while they have not
-          // started moving through the updates themselves.
-          if (wantFirstUnseen.current && !mine && merged.length) {
-            wantFirstUnseen.current = false;
-            const first = merged.find((s) => !seenSet.has(s.statusId)) || merged[0];
-            if (first.statusId !== currentIdRef.current) setCurrentId(first.statusId);
           }
         } else setErr(String(d?.error || 'The status could not load. Try again.'));
       })
@@ -951,7 +938,6 @@ export const StatusViewer: React.FC<{
     replyInputRef.current?.focus();
   };
   const advance = (n: number) => {
-    wantFirstUnseen.current = false;
     if (idx + n >= total) onClose();
     else {
       setCurrentId(statuses && statuses[idx + n] ? statuses[idx + n].statusId : null);
@@ -1022,10 +1008,10 @@ export const StatusViewer: React.FC<{
               </div>
             )}
             <div className="min-w-0">
-              <p className="text-sm font-black truncate" style={{ color: dark ? '#FFFFFF' : '#0F172A' }}>
+              <p className="text-sm font-black truncate" style={{ color: '#FFFFFF' }}>
                 {mine ? 'My status' : person.name || (person.username ? `@${person.username}` : 'Student')}
               </p>
-              <p className="text-[11px] font-medium truncate" style={{ color: dark ? 'rgba(255,255,255,0.7)' : 'rgba(15,23,42,0.55)' }}>
+              <p className="text-[11px] font-medium truncate" style={{ color: 'rgba(255,255,255,0.75)' }}>
                 {current ? statusTimeLabel(current.at) : ''}
               </p>
             </div>
@@ -1119,7 +1105,7 @@ export const StatusViewer: React.FC<{
         onTouchCancel={() => { swipeFired.current = false; }}
       >
         {current && current.kind === 'text' && (
-          <p className="text-center text-2xl font-black tracking-tight" style={{ color: dark ? '#FFFFFF' : '#0F172A' }}>
+          <p className="text-center text-2xl font-black tracking-tight" style={{ color: '#FFFFFF' }}>
             {current.text}
           </p>
         )}
@@ -1185,14 +1171,14 @@ export const StatusViewer: React.FC<{
           <>
             {idx > 0 && (
               <button
-                onClick={() => { if (statuses && idx > 0) { wantFirstUnseen.current = false; setCurrentId(statuses[idx - 1].statusId); } }}
+                onClick={() => { if (statuses && idx > 0) { setCurrentId(statuses[idx - 1].statusId); } }}
                 className="absolute left-0 top-0 bottom-0 w-1/4"
                 aria-label="Previous update"
               />
             )}
             {idx < total - 1 && (
               <button
-                onClick={() => { if (statuses && idx + 1 < total) { wantFirstUnseen.current = false; setCurrentId(statuses[idx + 1].statusId); } }}
+                onClick={() => { if (statuses && idx + 1 < total) { setCurrentId(statuses[idx + 1].statusId); } }}
                 className="absolute right-0 top-0 bottom-0 w-1/4"
                 aria-label="Next update"
               />
@@ -1515,7 +1501,7 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
   );
   const [composing, setComposing] = useState(false);
   const [media, setMedia] = useState<{ kind: 'photo' | 'video' | 'music'; file: File } | null>(null);
-  const [viewer, setViewer] = useState<{ person: { uid: string; name: string; username: string; avatar?: string; centreId?: string }; mine: boolean; startStatusId?: string; seed?: ViewerStatus[]; seenIds?: string[] } | null>(null);
+  const [viewer, setViewer] = useState<{ person: { uid: string; name: string; username: string; avatar?: string; centreId?: string }; mine: boolean; startStatusId?: string; seed?: ViewerStatus[] } | null>(null);
 
   useEscape(() => setFanOpen(false));
 
@@ -1615,9 +1601,9 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
   // Opening a person's statuses follows WhatsApp: the viewer starts on the
   // first update of theirs the viewer has not seen (for a viewer who has
   // seen none of them, that is the first one posted), and someone who has
-  // seen everything replays from the first. The ids they have already seen
-  // ride along so the viewer can redo this pick when the person's full
-  // list arrives from the server.
+  // seen everything replays from the first. The overview carries every live
+  // update the person has up, so this pick is made once on the full list and
+  // the viewer never moves afterwards.
   const openViewer = (entry: StatusEntry) => {
     const seed = seedFor(entry);
     const seen = viewed
@@ -1629,7 +1615,6 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
       mine: false,
       startStatusId: (firstUnseen || seed[0])?.statusId,
       seed,
-      seenIds: seen,
     });
   };
   const closeViewer = () => {
@@ -1880,7 +1865,6 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
             mine={viewer.mine}
             startStatusId={viewer.startStatusId}
             seed={viewer.seed}
-            seenIds={viewer.seenIds}
             call={call}
             settings={data.settings}
             onClose={closeViewer}

@@ -16,7 +16,7 @@ ok('no gcloud sign-in is needed anywhere in the pipeline', !script.includes('gcl
 ok('the header records why the grant exists', script.includes('Batch 188'));
 
 // The chain-end check is superseded: the chain now ends at batch 195.
-ok('no test extends beyond batch 215', !pkg.includes('batch237.test.ts &&'));
+ok('no test extends beyond batch 215', !pkg.includes('batch238.test.ts &&'));
 
 const toml = readFileSync('netlify.toml', 'utf8');
 ok('build command still builds the site first', toml.includes('command = "npm run build && bash scripts/netlify-fn-deploy.sh"'));
