@@ -177,3 +177,22 @@ export const mergeDefaultSubjects = (
   const merged = [...current, ...added].slice(0, EXAM_SUBJECT_CAP);
   return { merged, added, kept: current.length };
 };
+
+
+/**
+ * Batch 255: the registry is the master for a subject's department. When a
+ * subject appears anywhere in the exam registry, its registry department is
+ * the one every facility surface shows; the facility's own copy only fills in
+ * for subjects the registry has never listed. First registry entry wins.
+ */
+export const registryDepartmentMap = (exams: unknown): Map<string, SubjectDepartment> => {
+  const map = new Map<string, SubjectDepartment>();
+  const list = Array.isArray(exams) ? exams : (exams as { exams?: unknown[] } | null)?.exams;
+  for (const exam of Array.isArray(list) ? list : []) {
+    for (const subject of Array.isArray((exam as { subjects?: unknown[] })?.subjects) ? (exam as { subjects?: unknown[] }).subjects : []) {
+      const hit = normalizeExamSubjects([subject])[0];
+      if (hit && !map.has(hit.name)) map.set(hit.name, hit.department);
+    }
+  }
+  return map;
+};

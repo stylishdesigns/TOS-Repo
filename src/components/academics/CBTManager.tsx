@@ -316,7 +316,13 @@ export const CBTManager: React.FC = () => {
   });
 
   const [pastedText, setPastedText] = useState('');
-  const [parsedQuestions, setParsedQuestions] = useState<QuizQuestion[]>([]);
+  // Batch 255: each acquisition mode keeps its own questions. Paste, AI and
+  // Bank never leak into one another: the preview shows only the active
+  // mode's list, and a save gathers everything added across the modes.
+  const [pasteQ, setPasteQ] = useState<QuizQuestion[]>([]);
+  const [bankQ, setBankQ] = useState<QuizQuestion[]>([]);
+  const parsedQuestions = useMemo<QuizQuestion[]>(() => [...pasteQ, ...bankQ], [pasteQ, bankQ]);
+  const activeModeQ = setupData.questionInputMode === 'Bank' ? bankQ : setupData.questionInputMode === 'AI' ? generatedQuestions : pasteQ;
   // Batch 235: the TOS question bank for the selected subject. Only
   // assessment-or-both questions surface here; practice-only ones never do.
   const [bankQuestions, setBankQuestions] = useState<BankSourceQuestion[]>([]);
@@ -334,9 +340,12 @@ export const CBTManager: React.FC = () => {
   }, []);
   const programmeName = (() => { const p = programmes.find((x) => x.id === setupData.programmeId); return String(p?.category || p?.name || ''); })();
   const registrySubjectNames = useMemo(() => registrySubjectsForExam(registryExams, programmeName), [registryExams, programmeName]);
-  const subjectChoices = registrySubjectNames.length > 0
+  // Batch 255: the subject list follows the exam registry exactly. With no
+  // programme picked, or an exam the registry does not list, the select
+  // offers nothing instead of falling back to the facility's whole list.
+  const subjectChoices = setupData.programmeId && registrySubjectNames.length > 0
     ? allSubjects.filter((s) => registrySubjectNames.includes(String(s.name).toUpperCase()))
-    : allSubjects;
+    : [];
   const bankTopics = useMemo(() => bankTopicCounts(bankQuestions), [bankQuestions]);
   const bankUsedTexts = useMemo(
     () => exams.flatMap((e: any) => (Array.isArray(e.questions) ? e.questions.map((q: any) => String(q.question || '')) : [])),
@@ -471,7 +480,7 @@ export const CBTManager: React.FC = () => {
         [subjectId]: { ...prev[subjectId], questions }
       }));
     } else {
-      setParsedQuestions(questions);
+      setPasteQ(questions);
     }
 
     if (questions.length > 0) {
@@ -850,9 +859,9 @@ export const CBTManager: React.FC = () => {
           ...prev,
           [subjectId]: { ...prev[subjectId], questions: formattedQuestions }
         }));
-      } else {
-        setParsedQuestions(formattedQuestions);
       }
+      // Batch 255: AI questions live only in generatedQuestions, so they never
+      // leak into the paste or bank lists.
       setGeneratedQuestions(formattedQuestions);
       addToast({ type: 'success', title: 'Questions Ready', description: `Successfully generated ${formattedQuestions.length} questions.` });
     } catch (error: any) {
@@ -887,7 +896,7 @@ export const CBTManager: React.FC = () => {
           }
         });
       } else {
-        finalQuestions = parsedQuestions.length > 0 ? parsedQuestions : generatedQuestions;
+        finalQuestions = [...parsedQuestions, ...generatedQuestions];
       }
       
       if (finalQuestions.length === 0) {
@@ -993,7 +1002,8 @@ export const CBTManager: React.FC = () => {
       questionCount: 10,
     });
     setPastedText('');
-    setParsedQuestions([]);
+    setPasteQ([]);
+    setBankQ([]);
     setGeneratedQuestions([]);
     setMockSubjectData({});
     setActiveMockSubjectId('');
@@ -1019,7 +1029,7 @@ export const CBTManager: React.FC = () => {
       duration: exam.durationMinutes || 60,
       startTime: exam.startTime || '',
       endTime: exam.endTime || '',
-      questionInputMode: 'Bank',
+      questionInputMode: 'Paste',
       scorePerQuestion: exam.scorePerQuestion || 1,
       essayMarksPerQuestion: exam.essayMarksPerQuestion || 20,
       essayTotalMarks: exam.essayTotalMarks || (exam.questions.filter(q => !q.options || q.options.length === 0).length * (exam.scorePerQuestion || 1)),
@@ -1047,7 +1057,7 @@ export const CBTManager: React.FC = () => {
           }
         }).join('\n\n');
         setPastedText(text);
-        setParsedQuestions(exam.questions);
+        setPasteQ(exam.questions);
       }
     }
     
@@ -1780,17 +1790,17 @@ export const CBTManager: React.FC = () => {
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          disabled={parsedQuestions.length > 0}
+                          disabled={parsedQuestions.length + generatedQuestions.length > 0}
                           onClick={() => setSetupData({...setupData, mode: 'MCQ'})}
-                          className={`py-3 rounded-xl font-black transition-all border text-[10px] uppercase tracking-widest ${setupData.mode === 'MCQ' ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          className={`py-3 rounded-xl font-black transition-all border text-[10px] uppercase tracking-widest ${setupData.mode === 'MCQ' ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length + generatedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           MCQ
                         </button>
                         <button
                           type="button"
-                          disabled={parsedQuestions.length > 0}
+                          disabled={parsedQuestions.length + generatedQuestions.length > 0}
                           onClick={() => setSetupData({...setupData, mode: 'Essay'})}
-                          className={`py-3 rounded-xl font-black transition-all border text-[10px] uppercase tracking-widest ${setupData.mode === 'Essay' ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          className={`py-3 rounded-xl font-black transition-all border text-[10px] uppercase tracking-widest ${setupData.mode === 'Essay' ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length + generatedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           ESSAY
                         </button>
@@ -1809,7 +1819,7 @@ export const CBTManager: React.FC = () => {
                           const np = programmes.find((x) => x.id === val);
                           const allowed = registrySubjectsForExam(registryExams, String(np?.category || np?.name || ''));
                           const cur = allSubjects.find((s) => s.id === setupData.subjectIds[0]);
-                          const keep = allowed.length === 0 || (cur && allowed.includes(String(cur.name).toUpperCase()));
+                          const keep = Boolean(cur && allowed.includes(String(cur.name).toUpperCase()));
                           setSetupData({...setupData, programmeId: val, subjectIds: keep ? setupData.subjectIds : []});
                         }}
                         options={[
@@ -1844,7 +1854,7 @@ export const CBTManager: React.FC = () => {
                           value={setupData.subjectIds[0] || ''}
                           onChange={(val) => setSetupData({...setupData, subjectIds: [val]})}
                           options={[
-                            { value: '', label: 'Select Subject...' },
+                            { value: '', label: !setupData.programmeId ? 'Select a programme first...' : registrySubjectNames.length === 0 ? 'No subjects in the exam registry for this programme' : subjectChoices.length === 0 ? "None of this exam's registry subjects are registered yet" : 'Select Subject...' },
                             ...subjectChoices.map(s => ({ value: s.id, label: s.name }))
                           ]}
                         />
@@ -1924,10 +1934,10 @@ export const CBTManager: React.FC = () => {
                       questionCount={setupData.questionCount ?? 10}
                       usedTexts={bankUsedTexts}
                       onFetch={(qs) => {
-                        setParsedQuestions(qs);
+                        setBankQ(qs);
                         addToast({ type: 'success', title: 'Questions fetched', description: `${qs.length} question${qs.length === 1 ? '' : 's'} fetched from the bank.` });
                       }}
-                      onClear={() => setParsedQuestions([])}
+                      onClear={() => setBankQ([])}
                     />
                   )}
 
@@ -2104,7 +2114,7 @@ Number of Questions: ${setupData.questionCount}`;
                                     if (setupData.frequency === 'Mock' && activeMockSubjectId) {
                                       setMockSubjectData(prev => ({ ...prev, [activeMockSubjectId]: { pastedText: '', questions: [] } }));
                                     } else {
-                                      setPastedText(''); setParsedQuestions([]);
+                                      setPastedText(''); setPasteQ([]);
                                     }
                                   }}
                                   className="text-[10px] font-black text-rose-500 uppercase hover:underline"
@@ -2219,15 +2229,15 @@ Number of Questions: ${setupData.questionCount}`;
                       </div>
                     )}
 
-                    {(setupData.frequency === 'Mock' ? (mockSubjectData[activeMockSubjectId]?.questions?.length || 0) : parsedQuestions.length) > 0 && (
+                    {(setupData.frequency === 'Mock' ? (mockSubjectData[activeMockSubjectId]?.questions?.length || 0) : activeModeQ.length) > 0 && (
                       <div className="space-y-4 pt-4 border-t border-slate-100">
                         <div className="flex items-center justify-between">
                             <span className="font-black uppercase tracking-widest text-blue-600 text-[10px] bg-blue-50 px-3 py-1 rounded-full animate-pulse">
-                              {(setupData.questionInputMode === 'Bank' && parsedQuestions.length > 0) ? 'Question Bank Preview' : 'Ready for Professional Preview'} ({(setupData.frequency === 'Mock' ? mockSubjectData[activeMockSubjectId]?.questions?.length : parsedQuestions.length)})
+                              {setupData.frequency === 'Mock' ? 'Ready for Professional Preview' : setupData.questionInputMode === 'Bank' ? 'Question Bank Preview' : setupData.questionInputMode === 'AI' ? 'AI-Generated Preview' : 'Pasted Questions Preview'} ({(setupData.frequency === 'Mock' ? mockSubjectData[activeMockSubjectId]?.questions?.length : activeModeQ.length)})
                             </span>
                         </div>
                         <div className="grid grid-cols-1 gap-6 max-h-[500px] overflow-y-auto pr-2 custom-scrollbar">
-                            {(setupData.frequency === 'Mock' ? mockSubjectData[activeMockSubjectId]?.questions : parsedQuestions).map((q, i) => (
+                            {(setupData.frequency === 'Mock' ? mockSubjectData[activeMockSubjectId]?.questions : activeModeQ).map((q, i) => (
                               <div key={i} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm transition-all hover:shadow-md space-y-4">
                                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                                     <span className="font-black text-blue-600 uppercase tracking-widest text-lg">Question {i + 1}</span>
@@ -2242,7 +2252,7 @@ Number of Questions: ${setupData.questionCount}`;
                                         question={q}
                                         mode="preview"
                                         theme="light"
-                                        alloc={allocateEssayMarks(setupData.frequency === 'Mock' ? (mockSubjectData[activeMockSubjectId]?.questions || []) : (parsedQuestions.length > 0 ? parsedQuestions : generatedQuestions), (setupData.essayMarksPerQuestion || 20))[i]}
+                                        alloc={allocateEssayMarks(setupData.frequency === 'Mock' ? (mockSubjectData[activeMockSubjectId]?.questions || []) : activeModeQ, (setupData.essayMarksPerQuestion || 20))[i]}
                                       />
                                     ) : (
                                       <>

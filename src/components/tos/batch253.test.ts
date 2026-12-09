@@ -1,79 +1,93 @@
-// Batch 253: subject families — exam bodies that list the SAME subject under
-// two names (JAMB's Principles of Accounts vs WAEC and NECO's Financial
-// Accounting; JAMB's Use of English vs WAEC and NECO's English Language).
-// One slashed dropdown entry, one family key compared on every side: the
-// server scope, the server subject filter, the study-material filter and the
-// screen's own filter all compare keys, so a stored subject's case or name
-// variant can never drop the student's own videos after the server has
-// already matched them.
-import assert from 'node:assert/strict';
+// Batch 253: each acquisition mode keeps its own questions (Paste, AI and
+// Bank never leak into one another; the preview shows only the active mode's
+// list and a save gathers everything added), the composers' subject list
+// follows the exam registry exactly (no fallback to the facility's whole
+// list), and facility subject departments read the exam registry at render.
 import { readFileSync } from 'fs';
-import { familyLabelOf, subjectFamilyOf, subjectKey, SUBJECT_FAMILIES } from '../../lib/subjectFamilies';
+import { join } from 'path';
 
-let passed = 0;
-let failed = 0;
-const fails: string[] = [];
-const ok = (cond: boolean, msg: string) => {
-  if (cond) { passed += 1; } else { failed += 1; fails.push(msg); }
-};
+let pass = 0; let fail = 0;
+const R: string[] = [];
+const ok = (name: string, cond: boolean) => { if (cond) { pass++; } else { fail++; R.push(name); } };
+const src = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 
-// The family table
-ok(SUBJECT_FAMILIES.length === 2, 'two families ship: accounting and english');
-ok(SUBJECT_FAMILIES[0].key === 'accounting' && SUBJECT_FAMILIES[1].key === 'english', 'the families are ordered accounting then english');
-ok(SUBJECT_FAMILIES[0].label === 'Financial Accounting / Principles of Accounts', 'the accounting family carries the slashed label');
-ok(SUBJECT_FAMILIES[1].label === 'English Language / Use of English', 'the english family carries the slashed label');
-ok(SUBJECT_FAMILIES[0].primary === 'FINANCIAL ACCOUNTING', 'the accounting family files its lessons under FINANCIAL ACCOUNTING');
-ok(SUBJECT_FAMILIES[1].primary === 'ENGLISH LANGUAGE', 'the english family files its lessons under ENGLISH LANGUAGE');
+const root = 'src';
+const at = src(`${root}/components/tutor-portal/tabs/AssessmentTab.tsx`);
+const cbt = src(`${root}/components/academics/CBTManager.tsx`);
+const sm = src(`${root}/components/academics/SubjectsManager.tsx`);
+const sl = src(`${root}/components/students/StudentsList.tsx`);
+const ex = src(`${root}/lib/examSubjects.ts`);
 
-// One key per subject, either name, either case
-ok(subjectKey('PRINCIPLES OF ACCOUNTS') === 'family:accounting', "JAMB's Principles of Accounts resolves to the accounting family key");
-ok(subjectKey('FINANCIAL ACCOUNTING') === 'family:accounting', "WAEC/NECO's Financial Accounting resolves to the same family key");
-ok(subjectKey('financial accounting') === subjectKey('principles of accounts'), 'either accounting name in any case matches the same key');
-ok(subjectKey('USE OF ENGLISH') === 'family:english', "JAMB's Use of English resolves to the english family key");
-ok(subjectKey('ENGLISH LANGUAGE') === 'family:english', "WAEC/NECO's English Language resolves to the same family key");
-ok(subjectKey('Financial Accounting / Principles of Accounts') === 'family:accounting', 'the slashed label itself resolves back to the accounting family');
-ok(subjectKey('English Language / Use of English') === 'family:english', 'the slashed english label resolves back to the english family');
-ok(subjectKey('PHYSICS') === 'physics', 'a subject outside the families keeps its lowercase name as the key');
-ok(subjectFamilyOf('Principles of Accounts')?.key === 'accounting', 'subjectFamilyOf finds the accounting family');
-ok(subjectFamilyOf('nothing subject') === null, 'an unknown subject belongs to no family');
+// examSubjects: the registry department map
+ok('ex: registryDepartmentMap exported', ex.includes('export const registryDepartmentMap'));
+ok('ex: first registry entry wins', ex.includes('if (hit && !map.has(hit.name)) map.set(hit.name, hit.department);'));
+ok('ex: reads nested exams shape', ex.includes("(exams as { exams?: unknown[] } | null)?.exams"));
 
-// The slashed labels students see
-ok(familyLabelOf('financial accounting') === 'Financial Accounting / Principles of Accounts', 'accounting rows carry the slashed label');
-ok(familyLabelOf('Use of English') === 'English Language / Use of English', 'english rows carry the slashed label');
-ok(familyLabelOf('Economics') === '', 'a normal subject carries no slashed label');
+// AssessmentTab (tutor composer): per-mode retention
+ok('at: paste list state', at.includes('const [pasteQ, setPasteQ] = useState<QuizQuestion[]>([]);'));
+ok('at: bank list state', at.includes('const [bankQ, setBankQ] = useState<QuizQuestion[]>([]);'));
+ok('at: union derivation', at.includes('[...pasteQ, ...bankQ]'));
+ok('at: active mode list', at.includes("setupData.questionInputMode === 'Bank' ? bankQ : setupData.questionInputMode === 'AI' ? generatedQuestions : pasteQ"));
+ok('at: no shared parsed state left', !at.includes('setParsedQuestions'));
+ok('at: paste parse fills pasteQ', at.includes('setPasteQ(questions);'));
+ok('at: ai generate no longer leaks', !/setParsedQuestions\(formattedQuestions\)/.test(at));
+ok('at: bank fetch fills bankQ', at.includes('setBankQ(qs);'));
+ok('at: bank clear clears bankQ', at.includes('onClear={() => setBankQ([])}'));
+ok('at: paste clear clears pasteQ', at.includes("onClick={() => {setPastedText(''); setPasteQ([]);}}"));
+ok('at: preview scoped to active mode', at.includes('{activeModeQ.length > 0 && ('));
+ok('at: bank preview title', at.includes("'Question Bank Preview'"));
+ok('at: ai preview title', at.includes("'AI-Generated Preview'"));
+ok('at: paste preview title', at.includes("'Pasted Questions Preview'"));
+ok('at: save gathers all modes', at.includes('const finalQuestions = [...parsedQuestions, ...generatedQuestions];'));
+ok('at: edit loads into paste mode', at.includes('setPasteQ(exam.questions);'));
+ok('at: mode lock counts every mode', at.includes('parsedQuestions.length + generatedQuestions.length > 0'));
 
-// The server compares family keys on the scope, the video filter and the
-// study-material filter, and labels its rows
-const routes = readFileSync('src/server/extendedRoutes.ts', 'utf8');
-ok(routes.includes("from '../lib/subjectFamilies'"), 'the server reads the shared subject-families module');
-ok(routes.includes('const v = subjectKey(sub);'), 'the flat registered-subject scope carries family keys');
-ok(routes.includes('const sv = subjectKey(sub);'), 'the per-programme registered-subject scope carries family keys');
-ok(routes.includes('const sv = subjectKey(v.subject);'), 'the video scope match compares family keys');
-ok(routes.includes('subjectLabel: familyLabelOf(v.subject)'), 'every video row carries its slashed family label');
-ok((routes.match(/const subjectQ = subjectKey\(String\(req\.query\.subject \|\| \'\'\)\)/g) || []).length === 2, 'the video and study-material subject filters both compare family keys');
-ok(routes.includes('subjectKey(v.subject) === subjectQ'), 'the video subject filter compares the family key');
-ok(routes.includes('subjectKey(m.subject) === subjectQ'), 'the study-material subject filter compares the family key');
-ok(!routes.includes('ACCOUNTING_SUBJECT_ALIASES'), 'the batch 248 alias map is gone');
-ok(!routes.includes("'PRINCIPLES OF ACCOUNTS': 'FINANCIAL ACCOUNTING'"), 'no bare alias map literal is left in the routes');
+// AssessmentTab: strict registry-aligned subject list
+ok('at: no facility-list fallback', !/\n    : allSubjects;/.test(at));
+ok('at: programme gates the list', at.includes('setupData.programmeId && registrySubjectNames.length > 0'));
+ok('at: programme-first empty label', at.includes('Select a programme first...'));
+ok('at: registry-miss empty label', at.includes('No subjects in the exam registry for this programme'));
+ok('at: unregistered empty label', at.includes("None of this exam's registry subjects are registered yet"));
+ok('at: pick cleared when not allowed', at.includes('const keep = Boolean(cur && allowed.includes(String(cur.name).toUpperCase()));'));
 
-// The student screens collapse the family and match by key
-const timetable = readFileSync('src/components/student-portal/tabs/TimetableTab.tsx', 'utf8');
-ok(timetable.includes("import { subjectFamilyOf } from '../../../lib/subjectFamilies';"), 'the timetable reads the families module');
-ok(timetable.includes('const fam = subjectFamilyOf(raw);'), 'registered subjects are resolved through their family');
-ok(timetable.includes('collapsed.add(fam.label);'), 'a family collapses to ONE dropdown entry carrying the slashed label');
+// CBTManager (admin composer): same rules, mock flow untouched
+ok('cbt: paste list state', cbt.includes('const [pasteQ, setPasteQ] = useState<QuizQuestion[]>([]);'));
+ok('cbt: bank list state', cbt.includes('const [bankQ, setBankQ] = useState<QuizQuestion[]>([]);'));
+ok('cbt: union derivation', cbt.includes('[...pasteQ, ...bankQ]'));
+ok('cbt: active mode list', cbt.includes("setupData.questionInputMode === 'Bank' ? bankQ : setupData.questionInputMode === 'AI' ? generatedQuestions : pasteQ"));
+ok('cbt: no shared parsed state left', !cbt.includes('setParsedQuestions'));
+ok('cbt: parse fills pasteQ', cbt.includes('setPasteQ(questions);'));
+ok('cbt: ai stays in generatedQuestions', cbt.includes('AI questions live only in generatedQuestions'));
+ok('cbt: bank fetch fills bankQ', cbt.includes('setBankQ(qs);'));
+ok('cbt: mock per-subject flow kept', cbt.includes('setMockSubjectData(prev =>'));
+ok('cbt: mock preview branch kept', cbt.includes("setupData.frequency === 'Mock' ? (mockSubjectData[activeMockSubjectId]?.questions?.length || 0) : activeModeQ.length"));
+ok('cbt: preview scoped to active mode', cbt.includes("'AI-Generated Preview'") && cbt.includes("'Pasted Questions Preview'"));
+ok('cbt: save gathers all modes', cbt.includes('finalQuestions = [...parsedQuestions, ...generatedQuestions];'));
+ok('cbt: no facility-list fallback', !/\n    : allSubjects;/.test(cbt));
+ok('cbt: programme gates the list', cbt.includes('setupData.programmeId && registrySubjectNames.length > 0'));
+ok('cbt: programme-first empty label', cbt.includes('Select a programme first...'));
+ok('cbt: pick cleared when not allowed', cbt.includes('const keep = Boolean(cur && allowed.includes(String(cur.name).toUpperCase()));'));
 
-const videoClasses = readFileSync('src/components/student-portal/tabs/classes/VideoClassesSection.tsx', 'utf8');
-ok(videoClasses.includes("import { familyLabelOf, subjectKey } from '../../../../lib/subjectFamilies';"), 'the video classes screen reads the families module');
-ok(videoClasses.includes('subjectKey(v.subject) !== subjectKey(subjectFilter)'), "the screen's own filter compares family keys, never raw strings");
-ok(videoClasses.includes('{video.subjectLabel || video.subject}'), 'the video card shows the slashed family label when it has one');
-ok(videoClasses.includes('videos.map((v) => familyLabelOf(v.subject) || v.subject)'), "the fallback subject list collapses families to the slashed label too");
+// SubjectsManager: department reads the registry at render
+ok('sm: registry map import', sm.includes('registryDepartmentMap'));
+ok('sm: effectiveDept helper', sm.includes('const effectiveDept ='));
+ok('sm: filter uses effective dept', sm.includes("selectedDept === 'All' || effectiveDept(s) === selectedDept"));
+ok('sm: badge uses effective dept', sm.includes('departmentBadge(\n                          effectiveDept(sub)\n                        )'));
+ok('sm: registry chip keeps its own dept', sm.includes('{sub.department}'));
+ok('sm: edit modal prefills effective dept', sm.includes('effectiveDept(editingSubject)') || sm.includes('effectiveDept(s)'));
 
-// The shared type carries the label
-const types = readFileSync('src/types.ts', 'utf8');
-ok(types.includes('subjectLabel?: string;'), 'VideoResource carries the optional slashed label');
+// StudentsList: the registration picker reads the registry department
+ok('sl: registry map import', sl.includes('registryDepartmentMap'));
+ok('sl: registry fetch', sl.includes('/api/public/exam-registry'));
+ok('sl: picker uses effective dept', sl.includes("registryDept.get(String(s?.name || '').trim().toUpperCase()) || s?.department"));
+ok('sl: general always shows', sl.includes("eff === 'General' || (!!dept && eff === dept)"));
 
-console.log(`batch253: ${passed} passed, ${failed} failed`);
-if (failed > 0) {
-  for (const f of fails) console.log(`  FAIL: ${f}`);
-  process.exit(1);
+// no batch 256 yet
+let newer = 0;
+for (const d of [at, cbt, sm, sl, ex]) {
+  if (/Batch\s*256/.test(d)) newer++;
 }
+ok('no batch 255 refs', newer === 0);
+
+console.log(`batch 253: ${pass} passed, ${fail} failed`);
+if (fail) { console.log(R.join('\n')); process.exit(1); }

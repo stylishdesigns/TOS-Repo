@@ -203,7 +203,13 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
   const [endWindowDate, setEndWindowDate] = useState('');
 
   const [pastedText, setPastedText] = useState('');
-  const [parsedQuestions, setParsedQuestions] = useState<QuizQuestion[]>([]);
+  // Batch 255: each acquisition mode keeps its own questions. Paste, AI and
+  // Bank never leak into one another: the preview shows only the active
+  // mode's list, and a save gathers everything added across the modes.
+  const [pasteQ, setPasteQ] = useState<QuizQuestion[]>([]);
+  const [bankQ, setBankQ] = useState<QuizQuestion[]>([]);
+  const parsedQuestions = useMemo<QuizQuestion[]>(() => [...pasteQ, ...bankQ], [pasteQ, bankQ]);
+  const activeModeQ = setupData.questionInputMode === 'Bank' ? bankQ : setupData.questionInputMode === 'AI' ? generatedQuestions : pasteQ;
   // Batch 235: the TOS question bank for the selected subject. Only
   // assessment-or-both questions surface here; practice-only ones never do.
   const [bankQuestions, setBankQuestions] = useState<BankSourceQuestion[]>([]);
@@ -221,9 +227,12 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
   }, []);
   const programmeName = (() => { const p = programmes.find((x) => x.id === setupData.programmeId); return String(p?.category || p?.name || ''); })();
   const registrySubjectNames = useMemo(() => registrySubjectsForExam(registryExams, programmeName), [registryExams, programmeName]);
-  const subjectChoices = registrySubjectNames.length > 0
+  // Batch 255: the subject list follows the exam registry exactly. With no
+  // programme picked, or an exam the registry does not list, the select
+  // offers nothing instead of falling back to the facility's whole list.
+  const subjectChoices = setupData.programmeId && registrySubjectNames.length > 0
     ? allSubjects.filter((s) => registrySubjectNames.includes(String(s.name).toUpperCase()))
-    : allSubjects;
+    : [];
   const bankTopics = useMemo(() => bankTopicCounts(bankQuestions), [bankQuestions]);
   const bankUsedTexts = useMemo(
     () => exams.flatMap((e: any) => (Array.isArray(e.questions) ? e.questions.map((q: any) => String(q.question || '')) : [])),
@@ -372,7 +381,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     setStartWindowDate('');
     setEndWindowDate('');
     setPastedText('');
-    setParsedQuestions([]);
+    setPasteQ([]);
+    setBankQ([]);
     setGeneratedQuestions([]);
     setAiPrompt('');
     setShowSetupModal(true);
@@ -396,7 +406,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
       duration: exam.durationMinutes || 60,
       startTime: exam.startTime || '',
       endTime: exam.endTime || '',
-      questionInputMode: 'Bank',
+      questionInputMode: 'Paste',
       scorePerQuestion: exam.scorePerQuestion || 1,
       essayMarksPerQuestion: exam.essayMarksPerQuestion || 5,
       questionCount: exam.questions?.length || exam.questionCount || 10,
@@ -413,7 +423,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
         }
       }).join('\n\n');
       setPastedText(text);
-      setParsedQuestions(exam.questions);
+      setPasteQ(exam.questions);
     }
     
     setShowSetupModal(true);
@@ -498,7 +508,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
       }
     });
 
-    setParsedQuestions(questions);
+    setPasteQ(questions);
     if (questions.length > 0) {
       addToast({ type: 'success', title: 'Parsing Complete', description: `Detected ${questions.length} questions.` });
     } else {
@@ -677,7 +687,6 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
         addToast({ type: 'warning', title: 'AI Warnings', description: data.warnings.join(' ') });
       }
 
-      setParsedQuestions(formattedQuestions);
       setGeneratedQuestions(formattedQuestions);
       addToast({ type: 'success', title: 'AI Generation Complete', description: `Successfully generated ${formattedQuestions.length} questions.` });
     } catch (error: any) {
@@ -718,7 +727,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     const programme = programmes.find(p => p.id === setupData.programmeId);
     const selectedSubjectsNames = allSubjects.filter(s => setupData.subjectIds.includes(s.id)).map(s => s.name);
     
-    const finalQuestions = parsedQuestions.length > 0 ? parsedQuestions : generatedQuestions;
+    const finalQuestions = [...parsedQuestions, ...generatedQuestions];
     if (finalQuestions.length === 0) {
       addToast({ type: 'error', title: 'No Questions', description: 'Please add or generate questions before publishing.' });
       setIsSaving(false);
@@ -1687,9 +1696,9 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                         <button
                           key={m}
                           type="button"
-                          disabled={parsedQuestions.length > 0}
+                          disabled={parsedQuestions.length + generatedQuestions.length > 0}
                           onClick={() => setSetupData({...setupData, mode: m})}
-                          className={`py-3 rounded-xl font-black transition-all border text-[12px] uppercase tracking-widest ${setupData.mode === m ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          className={`py-3 rounded-xl font-black transition-all border text-[12px] uppercase tracking-widest ${setupData.mode === m ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length + generatedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           {m}
                         </button>
@@ -1706,7 +1715,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                             const np = programmes.find((x) => x.id === val);
                             const allowed = registrySubjectsForExam(registryExams, String(np?.category || np?.name || ''));
                             const cur = allSubjects.find((s) => s.id === setupData.subjectIds[0]);
-                            const keep = allowed.length === 0 || (cur && allowed.includes(String(cur.name).toUpperCase()));
+                            const keep = Boolean(cur && allowed.includes(String(cur.name).toUpperCase()));
                             setSetupData({ ...setupData, programmeId: val, subjectIds: keep ? setupData.subjectIds : [] });
                           }}
                           options={programmes.filter((p) => setupData.mode !== 'Essay' || !MCQ_ONLY_EXAM_CATEGORIES.includes(p.category)).map(p => ({ value: p.id, label: p.name }))}
@@ -1718,7 +1727,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                           value={setupData.subjectIds[0] || ''}
                           onChange={(val) => setSetupData({ ...setupData, subjectIds: [val] })}
                           options={[
-                            { value: '', label: 'Select Subject...' },
+                            { value: '', label: !setupData.programmeId ? 'Select a programme first...' : registrySubjectNames.length === 0 ? 'No subjects in the exam registry for this programme' : subjectChoices.length === 0 ? "None of this exam's registry subjects are registered yet" : 'Select Subject...' },
                             ...subjectChoices.map(s => ({ value: s.id, label: s.name }))
                           ]}
                         />
@@ -1798,10 +1807,10 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       questionCount={setupData.questionCount ?? 10}
                       usedTexts={bankUsedTexts}
                       onFetch={(qs) => {
-                        setParsedQuestions(qs);
+                        setBankQ(qs);
                         addToast({ type: 'success', title: 'Questions fetched', description: `${qs.length} question${qs.length === 1 ? '' : 's'} fetched from the bank.` });
                       }}
-                      onClear={() => setParsedQuestions([])}
+                      onClear={() => setBankQ([])}
                     />
                   )}
 
@@ -2005,7 +2014,7 @@ Number of Questions: ${setupData.questionCount}`;
                       <div className="space-y-4">
                         <div className="flex items-center justify-between">
                            <label className="font-black text-slate-700 uppercase tracking-widest text-[10px]">Paste Content Below</label>
-                           <button type="button" onClick={() => {setPastedText(''); setParsedQuestions([]);}} className="text-[10px] font-black text-rose-500 uppercase hover:underline">
+                           <button type="button" onClick={() => {setPastedText(''); setPasteQ([]);}} className="text-[10px] font-black text-rose-500 uppercase hover:underline">
                               Clear All
                            </button>
                         </div>
@@ -2028,15 +2037,15 @@ Number of Questions: ${setupData.questionCount}`;
                     </div>
                   ))}
 
-                  {(parsedQuestions.length > 0 || generatedQuestions.length > 0) && (
+                  {activeModeQ.length > 0 && (
                     <div className="space-y-4 pt-4">
                       <div className="flex items-center justify-between bg-blue-50 p-4 rounded-xl border border-blue-100">
-                          <span className="font-black uppercase tracking-widest text-blue-600 text-[10px]">{(setupData.questionInputMode === 'Bank' && parsedQuestions.length > 0) ? 'Question Bank Preview' : 'Ready for Professional Preview'} ({parsedQuestions.length || generatedQuestions.length})</span>
-                          <button type="button" onClick={() => {setParsedQuestions([]); setGeneratedQuestions([]);}} className="text-[10px] font-black text-rose-500 uppercase">Clear All</button>
+                          <span className="font-black uppercase tracking-widest text-blue-600 text-[10px]">{setupData.questionInputMode === 'Bank' ? 'Question Bank Preview' : setupData.questionInputMode === 'AI' ? 'AI-Generated Preview' : 'Pasted Questions Preview'} ({activeModeQ.length})</span>
+                          <button type="button" onClick={() => { if (setupData.questionInputMode === 'Bank') { setBankQ([]); } else if (setupData.questionInputMode === 'AI') { setGeneratedQuestions([]); } else { setPasteQ([]); } }} className="text-[10px] font-black text-rose-500 uppercase">Clear All</button>
                       </div>
 
                       <div className="grid grid-cols-1 gap-6 max-h-[500px] overflow-y-auto pr-2 custom-scrollbar">
-                        {(parsedQuestions.length > 0 ? parsedQuestions : generatedQuestions).map((q, i) => (
+                        {activeModeQ.map((q, i) => (
                           <div key={i} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm transition-all hover:shadow-md space-y-4">
                             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                               <span className="font-black text-blue-600 uppercase tracking-widest text-lg">Question {i + 1}</span>
@@ -2050,7 +2059,7 @@ Number of Questions: ${setupData.questionCount}`;
                                   question={q}
                                   mode="preview"
                                   theme="light"
-                                  alloc={allocateEssayMarks(parsedQuestions.length > 0 ? parsedQuestions : generatedQuestions, (setupData.essayMarksPerQuestion || 20))[i]}
+                                  alloc={allocateEssayMarks(activeModeQ, (setupData.essayMarksPerQuestion || 20))[i]}
                                 />
                               ) : (
                                 <div className="space-y-4">

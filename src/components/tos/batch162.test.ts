@@ -52,7 +52,7 @@ ok('the room polls a one-read head check every two seconds',
   && chatTab.includes('visibilitychange') && chatTab.includes('head?: string;'));
 
 ok('ChatManager labels platform posts Admin',
-  chatManager.includes("if (role === 'tos') return 'Admin';")
+  chatManager.includes("if (role === 'tutor') return 'Tutor';") && chatManager.includes("if (role === 'student') return 'Student';") && chatManager.includes("return 'Admin';")
   && chatManager.includes("m.role === 'tos' ? 'Admin' : m.username")
   && chatManager.includes("m.role !== 'tos' && ("));
 ok('the centre thread polls live too',

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { registryDepartmentMap } from '../../lib/examSubjects';
 import {  resolveStudentFee, resolveStudentBalance, isFeeCleared, seatFeeBalance, studentMatchesProgramme, resolveStudentProgrammeNames } from '../../lib/fees';
 import { useProgrammePackages } from '../../lib/programmePackages';
 import { Student } from '../../types';
@@ -28,6 +29,19 @@ import { SeatPaymentsHistoryPanel } from './SeatPaymentsHistoryPanel';
 
 export const StudentsList: React.FC = () => {
   const { students, programmes, branches, subjects, seatsSummary, refreshSeatsSummary, activeCentreId, setSelectedStudent, addToast, activeUser, user, brandAccent, inviteStudent } = useApp();
+  // Batch 255: the exam registry's subject departments are the master. The
+  // picker reads them live, so one registry change reaches every facility's
+  // subject list without editing stored subject rows.
+  const [registryExams, setRegistryExams] = useState<any[]>([]);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/public/exam-registry')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('registry load failed'))))
+      .then((d) => { if (alive && d?.ok && Array.isArray(d.exams)) setRegistryExams(d.exams); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const registryDept = useMemo(() => registryDepartmentMap(registryExams), [registryExams]);
   // BATCH 116: the facility's fee packages price a multi-programme student.
   const packages = useProgrammePackages(activeCentreId);
   // Batch 94: the enrolment form matches the sign-up flow's branded controls,
@@ -195,7 +209,12 @@ export const StudentsList: React.FC = () => {
   // always show). Falls back to programme subjects when none are recorded.
   const subjectsFor = (dept: string) =>
     (subjects || [])
-      .filter((s: any) => s?.department === 'General' || (!!dept && s?.department === dept))
+      .filter((s: any) => {
+        // Batch 255: the department reads the exam registry (the master) at
+        // render, so a registry change reaches the picker without a data edit.
+        const eff = registryDept.get(String(s?.name || '').trim().toUpperCase()) || s?.department;
+        return eff === 'General' || (!!dept && eff === dept);
+      })
       .map((s: any) => String(s?.name || ''))
       .filter(Boolean)
       .sort();
