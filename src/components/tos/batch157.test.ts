@@ -65,7 +65,10 @@ ok('locked friends show a locked button too', personalChat.includes('f.chatLocke
 
 // --- the staff privacy sheet ---
 ok('the staff chat section has a My chat privacy entry', chatManager.includes('StaffChatPrivacySheet') && chatManager.includes('aria-label="My chat privacy"'));
-ok('the sheet is reachable for tutors too (outside the admin-only block)', chatManager.includes('<ShieldCheck className="w-4 h-4" />'));
+// Batch 262: the privacy button's icon is now the Settings2 sliders the student
+// chat uses (the ShieldCheck marker this check used is retired), and it is the
+// only sliders button in the header, still outside the admin-only block.
+ok('the sheet is reachable for tutors too (outside the admin-only block)', chatManager.split('<Settings2 className="w-4 h-4" />').length - 1 === 1);
 ok('the staff sheet reads the staff settings route', chatManager.includes('/api/staff/chat/settings?centreId='));
 ok('the staff sheet saves with its centre attached', chatManager.includes("{ method: 'POST', body: { centreId, ...values } }"));
 

@@ -226,7 +226,7 @@ interface AppContextType {
 
   tutors: Tutor[];
   addTutor: (tutor: Omit<Tutor, 'id'>) => void;
-  updateTutor: (id: string, tutor: Partial<Tutor>) => void;
+  updateTutor: (id: string, tutor: Partial<Tutor>, options?: { silent?: boolean }) => void;
   deleteTutor: (id: string) => void;
   toggleTutorSuspend: (id: string) => void;
 
@@ -3000,7 +3000,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateTutor = async (id: string, tutorData: Partial<Tutor>) => {
+  const updateTutor = async (id: string, tutorData: Partial<Tutor>, options?: { silent?: boolean }) => {
     try {
       await updateDoc(doc(db, 'tutors', id), tutorData);
       
@@ -3010,11 +3010,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveTutor(prev => prev ? { ...prev, ...tutorData } : null);
       }
 
-      addToast({
-        type: 'success',
-        title: 'Tutor Profile Updated',
-        description: 'Faculty details saved successfully.',
-      });
+      // Batch 262: a caller that raises its own toast (the tutor's profile
+      // screen) passes { silent: true }, so the save no longer stacks a
+      // second, differently-worded confirmation on top of its own.
+      if (!options?.silent) {
+        addToast({
+          type: 'success',
+          title: 'Tutor Profile Updated',
+          description: 'Faculty details saved successfully.',
+        });
+      }
       logActivity({
         title: `Tutor Record Updated: ${tutorData.name || 'a tutor'}`,
         subtitle: `Changed ${(Object.keys(tutorData) as string[]).slice(0, 3).join(', ') || 'profile details'} • By ${activeUser?.name || 'Admin'}`,

@@ -608,7 +608,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
                                 Add Material
                               </button>
                             )}
-                            <button className="px-4 py-1.5 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-orange-600 transition-colors">View Details</button>
+                            <button className="px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] rounded-lg text-[9px] font-black uppercase tracking-wider hover:bg-orange-600 transition-colors">View Details</button>
                           </div>
                         </div>
                       </div>

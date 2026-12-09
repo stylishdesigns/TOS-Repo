@@ -112,7 +112,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
         if (!ctx) { setUploadingAvatar(false); return; }
         ctx.drawImage(img, 0, 0, w, h);
         const out = canvas.toDataURL('image/jpeg', 0.82);
-        updateTutor(tutor.id, { avatar: out });
+        updateTutor(tutor.id, { avatar: out }, { silent: true }); // Batch 262: one toast, not two
         setUploadingAvatar(false);
         addToast({ type: 'success', title: 'Photo updated', description: 'Your profile photo has been saved.' });
       };
@@ -141,7 +141,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
         name: draftName.trim(),
         phone: draftPhone.trim(),
         bio: draftBio.trim()
-      });
+      }, { silent: true }); // Batch 262: the profile toast below is the only one
       setEditOpen(false);
       setProfileEditing(false);
       addToast({ type: 'success', title: 'Profile updated', description: 'Your details have been saved.' });

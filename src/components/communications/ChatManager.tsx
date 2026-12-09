@@ -17,9 +17,9 @@ import {
   Pause,
   Plus,
   Send,
+  Settings,
   Settings2,
   ShieldAlert,
-  ShieldCheck,
   User,
   UserPlus,
   Users,
@@ -257,7 +257,10 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
               aria-label="My chat privacy"
               className="w-9 h-9 rounded-xl flex items-center justify-center transition bg-white text-slate-500 border border-slate-200 active:scale-95"
             >
-              <ShieldCheck className="w-4 h-4" />
+              {/* Batch 262: the tutor's chat settings icon is the same
+                  Settings2 sliders the student chat uses, not the old
+                  shield-check. */}
+              <Settings2 className="w-4 h-4" />
             </button>
           {isAdmin && (
             <>
@@ -268,7 +271,7 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
                   view === 'settings' ? 'bg-orange-600 text-white shadow-sm shadow-orange-200' : 'bg-white text-slate-500 border border-slate-200'
                 }`}
               >
-                <Settings2 className="w-4 h-4" />
+                <Settings className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setView('reports')}

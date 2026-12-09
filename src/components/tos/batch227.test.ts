@@ -88,7 +88,9 @@ ok(app.includes("String(brandAccent || appFacility?.accent"), 'the remembered ch
 ok(!app.includes("String(appFacility?.accent || authCentre?.accent || brandAccent"), 'the stale boot snapshot no longer outranks the live accent');
 
 // 4. View Details button shrinks
-ok(schedule.includes('px-4 py-1.5 bg-[var(--brand,#0f172a)]'), 'the schedule View Details button is medium now');
+// Batch 262: the button shrank further (px-3 py-1, text-[9px]); the medium
+// sizing this check pinned is retired with it.
+ok(schedule.includes('px-3 py-1 bg-[var(--brand,#0f172a)]'), 'the schedule View Details button is small now');
 ok(!schedule.includes('px-6 py-2 bg-[var(--brand,#0f172a)]'), 'the oversized View Details padding is gone');
 
 // 5. the npm test chain ends at batch 234
