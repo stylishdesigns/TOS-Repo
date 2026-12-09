@@ -33,7 +33,7 @@ import {
   Wand2,
 } from 'lucide-react';
 // Batch 235: the assessment question bank.
-import { BankQuestionPicker } from '../../common/BankQuestionPicker';
+import { BankQuestionFetcher } from '../../common/BankQuestionPicker';
 import { bankTopicCounts, type BankSourceQuestion } from '../../../utils/bankPick';
 import { loadBankForSubject } from '../../../lib/bankLoader';
 import { 
@@ -51,6 +51,11 @@ import { allocateEssayMarks } from '../../../utils/essayGrading';
 import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText, cleanOptionText } from '../../common/MathText';
 import { buildAssessmentAIPrompt } from '../../../utils/aiPromptBuilder';
+
+// Batch 238: exam programmes whose exam has no theory/essay section
+// (JAMB is MCQ-only) are not offered as a target while Assessment Mode is
+// Essay. Unknown categories stay listed.
+const MCQ_ONLY_EXAM_CATEGORIES: string[] = ['JAMB'];
 
 interface AssessmentTabProps {
   tutor: Tutor;
@@ -1506,7 +1511,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                           label="Target Programme"
                           value={setupData.programmeId}
                           onChange={(val) => setSetupData({ ...setupData, programmeId: val })}
-                          options={programmes.map(p => ({ value: p.id, label: p.name }))}
+                          options={programmes.filter((p) => setupData.mode !== 'Essay' || !MCQ_ONLY_EXAM_CATEGORIES.includes(p.category)).map(p => ({ value: p.id, label: p.name }))}
                         />
                         <ModernSelect
                           label="Department"
@@ -1666,8 +1671,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                 <div className="space-y-6 pt-8 border-t border-slate-100">
                   <div className="space-y-3">
                     <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Assessment Mode</label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['MCQ', 'Essay', 'Both'] as const).map(m => (
+                    <div className="grid grid-cols-2 gap-2">
+                      {(['MCQ', 'Essay'] as const).map(m => (
                         <button
                           key={m}
                           type="button"
@@ -1721,12 +1726,22 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                     <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
+                        onClick={() => setSetupData({...setupData, questionInputMode: 'Bank'})}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Bank' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
+                      >
+                        <Library className="w-6 h-6" />
+                        <span className="text-[10px] font-black uppercase tracking-widest">Question Bank</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'Paste'})}
                         className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Paste' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
                       >
                         <FileText className="w-6 h-6" />
                         <span className="text-[10px] font-black uppercase tracking-widest">Paste Copied Text</span>
                       </button>
+
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'AI'})}
@@ -1734,14 +1749,6 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       >
                         <Cpu className="w-6 h-6" />
                         <span className="text-[10px] font-black uppercase tracking-widest">AI Generation</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSetupData({...setupData, questionInputMode: 'Bank'})}
-                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Bank' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
-                      >
-                        <Library className="w-6 h-6" />
-                        <span className="text-[10px] font-black uppercase tracking-widest">Question Bank</span>
                       </button>
                     </div>
                       {setupData.questionInputMode === 'AI' && qgenCredits && (
@@ -1754,7 +1761,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                   </div>
 
                   {setupData.questionInputMode === 'Bank' && (
-                    <BankQuestionPicker
+                    <BankQuestionFetcher
                       subjectName={bankSubjectName}
                       questions={bankQuestions}
                       loading={bankLoading}
@@ -1763,7 +1770,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       topicFilter={bankTopicValue}
                       questionCount={setupData.questionCount ?? 10}
                       usedTexts={bankUsedTexts}
-                      onAdd={(qs) => {
+                      onFetch={(qs) => {
                         setParsedQuestions(qs);
                         addToast({ type: 'success', title: 'Questions added', description: `${qs.length} question${qs.length === 1 ? '' : 's'} added from the bank.` });
                       }}
@@ -1779,7 +1786,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                          <button
                            type="button"
                            onClick={handleAutoFillPrompt}
-                           className="px-3 py-1.5 bg-white text-orange-600 hover:bg-orange-100/60 border border-orange-200 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-all shadow-xs active:scale-95"
+                           disabled={!!(qgenCredits && !qgenCredits.available)}
+                           className={`px-3 py-1.5 bg-white text-orange-600 hover:bg-orange-100/60 border border-orange-200 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-all shadow-xs active:scale-95 ${qgenCredits && !qgenCredits.available ? 'opacity-40 cursor-not-allowed' : ''}`}
                            title="Auto-fill dynamic prompt from current setup settings"
                          >
                            <Wand2 className="w-3.5 h-3.5" />

@@ -37,7 +37,7 @@ import {
   Wand2,
 } from 'lucide-react';
 // Batch 235: the assessment question bank.
-import { BankQuestionPicker } from '../common/BankQuestionPicker';
+import { BankQuestionFetcher } from '../common/BankQuestionPicker';
 import { bankTopicCounts, type BankSourceQuestion } from '../../utils/bankPick';
 import { loadBankForSubject } from '../../lib/bankLoader';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, query, where, getDoc } from 'firebase/firestore';
@@ -49,6 +49,11 @@ import { gradeAllEssays, allocateEssayMarks } from '../../utils/essayGrading';
 import { MathText, cleanOptionText } from '../common/MathText';
 import { buildAssessmentAIPrompt } from '../../utils/aiPromptBuilder';
 import { normalizeQuestionPaste } from '../../utils/questionParsing';
+
+// Batch 238: exam programmes whose exam has no theory/essay section
+// (JAMB is MCQ-only) are not offered as a target while Assessment Mode is
+// Essay. Unknown categories stay listed.
+const MCQ_ONLY_EXAM_CATEGORIES: string[] = ['JAMB'];
 
 // -------------------------------------------------------------------------
 // FIRESTORE ERROR HANDLING
@@ -1636,7 +1641,7 @@ export const CBTManager: React.FC = () => {
                       onChange={(val) => setSetupData({...setupData, programmeId: val})}
                       options={[
                         { value: '', label: 'Select Programme...' },
-                        ...programmes.map(p => ({ value: p.id, label: p.name }))
+                        ...(setupData.mode === 'Essay' ? programmes.filter((p) => !MCQ_ONLY_EXAM_CATEGORIES.includes(p.category)) : programmes).map(p => ({ value: p.id, label: p.name }))
                       ]}
                     />
 
@@ -1764,7 +1769,7 @@ export const CBTManager: React.FC = () => {
                   <div className="space-y-6">
                     <div className="space-y-3">
                       <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5 text-[10px]">Assessment Mode</label>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           disabled={parsedQuestions.length > 0}
@@ -1780,14 +1785,6 @@ export const CBTManager: React.FC = () => {
                           className={`py-3 rounded-xl font-black transition-all border text-[10px] uppercase tracking-widest ${setupData.mode === 'Essay' ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           ESSAY
-                        </button>
-                        <button
-                          type="button"
-                          disabled={parsedQuestions.length > 0}
-                          onClick={() => setSetupData({...setupData, mode: 'Both'})}
-                          className={`py-3 rounded-xl font-black transition-all border text-[10px] uppercase tracking-widest ${setupData.mode === 'Both' ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
-                        >
-                          BOTH
                         </button>
                       </div>
                       {parsedQuestions.length > 0 && (
@@ -1856,12 +1853,22 @@ export const CBTManager: React.FC = () => {
                     <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
+                        onClick={() => setSetupData({...setupData, questionInputMode: 'Bank'})}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Bank' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
+                      >
+                        <Library className="w-6 h-6" />
+                        <span className="text-[10px] font-black uppercase tracking-widest">Question Bank</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'Paste'})}
                         className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Paste' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
                       >
                         <FileText className="w-6 h-6" />
                         <span className="text-[10px] font-black uppercase tracking-widest">Paste Copied Text</span>
                       </button>
+
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'AI'})}
@@ -1869,14 +1876,6 @@ export const CBTManager: React.FC = () => {
                       >
                         <Cpu className="w-6 h-6" />
                         <span className="text-[10px] font-black uppercase tracking-widest">AI Generation</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSetupData({...setupData, questionInputMode: 'Bank'})}
-                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Bank' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
-                      >
-                        <Library className="w-6 h-6" />
-                        <span className="text-[10px] font-black uppercase tracking-widest">Question Bank</span>
                       </button>
                     </div>
                       {setupData.questionInputMode === 'AI' && qgenCredits && (
@@ -1888,7 +1887,7 @@ export const CBTManager: React.FC = () => {
                       )}
                   </div>
                   {setupData.questionInputMode === 'Bank' && (
-                    <BankQuestionPicker
+                    <BankQuestionFetcher
                       subjectName={bankSubjectName}
                       questions={bankQuestions}
                       loading={bankLoading}
@@ -1897,7 +1896,7 @@ export const CBTManager: React.FC = () => {
                       topicFilter={bankTopicValue}
                       questionCount={setupData.questionCount ?? 10}
                       usedTexts={bankUsedTexts}
-                      onAdd={(qs) => {
+                      onFetch={(qs) => {
                         setParsedQuestions(qs);
                         addToast({ type: 'success', title: 'Questions added', description: `${qs.length} question${qs.length === 1 ? '' : 's'} added from the bank.` });
                       }}
@@ -2119,7 +2118,8 @@ Number of Questions: ${setupData.questionCount}`;
                             <button
                               type="button"
                               onClick={() => handleAutoFillPrompt(activeMockSubjectId)}
-                              className="px-3 py-1.5 bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-all shadow-xs active:scale-95"
+                              disabled={!!(qgenCredits && !qgenCredits.available)}
+                              className={`px-3 py-1.5 bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-all shadow-xs active:scale-95 ${qgenCredits && !qgenCredits.available ? 'opacity-40 cursor-not-allowed' : ''}`}
                               title="Auto-fill prompt from current setup settings"
                             >
                               <Wand2 className="w-3.5 h-3.5" />
