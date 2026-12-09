@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
 import { STARTING_CONFIG } from './platformDefaults';
 import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT, MATH_VIDEO_DURATIONS } from './data/mathStarterPack';
 import { SCIENCE_STARTER_PACKS, SCIENCE_VIDEO_DURATIONS } from './data/scienceStarterPack';
+import { COMMERCIAL_STARTER_PACKS, COMMERCIAL_VIDEO_DURATIONS } from './data/commercialStarterPack';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
@@ -1010,12 +1011,13 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // Batch 240: the console picks the subject; Mathematics stays the default.
       const requested = String(req.body?.subject || '').trim();
       const sciencePack = Object.prototype.hasOwnProperty.call(SCIENCE_STARTER_PACKS, requested) ? SCIENCE_STARTER_PACKS[requested] : null;
-      if (requested && !sciencePack && requested !== MATH_STARTER_PACK_SUBJECT) {
+      const commercialPack = Object.prototype.hasOwnProperty.call(COMMERCIAL_STARTER_PACKS, requested) ? COMMERCIAL_STARTER_PACKS[requested] : null;
+      if (requested && !sciencePack && !commercialPack && requested !== MATH_STARTER_PACK_SUBJECT) {
         return res.status(400).json({ error: 'Unknown starter pack subject.' });
       }
-      const subject = sciencePack ? requested : MATH_STARTER_PACK_SUBJECT;
-      const pack = sciencePack || MATH_STARTER_PACK;
-      const durations: Record<string, number> = { ...MATH_VIDEO_DURATIONS, ...SCIENCE_VIDEO_DURATIONS };
+      const subject = sciencePack || commercialPack ? requested : MATH_STARTER_PACK_SUBJECT;
+      const pack = sciencePack || commercialPack || MATH_STARTER_PACK;
+      const durations: Record<string, number> = { ...MATH_VIDEO_DURATIONS, ...SCIENCE_VIDEO_DURATIONS, ...COMMERCIAL_VIDEO_DURATIONS };
       const snap = await adminDb.collection('videoResources').get();
       const existing = new Set<string>(snap.docs.map((d) => String((d.data() as any)?.videoId || '')));
       const fresh = pack.filter((v) => !existing.has(v.videoId));
@@ -1065,7 +1067,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       let noneAvailable = 0;
       for (const d of snap.docs) {
         const v = d.data() as Record<string, any>;
-        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')] ?? SCIENCE_VIDEO_DURATIONS[String(v.videoId || '')];
+        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')] ?? SCIENCE_VIDEO_DURATIONS[String(v.videoId || '')] ?? COMMERCIAL_VIDEO_DURATIONS[String(v.videoId || '')];
         if (typeof v.durationSeconds === 'number' && v.durationSeconds > 0) { already += 1; continue; }
         if (typeof sec === 'number' && sec > 0) planned.push({ id: d.id, videoId: String(v.videoId), durationSeconds: sec });
         else noneAvailable += 1;

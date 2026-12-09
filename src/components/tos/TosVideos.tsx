@@ -117,6 +117,10 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
 // writes until the admin taps the confirm button. This list must stay in
 // step with SCIENCE_STARTER_PACK_SUBJECTS in src/server/data/scienceStarterPack.ts.
 const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Science', 'Further Mathematics', 'Geography', 'Technical Drawing', 'Food and Nutrition'];
+  // Commercial starter packs (batch 247): same one-tap dry-run import flow.
+  // This list must stay in step with COMMERCIAL_STARTER_PACK_SUBJECTS in
+  // src/server/data/commercialStarterPack.ts.
+  const COMMERCIAL_SUBJECTS = ['Economics', 'Commerce', 'Financial Accounting', 'Book Keeping', 'Marketing', 'Office Practice', 'Business Studies'];
   // Math starter pack (batch 163): one-tap import of the curated library.
   // Dry-run first; nothing writes until the admin taps the confirm button.
   const [importPlan, setImportPlan] = useState<{ total: number; toAdd: number; skipped: number; topics: Record<string, number> } | null>(null);
@@ -500,6 +504,9 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
         >
           <option value="Mathematics">Mathematics</option>
           {SCIENCE_SUBJECTS.map((subj) => (
+            <option key={subj} value={subj}>{subj}</option>
+          ))}
+          {COMMERCIAL_SUBJECTS.map((subj) => (
             <option key={subj} value={subj}>{subj}</option>
           ))}
         </select>
