@@ -59,6 +59,27 @@ const TosExamRegistry: React.FC = () => {
   const [subjDept, setSubjDept] = useState<string>('General');
   const [subjBusy, setSubjBusy] = useState('');
   const [subjSaved, setSubjSaved] = useState('');
+  // Batch 246: the subject-department fix. The registry tags every subject
+  // with its department; a wrong tag locks students out of the subject.
+  // Scan reads and reports; Apply writes.
+  const [deptFixSubject, setDeptFixSubject] = useState('MATHEMATICS');
+  const [deptFixDept, setDeptFixDept] = useState('General');
+  const [deptFixScan, setDeptFixScan] = useState<any>(null);
+  const [deptFixBusy, setDeptFixBusy] = useState(false);
+  const [deptFixErr, setDeptFixErr] = useState('');
+  const runDeptFix = async (mode: 'dry_run' | 'execute') => {
+    setDeptFixBusy(true);
+    setDeptFixErr('');
+    try {
+      const d: any = await api('/api/tos/exam-types/fix-subject-department', { method: 'POST', body: { mode, subject: deptFixSubject, department: deptFixDept } });
+      setDeptFixScan(d);
+      if (mode === 'execute') load();
+    } catch (e: any) {
+      setDeptFixErr(String(e?.message || 'The scan failed.'));
+    } finally {
+      setDeptFixBusy(false);
+    }
+  };
   // Batch 213: subject-casing normaliser. Uppercase is enforced on every
   // save now; this pass fixes what older saves stored and merges the
   // lowercase subjects students already picked into their uppercase
@@ -388,6 +409,67 @@ const TosExamRegistry: React.FC = () => {
               )}
               {casingScan.mode === 'execute' && (
                 <p className="font-bold text-emerald-400">Saved. The registry and every student record now carry uppercase subjects.</p>
+              )}
+            </div>
+          )}
+        </div>
+        {/* Batch 246: the subject-department fix. The exam registry tags
+            every subject with its department; a wrong tag locks students out
+            of the subject (Mathematics sat under Science, so non-Science
+            students could not find it). Scan reads; Apply writes. */}
+        <div className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-bold text-orange-300 flex items-center gap-1.5">
+              <Type className="w-3.5 h-3.5" /> Subject department
+            </p>
+            <div className="flex items-center gap-2">
+              <input
+                value={deptFixSubject}
+                onChange={(e) => { setDeptFixSubject(e.target.value.toUpperCase()); setDeptFixScan(null); }}
+                placeholder="SUBJECT"
+                className="h-7 w-32 rounded-lg border border-white/10 bg-white/5 px-2 text-[11px] font-semibold text-white placeholder:text-slate-500 outline-none focus:border-orange-500/50"
+              />
+              <select
+                value={deptFixDept}
+                onChange={(e) => { setDeptFixDept(e.target.value); setDeptFixScan(null); }}
+                className="h-7 rounded-lg border border-white/10 bg-white/5 px-2 text-[11px] font-semibold text-white outline-none focus:border-orange-500/50"
+              >
+                {['General', 'Science', 'Commercial', 'Arts'].map((d) => (
+                  <option key={d} value={d} className="bg-slate-900">{d}</option>
+                ))}
+              </select>
+              <button
+                onClick={() => runDeptFix('dry_run')}
+                disabled={deptFixBusy || !deptFixSubject.trim()}
+                className="h-7 px-3 rounded-lg border border-white/10 bg-white/5 text-[11px] font-bold text-slate-300 hover:text-white hover:bg-white/10 disabled:opacity-50"
+              >
+                {deptFixBusy ? 'Working...' : 'Scan'}
+              </button>
+              {deptFixScan && deptFixScan.mode === 'dry_run' && deptFixScan.examsChanged > 0 && (
+                <button
+                  onClick={() => runDeptFix('execute')}
+                  disabled={deptFixBusy}
+                  className="h-7 px-3 rounded-lg bg-orange-600 text-[11px] font-bold text-white hover:bg-orange-500 disabled:opacity-50"
+                >
+                  Apply fixes
+                </button>
+              )}
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-400 leading-relaxed">
+            Moves a subject into the department you pick, in every exam list that carries it under a different department. Scan first, then apply.
+          </p>
+          {deptFixErr && <p className="text-[11px] font-bold text-rose-400">{deptFixErr}</p>}
+          {deptFixScan && !deptFixErr && (
+            <div className="text-[11px] text-slate-300 space-y-1">
+              <p>
+                {deptFixScan.examsChanged} exam list{deptFixScan.examsChanged === 1 ? '' : 's'} {deptFixScan.mode === 'dry_run' ? 'would move' : 'moved'} {deptFixScan.subject} into {deptFixScan.department} ({deptFixScan.flips} change{deptFixScan.flips === 1 ? '' : 's'}).
+              </p>
+              {Array.isArray(deptFixScan.detail) && deptFixScan.detail.length > 0 && (
+                <p className="text-slate-400 break-words">{deptFixScan.detail.map((r: any) => r.examName + ' (' + r.flips.length + ')').join(' · ')}</p>
+              )}
+              {deptFixScan.mode === 'execute' && (
+                <p className="font-bold text-emerald-400">Saved. Every exam list now carries {deptFixScan.subject} under {deptFixScan.department}.</p>
               )}
             </div>
           )}
