@@ -121,6 +121,10 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
   // This list must stay in step with COMMERCIAL_STARTER_PACK_SUBJECTS in
   // src/server/data/commercialStarterPack.ts.
   const COMMERCIAL_SUBJECTS = ['Economics', 'Commerce', 'Financial Accounting', 'Book Keeping', 'Marketing', 'Office Practice', 'Business Studies'];
+  // Art starter packs (batch 248): same one-tap dry-run import flow.
+  // This list must stay in step with ART_STARTER_PACK_SUBJECTS in
+  // src/server/data/artStarterPack.ts.
+  const ART_SUBJECTS = ['Government', 'Literature in English', 'Christian Religious Studies', 'Islamic Religious Studies', 'History', 'Visual Arts', 'Music', 'Sociology', 'Cultural and Creative Arts'];
   // Math starter pack (batch 163): one-tap import of the curated library.
   // Dry-run first; nothing writes until the admin taps the confirm button.
   const [importPlan, setImportPlan] = useState<{ total: number; toAdd: number; skipped: number; topics: Record<string, number> } | null>(null);
@@ -507,6 +511,9 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
             <option key={subj} value={subj}>{subj}</option>
           ))}
           {COMMERCIAL_SUBJECTS.map((subj) => (
+            <option key={subj} value={subj}>{subj}</option>
+          ))}
+          {ART_SUBJECTS.map((subj) => (
             <option key={subj} value={subj}>{subj}</option>
           ))}
         </select>

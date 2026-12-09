@@ -4,6 +4,7 @@ import { STARTING_CONFIG } from './platformDefaults';
 import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT, MATH_VIDEO_DURATIONS } from './data/mathStarterPack';
 import { SCIENCE_STARTER_PACKS, SCIENCE_VIDEO_DURATIONS } from './data/scienceStarterPack';
 import { COMMERCIAL_STARTER_PACKS, COMMERCIAL_VIDEO_DURATIONS } from './data/commercialStarterPack';
+import { ART_STARTER_PACKS, ART_VIDEO_DURATIONS } from './data/artStarterPack';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
@@ -1012,12 +1013,13 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const requested = String(req.body?.subject || '').trim();
       const sciencePack = Object.prototype.hasOwnProperty.call(SCIENCE_STARTER_PACKS, requested) ? SCIENCE_STARTER_PACKS[requested] : null;
       const commercialPack = Object.prototype.hasOwnProperty.call(COMMERCIAL_STARTER_PACKS, requested) ? COMMERCIAL_STARTER_PACKS[requested] : null;
-      if (requested && !sciencePack && !commercialPack && requested !== MATH_STARTER_PACK_SUBJECT) {
+      const artPack = Object.prototype.hasOwnProperty.call(ART_STARTER_PACKS, requested) ? ART_STARTER_PACKS[requested] : null;
+      if (requested && !sciencePack && !commercialPack && !artPack && requested !== MATH_STARTER_PACK_SUBJECT) {
         return res.status(400).json({ error: 'Unknown starter pack subject.' });
       }
-      const subject = sciencePack || commercialPack ? requested : MATH_STARTER_PACK_SUBJECT;
-      const pack = sciencePack || commercialPack || MATH_STARTER_PACK;
-      const durations: Record<string, number> = { ...MATH_VIDEO_DURATIONS, ...SCIENCE_VIDEO_DURATIONS, ...COMMERCIAL_VIDEO_DURATIONS };
+      const subject = sciencePack || commercialPack || artPack ? requested : MATH_STARTER_PACK_SUBJECT;
+      const pack = sciencePack || commercialPack || artPack || MATH_STARTER_PACK;
+      const durations: Record<string, number> = { ...MATH_VIDEO_DURATIONS, ...SCIENCE_VIDEO_DURATIONS, ...COMMERCIAL_VIDEO_DURATIONS, ...ART_VIDEO_DURATIONS };
       const snap = await adminDb.collection('videoResources').get();
       const existing = new Set<string>(snap.docs.map((d) => String((d.data() as any)?.videoId || '')));
       const fresh = pack.filter((v) => !existing.has(v.videoId));
@@ -1067,7 +1069,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       let noneAvailable = 0;
       for (const d of snap.docs) {
         const v = d.data() as Record<string, any>;
-        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')] ?? SCIENCE_VIDEO_DURATIONS[String(v.videoId || '')] ?? COMMERCIAL_VIDEO_DURATIONS[String(v.videoId || '')];
+        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')] ?? SCIENCE_VIDEO_DURATIONS[String(v.videoId || '')] ?? COMMERCIAL_VIDEO_DURATIONS[String(v.videoId || '')] ?? ART_VIDEO_DURATIONS[String(v.videoId || '')];
         if (typeof v.durationSeconds === 'number' && v.durationSeconds > 0) { already += 1; continue; }
         if (typeof sec === 'number' && sec > 0) planned.push({ id: d.id, videoId: String(v.videoId), durationSeconds: sec });
         else noneAvailable += 1;
@@ -1148,6 +1150,21 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // Batch 248: accounting is one subject wearing three registry names. JAMB
+  // lists PRINCIPLES OF ACCOUNTS, WAEC and NECO list FINANCIAL ACCOUNTING, and
+  // IJMB/JUPEB list ACCOUNTING. The video library files its accounting lessons
+  // under FINANCIAL ACCOUNTING, so every variant resolves to that name before
+  // the scope match: a JAMB student registered for Principles of Accounts
+  // watches the same lessons a WAEC student registered for Financial
+  // Accounting sees.
+  const ACCOUNTING_SUBJECT_ALIASES: Record<string, string> = {
+    'PRINCIPLES OF ACCOUNTS': 'FINANCIAL ACCOUNTING',
+    'ACCOUNTING': 'FINANCIAL ACCOUNTING',
+  };
+  const canonicalVideoSubject = (name: unknown): string => {
+    const v = String(name || '').trim().toUpperCase();
+    return ACCOUNTING_SUBJECT_ALIASES[v] || v;
+  };
   // Student-side read: any verified caller (student, tutor or centre admin)
   // gets the same platform library, newest first, capped at 300.
   app.get('/api/student/video-resources', async (req, res) => {
@@ -1184,7 +1201,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           // programme's own subject picks both feed the scope.
           if (Array.isArray(row.subjects)) {
             for (const sub of row.subjects) {
-              const v = String(sub || '').trim().toUpperCase();
+              const v = canonicalVideoSubject(sub);
               if (v && !subjectStrings.includes(v)) subjectStrings.push(v);
             }
           }
@@ -1194,7 +1211,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
               if (v && !examStrings.includes(v)) examStrings.push(v);
               if (Array.isArray(p?.subjects)) {
                 for (const sub of p.subjects) {
-                  const sv = String(sub || '').trim().toUpperCase();
+                  const sv = canonicalVideoSubject(sub);
                   if (sv && !subjectStrings.includes(sv)) subjectStrings.push(sv);
                 }
               }
@@ -1232,7 +1249,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // same convention the batch 42 exam filter set.
       const videos = (subjectStrings.length
         ? examScoped.filter((v) => {
-            const sv = String(v.subject || '').trim().toUpperCase();
+            const sv = canonicalVideoSubject(v.subject);
             const hit = !!sv && subjectStrings.includes(sv);
             if (!hit) hidden += 1;
             return hit;
@@ -1246,9 +1263,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // page of that subject.
       const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
       const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit || '10'), 10) || 10));
-      const subjectQ = String(req.query.subject || '').trim().toLowerCase();
+      const subjectQ = canonicalVideoSubject(String(req.query.subject || '')).toLowerCase();
       const rows = subjectQ && subjectQ !== 'all'
-        ? videos.filter((v) => String(v.subject || '').trim().toLowerCase() === subjectQ)
+        ? videos.filter((v) => canonicalVideoSubject(v.subject).toLowerCase() === subjectQ)
         : videos;
       // Batch 165: the topic dropdown the student sees is built from the
       // topics actually present on the videos THEY can watch (same subject,

@@ -57,9 +57,9 @@ ok(durIds.every((id) => seen.has(id)), 'every stored duration belongs to a pack 
 const routes = read('src/server/extendedRoutes.ts');
 ok(routes.includes("import { COMMERCIAL_STARTER_PACKS, COMMERCIAL_VIDEO_DURATIONS } from './data/commercialStarterPack';"), 'the import route pulls the commercial pack module');
 ok(routes.includes('const commercialPack = Object.prototype.hasOwnProperty.call(COMMERCIAL_STARTER_PACKS, requested) ? COMMERCIAL_STARTER_PACKS[requested] : null;'), 'the dry-run resolves a requested commercial subject');
-ok(routes.includes('requested && !sciencePack && !commercialPack && requested !== MATH_STARTER_PACK_SUBJECT'), 'an unknown subject is still refused with the batch 166 gate');
-ok(routes.includes('const pack = sciencePack || commercialPack || MATH_STARTER_PACK;'), 'the import falls through math, then science, then commercial');
-ok(routes.includes('...SCIENCE_VIDEO_DURATIONS, ...COMMERCIAL_VIDEO_DURATIONS }'), 'the import merges the commercial durations with the older packs');
+ok(routes.includes('requested && !sciencePack && !commercialPack && !artPack && requested !== MATH_STARTER_PACK_SUBJECT'), 'an unknown subject is still refused with the batch 166 gate');
+ok(routes.includes('const pack = sciencePack || commercialPack || artPack || MATH_STARTER_PACK;'), 'the import falls through math, then science, then commercial');
+ok(routes.includes('...SCIENCE_VIDEO_DURATIONS, ...COMMERCIAL_VIDEO_DURATIONS, ...ART_VIDEO_DURATIONS }'), 'the import merges the commercial durations with the older packs (art joined in batch 248)');
 ok(routes.includes('?? SCIENCE_VIDEO_DURATIONS[String(v.videoId || \'\')] ?? COMMERCIAL_VIDEO_DURATIONS[String(v.videoId || \'\')]'), 'the duration backfill reads the commercial lengths too');
 ok(routes.includes("error: 'Unknown starter pack subject.'"), 'the unknown-subject message survives');
 
