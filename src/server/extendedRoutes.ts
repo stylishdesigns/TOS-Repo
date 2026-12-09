@@ -2465,6 +2465,53 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   });
 
   // ==========================================================================
+  // PUBLIC: centre lookup by facility NAME, for facilities that switched
+  // their access code off. Such a facility's staff and students have never
+  // held a code, so the access-code gate must not demand one from them:
+  // typing the facility's own name identifies it instead. A facility name is
+  // public (it is the facility's own page address), so this lookup hands
+  // back only the same public identity the access-code lookup returns, and
+  // only for a facility whose access code is switched off; a facility that
+  // still requires its code answers requiresCode so the gate sends the
+  // visitor back to the code box.
+  // ==========================================================================
+  app.get('/api/public/centre-by-name', async (req, res) => {
+    try {
+      const raw = String(req.query.name || '').trim().slice(0, 120);
+      if (raw.length < 2) {
+        return res.status(400).json({ error: "Enter your facility's name." });
+      }
+      const ip = clientIp(req);
+      if (!(await countRateLimit(`code-lookup-${ip.replace(/\W/g, '')}`, 60, 15 * 60 * 1000))) {
+        return res.status(429).json({ error: 'Too many lookups. Please try again shortly.' });
+      }
+      const slug = slugifyName(raw);
+      if (!slug) return res.status(400).json({ error: "Enter your facility's name." });
+      const snap = await adminDb.collection('centres').limit(200).get();
+      const doc = snap.docs.find((d) => slugifyName(String((d.data() as any)?.name || '')) === slug);
+      if (!doc) {
+        return res.status(404).json({ error: 'No facility found with that name. Check the spelling and try again.' });
+      }
+      const c = doc.data() as any;
+      if (c.accessCodeRequired === true) {
+        return res.status(403).json({ requiresCode: true, error: 'This facility uses an access code. Enter the 6-digit code your facility gave you.' });
+      }
+      res.json({
+        centreId: doc.id,
+        centreName: c.name || 'Education facility',
+        logoUrl: typeof c.logoUrl === 'string' ? c.logoUrl : '',
+        accentColor: typeof c.accentColor === 'string' ? c.accentColor : '',
+        suspended: c.status === 'suspended' || c.status === 'closed',
+        welcomeImageUrl: typeof c.welcomeImageUrl === 'string' ? c.welcomeImageUrl : '',
+        accessCodeRequired: false,
+      });
+    } catch (error: any) {
+      console.error('[facility-by-name] lookup failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not look up that facility. Please try again.' });
+    }
+  });
+
+  // ==========================================================================
   // PUBLIC: current published question-bank pointer for the student practice
   // screen. Returns only where the public Cloudinary file lives; the bank
   // file itself is fetched straight from the CDN, so student practice costs

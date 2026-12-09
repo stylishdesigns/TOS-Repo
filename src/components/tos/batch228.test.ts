@@ -55,10 +55,10 @@ const reviewAt = sheet.indexOf('Review My Answers');
 const chipAt = sheet.lastIndexOf('bg-slate-100 text-slate-700 font-mono');
 ok(reviewAt !== -1 && chipAt > reviewAt - 700 && chipAt < reviewAt, 'the subject chip sits at the bottom, above the review button');
 
-// 5. the npm test chain ends at batch 230
+// 5. the npm test chain ends at batch 232
 const pkg = p('package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts && npx tsx src/components/tos/batch230.test.ts && npx tsx src/components/tos/batch231.test.ts"'), 'the npm test chain ends at batch 230');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch((23[2-9]|[4-9]\d\d))\.test\.ts$/.test(f));
+ok(pkg.includes('npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts && npx tsx src/components/tos/batch230.test.ts && npx tsx src/components/tos/batch231.test.ts && npx tsx src/components/tos/batch232.test.ts"'), 'the npm test chain ends at batch 232');
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch((23[3-9]|[4-9]\d\d))\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 
 console.log(`\nbatch228: ${passed} passed, ${failures.length} failed`);

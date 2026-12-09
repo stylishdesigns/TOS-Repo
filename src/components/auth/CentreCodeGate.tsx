@@ -25,6 +25,12 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
   const [error, setError] = useState<string | null>(null);
   const [centre, setCentre] = useState<{ centreId?: string; centreName: string; suspended?: boolean; accentColor?: string; welcomeImageUrl?: string } | null>(null);
   const [pendingCode, setPendingCode] = useState('');
+  // Batch 231: facilities that switched their access code off never gave out a
+  // code, so the gate also opens by facility NAME; a facility that still
+  // requires its code is sent back to the code box.
+  const [nameMode, setNameMode] = useState(false);
+  const [nameValue, setNameValue] = useState('');
+  const [nameChecking, setNameChecking] = useState(false);
   const [continuing, setContinuing] = useState(false);
   const codeRef = useRef<HTMLInputElement | null>(null);
 
@@ -119,6 +125,41 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
     }
   };
 
+  const handleNameLookup = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (nameChecking) return;
+    const name = nameValue.trim();
+    if (name.length < 2) {
+      setError("Enter your facility's name.");
+      return;
+    }
+    setNameChecking(true);
+    setError(null);
+    setCentre(null);
+    try {
+      const res = await fetch(`/api/public/centre-by-name?name=${encodeURIComponent(name)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        // A facility that still requires its access code answers requiresCode:
+        // send the visitor back to the code box instead of pretending the
+        // name was enough.
+        if (data.requiresCode) {
+          setNameMode(false);
+        }
+        setError(data.error || 'No facility found with that name. Check the spelling and try again.');
+        return;
+      }
+      // The name path carries no code: the entry call goes out centre-only,
+      // exactly like a door that skipped the gate.
+      setPendingCode('');
+      setCentre(data);
+    } catch {
+      setError('Could not look up that facility. Please try again.');
+    } finally {
+      setNameChecking(false);
+    }
+  };
+
   const reset = () => {
     setCentre(null);
     setPendingCode('');
@@ -149,7 +190,9 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
               <h1 className="text-2xl font-black tracking-tight text-white mb-2">Facility access code</h1>
               {!centre && (
                 <p className="text-sm text-slate-400 font-medium max-w-xs">
-                  Enter the 6-digit access code provided by your education facility.
+                  {nameMode
+                    ? "Type your facility's name and we will take you straight to its sign-in page."
+                    : 'Enter the 6-digit access code provided by your education facility.'}
                 </p>
               )}
             </>
@@ -158,7 +201,9 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
               <h1 className="text-2xl font-black tracking-tight text-white mb-2">Which facility?</h1>
               {!centre && (
                 <p className="text-sm text-slate-400 font-medium max-w-xs">
-                  Enter the 6-digit access code provided by your education facility.
+                  {nameMode
+                    ? "Type your facility's name and we will take you straight to its sign-in page."
+                    : 'Enter the 6-digit access code provided by your education facility.'}
                 </p>
               )}
             </>
@@ -173,6 +218,52 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
         )}
 
         {!centre ? (
+          nameMode && !lockedCentre ? (
+            <form onSubmit={handleNameLookup} className="space-y-6">
+              <input
+                type="text"
+                value={nameValue}
+                onChange={(e) => { setNameValue(e.target.value); setError(null); }}
+                placeholder="Your facility's name"
+                aria-label="Facility name"
+                autoFocus
+                autoComplete="organization"
+                autoCorrect="off"
+                autoCapitalize="words"
+                spellCheck={false}
+                className="w-full py-4 px-4 rounded-2xl bg-slate-800 border border-slate-600 focus:border-orange-400 text-white text-base font-semibold outline-none"
+              />
+              <button
+                type="submit"
+                disabled={nameChecking || nameValue.trim().length < 2}
+                className={`w-full py-4 rounded-2xl font-bold text-sm tracking-wide transition-all duration-200 flex items-center justify-center gap-2 shadow-lg
+                  ${
+                    nameValue.trim().length >= 2 && !nameChecking
+                      ? 'bg-orange-600 hover:bg-orange-500 text-white shadow-orange-600/30 cursor-pointer active:scale-[0.98]'
+                      : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
+                  }`}
+              >
+                {nameChecking ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-white" />
+                    <span>Looking up facility...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Find my facility</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setNameMode(false); setError(null); }}
+                className="w-full text-xs text-slate-400 hover:text-slate-300 font-semibold transition-colors cursor-pointer"
+              >
+                I have an access code instead
+              </button>
+            </form>
+          ) : (
           <form onSubmit={handleLookup} className="space-y-6">
             <div className="relative">
               {/* Batch 80: the boxes are display only; one invisible input
@@ -234,7 +325,18 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
                 </>
               )}
             </button>
+
+            {!lockedCentre && (
+              <button
+                type="button"
+                onClick={() => { setNameMode(true); setError(null); }}
+                className="w-full text-xs text-slate-400 hover:text-slate-300 font-semibold transition-colors cursor-pointer"
+              >
+                My facility doesn't use a code
+              </button>
+            )}
           </form>
+          )
         ) : (
           <div className="space-y-6">
             <div className="p-5 rounded-2xl bg-slate-800/60 border border-slate-700/60 text-center">
@@ -284,7 +386,7 @@ export const CentreCodeGate: React.FC<CentreCodeGateProps> = ({ onProceed, onBac
               className="w-full text-xs text-slate-400 hover:text-slate-300 font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Wrong facility? Change the code</span>
+              <span>{nameMode ? 'Wrong facility? Change the name' : 'Wrong facility? Change the code'}</span>
             </button>
           </div>
         )}
