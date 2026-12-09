@@ -263,10 +263,22 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
     }
   }, [onUnreadTotal]);
 
+  // Batch 254: new messages must feel like they arrive, not like they are
+  // fetched. While the tab is visible the list refreshes every 12 seconds,
+  // and coming back to the app refreshes at once; a hidden tab waits for
+  // its next visible tick instead of burning reads in the background.
   useEffect(() => {
     load();
-    const t = setInterval(load, 45000);
-    return () => clearInterval(t);
+    const tick = () => { if (document.visibilityState === 'visible') load(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    const t = setInterval(tick, 12000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [load]);
 
   const refreshOverview = useCallback(() => {
@@ -1230,13 +1242,15 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
     return '';
   })();
 
+  // Batch 254: automated staff messages (recorded payments and reminders)
+  // carry the role 'staff', so they must read as Admin, never as student.
   const roleChip = (m: ChatMessage) =>
-    m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'tos' ? 'Admin' : '';
+    m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'staff' ? 'Admin' : m.role === 'tos' ? 'Admin' : '';
 
   const chipStyle = (m: ChatMessage) =>
     m.role === 'tutor'
       ? 'bg-amber-100 text-amber-700'
-      : m.role === 'centre_admin'
+      : m.role === 'centre_admin' || m.role === 'staff'
         ? 'bg-sky-100 text-sky-700'
         : 'bg-orange-100 text-orange-700';
 

@@ -591,3 +591,18 @@ span.text-slate-600:not(.dark-bg-mode *) {
    leftover); two-class specificity beats the utility backgrounds. */
 .tos-canvas-dark .tos-note-field { background-color: #0f172a; color: #f1f5f9; border-color: #334155; }
 .tos-canvas-dark .tos-note-field::placeholder { color: #94a3b8; opacity: 1; }
+
+/* Batch 254: the app should not feel like a browser. Long-pressing text
+   must not open the copy / select-all / search sheet, so selection is off
+   everywhere; typing fields keep their selection so paste and caret moves
+   still work. */
+* {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+input, textarea, select, [contenteditable], [contenteditable] * {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}

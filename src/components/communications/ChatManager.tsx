@@ -17,7 +17,7 @@ import {
   Pause,
   Plus,
   Send,
-  Settings,
+  Settings2,
   ShieldAlert,
   ShieldCheck,
   User,
@@ -195,6 +195,20 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
 
   useEffect(() => {
     load();
+    // Batch 254: a message that arrives while the list is on screen must
+    // show up on its own, so the list refreshes every 15 seconds while the
+    // tab is visible and at once when the app comes back into focus. A
+    // hidden tab waits for its next visible tick.
+    const tick = () => { if (document.visibilityState === 'visible') load(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    const t = setInterval(tick, 15000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [load]);
 
   const pendingReports = data?.reports.filter((r) => r.status === 'pending').length || 0;
@@ -254,7 +268,7 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
                   view === 'settings' ? 'bg-orange-600 text-white shadow-sm shadow-orange-200' : 'bg-white text-slate-500 border border-slate-200'
                 }`}
               >
-                <Settings className="w-4 h-4" />
+                <Settings2 className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setView('reports')}
@@ -1011,17 +1025,17 @@ const fmtVvTime = (n: number): string => {
 };
 
 function roleChip(role: string): string {
-  if (role === 'admin') return 'Admin';
+  // Batch 254: automated staff messages (recorded payments and reminders)
+  // carry the role 'staff', so they must read as Admin, never as student.
   if (role === 'tutor') return 'Tutor';
-  if (role === 'tos') return 'Admin';
-  return 'Student';
+  if (role === 'student') return 'Student';
+  return 'Admin';
 }
 
 function roleChipClass(role: string): string {
-  if (role === 'tos') return 'bg-orange-100 text-orange-600';
-  if (role === 'admin') return 'bg-orange-100 text-orange-600';
   if (role === 'tutor') return 'bg-amber-100 text-amber-700';
-  return 'bg-slate-100 text-slate-500';
+  if (role === 'student') return 'bg-slate-100 text-slate-500';
+  return 'bg-orange-100 text-orange-600';
 }
 
 // The last thread shown for each group, kept in memory so reopening a chat puts
@@ -1425,9 +1439,9 @@ const ThreadPanel: React.FC<{
         <button onClick={onBack} className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition shrink-0" aria-label="Back to groups">
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <div className="flex-1 min-w-0 flex items-center gap-2.5">
+        <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
           {group.kind === 'personal' ? (
-            <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
+            <span className="w-12 h-12 rounded-full bg-white/20 text-white flex items-center justify-center text-sm font-black overflow-hidden shrink-0">
               {group.peerAvatar ? <img src={group.peerAvatar} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : (initialsOf(group.name) || <User className="w-5 h-5" />)}
             </span>
           ) : group.photoUrl ? (
@@ -1435,7 +1449,7 @@ const ThreadPanel: React.FC<{
               <img src={group.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
             </span>
           ) : null}
-          <p className="text-base font-black text-white truncate">{group.name}</p>
+          <p className={`${group.kind === 'personal' ? 'text-lg' : 'text-base'} font-black text-white truncate`}>{group.name}</p>
         </div>
         <button
           onClick={() => setInfoOpen(true)}

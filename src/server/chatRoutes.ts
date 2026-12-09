@@ -3476,9 +3476,10 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
   await ref.set(reply);
 
   // Mirror the reply into the personal chat between the replier and the
-  // status owner when the owner is centre staff, so replies reach admins
-  // and tutors in a chat they can answer from. The viewer still shows the
-  // reply either way, and a mirror problem must never block the reply.
+  // status owner, students included, so a status reply reads like a DM the
+  // moment it is sent instead of living only in the status viewer. The
+  // viewer still shows the reply either way, and a mirror problem must
+  // never block the reply.
   if (centreId !== TOS_STATUS_CENTRE) {
     try {
       const ownerMem = await adminDb.collection('memberships').where('uid', '==', ownerUid).limit(20).get();
@@ -3487,7 +3488,9 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
         const v = d.data() as any;
         if (cleanStr(v?.centreId, 120) === centreId) ownerRole = cleanStr(v?.role, 20);
       });
-      if (['owner', 'admin', 'tutor'].includes(ownerRole)) {
+      // Batch 254: every facility member's status reply reaches their DM,
+      // not only staff owners'.
+      if (ownerRole) {
         const chatId = pairId('dm', caller.uid, ownerUid);
         const gSnap = await adminDb.collection('chatGroups').doc(chatId).get();
         const prev = (gSnap.data() || {}) as any;
