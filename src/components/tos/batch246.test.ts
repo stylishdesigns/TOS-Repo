@@ -51,7 +51,7 @@ ok(!tab.includes('<StatusRail label="RECENT UPDATES"'), 'the RECENT UPDATES rail
 ok(!tab.includes('<StatusRail label="VIEWED"'), 'the VIEWED rail no longer renders');
 ok(tab.includes('Updates from your centre</p>'), 'the rings carry their own heading');
 ok(tab.includes('.filter((it) => it.expiresAt > now)'), 'expired updates leave their person at once');
-ok(tab.includes('grid grid-cols-3 gap-2'), 'the rings line up three per row');
+ok(tab.includes('grid grid-cols-2 gap-2 sm:grid-cols-3'), 'the rings line up two per row on the phone, three on wider screens');
 
 // ---- 5. a tap lands on the exact update; the WhatsApp rule stays as the fallback
 ok(tab.includes('const openViewer = (entry: StatusEntry, startStatusId?: string) => {'), 'openViewer takes an explicit start update');

@@ -1460,40 +1460,60 @@ const StatusBubble: React.FC<{ entry: StatusEntry; dimmed?: boolean; now: number
 };
 
 // Batch 248: one ring PER PERSON. Each person's own ring carries one circle
-// per status they have, with their profile picture and name sitting in the
-// middle of it, and the rings line up three per row on the phone. Tapping a
-// circle opens that exact update; tapping the middle opens that person's
-// first unseen one. The order is fixed by posting time and viewing only
-// changes a circle's colour, never the layout. The viewer's own updates keep
-// the rows above.
+// per status they have, packed close together, and the rings line up two per
+// row on the phone (three on wider screens). Tapping a circle opens that
+// exact update; tapping the middle opens that person's first unseen one. The
+// order is fixed by posting time and viewing only changes a circle's colour,
+// never the layout. The viewer's own updates keep the rows above.
+// Batch 264: the ring wears the poster's name. The name no longer sits under
+// the picture in the middle: it rides a circular path around the outside of
+// the whole ring, so every poster is recognisable at a glance. The name wears
+// the facility colour while the person has anything unseen, ash once every
+// update is seen, and the middle picture grows to fill the space the name
+// left (initials only when they have no picture).
 const RING_BOX = 116;
+const RING_OUT = 148;
+const RING_PAD = (RING_OUT - RING_BOX) / 2;
+const RING_NAME_R = 64;
+// The name's path: a 240-degree arc from the lower left, over the top, down
+// to the lower right, so the name sits upright centred at 12 o'clock and a
+// long name spills evenly down both sides. The band clears the circles'
+// outer rim, so nothing ever covers the name.
+const RING_MID = RING_OUT / 2;
+const RING_NAME_PATH = `M ${(RING_MID - 55.4).toFixed(1)},${(RING_MID + 32).toFixed(1)} A ${RING_NAME_R},${RING_NAME_R} 0 1 1 ${(RING_MID + 55.4).toFixed(1)},${(RING_MID + 32).toFixed(1)}`;
 const PersonRing: React.FC<{ group: RingGroup<StatusEntry>; now: number; onOpen: (e: StatusEntry, startStatusId?: string) => void }> = ({ group, now, onOpen }) => {
   const spots = ringLayout(group.entries.length, RING_BOX);
   const firstUnseen = group.entries.find((it) => !it.seen) || group.entries[0];
-  // The name sits under the picture in the middle; it narrows only when a
-  // crowded ring brings the circles closer to the centre.
-  const nameMax = Math.max(40, Math.min(64, 2 * (RING_BOX / 2 - spots[0].size - 6)));
+  const allSeen = !group.entries.some((it) => !it.seen);
+  const pathId = `st-ring-name-${group.key.replace(/[^a-zA-Z0-9]/g, '-')}`;
   return (
-    <div className="relative" style={{ width: RING_BOX, height: RING_BOX, maxWidth: '100%' }}>
+    <div className="relative" style={{ width: RING_OUT, height: RING_OUT, maxWidth: '100%' }}>
+      <svg viewBox={`0 0 ${RING_OUT} ${RING_OUT}`} className="absolute inset-0 w-full h-full" aria-hidden="true">
+        <defs>
+          <path id={pathId} d={RING_NAME_PATH} />
+        </defs>
+        <text textAnchor="middle" fontSize="12" fontWeight="900" letterSpacing="0.4" style={{ fill: allSeen ? '#CBD5E1' : 'var(--brand, #EA580C)' }}>
+          <textPath href={`#${pathId}`} startOffset="50%">{group.name}</textPath>
+        </text>
+      </svg>
       <button
         type="button"
         onClick={() => onOpen(firstUnseen)}
         aria-label={`Open ${group.name}'s statuses`}
-        className="absolute inset-0 flex flex-col items-center justify-center cursor-pointer focus:outline-none rounded-full"
+        title={group.name}
+        className="absolute rounded-full flex items-center justify-center cursor-pointer focus:outline-none"
+        style={{ left: RING_PAD, top: RING_PAD, width: RING_BOX, height: RING_BOX }}
       >
         {group.avatar ? (
-          <img src={group.avatar} alt="" className="w-10 h-10 rounded-full object-cover shrink-0 border border-slate-200" />
+          <img src={group.avatar} alt="" className="w-12 h-12 rounded-full object-cover shrink-0 border border-slate-200" />
         ) : (
           <div
-            className="w-10 h-10 rounded-full bg-orange-50 text-orange-700 border border-orange-600/40 text-xs font-black flex items-center justify-center shrink-0"
+            className="w-12 h-12 rounded-full bg-orange-50 text-orange-700 border border-orange-600/40 text-xs font-black flex items-center justify-center shrink-0"
             aria-hidden="true"
           >
             {initials(group.name)}
           </div>
         )}
-        <span className="text-[9px] font-black text-slate-900 leading-tight truncate" style={{ maxWidth: nameMax }} title={group.name}>
-          {group.name}
-        </span>
       </button>
       {group.entries.map((it, i) => {
         const s = spots[i];
@@ -1501,7 +1521,7 @@ const PersonRing: React.FC<{ group: RingGroup<StatusEntry>; now: number; onOpen:
           <div
             key={it.statusId}
             className="absolute"
-            style={{ left: s.x - s.size / 2, top: s.y - s.size / 2, width: s.size }}
+            style={{ left: s.x - s.size / 2 + RING_PAD, top: s.y - s.size / 2 + RING_PAD, width: s.size }}
           >
             <StatusBubble entry={it} dimmed={it.seen} now={now} size={s.size} showLabel={false} onPress={() => onOpen(it, it.statusId)} />
           </div>
@@ -1526,7 +1546,7 @@ const StatusRing: React.FC<{ groups: RingGroup<StatusEntry>[]; onOpen: (e: Statu
   return (
     <div className="space-y-2">
       <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-1">Updates from your centre</p>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {live.map((g) => (
           <PersonRing key={g.key} group={g} now={now} onOpen={onOpen} />
         ))}

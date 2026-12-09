@@ -31,7 +31,7 @@ ok(tab.includes('title={group.name}'), "the person's name sits in the middle und
 ok(!tab.includes('showLabel={showLabels}'), 'the old time-left labels no longer crowd the circles');
 
 // ---- 2. three per row, phone-sized rings, students and admin alike
-ok(tab.includes('grid grid-cols-3 gap-2'), 'the rings line up three per row');
+ok(tab.includes('grid grid-cols-2 gap-2 sm:grid-cols-3'), 'the rings line up two per row on the phone, three on wider screens');
 ok(tab.includes('const RING_BOX = 116;'), 'each ring stays phone-sized inside its cell');
 ok(!tab.includes('maxWidth: 100%, height: BOX + 18'), 'the old full-width centred ring is gone');
 

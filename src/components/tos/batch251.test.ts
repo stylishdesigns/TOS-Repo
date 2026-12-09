@@ -40,10 +40,10 @@ ok(tab.includes('setVideoSrcIdx(0);'), 'the ladder restarts at the top of every 
 
 // ---- 3. the rings step up a size
 ok(tab.includes('const RING_BOX = 116;'), 'the ring box grew from 104 to 116');
-ok(tab.includes('w-10 h-10 rounded-full object-cover shrink-0'), "the middle picture grew with it");
-ok(tab.includes('w-10 h-10 rounded-full bg-orange-50 text-orange-700'), 'the initials fallback grew with it');
-ok(tab.includes('text-[9px] font-black text-slate-900 leading-tight truncate'), 'the middle name grew with it');
-ok(tab.includes('Math.max(40, Math.min(64,'), 'the middle name keeps room for the wider ring');
+ok(tab.includes('w-12 h-12 rounded-full object-cover shrink-0'), "the middle picture grew with it");
+ok(tab.includes('w-12 h-12 rounded-full bg-orange-50 text-orange-700'), 'the initials fallback grew with it');
+ok(tab.includes('<textPath href={`#${pathId}`'), 'the name rides a circular path around the ring (batch 264)');
+ok(tab.includes('startOffset="50%"'), 'the name centres at the top of the ring');
 ok(ring.includes('Math.min(34, Math.floor((0.99 * Math.PI * box) / (n + Math.PI)))'), 'the circle cap moved up with the box');
 ok(ringLayout(1, 116).every((p) => p.size === 34), 'a single circle now paints at the bigger size');
 ok(ringLayout(3, 116).every((p) => p.size === 34), 'a three-circle ring paints at the bigger size');
