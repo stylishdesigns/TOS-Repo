@@ -183,7 +183,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     duration: 60,
     startTime: '',
     endTime: '',
-    questionInputMode: 'Paste' as 'Paste' | 'AI' | 'Bank',
+    // Batch 243: the bank is the default way in, so a fresh page opens on Question Bank.
+    questionInputMode: 'Bank' as 'Paste' | 'AI' | 'Bank',
     scorePerQuestion: 1,
     essayMarksPerQuestion: 5,
     questionCount: 10,
@@ -348,7 +349,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
       duration: 60,
       startTime: '',
       endTime: '',
-      questionInputMode: 'Paste',
+      questionInputMode: 'Bank',
       scorePerQuestion: 1,
       questionCount: 10,
     });
@@ -379,7 +380,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
       duration: exam.durationMinutes || 60,
       startTime: exam.startTime || '',
       endTime: exam.endTime || '',
-      questionInputMode: 'Paste',
+      questionInputMode: 'Bank',
       scorePerQuestion: exam.scorePerQuestion || 1,
       essayMarksPerQuestion: exam.essayMarksPerQuestion || 5,
       questionCount: exam.questions?.length || exam.questionCount || 10,
@@ -1772,12 +1773,16 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       usedTexts={bankUsedTexts}
                       onFetch={(qs) => {
                         setParsedQuestions(qs);
-                        addToast({ type: 'success', title: 'Questions added', description: `${qs.length} question${qs.length === 1 ? '' : 's'} added from the bank.` });
+                        addToast({ type: 'success', title: 'Questions fetched', description: `${qs.length} question${qs.length === 1 ? '' : 's'} fetched from the bank.` });
                       }}
+                      onClear={() => setParsedQuestions([])}
                     />
                   )}
 
-                  {setupData.questionInputMode === 'AI' ? (
+                  // Batch 243: bank mode is bank-only. The paste box and the AI prompt
+                  // panel never render under the bank fetcher; switching back to Paste or AI
+                  // brings them back.
+                  {setupData.questionInputMode !== 'Bank' && (setupData.questionInputMode === 'AI' ? (
                     <div className="p-5 bg-orange-50 border border-orange-100 rounded-2xl space-y-4 animate-in slide-in-from-top-2">
                        <div className="flex items-center justify-between">
                          <div className="flex items-center gap-2">
@@ -1995,7 +2000,7 @@ Number of Questions: ${setupData.questionCount}`;
                         </button>
                       </div>
                     </div>
-                  )}
+                  ))}
 
                   {(parsedQuestions.length > 0 || generatedQuestions.length > 0) && (
                     <div className="space-y-4 pt-4">

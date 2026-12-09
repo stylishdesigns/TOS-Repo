@@ -6,7 +6,7 @@
 // while the fresh pool lasts (the centre's already-used texts stay avoided
 // first, same as before).
 import React from 'react';
-import { Library, Loader2, RefreshCw } from 'lucide-react';
+import { Library, Loader2, RefreshCw, X } from 'lucide-react';
 import { autoPickFromBank, toQuizQuestions, type BankSourceQuestion } from '../../utils/bankPick';
 import type { QuizQuestion } from '../../types';
 
@@ -20,9 +20,12 @@ interface Props {
   questionCount: number;
   usedTexts: string[];
   onFetch: (qs: QuizQuestion[]) => void;
+  // Batch 243: clearing a fetched set empties the composer's preview, so a new
+  // draw starts clean.
+  onClear?: () => void;
 }
 
-export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, loading, error, onRetry, topicFilter, questionCount, usedTexts, onFetch }) => {
+export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, loading, error, onRetry, topicFilter, questionCount, usedTexts, onFetch, onClear }) => {
   const [lastDrawn, setLastDrawn] = React.useState<string[]>([]);
 
   const pool = React.useMemo(() => {
@@ -38,6 +41,11 @@ export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, l
     if (picked.length === 0) return;
     setLastDrawn(picked.map((q) => String(q.text || '').trim()));
     onFetch(toQuizQuestions(picked) as QuizQuestion[]);
+  };
+
+  const clearSet = () => {
+    onClear?.();
+    setLastDrawn([]);
   };
 
   if (!subjectName) {
@@ -86,9 +94,19 @@ export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, l
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
             {lastDrawn.length > 0 ? `Fetch Another ${drawCount} Question${drawCount === 1 ? '' : 's'}` : `Fetch ${drawCount} Question${drawCount === 1 ? '' : 's'}`}
           </button>
+          {lastDrawn.length > 0 && onClear && (
+            <button
+              type="button"
+              onClick={clearSet}
+              className="w-full py-2 rounded-xl bg-white text-slate-600 border border-slate-200 font-black uppercase tracking-widest text-[10px] hover:bg-slate-100 transition-all flex items-center justify-center gap-2"
+            >
+              <X className="w-3.5 h-3.5" />
+              Clear fetched questions
+            </button>
+          )}
           <p className="text-[9px] text-slate-400 font-bold italic">
             {lastDrawn.length > 0
-              ? 'A set is in the preview below. Fetching again draws a fresh random set over it.'
+              ? 'A set is in the preview below. Fetching again draws a fresh random set over it; Clear removes it so the next draw starts clean.'
               : 'Nothing shows until you fetch. Questions are drawn at random and land in the preview below.'}
           </p>
         </>

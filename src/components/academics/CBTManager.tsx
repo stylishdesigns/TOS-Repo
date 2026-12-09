@@ -307,7 +307,8 @@ export const CBTManager: React.FC = () => {
     duration: 60,
     startTime: '',
     endTime: '',
-    questionInputMode: 'Paste' as 'Paste' | 'AI' | 'Bank',
+    // Batch 243: the bank is the default way in, so a fresh page opens on Question Bank.
+    questionInputMode: 'Bank' as 'Paste' | 'AI' | 'Bank',
     scorePerQuestion: 1,
     essayMarksPerQuestion: 20,
     questionCount: 10,
@@ -970,7 +971,7 @@ export const CBTManager: React.FC = () => {
       duration: 60,
       startTime: '',
       endTime: '',
-      questionInputMode: 'Paste',
+      questionInputMode: 'Bank',
       scorePerQuestion: 1,
       essayMarksPerQuestion: 20,
       questionCount: 10,
@@ -1002,7 +1003,7 @@ export const CBTManager: React.FC = () => {
       duration: exam.durationMinutes || 60,
       startTime: exam.startTime || '',
       endTime: exam.endTime || '',
-      questionInputMode: 'Paste',
+      questionInputMode: 'Bank',
       scorePerQuestion: exam.scorePerQuestion || 1,
       essayMarksPerQuestion: exam.essayMarksPerQuestion || 20,
       essayTotalMarks: exam.essayTotalMarks || (exam.questions.filter(q => !q.options || q.options.length === 0).length * (exam.scorePerQuestion || 1)),
@@ -1898,8 +1899,9 @@ export const CBTManager: React.FC = () => {
                       usedTexts={bankUsedTexts}
                       onFetch={(qs) => {
                         setParsedQuestions(qs);
-                        addToast({ type: 'success', title: 'Questions added', description: `${qs.length} question${qs.length === 1 ? '' : 's'} added from the bank.` });
+                        addToast({ type: 'success', title: 'Questions fetched', description: `${qs.length} question${qs.length === 1 ? '' : 's'} fetched from the bank.` });
                       }}
+                      onClear={() => setParsedQuestions([])}
                     />
                   )}
 
@@ -1922,6 +1924,10 @@ export const CBTManager: React.FC = () => {
                       })}
                     </div>
                   )}
+{setupData.questionInputMode !== 'Bank' && (
+                  // Batch 243: bank mode is bank-only. The paste box and the AI prompt
+                  // panel never render under the bank fetcher; switching back to Paste or AI
+                  // brings them back.
 
                   <div className="p-5 bg-slate-50 border border-slate-100 rounded-2xl">
                     <div className="flex items-center justify-between mb-4">
@@ -2247,6 +2253,7 @@ Number of Questions: ${setupData.questionCount}`;
                       </div>
                     )}
                   </div>
+)}
                 </div>
               </div>
             </form>
