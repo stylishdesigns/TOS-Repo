@@ -2231,6 +2231,18 @@ export function registerChatRoutes(app: express.Express): void {
           removed: Boolean(v.removed),
           forwardedFrom: typeof v.forwardedFrom === 'string' ? cleanStr(v.forwardedFrom, 80) : null,
           replyTo: v.replyTo && typeof v.replyTo === 'object' ? { id: cleanStr(v.replyTo.id, 128), username: cleanStr(v.replyTo.username, 16), excerpt: String(v.replyTo.excerpt ?? '').slice(0, 140) } : null,
+          // Batch 258: a mirrored status reply carries the status it answers
+          // through to the app, so the thread can quote it at the head of
+          // the message.
+          statusReply: v.statusReply && typeof v.statusReply === 'object' ? {
+            ownerName: cleanStr(v.statusReply.ownerName, MAX_NAME_CHARS),
+            ownerUsername: cleanStr(v.statusReply.ownerUsername, 16),
+            kind: cleanStr(v.statusReply.kind, 10) || 'text',
+            text: String(v.statusReply.text ?? '').slice(0, 120),
+            bg: typeof v.statusReply.bg === 'string' ? v.statusReply.bg.slice(0, 9) : '',
+            photoUrl: typeof v.statusReply.photoUrl === 'string' ? v.statusReply.photoUrl.slice(0, 2000) : null,
+            videoUrl: typeof v.statusReply.videoUrl === 'string' ? v.statusReply.videoUrl.slice(0, 2000) : null,
+          } : null,
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });
@@ -3656,6 +3668,18 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           removed: Boolean(v.removed),
           forwardedFrom: typeof v.forwardedFrom === 'string' ? cleanStr(v.forwardedFrom, 80) : null,
           replyTo: v.replyTo && typeof v.replyTo === 'object' ? { id: cleanStr(v.replyTo.id, 128), username: cleanStr(v.replyTo.username, 16), excerpt: String(v.replyTo.excerpt ?? '').slice(0, 140) } : null,
+          // Batch 258: a mirrored status reply carries the status it answers
+          // through to the app, so the thread can quote it at the head of
+          // the message.
+          statusReply: v.statusReply && typeof v.statusReply === 'object' ? {
+            ownerName: cleanStr(v.statusReply.ownerName, MAX_NAME_CHARS),
+            ownerUsername: cleanStr(v.statusReply.ownerUsername, 16),
+            kind: cleanStr(v.statusReply.kind, 10) || 'text',
+            text: String(v.statusReply.text ?? '').slice(0, 120),
+            bg: typeof v.statusReply.bg === 'string' ? v.statusReply.bg.slice(0, 9) : '',
+            photoUrl: typeof v.statusReply.photoUrl === 'string' ? v.statusReply.photoUrl.slice(0, 2000) : null,
+            videoUrl: typeof v.statusReply.videoUrl === 'string' ? v.statusReply.videoUrl.slice(0, 2000) : null,
+          } : null,
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });
@@ -4463,6 +4487,18 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           removed: Boolean(v.removed),
           forwardedFrom: typeof v.forwardedFrom === 'string' ? cleanStr(v.forwardedFrom, 80) : null,
           replyTo: v.replyTo && typeof v.replyTo === 'object' ? { id: cleanStr(v.replyTo.id, 128), username: cleanStr(v.replyTo.username, 16), excerpt: String(v.replyTo.excerpt ?? '').slice(0, 140) } : null,
+          // Batch 258: a mirrored status reply carries the status it answers
+          // through to the app, so the thread can quote it at the head of
+          // the message.
+          statusReply: v.statusReply && typeof v.statusReply === 'object' ? {
+            ownerName: cleanStr(v.statusReply.ownerName, MAX_NAME_CHARS),
+            ownerUsername: cleanStr(v.statusReply.ownerUsername, 16),
+            kind: cleanStr(v.statusReply.kind, 10) || 'text',
+            text: String(v.statusReply.text ?? '').slice(0, 120),
+            bg: typeof v.statusReply.bg === 'string' ? v.statusReply.bg.slice(0, 9) : '',
+            photoUrl: typeof v.statusReply.photoUrl === 'string' ? v.statusReply.photoUrl.slice(0, 2000) : null,
+            videoUrl: typeof v.statusReply.videoUrl === 'string' ? v.statusReply.videoUrl.slice(0, 2000) : null,
+          } : null,
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });
