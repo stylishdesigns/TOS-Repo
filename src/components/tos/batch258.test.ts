@@ -65,13 +65,14 @@ ok(timetable.includes('localStorage.setItem(learningSubjectStorageKey(), next)')
 ok(timetable.includes('learningSubject, setLearningSubject'), 'the filter state stays in the component');
 ok(timetable.includes("catch { return 'All'; }"), 'a stale pick falls back to All');
 
-// --- 6. No batch 259 yet ---
+// --- 6. No batch 259 markers in the guarded sources ---
+// Realigned in batch 259: the scan reads the guarded source files (the chain
+// convention) instead of the tos test directory, so a newer batch's own test
+// file landing no longer trips this guard.
 let newer = 0;
-for (const f of readdirSync('src/components/tos')) {
-  if (/^batch\d+\.test\.ts$/.test(f)) {
-    const d = readFileSync(`src/components/tos/${f}`, 'utf8');
-    if (/Batch\s*259/.test(d)) newer += 1;
-  }
+for (const f of ['components/tutor-portal/tabs/AssessmentTab.tsx', 'components/academics/CBTManager.tsx', 'components/academics/SubjectsManager.tsx', 'components/students/StudentsList.tsx', 'lib/examSubjects.ts']) {
+  const d = readFileSync(`src/${f}`, 'utf8');
+  if (/Batch\s*259/.test(d)) newer += 1;
 }
 ok(newer === 0, 'no batch 259 refs');
 

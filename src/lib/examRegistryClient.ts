@@ -23,8 +23,11 @@ export function registrySubjectsForExam(list: any[], name: string): string[] {
   if (keys.length === 0) return [];
   const out: string[] = [];
   (list || []).forEach((doc: any) => {
-    const id = String(doc?.id || doc?.name || '').trim().toLowerCase();
-    if (!keys.includes(id)) return;
+    // Batch 259: match the id OR the name, so both the authed registry and
+    // the public one (whose ids carry an "exam-" prefix) find their exams.
+    const cands = [doc?.id, doc?.name]
+      .map((x) => String(x || '').trim().toLowerCase().replace(/^exam-/, ''));
+    if (!cands.some((c) => keys.includes(c))) return;
     (Array.isArray(doc?.subjects) ? doc.subjects : []).forEach((s: any) => {
       const up = String(s || '').trim().toUpperCase();
       if (up && !out.includes(up)) out.push(up);
@@ -53,8 +56,18 @@ export function collapseWaecNecoChips<T extends { name?: string; subjects?: stri
   return out;
 }
 
+// Batch 259: the public registry endpoint answers for every signed-in user.
+// The authed /api/tos/exam-types 403s for facility admins and tutors, which
+// left the composers with an empty registry and no subjects to pick. The
+// authed endpoint stays as a fallback for a failed public read.
 export function loadExamRegistry(): Promise<any[]> {
-  return fetch('/api/tos/exam-types')
+  const parse = (data: any) => (Array.isArray(data) ? data : Array.isArray(data?.exams) ? data.exams : []);
+  const authed = () => fetch('/api/tos/exam-types').then((r) => r.json()).then(parse);
+  return fetch('/api/public/exam-registry')
     .then((r) => r.json())
-    .then((data: any) => (Array.isArray(data) ? data : Array.isArray(data?.exams) ? data.exams : []));
+    .then((data: any) => {
+      const list = parse(data);
+      return list.length > 0 ? list : authed();
+    })
+    .catch(authed);
 }
