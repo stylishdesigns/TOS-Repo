@@ -577,6 +577,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // picker stops at the exam's TOS maximum (0 = no cap).
   const [centreProgrammeObjs, setCentreProgrammeObjs] = useState<Array<{ name: string; subjects: string[] }>>([]);
   const [examCaps, setExamCaps] = useState<Record<string, { minSubjects: number; maxSubjects: number }>>({});
+  // Batch 245: each exam's registry subjects with their departments, so the
+  // academic-details editor lists subjects from the registry itself instead
+  // of the facility's stored programme snapshot.
+  const [examRegistrySubjects, setExamRegistrySubjects] = useState<Record<string, Array<{ name: string; department: string }>>>({});
   useEffect(() => {
     let alive = true;
     fetch('/api/public/exam-registry')
@@ -586,6 +590,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         const map: Record<string, { minSubjects: number; maxSubjects: number }> = {};
         for (const e of d.exams) map[String(e.name || '').trim().toUpperCase()] = { minSubjects: Number(e.minSubjects) || 0, maxSubjects: Number(e.maxSubjects) || 0 };
         setExamCaps(map);
+        // Batch 245: carry each exam's subjects and their departments into
+        // the editor, keyed by uppercase exam name.
+        const subjMap: Record<string, Array<{ name: string; department: string }>> = {};
+        for (const e of d.exams) {
+          subjMap[String(e.name || '').trim().toUpperCase()] = Array.isArray(e.subjects)
+            ? e.subjects.map((s: any) => ({ name: String(s?.name || ''), department: String(s?.department || '') }))
+            : [];
+        }
+        setExamRegistrySubjects(subjMap);
       })
       .catch(() => {});
     return () => { alive = false; };
@@ -1661,9 +1674,6 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                       ]}
                       placeholder="Select department"
                     />
-                    <p className="text-[10px] text-slate-400 font-medium">
-                      Pick your department first. General subjects are open to everyone; the subjects under your department show in the lists below.
-                    </p>
                   </div>
                 ) : null}
 
@@ -1683,6 +1693,18 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         const cap = capForExam(p.name);
                         const pick = acadPicks.find((x) => x.programmeName.toLowerCase() === keyName);
                         const programmeSubjects: string[] = Array.isArray((p as any).subjects) ? (p as any).subjects : [];
+                        // Batch 245: the pool comes from the exam registry for
+                        // this exam (each subject carrying its department), not
+                        // the facility's stored programme snapshot, whose old
+                        // seed kept stale names like English Language under
+                        // JAMB. When the registry has no subjects for this
+                        // exam, the stored list serves and each name's
+                        // department resolves from the facility's own records.
+                        const registryForExam = examRegistrySubjects[String(p.name || '').trim().toUpperCase()];
+                        const poolSubjects: Array<{ name: string; department: string }> =
+                          registryForExam && registryForExam.length > 0
+                            ? registryForExam
+                            : programmeSubjects.map((sub: string) => ({ name: sub, department: departmentOf(sub) }));
                         return (
                           <div key={p.name} className="bg-white rounded-lg border border-slate-200 p-2">
                             <label className="flex items-center space-x-2 cursor-pointer">
@@ -1698,7 +1720,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                               </span>
                             </label>
                             {ticked ? (
-                              programmeSubjects.length === 0 ? (
+                              poolSubjects.length === 0 ? (
                                 <p className="text-[10px] text-slate-400 italic mt-1.5 ml-6">No subjects listed for this programme yet.</p>
                               ) : (
                                 <div className="mt-2 ml-6">
@@ -1709,18 +1731,19 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                                     </span>
                                   </div>
                                   <div className="flex flex-wrap gap-1.5">
-                                    {programmeSubjects
-                                      .filter((sub) => departmentAllows(departmentOf(sub), acadActiveDept))
-                                      .map((sub) => {
+                                    {poolSubjects
+                                      .filter((s) => departmentAllows(s.department, acadActiveDept))
+                                      .map((s) => {
+                                      const sub = s.name;
                                       const on = Boolean(pick && pick.subjects.includes(sub));
                                       return (
                                         <button
                                           key={sub}
                                           type="button"
                                           onClick={() => toggleAcadSubject(p.name, sub, cap)}
-                                          className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${on ? 'bg-orange-600 border-orange-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:border-orange-300'}`}
+                                          className="px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors bg-white border-slate-200 text-slate-700 hover:border-slate-400"
                                         >
-                                          {on ? <Check className="w-3 h-3" /> : null}{sub}
+                                          {on ? <Check className="w-3 h-3 text-emerald-600" /> : null}{sub}
                                         </button>
                                       );
                                     })}
@@ -1761,7 +1784,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         {acadPicks.map((pk) => {
                           const prog = centreProgrammeObjs.find((p: any) => String(p.name).toLowerCase() === pk.programmeName.toLowerCase());
                           const cap = prog ? capForExam(prog.name) : 0;
-                          const list: string[] = prog ? prog.subjects : [];
+
                           return (
                             <div key={pk.programmeName} className="bg-white rounded-xl border border-slate-200 p-2.5">
                               <div className="flex items-center justify-between mb-1.5">
@@ -1770,21 +1793,25 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                                   {cap > 0 ? `${pk.subjects.length} / ${cap} selected` : `${pk.subjects.length} selected`}
                                 </span>
                               </div>
-                              {list.length === 0 ? (
-                                <p className="text-[10px] text-slate-400 italic">No subjects listed for this programme yet.</p>
+                              {pk.subjects.length === 0 ? (
+                                <p className="text-[10px] text-slate-400 italic">No subjects picked yet.</p>
                               ) : (
+                                // Batch 245: this card lists the picked subjects
+                                // only, one after another in the order they were
+                                // picked, each removable with its X. The pool
+                                // above stays plain, so nothing reads as
+                                // pre-filled.
                                 <div className="flex flex-wrap gap-1.5">
-                                  {list.map((sub: string) => {
-                                    const on = pk.subjects.includes(sub);
-                                    return (
-                                      <span
-                                        key={sub}
-                                        className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 ${on ? 'bg-orange-600 border-orange-600 text-white' : 'bg-white border-slate-200 text-slate-700'}`}
-                                      >
-                                        {on ? <Check className="w-3 h-3" /> : null}{sub}
-                                      </span>
-                                    );
-                                  })}
+                                  {pk.subjects.map((sub: string) => (
+                                    <button
+                                      key={sub}
+                                      type="button"
+                                      onClick={() => toggleAcadSubject(pk.programmeName, sub, cap)}
+                                      className="px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 cursor-pointer bg-white border-slate-200 text-slate-700 hover:border-slate-400"
+                                    >
+                                      <X className="w-3 h-3 text-slate-400" />{sub}
+                                    </button>
+                                  ))}
                                 </div>
                               )}
                             </div>

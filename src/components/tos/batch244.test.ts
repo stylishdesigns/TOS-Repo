@@ -36,12 +36,13 @@ ok(
   more.indexOf('{/* Batch 175: the exam-programmes card leads the editor.'),
   'the department card sits above the exam-programmes cards in the editor'
 );
-ok(more.includes('Pick your department first. General subjects are open to everyone; the subjects under your department show in the lists below.'), 'the department card explains the rule');
+// batch 245: the hint text under the department card is gone (the user asked)
+ok(!more.includes('Pick your department first.'), 'batch 245: the department card no longer carries the hint text');
 
 // ---- 4. the programme chip lists follow the department
 ok(
-  more.includes('programmeSubjects\n                                      .filter((sub) => departmentAllows(departmentOf(sub), acadActiveDept))'),
-  'each programme\u2019s chip list filters through the department rule'
+  more.includes('.filter((s) => departmentAllows(s.department, acadActiveDept))'),
+  'batch 245: each programme\u2019s chip list filters through the department rule on the registry department'
 );
 ok(more.includes('General subjects always show; the rest follow your department.'), 'the pick hint says the rule');
 

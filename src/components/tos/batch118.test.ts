@@ -28,7 +28,7 @@ check('academic details: the card asks the student to tick a programme below, th
 check('academic details: the card tells the student where picks go', moreTab.includes("Each ticked programme above lists its subjects out; tap the ones you sit."));
 check('academic details: picks are chip buttons wired to the capped toggle', moreTab.includes('onClick={() => toggleAcadSubject(p.name, sub, cap)}'));
 check('academic details: chip shows the live count against the cap', moreTab.includes('${pk.subjects.length} / ${cap} selected'));
-check('academic details: the chip carries the app check mark when picked', moreTab.includes('{on ? <Check className="w-3 h-3" /> : null}{sub}'));
+check('academic details: the chip carries the app check mark when picked', moreTab.includes('{on ? <Check className="w-3 h-3 text-emerald-600" /> : null}{sub}'));
 check('academic details: the inline checkbox grid is gone', !moreTab.includes('mt-1 ml-6 grid grid-cols-2 gap-1.5'));
 check('academic details: the tick rows point at the card above', moreTab.includes('Tick each programme you sit, then pick its subjects from the list under it.'));
 check('academic details: exactly one subjects modal placeholder remains', (moreTab.match(/\{subjectsModal\}/g) || []).length === 1);

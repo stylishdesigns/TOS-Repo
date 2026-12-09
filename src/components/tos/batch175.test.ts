@@ -19,7 +19,7 @@ ok(moreTab.includes("onClick={() => toggleAcadSubject(p.name, sub, cap)}"), 'the
 ok(moreTab.includes('Tick each programme you sit, then pick its subjects from the list under it.'), 'the card asks for picks from the list');
 ok(moreTab.includes('Each ticked programme above lists its subjects out; tap the ones you sit.'), 'the registered summary explains the listed-out layout');
 ok(moreTab.includes('>Registered Subjects<'), 'the read-only registered summary card stays as it is');
-ok(moreTab.includes('{on ? <Check className="w-3 h-3" /> : null}{sub}'), 'picked subjects carry the app check chip');
+ok(moreTab.includes('{on ? <Check className="w-3 h-3 text-emerald-600" /> : null}{sub}'), 'picked subjects carry the app check chip');
 ok(moreTab.includes('No subjects listed for this programme yet.'), 'a programme with no subjects still says so');
 
 // --- Materials: the picker follows the material type (both portals share this section) ---
