@@ -290,6 +290,24 @@ const downscaleEvidenceImage = (dataUrl: string): Promise<string> =>
     img.src = dataUrl;
   });
 
+/**
+ * Batch 244: which subjects a student sees when picking. The department a
+ * subject belongs to decides: General subjects (and subjects with no
+ * department on file) are open to every department — USE OF ENGLISH among
+ * them — while Science, Commercial and Arts subjects show only to a student
+ * whose department matches. The active department is the editor's live draft
+ * while the student is editing, the saved department otherwise, so changing
+ * the dropdown reshapes the lists straight away.
+ */
+const departmentAllows = (department: unknown, activeDept: string): boolean => {
+  const d = String(department ?? '').trim();
+  if (!d) return true;
+  const lower = d.toLowerCase();
+  if (lower === 'general' || lower === 'other') return true;
+  const active = String(activeDept || '').trim().toLowerCase();
+  return !!active && lower === active;
+};
+
 export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const {
     activeCentre,
@@ -377,7 +395,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // their own department; everything comes from the facility's registered
   // subjects, never a hardcoded list.
   const selectableCentreSubjects = centreSubjects.filter(
-    (sub) => sub.department === 'General' || (!!student.department && sub.department === student.department)
+    (sub) => departmentAllows(sub.department, student.department || '')
   );
   const filteredCentreSubjects = selectableCentreSubjects.filter(
     (sub) => sub.name.toLowerCase().includes(subjectSearch.trim().toLowerCase())
@@ -618,6 +636,9 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // Batch 107: academic details are read-only until Edit, the same pattern as
   // personal details.
   const [acadEditing, setAcadEditing] = useState(false);
+  // Batch 244: the department ruling the subject lists right now — the
+  // editor's live draft while editing, the saved department otherwise.
+  const acadActiveDept = String((acadEditing ? acadDeptDraft : student.department) || '').trim();
   // Batch 175: a ticked programme's subjects are listed out under it, so the
   // old open-dropdown state is gone.
   // Batch 120: the first programme track is selected by default when the
@@ -1621,6 +1642,31 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   </button>
                 </div>
 
+                {/* Batch 244: the department pick leads the editor. The
+                    department the student chooses here decides which subjects
+                    the programme cards below list: General subjects always
+                    show, the chosen department's subjects join them, and the
+                    other departments' subjects stay out entirely. */}
+                {acadEditing && centreProgrammeObjs.length > 0 ? (
+                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-1">
+                    <span className="text-[10px] text-slate-400 font-semibold block uppercase">Department</span>
+                    <ModernSelect
+                      value={acadDeptDraft}
+                      onChange={(val: string) => setAcadDeptDraft(val)}
+                      options={[
+                        { value: '', label: 'Not set yet' },
+                        { value: 'Science', label: 'Science' },
+                        { value: 'Commercial', label: 'Commercial' },
+                        { value: 'Arts', label: 'Arts' },
+                      ]}
+                      placeholder="Select department"
+                    />
+                    <p className="text-[10px] text-slate-400 font-medium">
+                      Pick your department first. General subjects are open to everyone; the subjects under your department show in the lists below.
+                    </p>
+                  </div>
+                ) : null}
+
                 {/* Batch 175: the exam-programmes card leads the editor. Each
                     ticked programme now LISTS ITS SUBJECTS OUT beneath the
                     checkbox row (no dropdown): the student taps the subjects
@@ -1629,7 +1675,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 {acadEditing && centreProgrammeObjs.length > 0 ? (
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
                     <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Exam Programmes</span>
-                    <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then pick its subjects from the list under it.</p>
+                    <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then pick its subjects from the list under it. General subjects always show; the rest follow your department.</p>
                     <div className="space-y-2">
                       {centreProgrammeObjs.map((p) => {
                         const keyName = p.name.toLowerCase();
@@ -1663,7 +1709,9 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                                     </span>
                                   </div>
                                   <div className="flex flex-wrap gap-1.5">
-                                    {programmeSubjects.map((sub) => {
+                                    {programmeSubjects
+                                      .filter((sub) => departmentAllows(departmentOf(sub), acadActiveDept))
+                                      .map((sub) => {
                                       const on = Boolean(pick && pick.subjects.includes(sub));
                                       return (
                                         <button
@@ -1869,7 +1917,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   ) : null}
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-1 col-span-2">
                     <span className="text-[10px] text-slate-400 font-semibold block uppercase">Department</span>
-                    {acadEditing ? (
+                    {acadEditing && centreProgrammeObjs.length === 0 ? (
                       <>
                         <ModernSelect
                           value={acadDeptDraft}
@@ -1886,6 +1934,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                           General subjects are open to everyone; your department's subjects show once you pick it.
                         </p>
                       </>
+                    ) : acadEditing ? (
+                      <span className="font-bold text-slate-900 block leading-tight">{acadDeptDraft || '\u2014'}</span>
                     ) : (
                       <span className="font-bold text-slate-900 block leading-tight">{student.department || '\u2014'}</span>
                     )}

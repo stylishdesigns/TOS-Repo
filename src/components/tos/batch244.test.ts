@@ -1,4 +1,4 @@
-// Batch 243: the department a subject belongs to decides what a student
+// Batch 244: the department a subject belongs to decides what a student
 // sees when picking. In the academic-details editor the department pick
 // leads (its card sits above the exam-programmes cards) and every
 // programme's chip list shows only General subjects plus the chosen
@@ -30,9 +30,9 @@ ok(more.includes('return !!active && lower === active;'), 'a department-specific
 ok(more.includes("const acadActiveDept = String((acadEditing ? acadDeptDraft : student.department) || '').trim();"), 'the active department is the editor draft while editing, the saved one otherwise');
 
 // ---- 3. the department pick leads the editor
-ok(more.indexOf('{/* Batch 243: the department pick leads the editor.') >= 0, 'the department card comment exists');
+ok(more.indexOf('{/* Batch 244: the department pick leads the editor.') >= 0, 'the department card comment exists');
 ok(
-  more.indexOf('{/* Batch 243: the department pick leads the editor.') <
+  more.indexOf('{/* Batch 244: the department pick leads the editor.') <
   more.indexOf('{/* Batch 175: the exam-programmes card leads the editor.'),
   'the department card sits above the exam-programmes cards in the editor'
 );
@@ -66,4 +66,4 @@ if (failures.length) {
   for (const f of failures) console.log('  -', f);
   process.exit(1);
 }
-console.log(`batch 243: ${passed} passed, 0 failed`);
+console.log(`batch 244: ${passed} passed, 0 failed`);
