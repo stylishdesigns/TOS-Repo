@@ -5,6 +5,8 @@ import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT, MATH_VIDEO_DURATIONS } fr
 import { SCIENCE_STARTER_PACKS, SCIENCE_VIDEO_DURATIONS } from './data/scienceStarterPack';
 import { COMMERCIAL_STARTER_PACKS, COMMERCIAL_VIDEO_DURATIONS } from './data/commercialStarterPack';
 import { ART_STARTER_PACKS, ART_VIDEO_DURATIONS } from './data/artStarterPack';
+import { ENGLISH_STARTER_PACKS } from './data/englishStarterPack';
+import { CIVIC_STARTER_PACKS } from './data/civicStarterPack';
 import { canonicalVideoSubjectName, familyLabelOf, subjectKey } from '../lib/subjectFamilies';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
@@ -1015,11 +1017,15 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const sciencePack = Object.prototype.hasOwnProperty.call(SCIENCE_STARTER_PACKS, requested) ? SCIENCE_STARTER_PACKS[requested] : null;
       const commercialPack = Object.prototype.hasOwnProperty.call(COMMERCIAL_STARTER_PACKS, requested) ? COMMERCIAL_STARTER_PACKS[requested] : null;
       const artPack = Object.prototype.hasOwnProperty.call(ART_STARTER_PACKS, requested) ? ART_STARTER_PACKS[requested] : null;
-      if (requested && !sciencePack && !commercialPack && !artPack && requested !== MATH_STARTER_PACK_SUBJECT) {
+      // Batch 258: the English Language / Use of English family pack and the
+      // Civic Education pack join the same one-tap dry-run import flow.
+      const englishPack = Object.prototype.hasOwnProperty.call(ENGLISH_STARTER_PACKS, requested) ? ENGLISH_STARTER_PACKS[requested] : null;
+      const civicPack = Object.prototype.hasOwnProperty.call(CIVIC_STARTER_PACKS, requested) ? CIVIC_STARTER_PACKS[requested] : null;
+      if (requested && !sciencePack && !commercialPack && !artPack && !englishPack && !civicPack && requested !== MATH_STARTER_PACK_SUBJECT) {
         return res.status(400).json({ error: 'Unknown starter pack subject.' });
       }
-      const subject = sciencePack || commercialPack || artPack ? requested : MATH_STARTER_PACK_SUBJECT;
-      const pack = sciencePack || commercialPack || artPack || MATH_STARTER_PACK;
+      const subject = sciencePack || commercialPack || artPack || englishPack || civicPack ? requested : MATH_STARTER_PACK_SUBJECT;
+      const pack = sciencePack || commercialPack || artPack || englishPack || civicPack || MATH_STARTER_PACK;
       const durations: Record<string, number> = { ...MATH_VIDEO_DURATIONS, ...SCIENCE_VIDEO_DURATIONS, ...COMMERCIAL_VIDEO_DURATIONS, ...ART_VIDEO_DURATIONS };
       const snap = await adminDb.collection('videoResources').get();
       const existing = new Set<string>(snap.docs.map((d) => String((d.data() as any)?.videoId || '')));

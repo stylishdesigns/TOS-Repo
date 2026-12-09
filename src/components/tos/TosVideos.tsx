@@ -125,6 +125,12 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
   // This list must stay in step with ART_STARTER_PACK_SUBJECTS in
   // src/server/data/artStarterPack.ts.
   const ART_SUBJECTS = ['Government', 'Literature in English', 'Christian Religious Studies', 'Islamic Religious Studies', 'History', 'Visual Arts', 'Music', 'Sociology', 'Cultural and Creative Arts'];
+  // English and Civic Education starter packs (batch 258): same one-tap
+  // dry-run import flow. These lists must stay in step with
+  // ENGLISH_STARTER_PACK_SUBJECTS / CIVIC_STARTER_PACK_SUBJECTS in
+  // src/server/data/englishStarterPack.ts and civicStarterPack.ts.
+  const ENGLISH_SUBJECTS = ['English Language'];
+  const CIVIC_SUBJECTS = ['Civic Education'];
   // Math starter pack (batch 163): one-tap import of the curated library.
   // Dry-run first; nothing writes until the admin taps the confirm button.
   const [importPlan, setImportPlan] = useState<{ total: number; toAdd: number; skipped: number; topics: Record<string, number> } | null>(null);
@@ -511,6 +517,12 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
             <option key={subj} value={subj}>{subj}</option>
           ))}
           {COMMERCIAL_SUBJECTS.map((subj) => (
+            <option key={subj} value={subj}>{subj}</option>
+          ))}
+          {ENGLISH_SUBJECTS.map((subj) => (
+            <option key={subj} value={subj}>{subj}</option>
+          ))}
+          {CIVIC_SUBJECTS.map((subj) => (
             <option key={subj} value={subj}>{subj}</option>
           ))}
           {ART_SUBJECTS.map((subj) => (
