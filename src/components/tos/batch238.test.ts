@@ -17,7 +17,7 @@ ok(routes.includes('[...new Set(others.map((o) => o.uid))]'), 'names are fetched
 ok(!tab.includes('wantFirstUnseen'), 'nothing re-anchors the viewer after it opens');
 ok(!tab.includes('seenSet') && !tab.includes('seenIds'), 'no seen-id list rides along; the seed already carries the whole list');
 ok(tab.includes('const firstUnseen = seed.find((s) => !seen.includes(s.statusId));'), 'opening still picks the first unseen update');
-ok(tab.includes('startStatusId: (firstUnseen || seed[0])?.statusId,'), 'a viewer who has seen everything replays from the first');
+ok(tab.includes(': (firstUnseen || seed[0])?.statusId;'), 'a viewer who has seen everything replays from the first (batch 246 moved the pick into a start override with this fallback kept)');
 ok(tab.includes('viewer never moves again after that'), 'the merge only refreshes; it never moves the view');
 ok(tab.includes('if (idx + n >= total) onClose();'), 'tapping through still closes at the end of the list');
 

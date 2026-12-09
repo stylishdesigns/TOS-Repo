@@ -4,7 +4,8 @@ import { Student } from '../../../types';
 import { api } from '../../tos/tosShared';
 import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
 import { statusVideoSrc, statusVideoPoster } from '../../../lib/statusMedia';
-import { buildRingEntries, ringLayout } from '../../../lib/statusRing';
+import { buildRingGroups, ringLayout } from '../../../lib/statusRing';
+import type { RingGroup } from '../../../lib/statusRing';
 import { useApp } from '../../../context/AppContext';
 import { getAuth } from 'firebase/auth';
 import { createPortal } from 'react-dom';
@@ -1451,40 +1452,77 @@ const StatusBubble: React.FC<{ entry: StatusEntry; dimmed?: boolean; now: number
   );
 };
 
-// Batch 246: updates from other people form one ring, every update its own
-// circle, centred on the tab instead of the horizontal per-person rails.
-// Tapping a circle opens the viewer on that exact update; the viewer's arrows
-// then walk that person's sequence. The order is fixed by posting time and
-// viewing only changes a circle's colour, never the layout. The viewer's own
-// updates keep the rows above.
-const StatusRing: React.FC<{ items: (StatusEntry & { seen: boolean })[]; onOpen: (e: StatusEntry) => void }> = ({ items, onOpen }) => {
+// Batch 248: one ring PER PERSON. Each person's own ring carries one circle
+// per status they have, with their profile picture and name sitting in the
+// middle of it, and the rings line up three per row on the phone. Tapping a
+// circle opens that exact update; tapping the middle opens that person's
+// first unseen one. The order is fixed by posting time and viewing only
+// changes a circle's colour, never the layout. The viewer's own updates keep
+// the rows above.
+const RING_BOX = 104;
+const PersonRing: React.FC<{ group: RingGroup<StatusEntry>; now: number; onOpen: (e: StatusEntry, startStatusId?: string) => void }> = ({ group, now, onOpen }) => {
+  const spots = ringLayout(group.entries.length, RING_BOX);
+  const firstUnseen = group.entries.find((it) => !it.seen) || group.entries[0];
+  // The name sits under the picture in the middle; it narrows only when a
+  // crowded ring brings the circles closer to the centre.
+  const nameMax = Math.max(34, Math.min(60, 2 * (RING_BOX / 2 - spots[0].size - 6)));
+  return (
+    <div className="relative" style={{ width: RING_BOX, height: RING_BOX, maxWidth: '100%' }}>
+      <button
+        type="button"
+        onClick={() => onOpen(firstUnseen)}
+        aria-label={`Open ${group.name}'s statuses`}
+        className="absolute inset-0 flex flex-col items-center justify-center cursor-pointer focus:outline-none rounded-full"
+      >
+        {group.avatar ? (
+          <img src={group.avatar} alt="" className="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-200" />
+        ) : (
+          <div
+            className="w-8 h-8 rounded-full bg-orange-50 text-orange-700 border border-orange-600/40 text-[10px] font-black flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            {initials(group.name)}
+          </div>
+        )}
+        <span className="text-[8px] font-black text-slate-900 leading-tight truncate" style={{ maxWidth: nameMax }} title={group.name}>
+          {group.name}
+        </span>
+      </button>
+      {group.entries.map((it, i) => {
+        const s = spots[i];
+        return (
+          <div
+            key={it.statusId}
+            className="absolute"
+            style={{ left: s.x - s.size / 2, top: s.y - s.size / 2, width: s.size }}
+          >
+            <StatusBubble entry={it} dimmed={it.seen} now={now} size={s.size} showLabel={false} onPress={() => onOpen(it, it.statusId)} />
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const StatusRing: React.FC<{ groups: RingGroup<StatusEntry>[]; onOpen: (e: StatusEntry, startStatusId?: string) => void }> = ({ groups, onOpen }) => {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(t);
   }, []);
-  // Expired updates leave the ring at once; the ring closes up around them.
-  const live = items.filter((it) => it.expiresAt > now);
+  // Expired updates leave their person's ring at once; a person whose every
+  // update ran out leaves the grid entirely.
+  const live = groups
+    .map((g) => ({ ...g, entries: g.entries.filter((it) => it.expiresAt > now) }))
+    .filter((g) => g.entries.length > 0);
   if (!live.length) return null;
-  const BOX = 320;
-  const spots = ringLayout(live.length, BOX);
-  const showLabels = live.length <= 12;
   return (
     <div className="space-y-2">
       <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-1">Updates from your centre</p>
-      <div className="relative mx-auto" style={{ width: BOX, maxWidth: '100%', height: BOX + 18 }}>
-        {live.map((it, i) => {
-          const s = spots[i];
-          return (
-            <div
-              key={`${it.centreId || ''}:${it.uid}:${it.statusId}`}
-              className="absolute"
-              style={{ left: s.x - s.size / 2, top: s.y - s.size / 2, width: s.size }}
-            >
-              <StatusBubble entry={it} dimmed={it.seen} now={now} size={s.size} showLabel={showLabels} onPress={() => onOpen(it)} />
-            </div>
-          );
-        })}
+      <div className="grid grid-cols-3 gap-2">
+        {live.map((g) => (
+          <PersonRing key={g.key} group={g} now={now} onOpen={onOpen} />
+        ))}
       </div>
     </div>
   );
@@ -1583,7 +1621,7 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
   const showLists = recent.length > 0 || viewed.length > 0;
   // Batch 246: everyone else's updates in one ring, newest first, one circle
   // each; the seen flag only decides a circle's ring colour.
-  const ringItems = React.useMemo(() => buildRingEntries(recent, viewed, uid), [recent, viewed, uid]);
+  const ringGroups = React.useMemo(() => buildRingGroups(recent, viewed, uid), [recent, viewed, uid]);
   // My status lists every update I have up, one row each, so each stays
   // individually viewable with its own permanent seen and reply counts.
   // Until the first sync lands, the latest update stands in alone.
@@ -1844,10 +1882,10 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
             </div>
           )}
 
-          {/* Batch 246: the rails are gone; everyone else's updates sit in
-              one ring and a tap lands on the exact update that was tapped. */}
-          {ringItems.length > 0 && (
-            <StatusRing items={ringItems} onOpen={(e) => openViewer(e, e.statusId)} />
+          {/* Batch 249: the rails are gone; each person's updates sit in
+              their own ring and a tap lands on the exact update tapped. */}
+          {ringGroups.length > 0 && (
+            <StatusRing groups={ringGroups} onOpen={openViewer} />
           )}
         </>
       )}

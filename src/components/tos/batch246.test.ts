@@ -11,7 +11,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { cloudinaryTransformed, statusVideoSrc, statusVideoPoster } from '../../lib/statusMedia';
-import { buildRingEntries, ringLayout } from '../../lib/statusRing';
+import { buildRingGroups, ringLayout } from '../../lib/statusRing';
 
 const ok = (cond: boolean, label: string) => { if (!cond) failures.push(label); else passed++; };
 let passed = 0;
@@ -39,56 +39,64 @@ ok(tab.includes('poster={statusVideoPoster(current.videoUrl)}'), 'the viewer vid
 ok(!tab.includes('            src={current.videoUrl}\n            autoPlay'), 'the viewer no longer fetches the raw upload as-is');
 ok(tab.includes('This video could not be played.'), 'the batch 236 playback failure message stays put');
 
-// ---- 4. the ring: one circle per update, facility colour while unseen
-ok(tab.includes('import { buildRingEntries, ringLayout }'), 'the ring helpers are imported');
-ok(tab.includes('const ringItems = React.useMemo(() => buildRingEntries(recent, viewed, uid), [recent, viewed, uid]);'), 'the ring is built from recent and viewed with the seen flags');
-ok(tab.includes('const StatusRing: React.FC<{ items: (StatusEntry & { seen: boolean })[]; onOpen: (e: StatusEntry) => void }>'), 'the ring renders one component');
+// ---- 4. the ring: one ring per person (batch 250 rebuilt it that way)
+ok(tab.includes('import { buildRingGroups, ringLayout }'), 'the ring helpers are imported');
+ok(tab.includes('import type { RingGroup }'), 'the ring group type rides with the helpers');
+ok(tab.includes('const ringGroups = React.useMemo(() => buildRingGroups(recent, viewed, uid), [recent, viewed, uid]);'), 'the rings are built from recent and viewed with the seen flags');
+ok(tab.includes('const PersonRing: React.FC<{ group: RingGroup<StatusEntry>; now: number; onOpen: (e: StatusEntry, startStatusId?: string) => void }>'), 'each person renders their own ring');
 ok(tab.includes("style={{ stroke: dimmed ? '#CBD5E1' : 'var(--brand, #EA580C)' }}"), 'an unseen circle wears the facility colour, a seen one ash');
 ok(!tab.includes("const ring = dimmed ? '#CBD5E1' : '#EA580C';"), 'the hardcoded orange unseen ring is gone');
-ok(tab.includes('<StatusRing items={ringItems} onOpen={(e) => openViewer(e, e.statusId)} />'), 'the ring replaces the rails in the render');
+ok(tab.includes('<StatusRing groups={ringGroups} onOpen={openViewer} />'), 'the rings replace the rails in the render');
 ok(!tab.includes('<StatusRail label="RECENT UPDATES"'), 'the RECENT UPDATES rail no longer renders');
 ok(!tab.includes('<StatusRail label="VIEWED"'), 'the VIEWED rail no longer renders');
-ok(tab.includes('Updates from your centre</p>'), 'the ring carries its own heading');
-ok(tab.includes('const live = items.filter((it) => it.expiresAt > now);'), 'expired updates leave the ring at once');
+ok(tab.includes('Updates from your centre</p>'), 'the rings carry their own heading');
+ok(tab.includes('.filter((it) => it.expiresAt > now)'), 'expired updates leave their person at once');
+ok(tab.includes('grid grid-cols-3 gap-2'), 'the rings line up three per row');
 
 // ---- 5. a tap lands on the exact update; the WhatsApp rule stays as the fallback
 ok(tab.includes('const openViewer = (entry: StatusEntry, startStatusId?: string) => {'), 'openViewer takes an explicit start update');
 ok(tab.includes('startStatusId && seed.some((s) => s.statusId === startStatusId)'), 'an explicit start only applies when the seed holds it');
 ok(tab.includes(': (firstUnseen || seed[0])?.statusId;'), 'without a pick the first-unseen rule stands');
-ok(tab.includes('onPress={() => onOpen(it)}'), 'each ring circle opens its own update');
+ok(tab.includes('onPress={() => onOpen(it, it.statusId)}'), 'each ring circle opens its own update');
+ok(tab.includes('onClick={() => onOpen(firstUnseen)}'), 'tapping the middle opens that person first unseen');
 
-// ---- 6. the ring layout helpers do the real geometry
+// ---- 6. the per-person grouping and the packed ring geometry do the real work
 {
-  const entries = buildRingEntries(
+  const groups = buildRingGroups(
     [
-      { statusId: 'a1', uid: 'uB', centreId: 'c1', at: 3000, expiresAt: 9000, kind: 'text', text: 'b-new', name: 'Bola', username: 'b' },
+      { statusId: 'a1', uid: 'uB', centreId: 'c1', at: 3000, expiresAt: 9000, kind: 'text', text: 'b-new', name: 'Bola', username: 'b', avatar: 'x.png' },
       { statusId: 'a0', uid: 'uB', centreId: 'c1', at: 2000, expiresAt: 9000, kind: 'text', text: 'b-old', name: 'Bola', username: 'b' },
       { statusId: 'me1', uid: 'me', centreId: 'c1', at: 4000, expiresAt: 9000, kind: 'text', text: 'mine', name: 'Me', username: 'me' },
+      { statusId: 'z9', uid: 'uC', centreId: 'c1', at: 1000, expiresAt: 9000, kind: 'text', text: 'c-seen', name: 'Chidi', username: 'c' },
     ],
-    [{ statusId: 'z9', uid: 'uC', centreId: 'c1', at: 1000, expiresAt: 9000, kind: 'text', text: 'c-seen', name: 'Chidi', username: 'c' }],
+    [],
     'me',
   );
-  ok(entries.length === 3, 'one circle per update across everyone, own updates excluded');
-  ok(entries[0].statusId === 'a1' && entries[1].statusId === 'a0' && entries[2].statusId === 'z9', 'newest first, then older, then seen');
-  ok(entries[0].seen === false && entries[2].seen === true, 'the seen flag rides each entry');
-  const dup = buildRingEntries(
+  ok(groups.length === 2, 'one ring per person, own updates excluded');
+  ok(groups[0].uid === 'uB' && groups[1].uid === 'uC', 'the rings order by their newest update');
+  ok(groups[0].entries.length === 2 && groups[0].entries[0].statusId === 'a1', 'a person with two updates shows two circles, newest first');
+  ok(groups[0].name === 'Bola' && groups[0].avatar === 'x.png', 'the ring carries the person\'s name and picture');
+  ok(groups[0].entries[0].seen === false && groups[1].entries[0].seen === false, 'the seen flag rides each entry');
+  const seenGroups = buildRingGroups([], [{ statusId: 'z9', uid: 'uC', centreId: 'c1', at: 1000, expiresAt: 9000, kind: 'text', text: 'c-seen', name: 'Chidi', username: 'c' }], 'me');
+  ok(seenGroups.length === 1 && seenGroups[0].entries[0].seen === true, 'a viewed update keeps its own ring, seen');
+  const dup = buildRingGroups(
     [{ statusId: 'x', uid: 'uB', centreId: 'c1', at: 3000, expiresAt: 9000, kind: 'text', text: 'x', name: 'B', username: 'b' }],
     [{ statusId: 'x', uid: 'uB', centreId: 'c1', at: 3000, expiresAt: 9000, kind: 'text', text: 'x', name: 'B', username: 'b' }],
     'me',
   );
-  ok(dup.length === 1, 'a status in both lists stays one circle');
+  ok(dup.length === 1 && dup[0].entries.length === 1, 'a status in both lists stays one circle');
 }
 {
-  const one = ringLayout(1, 320);
-  ok(one.length === 1 && one[0].size === 56 && Math.abs(one[0].x - 160) < 0.01 && Math.abs(one[0].y - 160 + (160 - 28)) < 0.01, 'a single circle sits centred at the top');
-  const twelve = ringLayout(12, 320);
-  ok(twelve.every((p) => p.size === 44), 'the circles shrink as the ring grows');
-  const ids = new Set(twelve.map((p) => `${p.x.toFixed(2)}:${p.y.toFixed(2)}`));
-  ok(ids.size === 12, 'every slot holds exactly one circle');
-  const first = ringLayout(8, 320)[0];
-  ok(Math.abs(first.x - 160) < 0.01 && first.y < first.x, "the ring starts at 12 o'clock");
-  const big = ringLayout(20, 320);
-  ok(big.every((p) => p.size === 36), 'a crowded ring shrinks further');
+  const one = ringLayout(1, 104);
+  ok(one.length === 1 && one[0].size === 26 && Math.abs(one[0].x - 52) < 0.01 && Math.abs(one[0].y - 13) < 0.01, "a single circle sits at the top of its person's ring");
+  const nine = ringLayout(9, 104);
+  ok(nine.every((p) => p.size === 26), 'a small ring keeps its circles close and comfortable');
+  const ids = new Set(nine.map((p) => `${p.x.toFixed(2)}:${p.y.toFixed(2)}`));
+  ok(ids.size === 9, 'every slot holds exactly one circle');
+  const first = ringLayout(8, 104)[0];
+  ok(Math.abs(first.x - 52) < 0.01 && first.y < first.x, "the ring starts at 12 o'clock");
+  const twenty = ringLayout(20, 104);
+  ok(twenty.every((p) => p.size === 13), 'a crowded ring shrinks so neighbours just touch');
 }
 
 // ---- 7. the old per-person grouping survives for its test contract

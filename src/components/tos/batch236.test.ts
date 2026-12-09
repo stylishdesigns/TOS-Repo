@@ -33,7 +33,7 @@ ok(tab.includes('const prev = statusesRef.current;'), 'the merge reads the live 
 ok(tab.includes('out.sort((a, b) => a.at - b.at);'), 'the merged list still lands in posting order');
 // ---- 3. WhatsApp pickup: first unseen, or the first when all seen
 ok(tab.includes("const seen = viewed\n      .filter((o) => o.uid === entry.uid && (o.centreId || '') === (entry.centreId || ''))"), "openViewer collects this person's seen update ids");
-ok(tab.includes('startStatusId: (firstUnseen || seed[0])?.statusId,'), 'opening starts from the first unseen update in the seed');
+ok(tab.includes(': (firstUnseen || seed[0])?.statusId;'), 'opening starts from the first unseen update in the seed (batch 246 moved the pick into a start override with this fallback kept)');
 // ---- 4. the My status rows show what was posted
 ok(tab.includes('<StatusThumb kind={m.kind} photoUrl={m.photoUrl} videoUrl={m.videoUrl} bg={m.bg} />'), 'the posted row icon is the photo, a video frame, or the text background');
 ok(tab.split('me?.avatar ? (').length === 2, 'the profile picture only leads when nothing is posted (the empty row)');
