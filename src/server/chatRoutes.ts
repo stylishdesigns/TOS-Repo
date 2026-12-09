@@ -2645,6 +2645,28 @@ async function staffDisplayProfile(caller: Caller): Promise<{ name: string; user
         };
       }
     }
+    // Batch 235: a tutor is not in the admins collection, so their own
+    // profile picture never reached their status tab and the row fell back
+    // to initials. Look in the tutors collection the same way the chat
+    // directory does, by uid first and then by email.
+    if (snap.empty) {
+      let tut = await adminDb.collection('tutors').where('uid', '==', caller.uid).limit(1).get();
+      if (tut.empty && cleanStr(caller.email, 120)) {
+        tut = await adminDb.collection('tutors').where('email', '==', cleanStr(caller.email, 120).toLowerCase()).limit(1).get();
+      }
+      if (!tut.empty) {
+        const d = tut.docs[0].data() as any;
+        const nm = cleanStr(d.name || d.displayName || d.fullName, 40);
+        const av = cleanStr(d.avatar || d.photoUrl, 400);
+        if (nm || av) {
+          return {
+            name: nm || (cleanStr(caller.email, 120).split('@')[0] || 'Staff').slice(0, 40),
+            username: '',
+            avatar: av,
+          };
+        }
+      }
+    }
   } catch { /* fall through to the email prefix */ }
   const prefix = cleanStr(caller.email, 120).split('@')[0] || '';
   return { name: cleanStr(prefix, 40) || 'Staff', username: '', avatar: '' };

@@ -36,7 +36,7 @@ ok(!tab.includes("m.kind === 'text' && m.text ? m.text : 'My status'"), 'the pos
 ok(!tab.includes(": 'My status'}"), 'the My status card label is gone from the rows');
 ok(tab.includes('{statusKindWord(m.kind)}'), 'the card title is the kind word (Text / Photo / Video / Music)');
 ok(tab.includes('backgroundColor: m.bg'), 'a text card carries its own background colour as the dot beside the word');
-ok(tab.includes('me?.avatar ? (') && tab.split('me?.avatar ? (').length >= 3, 'the poster’s own picture leads their status cards too');
+ok(tab.includes('me?.avatar ? (') && tab.split('me?.avatar ? (').length >= 2, 'the poster’s own picture still leads the empty My status row (batch 235 moved posted rows to their post)');
 ok(tab.includes('{statusTimeLabel(m.at)} · {statusLeftLabel(m.expiresAt - Date.now())} left'), 'the second small line keeps the countdown and, when loaded, the seen and reply counts');
 
 // ---- 3. the text icon is the background colour everywhere a status shows
@@ -56,7 +56,7 @@ ok(tab.includes('el.muted = true;'), 'a phone that refuses sound before a tap st
 ok(tab.includes('const seedFor = (entry: StatusEntry)'), 'the viewer seed is built by a dedicated helper');
 const seed = tab.slice(tab.indexOf('const seedFor'), tab.indexOf('const openViewer'));
 ok(seed.includes("known.has(o.statusId)") && seed.includes('out.sort((a, b) => a.at - b.at)'), 'the seed drops repeats and plays oldest first');
-ok(tab.includes('merged.sort((a, b) => a.at - b.at);'), 'the user fetch merge re-sorts into posting order');
+ok(tab.includes('out.sort((a, b) => a.at - b.at);'), 'the user fetch merge re-sorts into posting order');
 ok(tab.includes('const railGroups = (wanted:'), 'the rails group by person');
 const rail = tab.slice(tab.indexOf('const railGroups = (wanted:'), tab.indexOf('const staff = variant'));
 ok(rail.includes('g.unseen > 0 : g.unseen === 0'), 'a person sits in RECENT while something is unseen, then moves to VIEWED whole');

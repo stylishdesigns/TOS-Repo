@@ -664,17 +664,36 @@ export const StatusViewer: React.FC<{
   // The updates as the status page already holds them, so the viewer paints
   // the moment it is tapped instead of waiting on the network.
   seed?: ViewerStatus[];
-}> = ({ person, mine, call, settings, onClose, onSeenUpdate, startStatusId, seed }) => {
+  // The ids of this person's updates the viewer has already seen, so the
+  // WhatsApp-style pickup can start from the first unseen one.
+  seenIds?: string[];
+}> = ({ person, mine, call, settings, onClose, onSeenUpdate, startStatusId, seed, seenIds }) => {
   useEscape(onClose);
   useLockBodyScroll();
   const [statuses, setStatuses] = useState<ViewerStatus[] | null>(seed && seed.length ? seed : null);
-  const [idx, setIdx] = useState(() => {
+  // Batch 235: the viewer is anchored to the update it is showing by the
+  // update's id, never by its position in the list. When the person's full
+  // list arrives after the open, the viewer stays on exactly the update it
+  // was showing instead of shuffling to wherever that update now sits.
+  const [currentId, setCurrentId] = useState<string | null>(() => {
     if (startStatusId && seed && seed.length) {
       const at = seed.findIndex((x: ViewerStatus) => x.statusId === startStatusId);
-      if (at >= 0) return at;
+      if (at >= 0) return seed[at].statusId;
     }
-    return 0;
+    return seed && seed.length ? seed[0].statusId : null;
   });
+  // WhatsApp-style pickup: while the viewer has not started moving yet, it
+  // belongs on the first update the viewer has not seen; a viewer who has
+  // seen everything replays from the first. The seed only carries the
+  // person's latest update (the overview sends one row per person), so the
+  // pick is redone the moment their full list arrives.
+  const seenSet = React.useMemo(() => new Set<string>(seenIds || []), [seenIds]);
+  const wantFirstUnseen = React.useRef<boolean>(!mine);
+  const idx = statuses ? statuses.findIndex((s) => s.statusId === currentId) : -1;
+  const statusesRef = React.useRef<ViewerStatus[] | null>(statuses);
+  const currentIdRef = React.useRef<string | null>(currentId);
+  React.useEffect(() => { statusesRef.current = statuses; }, [statuses]);
+  React.useEffect(() => { currentIdRef.current = currentId; }, [currentId]);
   const [err, setErr] = useState('');
   const [replyText, setReplyText] = useState('');
   const [replyBusy, setReplyBusy] = useState(false);
@@ -712,30 +731,41 @@ export const StatusViewer: React.FC<{
         if (d && d.ok) {
           setRepliesLocked(!mine && !!d.repliesLocked);
           const list = Array.isArray(d.statuses) ? d.statuses : [];
-          if (seed && seed.length) {
-            // Merge into what is already on screen instead of replacing it:
-            // the viewer never jumps back or re-shuffles while the replies
-            // and seen counts finish loading.
-            setStatuses((prev) => {
-              if (!prev || prev.length === 0) return list;
-              const byId = new Map<string, ViewerStatus>(
-                list.map((x: ViewerStatus): [string, ViewerStatus] => [x.statusId, x]),
-              );
-              const known = new Set(prev.map((st) => st.statusId));
-              const merged = prev.map((st) => {
-                const upd = byId.get(st.statusId);
-                return upd ? { ...st, ...upd } : st;
-              });
-              for (const st of list) if (!known.has(st.statusId)) merged.push(st);
-              merged.sort((a, b) => a.at - b.at);
-              return merged;
-            });
-          } else {
-            setStatuses(list);
+          // Merge into what is already on screen instead of replacing it:
+          // the viewer never jumps back or re-shuffles while the replies
+          // and seen counts finish loading. The shown update is anchored by
+          // its id, so the re-sort cannot move the viewer off it.
+          const prev = statusesRef.current;
+          const merged: ViewerStatus[] = !prev || prev.length === 0
+            ? (list as ViewerStatus[])
+            : (() => {
+                const byId = new Map<string, ViewerStatus>(
+                  list.map((x: ViewerStatus): [string, ViewerStatus] => [x.statusId, x]),
+                );
+                const known = new Set(prev.map((st) => st.statusId));
+                const out = prev.map((st) => {
+                  const upd = byId.get(st.statusId);
+                  return upd ? { ...st, ...upd } : st;
+                });
+                for (const st of list) if (!known.has(st.statusId)) out.push(st);
+                out.sort((a, b) => a.at - b.at);
+                return out;
+              })();
+          setStatuses(merged);
+          if (!seed || !seed.length) {
             if (startStatusId) {
-              const at = list.findIndex((x: ViewerStatus) => x.statusId === startStatusId);
-              if (at >= 0) setIdx(at);
+              const at = merged.findIndex((x: ViewerStatus) => x.statusId === startStatusId);
+              if (at >= 0) setCurrentId(merged[at].statusId);
             }
+          }
+          // The pickup: once the person's full list is in, the viewer lands
+          // on the first update the viewer has not seen (or the first one
+          // when everything has been seen), but only while they have not
+          // started moving through the updates themselves.
+          if (wantFirstUnseen.current && !mine && merged.length) {
+            wantFirstUnseen.current = false;
+            const first = merged.find((s) => !seenSet.has(s.statusId)) || merged[0];
+            if (first.statusId !== currentIdRef.current) setCurrentId(first.statusId);
           }
         } else setErr(String(d?.error || 'The status could not load. Try again.'));
       })
@@ -747,7 +777,7 @@ export const StatusViewer: React.FC<{
     };
   }, [person.uid]);
 
-  const current: ViewerStatus | null = statuses && idx < statuses.length ? statuses[idx] : null;
+  const current: ViewerStatus | null = statuses && idx >= 0 && idx < statuses.length ? statuses[idx] : null;
 
   // Marking seen: fire once per status the moment it is on screen. Errors are
   // ignored here on purpose; the next overview refresh settles the row's
@@ -862,10 +892,22 @@ export const StatusViewer: React.FC<{
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const [vidMuted, setVidMuted] = useState(false);
   const [mediaLoaded, setMediaLoaded] = useState(false);
+  // Batch 235: a video that cannot be fetched or played says so instead of
+  // spinning forever, and a slow one admits it is still loading.
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [videoSlow, setVideoSlow] = useState(false);
   React.useEffect(() => {
     setVidMuted(false);
     setMediaLoaded(false);
+    setVideoFailed(false);
+    setVideoSlow(false);
   }, [current?.statusId]);
+  React.useEffect(() => {
+    if (!current || current.kind !== 'video' || mediaLoaded) return;
+    const t = window.setTimeout(() => setVideoSlow(true), 8000);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.statusId, mediaLoaded]);
   const mediaUrl = current
     ? current.kind === 'photo'
       ? current.photoUrl
@@ -909,9 +951,10 @@ export const StatusViewer: React.FC<{
     replyInputRef.current?.focus();
   };
   const advance = (n: number) => {
+    wantFirstUnseen.current = false;
     if (idx + n >= total) onClose();
     else {
-      setIdx(idx + n);
+      setCurrentId(statuses && statuses[idx + n] ? statuses[idx + n].statusId : null);
       setTick(0);
       pausedRef.current = false;
     }
@@ -1104,17 +1147,30 @@ export const StatusViewer: React.FC<{
             src={current.videoUrl}
             autoPlay
             playsInline
+            preload="auto"
             muted={vidMuted}
             className="absolute inset-0 w-full h-full object-cover"
             onLoadedMetadata={playVideo}
+            onCanPlay={() => setMediaLoaded(true)}
             onLoadedData={() => setMediaLoaded(true)}
+            onError={() => setVideoFailed(true)}
             onTimeUpdate={mediaTime}
             onEnded={() => advance(1)}
           />
         )}
-        {current && current.kind === 'video' && current.videoUrl && !mediaReady && (
-          <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+        {current && current.kind === 'video' && current.videoUrl && !mediaReady && !videoFailed && (
+          <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 pointer-events-none">
             <Loader2 className="w-6 h-6 animate-spin text-white/80" />
+            {videoSlow && (
+              <span className="text-[11px] font-bold text-white/80">The video is still loading...</span>
+            )}
+          </span>
+        )}
+        {current && current.kind === 'video' && current.videoUrl && videoFailed && (
+          <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <span className="rounded-2xl px-4 py-2 text-xs font-bold text-white" style={{ backgroundColor: 'rgba(15,23,42,0.55)' }}>
+              This video could not be played.
+            </span>
           </span>
         )}
         {current && current.kind === 'music' && current.audioUrl && (
@@ -1129,14 +1185,14 @@ export const StatusViewer: React.FC<{
           <>
             {idx > 0 && (
               <button
-                onClick={() => setIdx(idx - 1)}
+                onClick={() => { if (statuses && idx > 0) { wantFirstUnseen.current = false; setCurrentId(statuses[idx - 1].statusId); } }}
                 className="absolute left-0 top-0 bottom-0 w-1/4"
                 aria-label="Previous update"
               />
             )}
             {idx < total - 1 && (
               <button
-                onClick={() => setIdx(idx + 1)}
+                onClick={() => { if (statuses && idx + 1 < total) { wantFirstUnseen.current = false; setCurrentId(statuses[idx + 1].statusId); } }}
                 className="absolute right-0 top-0 bottom-0 w-1/4"
                 aria-label="Next update"
               />
@@ -1459,7 +1515,7 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
   );
   const [composing, setComposing] = useState(false);
   const [media, setMedia] = useState<{ kind: 'photo' | 'video' | 'music'; file: File } | null>(null);
-  const [viewer, setViewer] = useState<{ person: { uid: string; name: string; username: string; avatar?: string; centreId?: string }; mine: boolean; startStatusId?: string; seed?: ViewerStatus[] } | null>(null);
+  const [viewer, setViewer] = useState<{ person: { uid: string; name: string; username: string; avatar?: string; centreId?: string }; mine: boolean; startStatusId?: string; seed?: ViewerStatus[]; seenIds?: string[] } | null>(null);
 
   useEscape(() => setFanOpen(false));
 
@@ -1556,12 +1612,26 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
     out.sort((a, b) => a.at - b.at);
     return out;
   };
-  const openViewer = (entry: StatusEntry) => setViewer({
-    person: { uid: entry.uid, name: entry.name, username: entry.username, avatar: entry.avatar, centreId: entry.centreId },
-    mine: false,
-    startStatusId: entry.statusId,
-    seed: seedFor(entry),
-  });
+  // Opening a person's statuses follows WhatsApp: the viewer starts on the
+  // first update of theirs the viewer has not seen (for a viewer who has
+  // seen none of them, that is the first one posted), and someone who has
+  // seen everything replays from the first. The ids they have already seen
+  // ride along so the viewer can redo this pick when the person's full
+  // list arrives from the server.
+  const openViewer = (entry: StatusEntry) => {
+    const seed = seedFor(entry);
+    const seen = viewed
+      .filter((o) => o.uid === entry.uid && (o.centreId || '') === (entry.centreId || ''))
+      .map((o) => o.statusId);
+    const firstUnseen = seed.find((s) => !seen.includes(s.statusId));
+    setViewer({
+      person: { uid: entry.uid, name: entry.name, username: entry.username, avatar: entry.avatar, centreId: entry.centreId },
+      mine: false,
+      startStatusId: (firstUnseen || seed[0])?.statusId,
+      seed,
+      seenIds: seen,
+    });
+  };
   const closeViewer = () => {
     setViewer(null);
     call('/overview')
@@ -1696,13 +1766,13 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
                   role="button"
                   className="w-full text-left bg-white rounded-3xl p-4 border border-slate-200/90 shadow-sm flex items-center gap-3 active:scale-[0.99] transition cursor-pointer"
                 >
-                  {me?.avatar ? (
-                    <img src={me.avatar} alt="" className="w-12 h-12 rounded-full object-cover border-2 border-orange-600 shrink-0" />
-                  ) : (
-                    <div className="w-12 h-12 rounded-full bg-orange-50 border-2 border-orange-600 flex items-center justify-center text-orange-700 text-sm font-black shrink-0">
-                      {initials(me?.name || fallbackName)}
-                    </div>
-                  )}
+                  {/* Batch 235: once there is a status up, the row icon shows
+                    what was posted (the photo, a video frame, or the text's
+                    own background colour); the profile picture only leads
+                    when nothing is posted, which is the empty row above. */}
+                  <span className="w-12 h-12 rounded-full overflow-hidden border-2 border-orange-600 shrink-0 bg-orange-50 text-orange-700 flex items-center justify-center">
+                    <StatusThumb kind={m.kind} photoUrl={m.photoUrl} videoUrl={m.videoUrl} bg={m.bg} />
+                  </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-black text-slate-900 truncate flex items-center gap-1.5">
                       {m.kind === 'text' && (
@@ -1810,6 +1880,7 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
             mine={viewer.mine}
             startStatusId={viewer.startStatusId}
             seed={viewer.seed}
+            seenIds={viewer.seenIds}
             call={call}
             settings={data.settings}
             onClose={closeViewer}
