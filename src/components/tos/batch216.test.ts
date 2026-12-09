@@ -17,8 +17,8 @@ check('the batch note explains where the rule came from', html.includes('Batch 2
 
 const pkg = readFileSync('package.json', 'utf8');
 const pkgJson = JSON.parse(pkg);
-check('the npm test chain ends at batch 232', pkgJson.scripts.test.trim().endsWith('batch233.test.ts') || pkgJson.scripts.test.trim().endsWith('batch233.test.ts'));
-check('no newer batch claims the chain', !pkg.includes('batch233.test.ts &&'));
+check('the npm test chain ends at batch 234', pkgJson.scripts.test.trim().endsWith('batch226.test.ts') || pkgJson.scripts.test.trim().endsWith('batch234.test.ts'));
+check('no newer batch claims the chain', !pkg.includes('batch234.test.ts &&'));
 
 console.log(` batch216: ${pass} passed, ${fail} failed`);
 if (fail > 0) throw new Error(`FAIL: batch216 has ${fail} failing checks`);

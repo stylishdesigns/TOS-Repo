@@ -1830,7 +1830,7 @@ export function registerChatRoutes(app: express.Express): void {
       const caller = getCaller(req);
       const centreId = cleanStr(String(req.query.centreId || ''), 120);
       await staffStatusContext(caller, centreId);
-      res.json(await statusOverviewCore(caller, [centreId], { name: await staffDisplayName(caller), username: '' }));
+      res.json(await statusOverviewCore(caller, [centreId], await staffDisplayProfile(caller)));
     } catch (error: any) {
       handleRouteError(res, error, '[chat] staff status overview failed');
     }
@@ -2623,6 +2623,33 @@ async function staffGroupContext(caller: Caller, centreId: string, groupId: stri
 }
 
 /** Staff display name: their centre staff record's name, else the email prefix. */
+// The staff caller's display name AND their own profile picture, read from
+// the admins record the same way staffDisplayName finds it. The overview
+// passes both, so a staff member's own status cards show their picture like
+// every other poster's do.
+async function staffDisplayProfile(caller: Caller): Promise<{ name: string; username: string; avatar: string }> {
+  try {
+    let snap = await adminDb.collection('admins').where('uid', '==', caller.uid).limit(1).get();
+    if (snap.empty && cleanStr(caller.email, 120)) {
+      snap = await adminDb.collection('admins').where('email', '==', cleanStr(caller.email, 120).toLowerCase()).limit(1).get();
+    }
+    if (!snap.empty) {
+      const d = snap.docs[0].data() as any;
+      const nm = cleanStr(d.name || d.displayName || d.fullName, 40);
+      const av = cleanStr(d.avatar || d.photoUrl, 400);
+      if (nm || av) {
+        return {
+          name: nm || (cleanStr(caller.email, 120).split('@')[0] || 'Staff').slice(0, 40),
+          username: '',
+          avatar: av,
+        };
+      }
+    }
+  } catch { /* fall through to the email prefix */ }
+  const prefix = cleanStr(caller.email, 120).split('@')[0] || '';
+  return { name: cleanStr(prefix, 40) || 'Staff', username: '', avatar: '' };
+}
+
 async function staffDisplayName(caller: Caller): Promise<string> {
   try {
     let snap = await adminDb.collection('admins').where('uid', '==', caller.uid).limit(1).get();

@@ -31,7 +31,7 @@ ok(srv.includes("avatar: me.avatar || ''"), 'my status rows carry my avatar');
 // 1b. the client carries and paints the avatar
 ok(status.includes('avatar?: string;\n  // How many live updates this person has up in the feed'), 'StatusEntry carries avatar');
 ok(status.includes('centreId?: string;\n  avatar?: string;\n  views?: number;'), 'MineEntry carries avatar');
-ok(status.includes('avatar: it.avatar, centreId: it.centreId'), 'rail groups collect the poster avatar');
+ok(status.includes('avatar: e.avatar, centreId: e.centreId'), 'rail groups collect the poster avatar');
 ok(status.includes('{g.avatar ? ('), 'the rail paints the poster photo when there is one');
 ok(status.includes('w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200'), 'the rail photo is a clean round crop');
 ok(status.includes('{initials(g.name)}'), 'the rail keeps the initials disc as fallback');
@@ -60,10 +60,10 @@ ok(tutorHome.includes("<p style={{ color: '#FFFFFF' }} className=\"text-xs font-
 ok(tutorHome.includes("<Wallet style={{ color: '#FFFFFF' }} className=\"w-4 h-4 shrink-0\" />"), 'the wallet icon is pinned white');
 ok(tutorHome.includes("<ChevronRight style={{ color: '#FFFFFF' }} className=\"w-4 h-4 shrink-0 opacity-90\" />"), 'the chevron is pinned white');
 
-// 4. the npm test chain ends at batch 232
+// 4. the npm test chain ends at batch 234
 const pkg = p('package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts && npx tsx src/components/tos/batch230.test.ts && npx tsx src/components/tos/batch231.test.ts && npx tsx src/components/tos/batch232.test.ts && npx tsx src/components/tos/batch233.test.ts"'), 'the npm test chain ends at batch 232');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23[4-9]|[4-9]\d\d)\.test\.ts$/.test(f));
+ok(pkg.includes('npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts && npx tsx src/components/tos/batch230.test.ts && npx tsx src/components/tos/batch231.test.ts && npx tsx src/components/tos/batch232.test.ts && npx tsx src/components/tos/batch233.test.ts && npx tsx src/components/tos/batch234.test.ts"'), 'the npm test chain ends at batch 234');
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23[5-9]|[4-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 
 console.log(`\nbatch229: ${passed} passed, ${failures.length} failed`);

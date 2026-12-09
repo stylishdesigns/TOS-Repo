@@ -86,14 +86,14 @@ ok(/const inviteStudent[\s\S]*?invalidateStudentsPageCache\(centreId\);/.test(ap
 ok(/const updateStudent[\s\S]*?invalidateStudentsPageCache\(activeCentreId\);/.test(appctx), 'record edits drop the cache');
 ok(/const deleteStudent[\s\S]*?invalidateStudentsPageCache\(activeCentreId\);/.test(appctx), 'deletions drop the cache');
 
-// 5. The npm test chain ends at batch 232
+// 5. The npm test chain ends at batch 234
 const pkg = read('package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch223.test.ts && npx tsx src/components/tos/batch224.test.ts && npx tsx src/components/tos/batch225.test.ts && npx tsx src/components/tos/batch226.test.ts && npx tsx src/components/tos/batch227.test.ts && npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts && npx tsx src/components/tos/batch230.test.ts && npx tsx src/components/tos/batch231.test.ts && npx tsx src/components/tos/batch232.test.ts && npx tsx src/components/tos/batch233.test.ts"'),
-  'the npm test chain ends at batch 232');
-ok(!pkg.includes('batch233.test.ts &&'), 'nothing runs after batch 227 in the chain');
+ok(pkg.includes('npx tsx src/components/tos/batch223.test.ts && npx tsx src/components/tos/batch224.test.ts && npx tsx src/components/tos/batch225.test.ts && npx tsx src/components/tos/batch226.test.ts && npx tsx src/components/tos/batch227.test.ts && npx tsx src/components/tos/batch228.test.ts && npx tsx src/components/tos/batch229.test.ts && npx tsx src/components/tos/batch230.test.ts && npx tsx src/components/tos/batch231.test.ts && npx tsx src/components/tos/batch232.test.ts && npx tsx src/components/tos/batch233.test.ts && npx tsx src/components/tos/batch234.test.ts"'),
+  'the npm test chain ends at batch 234');
+ok(!pkg.includes('batch234.test.ts &&'), 'nothing runs after batch 227 in the chain');
 ok(pkg.includes('npx tsx src/components/tos/batch221.test.ts && npx tsx src/components/tos/batch222.test.ts'),
   'batch 221 still runs right before batch 223');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23[4-9]|[4-9]\d\d)\.test\.ts$/.test(f));
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23[5-9]|[4-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no batch newer than 225 exists yet');
 
 console.log(`\nbatch223: ${passed} passed, ${failures.length} failed`);

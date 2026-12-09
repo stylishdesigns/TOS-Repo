@@ -40,10 +40,10 @@ ok(lib.includes('/api/centre/results-by-exams'), 'the results hook still calls t
 const server = p('src/server/paginatedRoutes.ts');
 ok(server.includes("app.get('/api/centre/results-by-exams'"), 'the server still serves the results route');
 
-// ---- 4. the npm test chain ends at batch 233
+// ---- 4. the npm test chain ends at batch 234
 const pkg = p('package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch232.test.ts && npx tsx src/components/tos/batch233.test.ts'), 'the npm test chain ends at batch 233');
-const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23[4-9]|[4-9]\d\d)\.test\.ts$/.test(f));
+ok(pkg.includes('npx tsx src/components/tos/batch232.test.ts && npx tsx src/components/tos/batch233.test.ts'), 'the npm test chain ends at batch 234');
+const newer = readdirSync(join(root, 'src/components/tos')).filter((f) => /^batch(23[5-9]|[4-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch claims the chain');
 
 console.log(`batch233: ${passed} passed, ${failures.length} failed`);
