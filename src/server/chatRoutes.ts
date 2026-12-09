@@ -1154,13 +1154,13 @@ async function uploadStatusMedia(kind: 'photo' | 'video' | 'music', dataUrl: str
   }
   const bytes = Math.floor((m[2].length * 3) / 4);
   if (kind === 'photo' && bytes > photoMaxKb * 1024) {
-    throw httpError(413, `Photos can be up to ${photoMaxKb} KB after compression.`);
+    throw httpError(413, 'That photo could not be shared. Try another.');
   }
   if (kind === 'video' && bytes > st.maxVideoMb * 1024 * 1024) {
-    throw httpError(413, `Videos can be up to ${st.maxVideoMb} MB.`);
+    throw httpError(413, 'That video could not be shared. Try a shorter one.');
   }
   if (kind === 'music' && bytes > st.maxAudioMb * 1024 * 1024) {
-    throw httpError(413, `Music files can be up to ${st.maxAudioMb} MB.`);
+    throw httpError(413, 'That music file could not be shared. Try a smaller one.');
   }
   const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
   const preset = String(process.env.CLOUDINARY_UPLOAD_PRESET || '');
@@ -3126,6 +3126,23 @@ async function statusUserCore(caller: Caller, centreId: string, ownerUid: string
       loves.sort((a, b) => b.at - a.at);
       s.loves = loves.slice(0, 100);
     }
+    // Batch 231: every person listed on the owner's updates carries their
+    // profile picture, so the seen-by and replies sheets paint photos, not
+    // just initials.
+    const people = new Set<string>();
+    for (const s of statuses) {
+      (s.viewers || []).forEach((v: any) => people.add(v.uid));
+      (s.replies || []).forEach((r: any) => people.add(r.uid));
+      (s.loves || []).forEach((l: any) => people.add(l.uid));
+    }
+    if (people.size) {
+      const names = await statusNamesFor([...people]);
+      for (const s of statuses) {
+        (s.viewers || []).forEach((v: any) => { v.avatar = names.get(v.uid)?.avatar || ''; });
+        (s.replies || []).forEach((r: any) => { r.avatar = names.get(r.uid)?.avatar || ''; });
+        (s.loves || []).forEach((l: any) => { l.avatar = names.get(l.uid)?.avatar || ''; });
+      }
+    }
   } else {
     for (const s of statuses) {
       const loved = await adminRtdb.ref(`chat/statusLoves/${centreId}/${s.statusId}/${caller.uid}`).get();
@@ -3173,7 +3190,7 @@ async function statusPostCore(caller: Caller, centreId: string, body: Record<str
     if (kind === 'video') {
       const dur = Math.round(Number(body.durationSeconds) || 0);
       if (dur <= 0 || dur > st.maxVideoSeconds) {
-        throw httpError(400, `Videos can be up to ${st.maxVideoSeconds} seconds.`);
+        throw httpError(400, 'That video is too long to share here.');
       }
     }
   } else {
@@ -3235,7 +3252,7 @@ async function statusUploadCore(caller: Caller, centreId: string, body: Record<s
   if (kind === 'video') {
     const dur = Math.round(Number(body.durationSeconds) || 0);
     if (dur <= 0 || dur > st.maxVideoSeconds) {
-      throw httpError(400, `Videos can be up to ${st.maxVideoSeconds} seconds.`);
+      throw httpError(400, 'That video is too long to share here.');
     }
   }
   const url = await uploadStatusMedia(kind, String(body.dataUrl || ''), st, tosChat.photoMaxKb);
@@ -3261,13 +3278,13 @@ async function statusUploadConfigCore(caller: Caller, centreId: string, body: Re
   const sizeBytes = Math.floor(Number(body.sizeBytes) || 0);
   if (sizeBytes <= 0) throw httpError(400, 'Choose the file first.');
   if (kind === 'photo' && sizeBytes > Math.max(10, tosChat.photoMaxKb) * 1024) {
-    throw httpError(413, `Photos can be up to ${tosChat.photoMaxKb} KB after compression.`);
+    throw httpError(413, 'That photo could not be shared. Try another.');
   }
   if (kind === 'video') {
-    if (sizeBytes > st.maxVideoMb * 1024 * 1024) throw httpError(413, `Videos can be up to ${st.maxVideoMb} MB.`);
+    if (sizeBytes > st.maxVideoMb * 1024 * 1024) throw httpError(413, 'That video could not be shared. Try a shorter one.');
     const dur = Math.round(Number(body.durationSeconds) || 0);
     if (dur <= 0 || dur > st.maxVideoSeconds) {
-      throw httpError(400, `Videos can be up to ${st.maxVideoSeconds} seconds.`);
+      throw httpError(400, 'That video is too long to share here.');
     }
   }
   const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
@@ -3292,10 +3309,10 @@ async function verifyStatusMediaSize(kind: 'photo' | 'video' | 'music', url: str
         : st.maxAudioMb * 1024 * 1024;
     if (len > cap) {
       const what = kind === 'photo'
-        ? `Photos can be up to ${photoMaxKb} KB after compression.`
+        ? 'That photo could not be shared. Try another.'
         : kind === 'video'
-          ? `Videos can be up to ${st.maxVideoMb} MB.`
-          : `Music files can be up to ${st.maxAudioMb} MB.`;
+          ? 'That video could not be shared. Try a shorter one.'
+          : 'That music file could not be shared. Try a smaller one.';
       throw httpError(413, what);
     }
   } catch (e: any) {

@@ -43,6 +43,7 @@ interface StatusReply {
   uid: string;
   name: string;
   username: string;
+  avatar?: string;
   text: string;
   at: number;
   replyId?: string;
@@ -52,6 +53,7 @@ interface ViewerPerson {
   uid: string;
   name: string;
   username: string;
+  avatar?: string;
   at: number;
 }
 
@@ -404,23 +406,25 @@ export const MediaComposer: React.FC<{
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
-          const max = 1400;
-          const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
-          const w = Math.max(1, Math.round((img.width || max) * scale));
-          const h = Math.max(1, Math.round((img.height || max) * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) { setFatal('That photo could not be read. Try another.'); return; }
-          ctx.drawImage(img, 0, 0, w, h);
           const capBytes = Math.max(10, settings.photoMaxKb) * 1024;
-          let q = 0.82;
-          let out = canvas.toDataURL('image/jpeg', q);
-          while (out.length * 0.75 > capBytes && q > 0.35) { q -= 0.15; out = canvas.toDataURL('image/jpeg', q); }
-          if (out.length * 0.75 > capBytes) {
-            setFatal(`Photos can be up to ${settings.photoMaxKb} KB. Choose a smaller one.`);
-            return;
+          // Any photo shares: shrink the long edge step by step until even the
+          // lowest quality step fits under the stored cap, so no picture is
+          // ever refused and no size notice is ever shown.
+          let out = '';
+          for (const max of [1400, 1000, 700, 500, 350, 250]) {
+            const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
+            const w = Math.max(1, Math.round((img.width || max) * scale));
+            const h = Math.max(1, Math.round((img.height || max) * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) { setFatal('That photo could not be read. Try another.'); return; }
+            ctx.drawImage(img, 0, 0, w, h);
+            let q = 0.82;
+            out = canvas.toDataURL('image/jpeg', q);
+            while (out.length * 0.75 > capBytes && q > 0.35) { q -= 0.15; out = canvas.toDataURL('image/jpeg', q); }
+            if (out.length * 0.75 <= capBytes) break;
           }
           setPreview(out);
           setReady(true);
@@ -434,7 +438,7 @@ export const MediaComposer: React.FC<{
     }
     if (kind === 'video') {
       if (file.size > settings.maxVideoMb * 1024 * 1024) {
-        setFatal(`Videos can be up to ${settings.maxVideoMb} MB.`);
+        setFatal('That video could not be shared. Try a shorter one.');
         return;
       }
       const url = URL.createObjectURL(file);
@@ -445,7 +449,7 @@ export const MediaComposer: React.FC<{
         if (dur <= 0) { URL.revokeObjectURL(url); setFatal('That video could not be read. Try another.'); return; }
         if (dur > settings.maxVideoSeconds) {
           URL.revokeObjectURL(url);
-          setFatal(`Videos can be up to ${settings.maxVideoSeconds} seconds. This one is ${dur}.`);
+          setFatal('That video is too long to share here.');
           return;
         }
         durationRef.current = dur;
@@ -460,7 +464,7 @@ export const MediaComposer: React.FC<{
     }
     // Music: an audio file on a colour background.
     if (file.size > settings.maxAudioMb * 1024 * 1024) {
-      setFatal(`Music files can be up to ${settings.maxAudioMb} MB.`);
+      setFatal('That music file could not be shared. Try a smaller one.');
       return;
     }
     const url = URL.createObjectURL(file);
@@ -591,13 +595,6 @@ export const MediaComposer: React.FC<{
         <p className="px-6 pb-2 text-xs font-bold text-center" style={{ color: '#FCA5A5' }}>{err}</p>
       )}
       <div className="p-5 pb-8">
-        <p className="text-center text-[11px] font-bold mb-1" style={{ color: 'rgba(255,255,255,0.6)' }}>
-          {kind === 'photo'
-            ? `Photos can be up to ${settings.photoMaxKb} KB`
-            : kind === 'video'
-              ? `Videos can be up to ${settings.maxVideoSeconds} seconds and ${settings.maxVideoMb} MB`
-              : `Music files can be up to ${settings.maxAudioMb} MB`}
-        </p>
         <input
           value={caption}
           onChange={(e) => setCaption(e.target.value.slice(0, settings.maxTextChars))}
@@ -1258,9 +1255,13 @@ export const StatusViewer: React.FC<{
               )}
               {ownerSheet === 'viewers' && (current.viewers || []).map((vp) => (
                 <div key={vp.uid} className="flex items-center gap-3 py-1">
-                  <div className="w-9 h-9 rounded-full bg-orange-50 text-orange-700 border border-orange-600/30 flex items-center justify-center text-[10px] font-black shrink-0">
-                    {initials(vp.name || (vp.username ? `@${vp.username}` : 'Student'))}
-                  </div>
+                  {vp.avatar ? (
+                    <img src={vp.avatar} alt="" className="w-9 h-9 rounded-full object-cover shrink-0 border border-orange-600/30" />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-orange-50 text-orange-700 border border-orange-600/30 flex items-center justify-center text-[10px] font-black shrink-0">
+                      {initials(vp.name || (vp.username ? `@${vp.username}` : 'Student'))}
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-black text-slate-900 truncate">{vp.name || (vp.username ? `@${vp.username}` : 'Student')}</p>
                     {vp.username && <p className="text-[10px] text-slate-500 font-medium truncate">@{vp.username}</p>}
@@ -1270,9 +1271,9 @@ export const StatusViewer: React.FC<{
               ))}
               {ownerSheet === 'replies' && (() => {
                 const lovedUids = new Set((current.loves || []).map((l) => l.uid));
-                const rows: { key: string; name: string; username: string; text: string; at: number; loved: boolean }[] = [
-                  ...(current.replies || []).map((rp, i) => ({ key: `r-${rp.replyId || i}`, name: rp.name, username: rp.username, text: rp.text, at: rp.at, loved: lovedUids.has(rp.uid) })),
-                  ...(current.loves || []).filter((l) => !lovedUids.has(l.uid) && !(current.replies || []).some((rp) => rp.uid === l.uid)).map((l) => ({ key: `l-${l.uid}`, name: l.name, username: l.username, text: '', at: l.at, loved: true })),
+                const rows: { key: string; name: string; username: string; avatar?: string; text: string; at: number; loved: boolean }[] = [
+                  ...(current.replies || []).map((rp, i) => ({ key: `r-${rp.replyId || i}`, name: rp.name, username: rp.username, avatar: rp.avatar, text: rp.text, at: rp.at, loved: lovedUids.has(rp.uid) })),
+                  ...(current.loves || []).filter((l) => !lovedUids.has(l.uid) && !(current.replies || []).some((rp) => rp.uid === l.uid)).map((l) => ({ key: `l-${l.uid}`, name: l.name, username: l.username, avatar: l.avatar, text: '', at: l.at, loved: true })),
                 ];
                 rows.sort((a, b) => b.at - a.at);
                 if (rows.length === 0) {
@@ -1280,9 +1281,13 @@ export const StatusViewer: React.FC<{
                 }
                 return rows.map((row) => (
                   <div key={row.key} className="flex items-start gap-3 py-1.5">
-                    <div className="w-9 h-9 rounded-full bg-orange-50 text-orange-700 border border-orange-600/30 flex items-center justify-center text-[10px] font-black shrink-0">
-                      {initials(row.name || (row.username ? `@${row.username}` : 'Student'))}
-                    </div>
+                    {row.avatar ? (
+                      <img src={row.avatar} alt="" className="w-9 h-9 rounded-full object-cover shrink-0 border border-orange-600/30" />
+                    ) : (
+                      <div className="w-9 h-9 rounded-full bg-orange-50 text-orange-700 border border-orange-600/30 flex items-center justify-center text-[10px] font-black shrink-0">
+                        {initials(row.name || (row.username ? `@${row.username}` : 'Student'))}
+                      </div>
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-black text-slate-900">{row.name || (row.username ? `@${row.username}` : 'Student')}</p>
                       {row.text && <p className="text-xs text-slate-600 font-medium break-words">{row.text}</p>}
@@ -1591,9 +1596,13 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
               through the orange + button in the corner, never here. */}
           {mineRows.length === 0 ? (
             <div className="w-full bg-white rounded-3xl p-4 border border-slate-200/90 shadow-sm flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-orange-50 border-2 border-orange-600 flex items-center justify-center text-orange-700 text-sm font-black shrink-0">
-                {initials(me?.name || fallbackName)}
-              </div>
+              {me?.avatar ? (
+                <img src={me.avatar} alt="" className="w-12 h-12 rounded-full object-cover border-2 border-orange-600 shrink-0" />
+              ) : (
+                <div className="w-12 h-12 rounded-full bg-orange-50 border-2 border-orange-600 flex items-center justify-center text-orange-700 text-sm font-black shrink-0">
+                  {initials(me?.name || fallbackName)}
+                </div>
+              )}
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-black text-slate-900">My status</p>
                 <p className="text-xs text-slate-500 font-medium truncate">No status up right now</p>
