@@ -60,7 +60,8 @@ ok(tutor.includes('text-[11px] font-bold text-slate-400 uppercase"') && tutor.in
 // 5. A saved accent colour applies instantly
 ok(appctx.includes('const applyBrandAccent = (accent: string)'), 'the context exposes the instant accent setter');
 ok(appctx.includes('applyBrandAccent: (accent: string) => void;'), 'the context type declares the setter');
-ok(settings.includes('activeCentreId, applyBrandAccent } = useApp()'), 'facility settings receive the setter');
+// Batch 249 realignment: the destructure grew (exam-programme plumbing joins).
+ok(settings.includes('activeCentreId, applyBrandAccent, programmes, addProgramme, updateProgramme, subjects, addSubject } = useApp()'), 'facility settings receive the setter');
 ok(settings.includes('applyBrandAccent(saved);'), 'a saved colour applies immediately');
 
 // 6. The npm test chain ends at batch 234

@@ -67,8 +67,10 @@ check('server: the public exam-registry read serves each exam\u0027s subjects', 
 check('types: TosExamType carries subjects with departments',
   /subjects\?: Array<\{ name: string; department: string \}>;/.test(types));
 check('console: the registry panel has a subject list editor', videos.includes('Save subjects') && videos.includes('subject list editor'));
+// Batch 249 realignment: the combined WAEC & NECO card PATCHes both registry
+// docs, so the save target is a `target` id, not the row's own ex.id.
 check('console: the editor saves through the registry PATCH',
-  videos.includes('{ subjects }') && videos.includes('/api/tos/exam-types/${encodeURIComponent(ex.id)}`'));
+  videos.includes('{ subjects }') && videos.includes('/api/tos/exam-types/${encodeURIComponent(target)}`'));
 check('console: drafts are normalised before save', videos.includes('normalizeExamSubjects(draftOf(ex))'));
 
 // --- facility: the Subjects manager picks from the registry list ---

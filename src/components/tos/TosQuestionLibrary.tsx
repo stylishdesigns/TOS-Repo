@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Search, X, ChevronRight, Check, Pencil, Trash2 } from 'lucide-react';
 import { api, Json, Card, inputCls, btnPrimary, btnGhost, fmtDate } from './tosShared';
 import { BANK_YEARS } from '../../data/seniorSubjects';
+import { collapseWaecNecoChips } from '../../lib/examRegistryClient';
 import { parseBankPaste } from '../../utils/questionParsing';
 
 /**
@@ -632,12 +633,19 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
     <Card>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 mr-1">Exam programme</span>
-        {exams.map((e) => (
-          <button key={e.id} type="button" onClick={() => pickExam(examKeyOf(e.name))}
-            className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors min-h-[44px] ${examPick === examKeyOf(e.name) ? 'bg-orange-500 text-white border-orange-500' : 'border-slate-700/60 text-slate-300 hover:text-white'}`}>
+        {collapseWaecNecoChips(exams as any).map((e: any) => {
+          // Batch 249: WAEC and NECO are one shared pool, so one chip covers
+          // both; the waec_neco key expands to the whole pool on the server.
+          const merged = String(e.name).toUpperCase() === 'WAEC & NECO';
+          const chipKey = merged ? 'waec_neco' : examKeyOf(e.name);
+          return (
+          <button key={e.id} type="button" onClick={() => pickExam(chipKey)}
+            className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors min-h-[44px] ${examPick === chipKey ? 'bg-orange-500 text-white border-orange-500' : 'border-slate-700/60 text-slate-300 hover:text-white'}`}
+          >
             {e.name}
           </button>
-        ))}
+          );
+        })}
       </div>
     </Card>
   );
@@ -692,13 +700,17 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
           The library is split by exam programme, because different exams do not share questions. Pick one below to open its subjects and questions; the pick is remembered with the rest of the Question Bank.
         </p>
         <div className="flex flex-wrap gap-2.5">
-          {exams.map((e) => (
-            <button key={e.id} type="button" onClick={() => pickExam(examKeyOf(e.name))}
+          {collapseWaecNecoChips(exams as any).map((e: any) => {
+          const merged = String(e.name).toUpperCase() === 'WAEC & NECO';
+          const chipKey = merged ? 'waec_neco' : examKeyOf(e.name);
+          return (
+          <button key={e.id} type="button" onClick={() => pickExam(chipKey)}
               className="min-h-[64px] px-5 py-3 rounded-2xl border border-slate-700/50 bg-slate-900/40 text-left hover:border-orange-500/40 transition-colors">
               <span className="block text-sm font-extrabold text-slate-100">{e.name}</span>
               <span className="block text-[11px] font-semibold text-slate-500 mt-0.5">{qTypeLabel(e.questionType)}</span>
             </button>
-          ))}
+          );
+        })}
           {exams.length === 0 && <span className="text-xs text-slate-500 py-3">Loading exams...</span>}
         </div>
       </Card>

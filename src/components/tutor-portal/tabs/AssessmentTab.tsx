@@ -36,6 +36,7 @@ import {
 import { BankQuestionFetcher } from '../../common/BankQuestionPicker';
 import { bankTopicCounts, type BankSourceQuestion } from '../../../utils/bankPick';
 import { loadBankForSubject } from '../../../lib/bankLoader';
+import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme } from '../../../lib/examRegistryClient';
 import { 
   collection, 
   onSnapshot, 
@@ -210,6 +211,19 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
   const [bankError, setBankError] = useState('');
   const [bankFetchedSubject, setBankFetchedSubject] = useState('');
   const bankSubjectName = allSubjects.find((s) => s.id === setupData.subjectIds[0])?.name || '';
+  // Batch 249: the exam registry drives the subject list per programme and the
+  // programme's own bank pool (WAEC and NECO share one pool).
+  const [registryExams, setRegistryExams] = useState<any[]>([]);
+  useEffect(() => {
+    let alive = true;
+    loadExamRegistry().then((list) => { if (alive) setRegistryExams(list); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const programmeName = (() => { const p = programmes.find((x) => x.id === setupData.programmeId); return String(p?.category || p?.name || ''); })();
+  const registrySubjectNames = useMemo(() => registrySubjectsForExam(registryExams, programmeName), [registryExams, programmeName]);
+  const subjectChoices = registrySubjectNames.length > 0
+    ? allSubjects.filter((s) => registrySubjectNames.includes(String(s.name).toUpperCase()))
+    : allSubjects;
   const bankTopics = useMemo(() => bankTopicCounts(bankQuestions), [bankQuestions]);
   const bankUsedTexts = useMemo(
     () => exams.flatMap((e: any) => (Array.isArray(e.questions) ? e.questions.map((q: any) => String(q.question || '')) : [])),
@@ -222,7 +236,9 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     setBankLoading(true);
     setBankError('');
     loadBankForSubject(bankSubjectName)
-      .then((list) => setBankQuestions(list.filter((q) => (q.use || 'both') !== 'practice')))
+      .then((list) => setBankQuestions(list
+        .filter((q) => (q.use || 'both') !== 'practice')
+        .filter((q) => !programmeName || bankQuestionMatchesExam(q.examType, examKeysForProgramme(programmeName)))))
       .catch((e: any) => { setBankError(e?.message || 'Could not load the question bank.'); setBankQuestions([]); })
       .finally(() => setBankLoading(false));
   };
@@ -1509,12 +1525,6 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                     <div className="space-y-6">
                       <div className="grid grid-cols-2 gap-4">
                         <ModernSelect
-                          label="Target Programme"
-                          value={setupData.programmeId}
-                          onChange={(val) => setSetupData({ ...setupData, programmeId: val })}
-                          options={programmes.filter((p) => setupData.mode !== 'Essay' || !MCQ_ONLY_EXAM_CATEGORIES.includes(p.category)).map(p => ({ value: p.id, label: p.name }))}
-                        />
-                        <ModernSelect
                           label="Department"
                           value={setupData.department}
                           onChange={(val) => setSetupData({ ...setupData, department: val as any })}
@@ -1687,6 +1697,21 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                     </div>
                   </div>
 
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Target Programme</label>
+                        <ModernSelect
+                          value={setupData.programmeId}
+                          onChange={(val) => {
+                            const np = programmes.find((x) => x.id === val);
+                            const allowed = registrySubjectsForExam(registryExams, String(np?.category || np?.name || ''));
+                            const cur = allSubjects.find((s) => s.id === setupData.subjectIds[0]);
+                            const keep = allowed.length === 0 || (cur && allowed.includes(String(cur.name).toUpperCase()));
+                            setSetupData({ ...setupData, programmeId: val, subjectIds: keep ? setupData.subjectIds : [] });
+                          }}
+                          options={programmes.filter((p) => setupData.mode !== 'Essay' || !MCQ_ONLY_EXAM_CATEGORIES.includes(p.category)).map(p => ({ value: p.id, label: p.name }))}
+                        />
+                      </div>
                       <div className="space-y-1.5">
                         <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Select Subject</label>
                         <ModernSelect
@@ -1694,7 +1719,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                           onChange={(val) => setSetupData({ ...setupData, subjectIds: [val] })}
                           options={[
                             { value: '', label: 'Select Subject...' },
-                            ...allSubjects.map(s => ({ value: s.id, label: s.name }))
+                            ...subjectChoices.map(s => ({ value: s.id, label: s.name }))
                           ]}
                         />
                       </div>
@@ -1720,6 +1745,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                         />
                         )}
 
+                      </div>
                       </div>
 
                   <div className="space-y-3">
@@ -2005,7 +2031,7 @@ Number of Questions: ${setupData.questionCount}`;
                   {(parsedQuestions.length > 0 || generatedQuestions.length > 0) && (
                     <div className="space-y-4 pt-4">
                       <div className="flex items-center justify-between bg-blue-50 p-4 rounded-xl border border-blue-100">
-                          <span className="font-black uppercase tracking-widest text-blue-600 text-[10px]">Ready for Professional Preview ({parsedQuestions.length || generatedQuestions.length})</span>
+                          <span className="font-black uppercase tracking-widest text-blue-600 text-[10px]">{(setupData.questionInputMode === 'Bank' && parsedQuestions.length > 0) ? 'Question Bank Preview' : 'Ready for Professional Preview'} ({parsedQuestions.length || generatedQuestions.length})</span>
                           <button type="button" onClick={() => {setParsedQuestions([]); setGeneratedQuestions([]);}} className="text-[10px] font-black text-rose-500 uppercase">Clear All</button>
                       </div>
 

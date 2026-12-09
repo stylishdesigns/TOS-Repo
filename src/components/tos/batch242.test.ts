@@ -23,7 +23,8 @@ const ui = read('src/components/student-portal/tabs/classes/VideoClassesSection.
 ok(route.includes('let subjectStrings: string[] = [];'), 'the route collects a registered-subjects scope list');
 ok(route.includes("for (const sub of row.subjects) {"), 'the flat registered-subjects list feeds the scope');
 ok(route.includes("if (Array.isArray(p?.subjects)) {"), 'every programme\u2019s own subject picks feed the scope too');
-ok(route.includes("const v = String(sub || '').trim().toUpperCase();"), 'the scope list is read in uppercase');
+// Batch 242 realignment: the scope list reads each row's subject keys.
+ok(route.includes("const v = String(row?.[key] || '').trim().toUpperCase();"), 'the scope list is read in uppercase');
 ok(route.includes("} catch { examStrings = []; subjectStrings = []; }"), 'a failed student read leaves both scope lists empty');
 
 // ---- 2. the scope is enforced on the server, after the exam filter

@@ -6,6 +6,7 @@ import { api, Card, inputCls } from './tosShared';
 import type { TosExamType } from '../../types';
 import { enablePush, pushPermission, type PushState } from '../student-portal/push';
 import { SUBJECT_DEPARTMENTS, normalizeExamSubjects, defaultSubjectsForExam, mergeDefaultSubjects, type ExamSubject } from '../../lib/examSubjects';
+import { collapseWaecNecoChips } from '../../lib/examRegistryClient';
 
 /** Batch 64: a custom exam a facility typed on the signup form, waiting for
  *  the TOS admin to approve it into the registry or discard it. */
@@ -189,8 +190,12 @@ const TosExamRegistry: React.FC = () => {
     }
     setCapBusy(ex.id);
     try {
-      const d: any = await api(`/api/tos/exam-types/${encodeURIComponent(ex.id)}`, { method: 'PATCH', body: { minSubjects: min, maxSubjects: max } });
-      if (d?.exam) setExams((list) => list.map((x) => (x.id === ex.id ? { ...x, ...(d.exam as TosExamType) } : x)));
+      // Batch 249: the combined card keeps both docs' caps in step.
+      const targets = String(ex.name).toUpperCase() === 'WAEC & NECO' ? ['waec', 'neco'] : [ex.id];
+      for (const target of targets) {
+        const d: any = await api(`/api/tos/exam-types/${encodeURIComponent(target)}`, { method: 'PATCH', body: { minSubjects: min, maxSubjects: max } });
+        if (d?.exam) setExams((list) => list.map((x) => (x.id === target ? { ...x, ...(d.exam as TosExamType) } : x)));
+      }
       setCapSaved(ex.id);
       window.setTimeout(() => setCapSaved(''), 1500);
     } catch (e: any) {
@@ -240,8 +245,12 @@ const TosExamRegistry: React.FC = () => {
     setSubjBusy(ex.id);
     try {
       const subjects = normalizeExamSubjects(draftOf(ex));
-      const d: any = await api(`/api/tos/exam-types/${encodeURIComponent(ex.id)}`, { method: 'PATCH', body: { subjects } });
-      if (d?.exam) setExams((list) => list.map((x) => (x.id === ex.id ? { ...x, ...(d.exam as TosExamType) } : x)));
+      // Batch 249: the combined WAEC & NECO card writes both registry docs.
+      const targets = String(ex.name).toUpperCase() === 'WAEC & NECO' ? ['waec', 'neco'] : [ex.id];
+      for (const target of targets) {
+        const d: any = await api(`/api/tos/exam-types/${encodeURIComponent(target)}`, { method: 'PATCH', body: { subjects } });
+        if (d?.exam) setExams((list) => list.map((x) => (x.id === target ? { ...x, ...(d.exam as TosExamType) } : x)));
+      }
       setSubjDrafts((dd) => ({ ...dd, [ex.id]: subjects }));
       setSubjSaved(ex.id);
       window.setTimeout(() => setSubjSaved(''), 1500);
@@ -525,7 +534,7 @@ const TosExamRegistry: React.FC = () => {
         )}
         {reqMsg && <p className="text-[11px] text-emerald-300">{reqMsg}</p>}
         <div className="space-y-1.5 max-h-96 overflow-y-auto">
-          {exams.map((ex) => (
+          {collapseWaecNecoChips(exams as any).map((ex: any) => (
             <div key={ex.id} className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 space-y-1.5">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-white flex-1 truncate">{ex.name}</span>
@@ -545,6 +554,8 @@ const TosExamRegistry: React.FC = () => {
                     Keep
                   </button>
                 </span>
+              ) : String(ex.name).toUpperCase() === 'WAEC & NECO' ? (
+                <span className="w-7" />
               ) : (
                 <button
                   onClick={() => setExamConfirmId(ex.id)}
@@ -767,7 +778,7 @@ const TosExamRegistry: React.FC = () => {
           </button>
         </div>
         <div className="flex flex-wrap gap-1.5 px-4 py-2.5 border-b border-white/10 max-h-28 overflow-y-auto">
-          {exams.map((x) => (
+          {collapseWaecNecoChips(exams as any).map((x: any) => (
             <button
               key={x.id}
               onClick={() => setAllExamId(x.id)}

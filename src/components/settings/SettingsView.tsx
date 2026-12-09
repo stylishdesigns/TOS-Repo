@@ -1,10 +1,12 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { AccessCodeSettings } from './AccessCodeSettings';
 import { DEFAULT_FACILITY_POLICY } from '../../lib/facilityPolicy';
 import { WebsiteLanding } from '../dashboard/WebsiteLanding';
 import { ACCENTS } from '../../landing/landingContent';
 import { ModernSelect } from '../ui/ModernSelect';
+// Batch 249: the shared map between facility exam programmes and the bank's examType values.
+import { loadExamRegistry, collapseWaecNecoChips, registrySubjectsForExam } from '../../lib/examRegistryClient';
 import {
   User,
   Shield,
@@ -30,7 +32,7 @@ import {
 } from 'lucide-react';
 
 export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode = 'profile' }) => {
-  const { settings, updateSettings, addToast, authMethod, activeUser, activeCentre, updateAdmin, uploadCentreImage, getCentreSessions, revokeCentreSession, getCentreLogo, saveCentreLogo, getCentreWelcomeImage, saveCentreWelcomeImage, activeCentreId, applyBrandAccent } = useApp();
+  const { settings, updateSettings, addToast, authMethod, activeUser, activeCentre, updateAdmin, uploadCentreImage, getCentreSessions, revokeCentreSession, getCentreLogo, saveCentreLogo, getCentreWelcomeImage, saveCentreWelcomeImage, activeCentreId, applyBrandAccent, programmes, addProgramme, updateProgramme, subjects, addSubject } = useApp();
 
   const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'sessions'>('profile');
   // Facility mode shows two panels: the facility's identity settings and
@@ -360,6 +362,91 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
     setConfirmPassword('');
   };
 
+  // Batch 249: Exam Programmes live under Facility Identity. regDocs is the
+  // raw exam registry; regRows is the collapsed view (WAEC & NECO one row).
+  // regPicks are the ticked rows, seeded once from the facility's own
+  // programmes so existing picks show as ticked.
+  const [regDocs, setRegDocs] = useState<any[]>([]);
+  const [regPicks, setRegPicks] = useState<string[]>([]);
+  const regSeededRef = useRef(false);
+  const regRows = useMemo(
+    () =>
+      collapseWaecNecoChips(regDocs).map((e: any) => ({
+        name: String(e.name || ''),
+        subjects: Array.isArray(e.subjects) ? e.subjects : [],
+      })),
+    [regDocs]
+  );
+  useEffect(() => {
+    loadExamRegistry()
+      .then((list: any[]) => setRegDocs(Array.isArray(list) ? list : []))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (regSeededRef.current || regRows.length === 0 || programmes.length === 0) return;
+    regSeededRef.current = true;
+    const names = regRows.map((r: any) => r.name);
+    setRegPicks(
+      programmes
+        .filter((p: any) => {
+          const n = String(p.name || '');
+          return p.status !== 'Archived' && (names.includes(n) || n === 'WAEC' || n === 'NECO');
+        })
+        .map((p: any) => (String(p.name) === 'WAEC' || String(p.name) === 'NECO' ? 'WAEC & NECO' : String(p.name)))
+        .filter((n: string, i: number, a: string[]) => a.indexOf(n) === i)
+    );
+  }, [regRows, programmes]);
+
+  // Batch 249: the Exam Programmes block saves with the one Facility Identity
+  // Save button (no separate toast). A ticked registry programme is created
+  // when the facility has none under that name (WAEC & NECO counts the
+  // separate WAEC/NECO pair as existing), its registry subjects are added to
+  // the facility subjects, and an unticked one archives.
+  const saveExamProgrammes = async (): Promise<string | null> => {
+    try {
+      const jobs: Promise<unknown>[] = [];
+      for (const r of regRows) {
+        const wanted = regPicks.includes(r.name);
+        const isMerged = r.name === 'WAEC & NECO';
+        const existing = programmes.filter((p: any) => {
+          const n = String(p.name || '');
+          return p.status !== 'Archived' && (n === r.name || (isMerged && (n === 'WAEC' || n === 'NECO')));
+        });
+        if (wanted) {
+          if (existing.length === 0) {
+            jobs.push(
+              Promise.resolve(
+                addProgramme({
+                  name: r.name,
+                  code: r.name,
+                  description: '',
+                  subjects: [],
+                  fee: 0,
+                  duration: '',
+                  startDate: '',
+                  endDate: '',
+                  status: 'Active',
+                  category: r.name as any,
+                })
+              )
+            );
+          }
+          for (const sub of registrySubjectsForExam(regDocs, r.name)) {
+            if (!subjects.some((s: any) => String(s.name || '').trim().toUpperCase() === sub)) {
+              jobs.push(Promise.resolve(addSubject({ name: sub, department: 'General', description: '' })));
+            }
+          }
+        } else if (existing.length > 0) {
+          existing.forEach((p: any) => jobs.push(Promise.resolve(updateProgramme(p.id, { status: 'Archived' }))));
+        }
+      }
+      await Promise.allSettled(jobs);
+      return null;
+    } catch (e) {
+      return 'exam programmes';
+    }
+  };
+
   // Batch 217: ONE Save button for the whole facility settings section. It
   // saves the identity fields, the accent colour and the facility policy
   // together; the per-card Save buttons were removed.
@@ -394,7 +481,8 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
 
       const accentError = await saveAccentSilent();
       const policyError = await savePolicySilent();
-      const firstError = accentError || policyError;
+      const progError = await saveExamProgrammes();
+      const firstError = accentError || policyError || progError;
       if (firstError) {
         addToast({ type: 'error', title: 'Partly Saved', description: `The facility details saved, but the rest did not: ${firstError}` });
         return;
@@ -1033,6 +1121,41 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
                 }
                 className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
               />
+            </div>
+
+            {/* Batch 249: Exam Programmes under Facility Identity. Ticking a
+                registry programme offers it here; one Save creates the
+                programmes, adds their registry subjects and archives the
+                dropped ones. */}
+            <div className="pt-2">
+              <label className="block font-semibold text-slate-700 mb-1">Exam Programmes</label>
+              <p className="text-[11px] text-slate-500 mb-2">
+                Tick the exam programmes this facility runs. Saving adds each programme and its registry subjects; dropping one archives it.
+              </p>
+              <div className="space-y-1.5">
+                {regRows.map((r: any) => (
+                  <label
+                    key={r.name}
+                    className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={regPicks.includes(r.name)}
+                      onChange={() =>
+                        setRegPicks((prev) =>
+                          prev.includes(r.name) ? prev.filter((n) => n !== r.name) : [...prev, r.name]
+                        )
+                      }
+                      className="w-4 h-4 accent-orange-600"
+                    />
+                    <span className="text-[11px] font-bold text-slate-800">{r.name}</span>
+                    <span className="text-[10px] text-slate-500 ml-auto">{(r.subjects || []).length} subjects</span>
+                  </label>
+                ))}
+                {regRows.length === 0 && (
+                  <p className="text-[11px] text-slate-500 py-2">Loading exam programmes…</p>
+                )}
+              </div>
             </div>
 
             <div className="flex justify-end pt-3 border-t border-slate-100">
