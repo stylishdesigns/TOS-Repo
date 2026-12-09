@@ -108,6 +108,9 @@ interface ChatMessage {
   localUrl?: string;
   forwardedFrom?: string | null;
   replyTo?: { id: string; username: string; excerpt: string } | null;
+  // Batch 255: context for a message that mirrors a status reply, so the
+  // thread shows the status it answers at the head of the reply.
+  statusReply?: { ownerName: string; ownerUsername: string; kind: string; text: string; bg?: string; photoUrl?: string | null; videoUrl?: string | null } | null;
   reactions?: Record<string, string> | null;
 }
 
@@ -1307,6 +1310,21 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               Forwarded from {m.forwardedFrom}
             </p>
           )}
+          {m.statusReply && (
+            <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
+              {m.statusReply.photoUrl ? (
+                <img src={m.statusReply.photoUrl} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" referrerPolicy="no-referrer" />
+              ) : m.statusReply.videoUrl ? (
+                <span className={`w-8 h-8 rounded-md shrink-0 flex items-center justify-center text-[10px] font-black ${m.mine ? 'bg-white/15 text-orange-100' : 'bg-orange-100 text-orange-700'}`}>▶</span>
+              ) : (
+                <span className="w-8 h-8 rounded-md shrink-0" style={{ background: m.statusReply.bg || '#1e293b' }} />
+              )}
+              <span className="min-w-0 flex-1">
+                <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status</p>
+                <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.statusReply.kind === 'photo' ? (m.statusReply.text || 'Photo status') : m.statusReply.kind === 'video' ? (m.statusReply.text || 'Video status') : (m.statusReply.text || 'Status')}</p>
+              </span>
+            </div>
+          )}
           {m.replyTo && (
             <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
               <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>{m.replyTo.username}</p>
@@ -1541,7 +1559,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               placeholder="Type a message"
               maxLength={typeof resp?.messageMaxChars === 'number' ? resp.messageMaxChars : undefined}
-              className="flex-1 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
+              className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-base font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
             />
             <button
               onClick={send}
@@ -1560,7 +1578,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             <button disabled className="w-11 h-11 rounded-2xl bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center shrink-0" aria-label="Attach a file">
               <Plus className="w-5 h-5" />
             </button>
-            <input value="" disabled placeholder="Type a message" className="flex-1 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400" />
+            <input value="" disabled placeholder="Type a message" className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-base font-medium text-slate-800 placeholder:text-slate-400" />
             <button disabled className="w-11 h-11 rounded-2xl bg-orange-600 text-white flex items-center justify-center shrink-0" aria-label="Send">
               <Send className="w-4 h-4" />
             </button>
@@ -1895,7 +1913,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); postComment(); } }}
                 placeholder="Join the conversation"
                 maxLength={500}
-                className="flex-1 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
+                className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-base font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
               />
               <button
                 onClick={postComment}

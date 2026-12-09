@@ -976,6 +976,9 @@ interface ThreadMsg {
   mine: boolean;
   forwardedFrom?: string | null;
   replyTo?: { id: string; username: string; excerpt: string } | null;
+  // Batch 255: context for a message that mirrors a status reply, so the
+  // thread shows the status it answers at the head of the reply.
+  statusReply?: { ownerName: string; ownerUsername: string; kind: string; text: string; bg?: string; photoUrl?: string | null; videoUrl?: string | null } | null;
   reactions?: Record<string, string> | null;
   pending?: boolean;
   localUrl?: string;
@@ -1575,6 +1578,21 @@ const ThreadPanel: React.FC<{
               {...press}
               className={`max-w-[85%] select-none px-3.5 py-2 rounded-2xl text-xs leading-relaxed cursor-pointer ${m.mine && !emojiOnly ? 'bg-orange-600 text-white' : 'bg-white text-slate-800 border border-slate-200'}`}
             >
+              {m.statusReply && (
+                <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
+                  {m.statusReply.photoUrl ? (
+                    <img src={m.statusReply.photoUrl} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" referrerPolicy="no-referrer" />
+                  ) : m.statusReply.videoUrl ? (
+                    <span className={`w-8 h-8 rounded-md shrink-0 flex items-center justify-center text-[10px] font-black ${m.mine ? 'bg-white/15 text-orange-100' : 'bg-orange-100 text-orange-700'}`}>▶</span>
+                  ) : (
+                    <span className="w-8 h-8 rounded-md shrink-0" style={{ background: m.statusReply.bg || '#1e293b' }} />
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status</p>
+                    <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.statusReply.kind === 'photo' ? (m.statusReply.text || 'Photo status') : m.statusReply.kind === 'video' ? (m.statusReply.text || 'Video status') : (m.statusReply.text || 'Status')}</p>
+                  </span>
+                </div>
+              )}
               {m.replyTo && (
                 <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
                   <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>{m.replyTo.username}</p>
@@ -1652,11 +1670,11 @@ const ThreadPanel: React.FC<{
           maxLength={messageMaxChars}
           rows={2}
           placeholder="Write a message…"
-          className="flex-1 resize-none px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:border-orange-300"
+          className="flex-1 min-w-0 resize-none px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-base font-medium text-slate-800 focus:outline-none focus:border-orange-300"
         />
         <button
           onClick={() => send()}
-          className="px-4 py-2.5 rounded-xl bg-orange-600 text-white text-xs font-black active:scale-95 transition flex items-center gap-1.5"
+          className="px-4 py-2.5 rounded-xl bg-orange-600 text-white text-xs font-black active:scale-95 transition flex items-center gap-1.5 shrink-0"
         >
           <Send className="w-3.5 h-3.5" /> Send
         </button>

@@ -3508,11 +3508,24 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
           active: true,
         };
         await adminDb.collection('chatGroups').doc(chatId).set(doc, { merge: true });
+        // Batch 255: the mirrored reply carries the status it answers, so
+        // the thread shows that context at the head of the reply.
+        const ownerInfo = await chatTargetInfo(ownerUid);
+        const statusReply = {
+          ownerName: cleanStr(ownerInfo?.name, MAX_NAME_CHARS),
+          ownerUsername: cleanStr(ownerInfo?.username, 16),
+          kind: cleanStr(sv.kind, 10) || 'text',
+          text: cleanStr(sv.text, 120),
+          bg: cleanStr(sv.bg, 9),
+          photoUrl: cleanStr(sv.photoUrl, 2000),
+          videoUrl: cleanStr(sv.videoUrl, 2000),
+        };
         await writeMessage(
           { id: chatId } as any,
           { uid: caller.uid, username: cleanStr(identity.username, 16), role: cleanStr(identity.role, 20) || 'student' },
           text.slice(0, tosChat.messageMaxChars),
           null,
+          { statusReply },
         );
       }
     } catch {
