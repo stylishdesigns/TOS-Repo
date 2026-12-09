@@ -317,6 +317,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
 
 
   const handleClockInAction = () => {
+    // After the facility's closing time the day is settled: no route to
+    // this handler (the button or the running-late nudge) may check in.
+    if (afterClosing) return;
     clockIn(student.id);
   };
 
@@ -396,7 +399,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
           </div>
         )}
 
-        {openToday && isRunningLate && (
+        {openToday && isRunningLate && !beforeResumption && !afterClosing && (
           <button
             type="button"
             onClick={handleClockInAction}

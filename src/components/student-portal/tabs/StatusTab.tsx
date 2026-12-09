@@ -1299,13 +1299,13 @@ export const StatusViewer: React.FC<{
                   }
                 }}
                 placeholder="Reply to status"
-                className="flex-1 h-11 rounded-full px-4 text-sm font-medium outline-none shadow-lg"
+                className="flex-1 min-w-0 h-11 rounded-full px-4 text-base font-medium outline-none shadow-lg"
                 style={{ color: '#0F172A', backgroundColor: '#FFFFFF' }}
               />
               <button
                 onClick={sendReply}
                 disabled={!replyText.trim() || replyBusy}
-                className="px-4 h-11 rounded-full font-black text-sm active:scale-95 transition disabled:opacity-40 shadow-lg"
+                className="shrink-0 px-4 h-11 rounded-full font-black text-sm active:scale-95 transition disabled:opacity-40 shadow-lg"
                 style={{ color: '#0F172A', backgroundColor: '#FFFFFF' }}
               >
                 {replyBusy ? 'Sending...' : 'Send'}
