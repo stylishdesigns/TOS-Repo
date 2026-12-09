@@ -75,7 +75,7 @@ function currentWeekRange(): string {
 }
 
 export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView }) => {
-  const { programmes, subjects: allSubjects, addToast, exams, students, activeCentreId, centreName, bgTheme, user } = useApp();
+  const { programmes, subjects: allSubjects, addToast, exams, students, activeCentreId, centreName, bgTheme, currentUser: user } = useApp();
   const [activeFrequency] = useState<'General'>('General');
   const [activeTab, setActiveTab] = useState<'Assessment' | 'Performance'>(initialView === 'performance' ? 'Performance' : 'Assessment');
   const [expandedExamId, setExpandedExamId] = useState<string | null>(null);

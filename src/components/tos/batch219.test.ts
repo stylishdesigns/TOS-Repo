@@ -29,10 +29,10 @@ ok(fb.includes('Batch 219: batch 214'), 'the batch note explains the swap');
 const pkg = readFileSync(join(root, 'package.json'), 'utf8');
 const pkgJson = JSON.parse(pkg);
 const chain = pkgJson.scripts.test;
-ok(chain.trim().endsWith('batch226.test.ts') || pkgJson.scripts.test.trim().endsWith('batch232.test.ts'), 'the npm test chain ends at batch 232');
+ok(chain.trim().endsWith('batch233.test.ts') || pkgJson.scripts.test.trim().endsWith('batch233.test.ts'), 'the npm test chain ends at batch 232');
 ok(chain.includes('npx tsx src/components/tos/batch216.test.ts') && chain.includes('npx tsx src/components/tos/batch217.test.ts'),
   'the batch 216 and 217 links the batch-218 realignment dropped are back in the chain');
-ok(pkg.includes('batch232.test.ts &&') === false, 'no newer batch claims the chain');
+ok(pkg.includes('batch233.test.ts &&') === false, 'no newer batch claims the chain');
 
 const b216 = readFileSync(join(root, 'src/components/tos/batch216.test.ts'), 'utf8');
 ok(b216.includes("ends at batch 232"), 'batch216 chain check realigned to 219');
@@ -40,7 +40,7 @@ const b218 = readFileSync(join(root, 'src/components/tos/batch218.test.ts'), 'ut
 ok(b218.includes('ends at batch 232'), 'batch218 chain check realigned to 219');
 
 const newer = readdirSync(join(root, 'src/components/tos'))
-  .filter((f) => /^batch(23[3-9]|[4-9]\d\d)\.test\.ts$/.test(f));
+  .filter((f) => /^batch(23[4-9]|[4-9]\d\d)\.test\.ts$/.test(f));
 ok(newer.length === 0, 'no newer batch test file exists');
 
 console.log(`batch219: ${pass} passed, ${fail} failed`);

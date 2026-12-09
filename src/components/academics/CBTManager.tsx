@@ -203,7 +203,7 @@ function currentWeekRange(): string {
 }
 
 export const CBTManager: React.FC = () => {
-  const { programmes, subjects: allSubjects, tutors, settings, addToast, exams, students, activeCentreId, user } = useApp();
+  const { programmes, subjects: allSubjects, tutors, settings, addToast, exams, students, activeCentreId, currentUser: user } = useApp();
 
   const [activeFrequency, setActiveFrequency] = useState<'General' | 'Mock'>('General');
   const [activeTimeFilter, setActiveTimeFilter] = useState<'Current' | 'Upcoming'>('Current');

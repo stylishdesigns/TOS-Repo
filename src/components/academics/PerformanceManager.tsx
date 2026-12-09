@@ -36,7 +36,7 @@ interface PerformanceRecord {
 }
 
 export const PerformanceManager: React.FC = () => {
-  const { students, programmes, exams, addToast, subjects: allSubjects, tutors, user, activeCentreId } = useApp();
+  const { students, programmes, exams, addToast, subjects: allSubjects, tutors, currentUser: user, activeCentreId } = useApp();
   const [activeToggle, setActiveToggle] = useState<'General' | 'Mock'>('General');
   const [selectedDepartment, setSelectedDepartment] = useState<'All' | 'Science' | 'Commercial' | 'Arts'>('All');
   const [search, setSearch] = useState('');
