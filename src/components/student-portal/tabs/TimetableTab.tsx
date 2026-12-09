@@ -89,14 +89,31 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
   // All. Options come from the subjects the student is registered for.
   const [learningSubject, setLearningSubject] = useState<string>('All');
 
+  // Batch 241: the filter options come from the subjects the student
+  // registered for, straight off their profile (every programme's picks plus
+  // the flat list), arranged alphabetically. The timetable slots stay as the
+  // fallback for a profile that carries no subjects yet, so a centre that
+  // has not filled subject data in still sees its old list.
   const registeredSubjects = useMemo(() => {
     const set = new Set<string>();
-    (timetable || []).forEach((slot) => {
-      const sub = String(slot.subject || '').trim();
-      if (sub) set.add(sub);
+    (student?.programmes || []).forEach((p) => {
+      (p?.subjects || []).forEach((sub) => {
+        const v = String(sub || '').trim();
+        if (v) set.add(v);
+      });
     });
+    (student?.subjects || []).forEach((sub) => {
+      const v = String(sub || '').trim();
+      if (v) set.add(v);
+    });
+    if (set.size === 0) {
+      (timetable || []).forEach((slot) => {
+        const sub = String(slot.subject || '').trim();
+        if (sub) set.add(sub);
+      });
+    }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [timetable]);
+  }, [student, timetable]);
 
   const [viewingSession, setViewingSession] = useState<TimetableSlot | null>(null);
   const [ratingSlot, setRatingSlot] = useState<TimetableSlot | null>(null);

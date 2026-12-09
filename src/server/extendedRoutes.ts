@@ -1163,6 +1163,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // exam tags (added before batch 42) and callers without an exam on
       // their profile (tutors, admins) see the whole library.
       let examStrings: string[] = [];
+      // Batch 241: the subjects the student registered for scope the video
+      // library too: a student registered for four subjects sees only those
+      // four subjects' videos, whatever else the library holds.
+      let subjectStrings: string[] = [];
       let callerCentreId = '';
       try {
         const stu = await adminDb.collection('students').where('uid', '==', caller.uid).limit(20).get();
@@ -1174,14 +1178,28 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
             if (v && !examStrings.includes(v)) examStrings.push(v);
           }
           // Batch 115: a multi-programme student carries every exam they sit.
+          // Batch 241: the flat registered-subjects list and every
+          // programme's own subject picks both feed the scope.
+          if (Array.isArray(row.subjects)) {
+            for (const sub of row.subjects) {
+              const v = String(sub || '').trim().toUpperCase();
+              if (v && !subjectStrings.includes(v)) subjectStrings.push(v);
+            }
+          }
           if (Array.isArray(row.programmes)) {
             for (const p of row.programmes) {
               const v = String(p?.programmeName || '').trim().toUpperCase();
               if (v && !examStrings.includes(v)) examStrings.push(v);
+              if (Array.isArray(p?.subjects)) {
+                for (const sub of p.subjects) {
+                  const sv = String(sub || '').trim().toUpperCase();
+                  if (sv && !subjectStrings.includes(sv)) subjectStrings.push(sv);
+                }
+              }
             }
           }
         }
-      } catch { examStrings = []; }
+      } catch { examStrings = []; subjectStrings = []; }
       // Batch 44: every facility decides whether its students ever see the
       // TOS video class library. The switch is read on this very request
       // from the centre's document, so it lands the moment the admin flips
@@ -1195,7 +1213,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         } catch { videoClassesOff = false; }
       }
       let hidden = 0;
-      const videos = videoClassesOff ? [] : all.filter((v) => {
+      const examScoped = videoClassesOff ? [] : all.filter((v) => {
         const tags: string[] = Array.isArray(v.examTypes)
           ? (v.examTypes as any[]).map((x) => String(x).trim().toUpperCase()).filter(Boolean)
           : [];
@@ -1204,7 +1222,21 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         const hit = examStrings.some((s) => tags.some((t) => s.includes(t) || t.includes(s)));
         if (!hit) hidden += 1;
         return hit;
-      }).slice(0, 300);
+      });
+      // Batch 241: subject scoping sits after the exam filter. A student
+      // with registered subjects sees only videos whose subject is one of
+      // theirs (videos without a subject stay out too); a caller with no
+      // registered subjects on their profile keeps the whole library, the
+      // same convention the batch 42 exam filter set.
+      const videos = (subjectStrings.length
+        ? examScoped.filter((v) => {
+            const sv = String(v.subject || '').trim().toUpperCase();
+            const hit = !!sv && subjectStrings.includes(sv);
+            if (!hit) hidden += 1;
+            return hit;
+          })
+        : examScoped
+      ).slice(0, 300);
       // Batch 45: pagination is enforced HERE, on the server, never by
       // slicing in the browser. 10 lessons per page by default; the student
       // app asks for the next page when it needs it. The subject filter is

@@ -1,4 +1,4 @@
-// Batch 241: the student video library is scoped to the subjects the
+// Batch 242: the student video library is scoped to the subjects the
 // student registered for. A student registered for four subjects sees only
 // those four subjects' lessons, whatever else the library holds; the
 // subject filter lists only registered subjects, alphabetical; and the
@@ -51,4 +51,4 @@ if (failures.length) {
   for (const f of failures) console.log('  -', f);
   process.exit(1);
 }
-console.log(`batch 241: ${passed} passed, 0 failed`);
+console.log(`batch 242: ${passed} passed, 0 failed`);

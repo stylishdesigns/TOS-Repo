@@ -425,7 +425,10 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   // Dropdown options: the student's registered subjects when the parent
   // supplies them, otherwise the subjects on the videos themselves.
   const dropdownSubjects = useMemo(
-    () => (registeredSubjects && registeredSubjects.length ? registeredSubjects : subjects),
+    // Batch 241: alphabetical, always, so the list reads the same whichever
+    // side supplies it: the student's registered subjects first, the
+    // subjects present on the videos otherwise.
+    () => [...(registeredSubjects && registeredSubjects.length ? registeredSubjects : subjects)].sort((a: string, b: string) => a.localeCompare(b)),
     [registeredSubjects, subjects],
   );
 
@@ -486,7 +489,10 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
           keeps its right-hand place. */}
       <div className="grid grid-cols-3 gap-2">
         <SubjectDropdown dark={dark} subjects={dropdownSubjects} value={subjectFilter} onChange={setSubjectFilter} />
-        {topics.length > 0 ? (
+        {/* Batch 241: the topic filter stays off until a subject is picked.
+            On All subjects no topics render at all, only the quiet
+            placeholder; picking a subject brings that subject's topics. */}
+        {subjectFilter !== 'All' && topics.length > 0 ? (
           <SubjectDropdown
             dark={dark}
             subjects={topics}
