@@ -82,8 +82,10 @@ ok(routes.includes('...COMMERCIAL_VIDEO_DURATIONS, ...ART_VIDEO_DURATIONS }'), '
 ok(routes.includes('?? COMMERCIAL_VIDEO_DURATIONS[String(v.videoId || \'\')] ?? ART_VIDEO_DURATIONS[String(v.videoId || \'\')]'), 'the duration backfill reads the art lengths too');
 
 // ---- 7. accounting resolves to one name in the student library
-ok(routes.includes("'PRINCIPLES OF ACCOUNTS': 'FINANCIAL ACCOUNTING'"), "JAMB's Principles of Accounts aliases to Financial Accounting, the only renamed twin");
-ok((routes.match(/canonicalVideoSubject\(/g) || []).length >= 5, 'the alias helper covers the registered subjects, the video match, the subject filter and the query');
+const families = readFileSync('src/lib/subjectFamilies.ts', 'utf8');
+ok(routes.includes("from '../lib/subjectFamilies'"), 'the video routes read the shared subject-families module');
+ok(families.includes("'FINANCIAL ACCOUNTING', 'PRINCIPLES OF ACCOUNTS'"), "JAMB's Principles of Accounts and WAEC/NECO's Financial Accounting sit in one family, not an alias map");
+ok((routes.match(/subjectKey\(/g) || []).length >= 5, 'the family key covers the registered subjects, the video match, the subject filter and the query');
 
 // ---- 8. the console picker lists the art subjects
 const tos = read('src/components/tos/TosVideos.tsx');

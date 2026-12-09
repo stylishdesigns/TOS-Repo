@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { subjectFamilyOf } from '../../../lib/subjectFamilies';
 import { useApp } from '../../../context/AppContext';
 import { Student, TimetableSlot } from '../../../types';
 import {
@@ -112,7 +113,25 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
         if (sub) set.add(sub);
       });
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    // Batch 249: exam bodies that list the same subject under two names
+    // (JAMB's Principles of Accounts vs WAEC/NECO's Financial Accounting;
+    // JAMB's Use of English vs WAEC/NECO's English Language) collapse into
+    // ONE dropdown entry carrying the slashed label, so picking it serves
+    // every video and material filed under either name.
+    const collapsed = new Set<string>();
+    const claimed = new Set<string>();
+    for (const raw of set) {
+      const fam = subjectFamilyOf(raw);
+      if (fam) {
+        if (!claimed.has(fam.key)) {
+          claimed.add(fam.key);
+          collapsed.add(fam.label);
+        }
+      } else {
+        collapsed.add(raw);
+      }
+    }
+    return Array.from(collapsed).sort((a, b) => a.localeCompare(b));
   }, [student, timetable]);
 
   const [viewingSession, setViewingSession] = useState<TimetableSlot | null>(null);

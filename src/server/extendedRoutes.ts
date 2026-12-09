@@ -5,6 +5,7 @@ import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT, MATH_VIDEO_DURATIONS } fr
 import { SCIENCE_STARTER_PACKS, SCIENCE_VIDEO_DURATIONS } from './data/scienceStarterPack';
 import { COMMERCIAL_STARTER_PACKS, COMMERCIAL_VIDEO_DURATIONS } from './data/commercialStarterPack';
 import { ART_STARTER_PACKS, ART_VIDEO_DURATIONS } from './data/artStarterPack';
+import { canonicalVideoSubjectName, familyLabelOf, subjectKey } from '../lib/subjectFamilies';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
@@ -798,13 +799,13 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       await requireMembership(caller, centreId);
       const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
       const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit || '10'), 10) || 10));
-      const subjectQ = String(req.query.subject || '').trim().toLowerCase();
+      const subjectQ = subjectKey(String(req.query.subject || ''));
       const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
       const all = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
         .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
       const rows = subjectQ && subjectQ !== 'all'
-        ? all.filter((m) => String(m.subject || '').trim().toLowerCase() === subjectQ)
+        ? all.filter((m) => subjectKey(m.subject) === subjectQ)
         : all;
       const total = rows.length;
       const paged = rows.slice((page - 1) * limit, page * limit);
@@ -1150,21 +1151,12 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
-  // Batch 248: accounting is one subject wearing two registry names. JAMB
-  // lists PRINCIPLES OF ACCOUNTS while WAEC and NECO list FINANCIAL
-  // ACCOUNTING; they are the same subject with different labels. The video
-  // library files its accounting lessons under FINANCIAL ACCOUNTING, so the
-  // JAMB name resolves to it before the scope match: a JAMB student
-  // registered for Principles of Accounts and a WAEC/NECO student registered
-  // for Financial Accounting watch the same lessons, whichever exams they
-  // also carry.
-  const ACCOUNTING_SUBJECT_ALIASES: Record<string, string> = {
-    'PRINCIPLES OF ACCOUNTS': 'FINANCIAL ACCOUNTING',
-  };
-  const canonicalVideoSubject = (name: unknown): string => {
-    const v = String(name || '').trim().toUpperCase();
-    return ACCOUNTING_SUBJECT_ALIASES[v] || v;
-  };
+  // Batch 249: subject families — exam bodies that list the SAME subject
+  // under two names (JAMB's PRINCIPLES OF ACCOUNTS vs WAEC and NECO's
+  // FINANCIAL ACCOUNTING; JAMB's USE OF ENGLISH vs WAEC and NECO's ENGLISH
+  // LANGUAGE). The library files the lessons under the family's primary
+  // name, and every match below compares the family key, so either name on
+  // a student's profile serves the same lessons.
   // Student-side read: any verified caller (student, tutor or centre admin)
   // gets the same platform library, newest first, capped at 300.
   app.get('/api/student/video-resources', async (req, res) => {
@@ -1201,7 +1193,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           // programme's own subject picks both feed the scope.
           if (Array.isArray(row.subjects)) {
             for (const sub of row.subjects) {
-              const v = canonicalVideoSubject(sub);
+              const v = subjectKey(sub);
               if (v && !subjectStrings.includes(v)) subjectStrings.push(v);
             }
           }
@@ -1211,7 +1203,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
               if (v && !examStrings.includes(v)) examStrings.push(v);
               if (Array.isArray(p?.subjects)) {
                 for (const sub of p.subjects) {
-                  const sv = canonicalVideoSubject(sub);
+                  const sv = subjectKey(sub);
                   if (sv && !subjectStrings.includes(sv)) subjectStrings.push(sv);
                 }
               }
@@ -1249,7 +1241,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // same convention the batch 42 exam filter set.
       const videos = (subjectStrings.length
         ? examScoped.filter((v) => {
-            const sv = canonicalVideoSubject(v.subject);
+            const sv = subjectKey(v.subject);
             const hit = !!sv && subjectStrings.includes(sv);
             if (!hit) hidden += 1;
             return hit;
@@ -1263,9 +1255,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // page of that subject.
       const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
       const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit || '10'), 10) || 10));
-      const subjectQ = canonicalVideoSubject(String(req.query.subject || '')).toLowerCase();
+      const subjectQ = subjectKey(String(req.query.subject || ''));
       const rows = subjectQ && subjectQ !== 'all'
-        ? videos.filter((v) => canonicalVideoSubject(v.subject).toLowerCase() === subjectQ)
+        ? videos.filter((v) => subjectKey(v.subject) === subjectQ)
         : videos;
       // Batch 165: the topic dropdown the student sees is built from the
       // topics actually present on the videos THEY can watch (same subject,
@@ -1287,7 +1279,13 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         });
       }
       const total = finalRows.length;
-      const paged = finalRows.slice((page - 1) * limit, page * limit);
+      // Batch 249: the paged rows carry their slashed family label
+      // ("Financial Accounting / Principles of Accounts") when the subject
+      // is one exam bodies name two ways, so the student screens show the
+      // merged name without any Firestore rewrite.
+      const paged = finalRows
+        .slice((page - 1) * limit, page * limit)
+        .map((v) => ({ ...(v as Record<string, any>), subjectLabel: familyLabelOf(v.subject) }));
       res.json({ ok: true, videos: paged, hidden, page, limit, hasMore: page * limit < total, total, topics });
     } catch (error: any) {
       const status = Number(error?.status || 500);

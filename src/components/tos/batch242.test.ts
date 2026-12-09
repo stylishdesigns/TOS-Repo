@@ -25,6 +25,8 @@ ok(route.includes("for (const sub of row.subjects) {"), 'the flat registered-sub
 ok(route.includes("if (Array.isArray(p?.subjects)) {"), 'every programme\u2019s own subject picks feed the scope too');
 // Batch 242 realignment: the scope list reads each row's subject keys.
 ok(route.includes("const v = String(row?.[key] || '').trim().toUpperCase();"), 'the scope list is read in uppercase');
+// Batch 252 supersedes: the registered-subject scope now carries family keys (one key per subject exam bodies name two ways), not bare uppercase names.
+ok(route.includes('const v = subjectKey(sub);'), 'the registered-subject scope is read through the subject-family key');
 ok(route.includes("} catch { examStrings = []; subjectStrings = []; }"), 'a failed student read leaves both scope lists empty');
 
 // ---- 2. the scope is enforced on the server, after the exam filter

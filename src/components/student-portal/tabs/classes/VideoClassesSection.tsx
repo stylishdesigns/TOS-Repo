@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { familyLabelOf, subjectKey } from '../../../../lib/subjectFamilies';
 import { getAuth } from 'firebase/auth';
 import {
   Search, Play, X, MonitorPlay, RefreshCw, BookOpen, WifiOff,
@@ -230,7 +231,7 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
           <div className="min-w-0">
             <h4 className="text-xs font-extrabold text-white truncate">{video.topic}</h4>
             <p className={`text-[11px] truncate ${subTone}`}>
-              {video.subject}
+              {video.subjectLabel || video.subject}
             </p>
           </div>
           <button
@@ -418,7 +419,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   };
 
   const subjects = useMemo(
-    () => Array.from(new Set<string>(videos.map((v) => v.subject).filter(Boolean))).sort((a: string, b: string) => a.localeCompare(b)),
+    () => Array.from(new Set<string>(videos.map((v) => familyLabelOf(v.subject) || v.subject).filter(Boolean))).sort((a: string, b: string) => a.localeCompare(b)),
     [videos],
   );
 
@@ -435,10 +436,14 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return videos.filter((v) => {
-      if (subjectFilter !== 'All' && v.subject !== subjectFilter) return false;
+      // Batch 249: the screen's own filter compares family keys, never raw
+      // strings, so a stored subject's case or name variant (Financial
+      // Accounting vs Principles of Accounts, either case) can never drop
+      // the student's own videos after the server has already matched them.
+      if (subjectFilter !== 'All' && subjectKey(v.subject) !== subjectKey(subjectFilter)) return false;
       if (topicFilter !== 'All' && v.topic !== topicFilter) return false;
       if (!q) return true;
-      return `${v.topic || ''} ${v.subject} ${(v.examTypes || []).join(' ')} ${v.description || ''}`.toLowerCase().includes(q);
+      return `${v.topic || ''} ${v.subjectLabel || v.subject} ${(v.examTypes || []).join(' ')} ${v.description || ''}`.toLowerCase().includes(q);
     });
   }, [videos, query, subjectFilter, topicFilter]);
 
