@@ -3,6 +3,8 @@ import { Plus, X, Eye, Heart, Loader2, MessageCircle, Lock, Image as ImageIcon, 
 import { Student } from '../../../types';
 import { api } from '../../tos/tosShared';
 import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
+import { statusVideoSrc, statusVideoPoster } from '../../../lib/statusMedia';
+import { buildRingEntries, ringLayout } from '../../../lib/statusRing';
 import { useApp } from '../../../context/AppContext';
 import { getAuth } from 'firebase/auth';
 import { createPortal } from 'react-dom';
@@ -206,6 +208,13 @@ const StatusThumb: React.FC<{ kind: string; photoUrl?: string; videoUrl?: string
     return <img src={photoUrl} alt="" loading="lazy" className="w-full h-full object-cover" />;
   }
   if (kind === 'video' && videoUrl) {
+    // Batch 246: cards show the video's first frame as a still poster
+    // (kilobytes, instant) instead of a video element the phone must
+    // download before anything shows.
+    const poster = statusVideoPoster(videoUrl);
+    if (poster) {
+      return <img src={poster} alt="" loading="lazy" className="w-full h-full object-cover" />;
+    }
     return (
       <video
         src={videoUrl.includes('#') ? videoUrl : `${videoUrl}#t=0.1`}
@@ -1130,7 +1139,8 @@ export const StatusViewer: React.FC<{
           <video
             key={current.statusId}
             ref={videoRef}
-            src={current.videoUrl}
+            src={statusVideoSrc(current.videoUrl)}
+            poster={statusVideoPoster(current.videoUrl)}
             autoPlay
             playsInline
             preload="auto"
@@ -1402,12 +1412,11 @@ const statusLeftLabel = (ms: number): string => {
   return h >= 24 ? '1d+' : `${h}h`;
 };
 
-const StatusBubble: React.FC<{ entry: StatusEntry; dimmed?: boolean; now: number; onPress: () => void }> = ({ entry, dimmed, now, onPress }) => {
+const StatusBubble: React.FC<{ entry: StatusEntry; dimmed?: boolean; now: number; onPress: () => void; size?: number; showLabel?: boolean }> = ({ entry, dimmed, now, onPress, size = 56, showLabel = true }) => {
   const life = Math.max(1, entry.expiresAt - entry.at);
   const remain = Math.max(0, entry.expiresAt - now);
   if (remain <= 0) return null; // the 24h window ran out: gone at once.
   const f = Math.max(0, Math.min(1, remain / life));
-  const ring = dimmed ? '#CBD5E1' : '#EA580C';
   const inside = (
     <span className="w-full h-full flex items-center justify-center overflow-hidden rounded-full">
       <StatusThumb kind={entry.kind} photoUrl={entry.photoUrl} videoUrl={entry.videoUrl} bg={entry.bg} />
@@ -1420,11 +1429,12 @@ const StatusBubble: React.FC<{ entry: StatusEntry; dimmed?: boolean; now: number
       aria-label={`Status, ${statusLeftLabel(remain)} left`}
       className="shrink-0 flex flex-col items-center gap-1 cursor-pointer active:scale-95 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded-full"
     >
-      <span className={`relative block w-14 h-14 ${dimmed ? 'opacity-70' : ''}`}>
-        <svg viewBox="0 0 64 64" className="w-14 h-14" aria-hidden="true">
+      <span className={`relative block ${dimmed ? 'opacity-70' : ''}`} style={{ width: size, height: size }}>
+        <svg viewBox="0 0 64 64" style={{ width: size, height: size }} aria-hidden="true">
           <circle cx="32" cy="32" r="30" fill="none" stroke="#F1F5F9" strokeWidth="3.5" />
           <circle
-            cx="32" cy="32" r="30" fill="none" stroke={ring} strokeWidth="3.5"
+            cx="32" cy="32" r="30" fill="none" strokeWidth="3.5"
+            style={{ stroke: dimmed ? '#CBD5E1' : 'var(--brand, #EA580C)' }}
             strokeLinecap="round" strokeDasharray={RING_C}
             strokeDashoffset={RING_C * (1 - f)}
             transform="rotate(-90 32 32)"
@@ -1434,8 +1444,49 @@ const StatusBubble: React.FC<{ entry: StatusEntry; dimmed?: boolean; now: number
           {inside}
         </span>
       </span>
-      <span className="text-[9px] font-black text-slate-500 leading-none">{statusLeftLabel(remain)}</span>
+      {showLabel && (
+        <span className="text-[9px] font-black text-slate-500 leading-none">{statusLeftLabel(remain)}</span>
+      )}
     </button>
+  );
+};
+
+// Batch 246: updates from other people form one ring, every update its own
+// circle, centred on the tab instead of the horizontal per-person rails.
+// Tapping a circle opens the viewer on that exact update; the viewer's arrows
+// then walk that person's sequence. The order is fixed by posting time and
+// viewing only changes a circle's colour, never the layout. The viewer's own
+// updates keep the rows above.
+const StatusRing: React.FC<{ items: (StatusEntry & { seen: boolean })[]; onOpen: (e: StatusEntry) => void }> = ({ items, onOpen }) => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+  // Expired updates leave the ring at once; the ring closes up around them.
+  const live = items.filter((it) => it.expiresAt > now);
+  if (!live.length) return null;
+  const BOX = 320;
+  const spots = ringLayout(live.length, BOX);
+  const showLabels = live.length <= 12;
+  return (
+    <div className="space-y-2">
+      <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-1">Updates from your centre</p>
+      <div className="relative mx-auto" style={{ width: BOX, maxWidth: '100%', height: BOX + 18 }}>
+        {live.map((it, i) => {
+          const s = spots[i];
+          return (
+            <div
+              key={`${it.centreId || ''}:${it.uid}:${it.statusId}`}
+              className="absolute"
+              style={{ left: s.x - s.size / 2, top: s.y - s.size / 2, width: s.size }}
+            >
+              <StatusBubble entry={it} dimmed={it.seen} now={now} size={s.size} showLabel={showLabels} onPress={() => onOpen(it)} />
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 };
 
@@ -1530,6 +1581,9 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
   const recent = data?.recent || [];
   const viewed = data?.viewed || [];
   const showLists = recent.length > 0 || viewed.length > 0;
+  // Batch 246: everyone else's updates in one ring, newest first, one circle
+  // each; the seen flag only decides a circle's ring colour.
+  const ringItems = React.useMemo(() => buildRingEntries(recent, viewed, uid), [recent, viewed, uid]);
   // My status lists every update I have up, one row each, so each stays
   // individually viewable with its own permanent seen and reply counts.
   // Until the first sync lands, the latest update stands in alone.
@@ -1604,16 +1658,21 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
   // seen everything replays from the first. The overview carries every live
   // update the person has up, so this pick is made once on the full list and
   // the viewer never moves afterwards.
-  const openViewer = (entry: StatusEntry) => {
+  const openViewer = (entry: StatusEntry, startStatusId?: string) => {
     const seed = seedFor(entry);
     const seen = viewed
       .filter((o) => o.uid === entry.uid && (o.centreId || '') === (entry.centreId || ''))
       .map((o) => o.statusId);
     const firstUnseen = seed.find((s) => !seen.includes(s.statusId));
+    // Batch 246: a ring tap opens the exact update that was tapped; without
+    // an explicit pick the WhatsApp rule stands (first unseen, else first).
+    const start = startStatusId && seed.some((s) => s.statusId === startStatusId)
+      ? startStatusId
+      : (firstUnseen || seed[0])?.statusId;
     setViewer({
       person: { uid: entry.uid, name: entry.name, username: entry.username, avatar: entry.avatar, centreId: entry.centreId },
       mine: false,
-      startStatusId: (firstUnseen || seed[0])?.statusId,
+      startStatusId: start,
       seed,
     });
   };
@@ -1785,8 +1844,11 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
             </div>
           )}
 
-          {railGroups('recent').length > 0 && <StatusRail label="RECENT UPDATES" groups={railGroups('recent')} onOpen={openViewer} />}
-          {railGroups('viewed').length > 0 && <StatusRail label="VIEWED" groups={railGroups('viewed')} dimmed onOpen={openViewer} />}
+          {/* Batch 246: the rails are gone; everyone else's updates sit in
+              one ring and a tap lands on the exact update that was tapped. */}
+          {ringItems.length > 0 && (
+            <StatusRing items={ringItems} onOpen={(e) => openViewer(e, e.statusId)} />
+          )}
         </>
       )}
 
