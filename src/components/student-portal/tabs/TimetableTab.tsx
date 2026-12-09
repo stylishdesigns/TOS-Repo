@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { subjectFamilyOf } from '../../../lib/subjectFamilies';
 import { useApp } from '../../../context/AppContext';
 import { Student, TimetableSlot } from '../../../types';
@@ -86,9 +86,27 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
 
   // Batch 43: ONE subject dropdown for the whole of Learning Resources. The
   // value lives here so Study materials and Video classes always show the
-  // same subject: a pick in either is the pick in both, and both start on
-  // All. Options come from the subjects the student is registered for.
-  const [learningSubject, setLearningSubject] = useState<string>('All');
+  // same subject: a pick in either is the pick in both. Options come from
+  // the subjects the student is registered for.
+  // Batch 255: the pick outlives the app. The last subject a student chose
+  // is saved on their device and restored the next time they open the
+  // portal, so coming back lands on e.g. Biology instead of All. Keyed by
+  // the signed-in student's uid so two students sharing one device do not
+  // hand each other a filter; a device without storage keeps the pick for
+  // the session only.
+  const learningSubjectStorageKey = () => {
+    try {
+      const uid = getAuth().currentUser?.uid;
+      return uid ? `tos:learning-subject:${uid}` : 'tos:learning-subject';
+    } catch { return 'tos:learning-subject'; }
+  };
+  const [learningSubject, setLearningSubjectState] = useState<string>(() => {
+    try { return window.localStorage.getItem(learningSubjectStorageKey()) || 'All'; } catch { return 'All'; }
+  });
+  const setLearningSubject = (next: string) => {
+    try { window.localStorage.setItem(learningSubjectStorageKey(), next); } catch { /* session-only pick */ }
+    setLearningSubjectState(next);
+  };
 
   // Batch 241: the filter options come from the subjects the student
   // registered for, straight off their profile (every programme's picks plus
@@ -311,6 +329,21 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
     if (subjectFilter === 'All') return true;
     return slot.subject === subjectFilter;
   });
+  // Batch 255: a saved pick that is no longer on the student's profile
+  // (subjects change between sessions) falls back to All instead of leaving
+  // the student on a filter nothing matches. Family labels count: the saved
+  // value and the registered rows come from the same dropdown, so the
+  // comparison is case-blind on the raw names.
+  const learningSubjectRef = useRef<string>(learningSubject);
+  learningSubjectRef.current = learningSubject;
+  useEffect(() => {
+    const pick = learningSubjectRef.current;
+    if (pick === 'All') return;
+    if (!registeredSubjects.length) return;
+    if (!registeredSubjects.some((s: string) => String(s).trim().toUpperCase() === pick.trim().toUpperCase())) setLearningSubject('All');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registeredSubjects]);
+
 
   return (
     <div className="space-y-4 px-4 py-3 max-w-lg mx-auto animate-in fade-in duration-300">
