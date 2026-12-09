@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { api } from '../tos/tosShared';
 import { ModernSelect } from '../ui/ModernSelect';
 import { useApp } from '../../context/AppContext';
@@ -23,6 +23,7 @@ import {
   FileText,
   Import,
   Cpu,
+  Library,
   Users,
   Filter,
   Loader2,
@@ -35,6 +36,10 @@ import {
   Check,
   Wand2,
 } from 'lucide-react';
+// Batch 235: the assessment question bank.
+import { BankQuestionPicker } from '../common/BankQuestionPicker';
+import { bankTopicCounts, type BankSourceQuestion } from '../../utils/bankPick';
+import { loadBankForSubject } from '../../lib/bankLoader';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, query, where, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { CBTExam, QuizQuestion, EssayPart, EssaySubPart } from '../../types';
@@ -297,7 +302,7 @@ export const CBTManager: React.FC = () => {
     duration: 60,
     startTime: '',
     endTime: '',
-    questionInputMode: 'Paste' as 'Paste' | 'AI',
+    questionInputMode: 'Paste' as 'Paste' | 'AI' | 'Bank',
     scorePerQuestion: 1,
     essayMarksPerQuestion: 20,
     questionCount: 10,
@@ -305,6 +310,34 @@ export const CBTManager: React.FC = () => {
 
   const [pastedText, setPastedText] = useState('');
   const [parsedQuestions, setParsedQuestions] = useState<QuizQuestion[]>([]);
+  // Batch 235: the TOS question bank for the selected subject. Only
+  // assessment-or-both questions surface here; practice-only ones never do.
+  const [bankQuestions, setBankQuestions] = useState<BankSourceQuestion[]>([]);
+  const [bankLoading, setBankLoading] = useState(false);
+  const [bankError, setBankError] = useState('');
+  const [bankFetchedSubject, setBankFetchedSubject] = useState('');
+  const bankSubjectName = allSubjects.find((s) => s.id === setupData.subjectIds[0])?.name || '';
+  const bankTopics = useMemo(() => bankTopicCounts(bankQuestions), [bankQuestions]);
+  const bankUsedTexts = useMemo(
+    () => exams.flatMap((e: any) => (Array.isArray(e.questions) ? e.questions.map((q: any) => String(q.question || '')) : [])),
+    [exams]
+  );
+  const bankTopicValue = bankTopics.some((t) => t.topic === setupData.topic) ? (setupData.topic || '') : '';
+  const loadBank = () => {
+    if (!bankSubjectName) return;
+    setBankFetchedSubject(bankSubjectName);
+    setBankLoading(true);
+    setBankError('');
+    loadBankForSubject(bankSubjectName)
+      .then((list) => setBankQuestions(list.filter((q) => (q.use || 'both') !== 'practice')))
+      .catch((e: any) => { setBankError(e?.message || 'Could not load the question bank.'); setBankQuestions([]); })
+      .finally(() => setBankLoading(false));
+  };
+  useEffect(() => {
+    if (setupData.questionInputMode !== 'Bank') return;
+    if (!bankSubjectName || bankFetchedSubject === bankSubjectName) return;
+    loadBank();
+  }, [setupData.questionInputMode, bankSubjectName, bankFetchedSubject]);
   
   // State for Mock Exam multi-subject setup
   const [mockSubjectData, setMockSubjectData] = useState<Record<string, { pastedText: string; questions: QuizQuestion[] }>>({});
@@ -1619,51 +1652,7 @@ export const CBTManager: React.FC = () => {
                       ]}
                     />
 
-                    <div>
-                      <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5">Subject(s)</label>
-                      {setupData.frequency === 'Mock' ? (
-                        <div className="space-y-2 max-h-32 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl">
-                          {allSubjects.map(s => (
-                            <label key={s.id} className="flex items-center space-x-2 cursor-pointer p-1 hover:bg-white rounded transition-colors">
-                              <input
-                                type="checkbox"
-                                checked={setupData.subjectIds.includes(s.id)}
-                                onChange={(e) => {
-                                  const ids = e.target.checked 
-                                    ? [...setupData.subjectIds, s.id]
-                                    : setupData.subjectIds.filter(id => id !== s.id);
-                                  setSetupData({...setupData, subjectIds: ids});
-                                }}
-                                className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                              />
-                              <span className="font-bold text-slate-700">{s.name}</span>
-                            </label>
-                          ))}
-                        </div>
-                      ) : (
-                        <ModernSelect
-                          value={setupData.subjectIds[0] || ''}
-                          onChange={(val) => setSetupData({...setupData, subjectIds: [val]})}
-                          options={[
-                            { value: '', label: 'Select Subject...' },
-                            ...allSubjects.map(s => ({ value: s.id, label: s.name }))
-                          ]}
-                        />
-                      )}
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5">Topic / Focus Area</label>
-                      <input
-                        type="text"
-                        value={setupData.topic || ''}
-                        onChange={(e) => setSetupData({...setupData, topic: e.target.value})}
-                        placeholder="e.g. Calculus, Atomic Structure, etc."
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium outline-none focus:bg-white focus:border-orange-500 transition-all"
-                      />
-                    </div>
-
-                    <div className="flex flex-row items-center gap-4 sm:gap-6 py-2">
+<div className="flex flex-row items-center gap-4 sm:gap-6 py-2">
                        <label className={`flex items-center space-x-2.5 cursor-pointer group transition-all ${setupData.isAssignment ? 'opacity-40 grayscale' : 'opacity-100'}`}>
                           <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${setupData.isClasswork ? 'bg-orange-500 border-orange-500 shadow-md scale-110' : 'border-slate-300 group-hover:border-orange-400'}`}>
                              {setupData.isClasswork && <CheckCircle2 className="w-3.5 h-3.5 text-white" />}
@@ -1806,9 +1795,65 @@ export const CBTManager: React.FC = () => {
                       )}
                     </div>
 
+                    <div>
+                      <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5">Subject(s)</label>
+                      {setupData.frequency === 'Mock' ? (
+                        <div className="space-y-2 max-h-32 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                          {allSubjects.map(s => (
+                            <label key={s.id} className="flex items-center space-x-2 cursor-pointer p-1 hover:bg-white rounded transition-colors">
+                              <input
+                                type="checkbox"
+                                checked={setupData.subjectIds.includes(s.id)}
+                                onChange={(e) => {
+                                  const ids = e.target.checked 
+                                    ? [...setupData.subjectIds, s.id]
+                                    : setupData.subjectIds.filter(id => id !== s.id);
+                                  setSetupData({...setupData, subjectIds: ids});
+                                }}
+                                className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                              />
+                              <span className="font-bold text-slate-700">{s.name}</span>
+                            </label>
+                          ))}
+                        </div>
+                      ) : (
+                        <ModernSelect
+                          value={setupData.subjectIds[0] || ''}
+                          onChange={(val) => setSetupData({...setupData, subjectIds: [val]})}
+                          options={[
+                            { value: '', label: 'Select Subject...' },
+                            ...allSubjects.map(s => ({ value: s.id, label: s.name }))
+                          ]}
+                        />
+                      )}
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5">Topic / Focus Area</label>
+                      {setupData.questionInputMode === 'Bank' ? (
+                        <ModernSelect
+                          value={bankTopicValue}
+                          onChange={(val) => setSetupData({...setupData, topic: val})}
+                          options={[
+                            { value: '', label: bankTopics.length === 0 ? 'No topics in the bank yet...' : 'All bank topics' },
+                            ...bankTopics.map((t) => ({ value: t.topic, label: `${t.topic} (${t.count})` }))
+                          ]}
+                        />
+                      ) : (
+                        <input
+                        type="text"
+                        value={setupData.topic || ''}
+                        onChange={(e) => setSetupData({...setupData, topic: e.target.value})}
+                        placeholder="e.g. Calculus, Atomic Structure, etc."
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium outline-none focus:bg-white focus:border-orange-500 transition-all"
+                      />
+                      )}
+
+                    </div>
+
                     <div className="space-y-3">
                       <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5 text-[10px]">Question Acquisition Mode</label>
-                    <div className="flex items-center space-x-3">
+                    <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'Paste'})}
@@ -1825,6 +1870,14 @@ export const CBTManager: React.FC = () => {
                         <Cpu className="w-6 h-6" />
                         <span className="text-[10px] font-black uppercase tracking-widest">AI Generation</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setSetupData({...setupData, questionInputMode: 'Bank'})}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Bank' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
+                      >
+                        <Library className="w-6 h-6" />
+                        <span className="text-[10px] font-black uppercase tracking-widest">Question Bank</span>
+                      </button>
                     </div>
                       {setupData.questionInputMode === 'AI' && qgenCredits && (
                         <p className={`text-[10px] font-bold tracking-wide ${qgenCredits.available ? 'text-slate-500' : 'text-red-500'}`}>
@@ -1834,6 +1887,22 @@ export const CBTManager: React.FC = () => {
                         </p>
                       )}
                   </div>
+                  {setupData.questionInputMode === 'Bank' && (
+                    <BankQuestionPicker
+                      subjectName={bankSubjectName}
+                      questions={bankQuestions}
+                      loading={bankLoading}
+                      error={bankError}
+                      onRetry={() => setBankFetchedSubject('')}
+                      topicFilter={bankTopicValue}
+                      questionCount={setupData.questionCount ?? 10}
+                      usedTexts={bankUsedTexts}
+                      onAdd={(qs) => {
+                        setParsedQuestions(qs);
+                        addToast({ type: 'success', title: 'Questions added', description: `${qs.length} question${qs.length === 1 ? '' : 's'} added from the bank.` });
+                      }}
+                    />
+                  )}
 
                   {setupData.frequency === 'Mock' && setupData.subjectIds.length > 0 && (
                     <div className="flex flex-wrap gap-2 mb-6 border-b border-slate-100 pb-4">

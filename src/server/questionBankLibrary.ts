@@ -536,6 +536,7 @@ export function registerQuestionBankLibraryRoutes(
             klass: String(d.klass || ''),
             year: d.year ?? null,
             difficulty: String(d.difficulty || ''),
+            use: String(d.use || 'both'),
             status: String(d.status || 'draft'),
             textPreview: String(d.text || '').slice(0, 240),
             correct: String(d.correct || ''),
@@ -901,6 +902,46 @@ export function registerQuestionBankLibraryRoutes(
     } catch (error: any) {
       console.error('[tos/questionbank/bulk-remove] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Bulk remove failed.' });
+    }
+  });
+
+  // Batch 235: flip where a selection may serve (practice / assessment / both)
+  // from the Library screen. Same cap and batch pattern as bulk-remove; the
+  // use flag rides on the question documents and absent reads as both.
+  app.post('/api/tos/questionbank/bulk-use', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const use = String(req.body?.use ?? '').trim().toLowerCase();
+      if (!(['practice', 'assessment', 'both'] as const).includes(use as any)) {
+        throw httpError(400, 'Use must be practice, assessment or both.');
+      }
+      const kind = parseKind(req.body?.kind);
+      const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(Boolean) : [];
+      if (ids.length === 0) throw httpError(400, 'No questions selected.');
+      if (ids.length > BULK_CAP) throw httpError(400, `Too many selected (${ids.length}). The cap is ${BULK_CAP} per bulk action.`);
+      const uniq = Array.from(new Set(ids));
+      const docs = await Promise.all(uniq.map((id) => adminDb.collection(QB_QUESTIONS).doc(id).get()));
+      const batch = adminDb.batch();
+      const acc = createCounterAcc();
+      let changed = 0;
+      let skipped = 0;
+      const now = new Date().toISOString();
+      docs.forEach((doc) => {
+        if (!doc.exists) { skipped += 1; return; }
+        const d = doc.data() as any;
+        if (String(d.kind || 'practice') !== kind) throw httpError(409, `Question ${doc.id} belongs to a different stream. Refresh the list and try again.`);
+        if (String(d.status || '') === 'removed') { skipped += 1; return; }
+        batch.update(doc.ref, { use, updatedAt: now });
+        acc.change(d, { ...d, use, updatedAt: now });
+        changed += 1;
+      });
+      acc.flush(batch, kind);
+      await batch.commit();
+      await auditSafe(caller, 'QB_BULK_USE', { kind, use, changed, skipped });
+      res.json({ ok: true, changed, skipped });
+    } catch (error: any) {
+      console.error('[tos/questionbank/bulk-use] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'Bulk use update failed.' });
     }
   });
 

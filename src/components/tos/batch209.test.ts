@@ -53,5 +53,5 @@ ok('the chat escape in the viewer closes cleanly', viewer.includes('onClick={onC
 
 // (4) the chain carries this batch
 ok('batch 209 is registered in the npm chain', pkg.includes('batch209.test.ts &&') || pkg.includes('batch209.test.ts'));
-ok('no newer batch claims the chain', !pkg.includes('batch234.test.ts &&'));
+ok('no newer batch claims the chain', !pkg.includes('batch235.test.ts &&'));
 console.log('batch209: checks done');

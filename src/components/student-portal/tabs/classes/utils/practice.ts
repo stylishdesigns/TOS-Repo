@@ -31,6 +31,8 @@ interface PublicBankQuestion {
   correct?: string;
   explanation?: string;
   difficulty?: string;
+  // Batch 235: where the question may serve; absent reads as both.
+  use?: string;
 }
 
 let publicBankPromise: Promise<PublicBankQuestion[] | null> | null = null;
@@ -112,6 +114,8 @@ function questionsFromBank(
     if (q.subject !== subject) continue;
     if (topic && q.topic !== topic) continue;
     if (!examFilterMatches(q.examType, examType)) continue;
+    // Batch 235: assessment-only questions never serve practice.
+    if (String(q.use || 'both') === 'assessment') continue;
     allQuestions.push(questionFromPublicBank(q, topic));
   }
   if (allQuestions.length === 0) return [];
@@ -253,6 +257,8 @@ export class FirestoreQuestionBank implements QuestionBankProvider {
       snapshot.forEach((docSnap) => {
         const data = docSnap.data();
         if (!examFilterMatches(data.examType, examType)) return;
+        // Batch 235: assessment-only questions never serve practice.
+        if (String(data.use || 'both') === 'assessment') return;
         const topic = data.topic ? String(data.topic).trim() : 'General';
         topicCounts.set(topic, (topicCounts.get(topic) || 0) + 1);
       });
@@ -293,6 +299,8 @@ export class FirestoreQuestionBank implements QuestionBankProvider {
       snapshot.forEach((docSnap) => {
         const data = docSnap.data();
         if (!examFilterMatches(data.examType, examType)) return;
+        // Batch 235: assessment-only questions never serve practice.
+        if (String(data.use || 'both') === 'assessment') return;
         allQuestions.push({
           id: docSnap.id,
           subject: data.subject || subject,

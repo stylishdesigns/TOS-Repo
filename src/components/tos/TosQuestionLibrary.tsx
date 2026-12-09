@@ -98,6 +98,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   const [bulkMsg, setBulkMsg] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
   const [confirmBulkRemove, setConfirmBulkRemove] = useState(false);
+  const [bulkUse, setBulkUse] = useState('');
   const [emptyPreview, setEmptyPreview] = useState<Json | null>(null);
   const [emptyTyped, setEmptyTyped] = useState('');
   const [topicsOpen, setTopicsOpen] = useState(false);
@@ -247,6 +248,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
           year: kind === 'mock' ? null : (it.year || ''), difficulty: kind === 'mock' ? null : it.difficulty,
           text: it.text, options: (it.options || []).map((o: any) => ({ key: o.key, text: o.text })),
           correct: it.correct, explanation: it.explanation, imageLink: it.imageLink || '',
+          use: it.use || 'both',
         },
       });
       setEditor(null);
@@ -302,6 +304,22 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
       setSelectMode(false);
       loadList('replace');
       loadTree();
+    } catch (e: any) { setBulkMsg(e.message); }
+    setBulkBusy(false);
+  };
+
+  // Batch 235: flip where a selection may serve from the Library bulk bar.
+  const runBulkUse = async () => {
+    if (!bulkUse) return;
+    setBulkBusy(true); setBulkMsg('');
+    try {
+      const r: Json = await api('/api/tos/questionbank/bulk-use', {
+        method: 'POST',
+        body: { kind, ids: Array.from(selected), use: bulkUse },
+      });
+      setBulkMsg(`Use updated on ${r.changed} questions.${r.skipped ? ` Skipped ${r.skipped}.` : ''}`);
+      setSelected(new Set());
+      loadList('replace');
     } catch (e: any) { setBulkMsg(e.message); }
     setBulkBusy(false);
   };
@@ -817,6 +835,13 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
           ) : (
             <div className="flex flex-wrap gap-2">
               <button className={btnPrimary} disabled={bulkBusy || selected.size > 200} onClick={() => setConfirmBulkRemove(true)}>{selected.size > 200 ? 'Over the 200 cap' : 'Remove selected'}</button>
+              <select value={bulkUse} onChange={(e) => setBulkUse(e.target.value)} className="text-[11px] bg-slate-800 border border-slate-600 rounded-lg px-2 py-1.5 text-white">
+                <option value="">Change use...</option>
+                <option value="both">Serve everywhere (both)</option>
+                <option value="practice">Practice only</option>
+                <option value="assessment">Assessments only</option>
+              </select>
+              <button className={btnGhost} disabled={bulkBusy || !bulkUse || selected.size === 0 || selected.size > 200} onClick={runBulkUse}>Apply use</button>
               <button className={btnGhost} disabled={bulkBusy} onClick={() => { setSelected(new Set()); setSelectMode(false); setConfirmBulkRemove(false); }}>Clear</button>
             </div>
           )}
@@ -1019,6 +1044,11 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                   )}
                   <p className="text-[11px] text-slate-500 self-center">Status: {editor.item.status}</p>
                 </div>
+                <select value={editor.item.use || 'both'} onChange={(e) => setEditorField('use', e.target.value)} className={inputCls}>
+                  <option value="both">Serves: practice and assessments</option>
+                  <option value="practice">Practice only</option>
+                  <option value="assessment">Assessments only</option>
+                </select>
                 <textarea value={editor.item.explanation || ''} onChange={(e) => setEditorField('explanation', e.target.value)} rows={3} placeholder="Explanation (optional)" className={inputCls} />
                 {editorError && <p className="text-sm text-red-300">{editorError}</p>}
                 <div className="flex flex-wrap gap-2 pt-1">
