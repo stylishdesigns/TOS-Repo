@@ -112,12 +112,18 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const [formErr, setFormErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmId, setConfirmId] = useState('');
+  // Starter packs (batch 166 for Mathematics, batch 240 for the science
+// subjects): one-tap import of the curated libraries. Dry-run first; nothing
+// writes until the admin taps the confirm button. This list must stay in
+// step with SCIENCE_STARTER_PACK_SUBJECTS in src/server/data/scienceStarterPack.ts.
+const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Science', 'Further Mathematics', 'Geography', 'Technical Drawing', 'Food and Nutrition'];
   // Math starter pack (batch 163): one-tap import of the curated library.
   // Dry-run first; nothing writes until the admin taps the confirm button.
   const [importPlan, setImportPlan] = useState<{ total: number; toAdd: number; skipped: number; topics: Record<string, number> } | null>(null);
   const [importBusy, setImportBusy] = useState(false);
   const [importErr, setImportErr] = useState('');
   const [importNote, setImportNote] = useState('');
+  const [importSubject, setImportSubject] = useState('Mathematics');
 
   // Board-teaching cleanup (batch 167): the duration backfill and the
   // non-board removal, both dry-run first; nothing writes until the admin
@@ -329,7 +335,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const runImportDry = async () => {
     setImportErr(''); setImportNote(''); setImportBusy(true);
     try {
-      const d: any = await api('/api/tos/video-resources/bulk-import', { method: 'POST', body: { dryRun: true } });
+      const d: any = await api('/api/tos/video-resources/bulk-import', { method: 'POST', body: { dryRun: true, subject: importSubject } });
       setImportPlan({ total: Number(d.total || 0), toAdd: Number(d.toAdd || 0), skipped: Number(d.skipped || 0), topics: d.topics || {} });
     } catch (e: any) {
       setImportErr(e?.message || 'The dry-run failed.');
@@ -339,7 +345,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const confirmImport = async () => {
     setImportErr(''); setImportBusy(true);
     try {
-      const d: any = await api('/api/tos/video-resources/bulk-import', { method: 'POST', body: { dryRun: false } });
+      const d: any = await api('/api/tos/video-resources/bulk-import', { method: 'POST', body: { dryRun: false, subject: importSubject } });
       setImportPlan(null);
       setImportNote(`Imported ${d.written} video${d.written === 1 ? '' : 's'}${d.skipped ? `, ${d.skipped} already in the library` : ''}.`);
       load();
@@ -486,12 +492,23 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
         </button>
         {view === 'videos' && (
           <>
+        <select
+          value={importSubject}
+          onChange={(e) => setImportSubject(e.target.value)}
+          className="h-10 rounded-xl border border-white/15 bg-slate-900 px-3 text-sm font-bold text-slate-200 outline-none focus:border-orange-500/60"
+          aria-label="Starter pack subject"
+        >
+          <option value="Mathematics">Mathematics</option>
+          {SCIENCE_SUBJECTS.map((subj) => (
+            <option key={subj} value={subj}>{subj}</option>
+          ))}
+        </select>
         <button
           onClick={runImportDry}
           disabled={importBusy}
           className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-orange-500/60 text-sm font-extrabold text-orange-300 hover:bg-orange-500/10 transition-colors disabled:opacity-50"
         >
-          <Download className="w-4 h-4" /> Import math starter pack
+          <Download className="w-4 h-4" /> {importSubject === 'Mathematics' ? 'Import math starter pack' : `Import ${importSubject} videos`}
         </button>
         <button
           onClick={runDurationsDry}
@@ -520,7 +537,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
       {importPlan && (
         <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 p-4 space-y-3">
           <div>
-            <p className="text-sm font-extrabold text-white">Dry-run: {importPlan.toAdd} video{importPlan.toAdd === 1 ? '' : 's'} would be added</p>
+            <p className="text-sm font-extrabold text-white">Dry-run for {importSubject}: {importPlan.toAdd} video{importPlan.toAdd === 1 ? '' : 's'} would be added</p>
             <p className="text-xs text-slate-400 mt-1">
               {importPlan.total} in the pack · {importPlan.skipped} already in the library and skipped. Nothing has been written yet.
             </p>

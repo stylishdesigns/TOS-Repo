@@ -2,6 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { STARTING_CONFIG } from './platformDefaults';
 import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT, MATH_VIDEO_DURATIONS } from './data/mathStarterPack';
+import { SCIENCE_STARTER_PACKS, SCIENCE_VIDEO_DURATIONS } from './data/scienceStarterPack';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
@@ -993,25 +994,36 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
-  // MATH STARTER PACK (batch 166): one-tap import of the curated mathematics
-  // lesson library (video-harvest, every link validated live) into
-  // videoResources. Dry-run writes NOTHING: it reads the existing videoIds and
-  // reports what a confirm would add, skip as duplicates, and the topics the
-  // students will see. Only a call with { dryRun: false } writes, and the TOS
-  // console drives both steps, so nothing lands without the admin's confirm.
+  // STARTER PACKS (batch 166 for Mathematics, batch 240 for every science
+  // subject): one-tap import of the curated YouTube lesson libraries (video
+  // harvest, every link validated live) into videoResources. The console
+  // picks the subject (Mathematics default, plus the eight science subjects
+  // from SCIENCE_STARTER_PACKS). Dry-run writes NOTHING: it reads the existing
+  // videoIds and reports what a confirm would add, skip as duplicates, and the
+  // topics the students will see. Only a call with { dryRun: false } writes,
+  // and the TOS console drives both steps, so nothing lands without the
+  // admin's confirm.
   app.post('/api/tos/video-resources/bulk-import', async (req, res) => {
     try {
-      const caller = requireTos(req);
+            const caller = requireTos(req);
       const dryRun = req.body?.dryRun !== false;
-      const subject = MATH_STARTER_PACK_SUBJECT;
+      // Batch 240: the console picks the subject; Mathematics stays the default.
+      const requested = String(req.body?.subject || '').trim();
+      const sciencePack = Object.prototype.hasOwnProperty.call(SCIENCE_STARTER_PACKS, requested) ? SCIENCE_STARTER_PACKS[requested] : null;
+      if (requested && !sciencePack && requested !== MATH_STARTER_PACK_SUBJECT) {
+        return res.status(400).json({ error: 'Unknown starter pack subject.' });
+      }
+      const subject = sciencePack ? requested : MATH_STARTER_PACK_SUBJECT;
+      const pack = sciencePack || MATH_STARTER_PACK;
+      const durations: Record<string, number> = { ...MATH_VIDEO_DURATIONS, ...SCIENCE_VIDEO_DURATIONS };
       const snap = await adminDb.collection('videoResources').get();
       const existing = new Set<string>(snap.docs.map((d) => String((d.data() as any)?.videoId || '')));
-      const fresh = MATH_STARTER_PACK.filter((v) => !existing.has(v.videoId));
-      const skipped = MATH_STARTER_PACK.length - fresh.length;
+      const fresh = pack.filter((v) => !existing.has(v.videoId));
+      const skipped = pack.length - fresh.length;
       if (dryRun) {
         const topics: Record<string, number> = {};
         for (const v of fresh) topics[v.topic] = (topics[v.topic] || 0) + 1;
-        return res.json({ ok: true, dryRun: true, total: MATH_STARTER_PACK.length, toAdd: fresh.length, skipped, topics });
+        return res.json({ ok: true, dryRun: true, subject, total: pack.length, toAdd: fresh.length, skipped, topics });
       }
       const now = new Date().toISOString();
       let written = 0;
@@ -1023,14 +1035,14 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           batch.set(adminDb.collection('videoResources').doc(id), JSON.parse(JSON.stringify({
             id, subject, topic: v.topic, description: v.description, examTypes: v.examTypes,
             videoId: v.videoId, youtubeUrl: `https://www.youtube.com/watch?v=${v.videoId}`,
-            ...(typeof MATH_VIDEO_DURATIONS[v.videoId] === 'number' && MATH_VIDEO_DURATIONS[v.videoId] > 0 ? { durationSeconds: MATH_VIDEO_DURATIONS[v.videoId] } : {}),
+            ...(typeof durations[v.videoId] === 'number' && durations[v.videoId] > 0 ? { durationSeconds: durations[v.videoId] } : {}),
             addedAt: now, addedBy: String(caller.email || caller.uid || ''), updatedAt: now,
           })));
         }
         await batch.commit();
         written += slice.length;
       }
-      res.json({ ok: true, written, skipped, total: MATH_STARTER_PACK.length });
+      res.json({ ok: true, subject, written, skipped, total: pack.length });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Import failed.' });
@@ -1053,7 +1065,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       let noneAvailable = 0;
       for (const d of snap.docs) {
         const v = d.data() as Record<string, any>;
-        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')];
+        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')] ?? SCIENCE_VIDEO_DURATIONS[String(v.videoId || '')];
         if (typeof v.durationSeconds === 'number' && v.durationSeconds > 0) { already += 1; continue; }
         if (typeof sec === 'number' && sec > 0) planned.push({ id: d.id, videoId: String(v.videoId), durationSeconds: sec });
         else noneAvailable += 1;
