@@ -82,8 +82,7 @@ ok(routes.includes('...COMMERCIAL_VIDEO_DURATIONS, ...ART_VIDEO_DURATIONS }'), '
 ok(routes.includes('?? COMMERCIAL_VIDEO_DURATIONS[String(v.videoId || \'\')] ?? ART_VIDEO_DURATIONS[String(v.videoId || \'\')]'), 'the duration backfill reads the art lengths too');
 
 // ---- 7. accounting resolves to one name in the student library
-ok(routes.includes("'PRINCIPLES OF ACCOUNTS': 'FINANCIAL ACCOUNTING'"), 'JAMB\'s Principles of Accounts aliases to Financial Accounting');
-ok(routes.includes("'ACCOUNTING': 'FINANCIAL ACCOUNTING'"), 'IJMB/JUPEB\'s Accounting aliases to Financial Accounting');
+ok(routes.includes("'PRINCIPLES OF ACCOUNTS': 'FINANCIAL ACCOUNTING'"), "JAMB's Principles of Accounts aliases to Financial Accounting, the only renamed twin");
 ok((routes.match(/canonicalVideoSubject\(/g) || []).length >= 5, 'the alias helper covers the registered subjects, the video match, the subject filter and the query');
 
 // ---- 8. the console picker lists the art subjects

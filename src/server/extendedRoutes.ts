@@ -1150,16 +1150,16 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
-  // Batch 248: accounting is one subject wearing three registry names. JAMB
-  // lists PRINCIPLES OF ACCOUNTS, WAEC and NECO list FINANCIAL ACCOUNTING, and
-  // IJMB/JUPEB list ACCOUNTING. The video library files its accounting lessons
-  // under FINANCIAL ACCOUNTING, so every variant resolves to that name before
-  // the scope match: a JAMB student registered for Principles of Accounts
-  // watches the same lessons a WAEC student registered for Financial
-  // Accounting sees.
+  // Batch 248: accounting is one subject wearing two registry names. JAMB
+  // lists PRINCIPLES OF ACCOUNTS while WAEC and NECO list FINANCIAL
+  // ACCOUNTING; they are the same subject with different labels. The video
+  // library files its accounting lessons under FINANCIAL ACCOUNTING, so the
+  // JAMB name resolves to it before the scope match: a JAMB student
+  // registered for Principles of Accounts and a WAEC/NECO student registered
+  // for Financial Accounting watch the same lessons, whichever exams they
+  // also carry.
   const ACCOUNTING_SUBJECT_ALIASES: Record<string, string> = {
     'PRINCIPLES OF ACCOUNTS': 'FINANCIAL ACCOUNTING',
-    'ACCOUNTING': 'FINANCIAL ACCOUNTING',
   };
   const canonicalVideoSubject = (name: unknown): string => {
     const v = String(name || '').trim().toUpperCase();
