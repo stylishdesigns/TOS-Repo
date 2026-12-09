@@ -48,6 +48,9 @@ type OptionKey = (typeof OPTION_KEYS)[number];
 // the next publish) and mock (daily CBT mock; built after practice ships).
 const KINDS = ['practice', 'mock'] as const;
 type Kind = (typeof KINDS)[number];
+// Batch 235: where a question may serve. Absent on older docs reads as both.
+const USE_KINDS = ['practice', 'assessment', 'both'] as const;
+type UseKind = (typeof USE_KINDS)[number];
 // Two exam pipelines. Both carry objective (MCQ) questions; essay authoring
 // rides with the mock piece.
 const EXAM_TYPES = ['jamb', 'waec_neco'] as const;
@@ -110,6 +113,7 @@ interface ValidatedQuestion {
   correct: OptionKey;
   explanation: string;
   imageLink: string;
+  use: UseKind;
 }
 
 function parseYear(raw: any, required: boolean): number | null {
@@ -174,12 +178,19 @@ async function validateQuestion(body: any): Promise<ValidatedQuestion> {
     return { key, text: t };
   });
 
+  // Batch 235: where this question may serve. Default both.
+  const useRaw = String(body.use ?? 'both').trim().toLowerCase();
+  if (!(USE_KINDS as readonly string[]).includes(useRaw)) {
+    throw httpError(400, 'Use must be practice, assessment or both.');
+  }
+  const use = useRaw as UseKind;
+
   const correct = String(body.correct ?? '').trim().toUpperCase();
   if (!(OPTION_KEYS as readonly string[]).includes(correct)) {
     throw httpError(400, 'The correct answer must be one of A, B, C or D.');
   }
 
-  return { kind, examType, year, topic, subject, klass, difficulty: (kind === 'mock' ? null : difficulty) as Difficulty | null, text, options, correct: correct as OptionKey, explanation, imageLink };
+  return { kind, examType, year, topic, subject, klass, difficulty: (kind === 'mock' ? null : difficulty) as Difficulty | null, text, options, correct: correct as OptionKey, explanation, imageLink, use };
 }
 
 // ---------------------------------------------------------------------------
@@ -213,6 +224,7 @@ function publicQuestion(d: DocumentData, id: string) {
     subject: String(d.subject || ''),
     klass: String(d.klass || ''),
     difficulty: String(d.difficulty || ''),
+    use: String(d.use || 'both'),
     text: String(d.text || ''),
     options: Array.isArray(d.options) ? d.options : [],
     correct: String(d.correct || ''),

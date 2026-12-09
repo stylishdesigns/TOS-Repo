@@ -536,6 +536,7 @@ export function registerQuestionBankLibraryRoutes(
             klass: String(d.klass || ''),
             year: d.year ?? null,
             difficulty: String(d.difficulty || ''),
+            use: String(d.use || 'both'),
             status: String(d.status || 'draft'),
             textPreview: String(d.text || '').slice(0, 240),
             correct: String(d.correct || ''),
@@ -904,6 +905,46 @@ export function registerQuestionBankLibraryRoutes(
     }
   });
 
+  // Batch 235: flip where a selection may serve (practice / assessment / both)
+  // from the Library screen. Same cap and batch pattern as bulk-remove; the
+  // use flag rides on the question documents and absent reads as both.
+  app.post('/api/tos/questionbank/bulk-use', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const use = String(req.body?.use ?? '').trim().toLowerCase();
+      if (!(['practice', 'assessment', 'both'] as const).includes(use as any)) {
+        throw httpError(400, 'Use must be practice, assessment or both.');
+      }
+      const kind = parseKind(req.body?.kind);
+      const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(Boolean) : [];
+      if (ids.length === 0) throw httpError(400, 'No questions selected.');
+      if (ids.length > BULK_CAP) throw httpError(400, `Too many selected (${ids.length}). The cap is ${BULK_CAP} per bulk action.`);
+      const uniq = Array.from(new Set(ids));
+      const docs = await Promise.all(uniq.map((id) => adminDb.collection(QB_QUESTIONS).doc(id).get()));
+      const batch = adminDb.batch();
+      const acc = createCounterAcc();
+      let changed = 0;
+      let skipped = 0;
+      const now = new Date().toISOString();
+      docs.forEach((doc) => {
+        if (!doc.exists) { skipped += 1; return; }
+        const d = doc.data() as any;
+        if (String(d.kind || 'practice') !== kind) throw httpError(409, `Question ${doc.id} belongs to a different stream. Refresh the list and try again.`);
+        if (String(d.status || '') === 'removed') { skipped += 1; return; }
+        batch.update(doc.ref, { use, updatedAt: now });
+        acc.change(d, { ...d, use, updatedAt: now });
+        changed += 1;
+      });
+      acc.flush(batch, kind);
+      await batch.commit();
+      await auditSafe(caller, 'QB_BULK_USE', { kind, use, changed, skipped });
+      res.json({ ok: true, changed, skipped });
+    } catch (error: any) {
+      console.error('[tos/questionbank/bulk-use] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'Bulk use update failed.' });
+    }
+  });
+
   // Empty the removed bin: permanently delete every soft-removed question in
   // this stream. Preview is one aggregated count plus a few samples; the run
   // is typed-confirm gated and processes 200 per call until done.
@@ -1168,6 +1209,62 @@ export function registerQuestionBankLibraryRoutes(
     } catch (error: any) {
       console.error('[tos/questionbank/topic-change] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Topic change failed.' });
+    }
+  });
+
+  // Batch 243: rename a whole bank subject. JAMB's English subject is Use of
+  // English, a different subject from the WAEC/NECO English Language, so the
+  // bank's JAMB English questions belong under Use of English and the JAMB
+  // shelf should never list English Language. Dry-run by default: without
+  // confirm:"SUBJECT-RENAME" it only reports what would move, nothing writes.
+  app.post('/api/tos/questionbank/rename-subject', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const fromKey = mapKey(req.body?.fromSubject);
+      const toSubject = String(req.body?.toSubject || '').trim();
+      const toKey = mapKey(toSubject);
+      if (!fromKey || !toKey) throw httpError(400, 'Type the subject to rename and the new name.');
+      if (toSubject.length > 120) throw httpError(400, 'Subject is too long (max 120 characters).');
+      if (toKey === fromKey) throw httpError(400, 'The new name is the same as the old one.');
+      let kind: 'practice' | 'mock' | null = null;
+      if (req.body?.kind) kind = parseKind(req.body?.kind);
+      let query = adminDb.collection(QB_QUESTIONS).where('subjectKey', '==', fromKey);
+      if (kind) query = query.where('kind', '==', kind);
+      const snap = await query.orderBy('__name__').limit(BULK_CAP).get();
+      const byKind: Record<string, number> = {};
+      const sample: Array<{ id: string; subject: string; examType: string; kind: string }> = [];
+      snap.docs.forEach((s, i) => {
+        const d = s.data() as any;
+        const k = String(d.kind || 'mock');
+        byKind[k] = (byKind[k] || 0) + 1;
+        if (i < 5) sample.push({ id: s.id, subject: String(d.subject || ''), examType: String(d.examType || ''), kind: k });
+      });
+      const confirm = String(req.body?.confirm || '');
+      if (confirm !== 'SUBJECT-RENAME') {
+        res.json({ ok: true, dryRun: true, matching: snap.size, byKind, sample, toSubject });
+        return;
+      }
+      if (snap.empty) { res.json({ ok: true, updated: 0, done: true }); return; }
+      const batch = adminDb.batch();
+      const accs = new Map<string, any>();
+      const now = new Date().toISOString();
+      snap.docs.forEach((s) => {
+        const d = s.data() as any;
+        const nextPaths = (Array.isArray(d.paths) ? d.paths : []).map((pv: string) => (pv === `s:${fromKey}` ? `s:${toKey}` : pv));
+        const next = { ...d, subject: toSubject, subjectKey: toKey, paths: nextPaths };
+        batch.update(s.ref, { subject: toSubject, subjectKey: toKey, paths: nextPaths, updatedAt: now, editedByUid: caller.uid });
+        const k = String(d.kind || 'mock');
+        if (!accs.has(k)) accs.set(k, createCounterAcc());
+        accs.get(k).change(d, next);
+      });
+      for (const [k, acc] of accs) acc.flush(batch, k as any);
+      await batch.commit();
+      const done = snap.size < BULK_CAP;
+      await auditSafe(caller, 'QB_SUBJECT_RENAMED', { from: fromKey, to: toKey, updated: snap.size, done });
+      res.json({ ok: true, updated: snap.size, done });
+    } catch (error: any) {
+      console.error('[tos/questionbank/rename-subject] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'Subject rename failed.' });
     }
   });
 

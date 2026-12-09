@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { subjectFamilyOf } from '../../../lib/subjectFamilies';
 import { useApp } from '../../../context/AppContext';
 import { Student, TimetableSlot } from '../../../types';
 import {
@@ -14,6 +15,7 @@ import {
   MonitorPlay,
   Zap,
   ChevronRight,
+  CheckCircle2,
 } from 'lucide-react';
 import { StudyMaterialsSection } from './classes/StudyMaterialsSection';
 import { VideoClassesSection } from './classes/VideoClassesSection';
@@ -84,18 +86,71 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
 
   // Batch 43: ONE subject dropdown for the whole of Learning Resources. The
   // value lives here so Study materials and Video classes always show the
-  // same subject: a pick in either is the pick in both, and both start on
-  // All. Options come from the subjects the student is registered for.
-  const [learningSubject, setLearningSubject] = useState<string>('All');
+  // same subject: a pick in either is the pick in both. Options come from
+  // the subjects the student is registered for.
+  // Batch 255: the pick outlives the app. The last subject a student chose
+  // is saved on their device and restored the next time they open the
+  // portal, so coming back lands on e.g. Biology instead of All. Keyed by
+  // the signed-in student's uid so two students sharing one device do not
+  // hand each other a filter; a device without storage keeps the pick for
+  // the session only.
+  const learningSubjectStorageKey = () => {
+    try {
+      const uid = getAuth().currentUser?.uid;
+      return uid ? `tos:learning-subject:${uid}` : 'tos:learning-subject';
+    } catch { return 'tos:learning-subject'; }
+  };
+  const [learningSubject, setLearningSubjectState] = useState<string>(() => {
+    try { return window.localStorage.getItem(learningSubjectStorageKey()) || 'All'; } catch { return 'All'; }
+  });
+  const setLearningSubject = (next: string) => {
+    try { window.localStorage.setItem(learningSubjectStorageKey(), next); } catch { /* session-only pick */ }
+    setLearningSubjectState(next);
+  };
 
+  // Batch 241: the filter options come from the subjects the student
+  // registered for, straight off their profile (every programme's picks plus
+  // the flat list), arranged alphabetically. The timetable slots stay as the
+  // fallback for a profile that carries no subjects yet, so a centre that
+  // has not filled subject data in still sees its old list.
   const registeredSubjects = useMemo(() => {
     const set = new Set<string>();
-    (timetable || []).forEach((slot) => {
-      const sub = String(slot.subject || '').trim();
-      if (sub) set.add(sub);
+    (student?.programmes || []).forEach((p) => {
+      (p?.subjects || []).forEach((sub) => {
+        const v = String(sub || '').trim();
+        if (v) set.add(v);
+      });
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [timetable]);
+    (student?.subjects || []).forEach((sub) => {
+      const v = String(sub || '').trim();
+      if (v) set.add(v);
+    });
+    if (set.size === 0) {
+      (timetable || []).forEach((slot) => {
+        const sub = String(slot.subject || '').trim();
+        if (sub) set.add(sub);
+      });
+    }
+    // Batch 249: exam bodies that list the same subject under two names
+    // (JAMB's Principles of Accounts vs WAEC/NECO's Financial Accounting;
+    // JAMB's Use of English vs WAEC/NECO's English Language) collapse into
+    // ONE dropdown entry carrying the slashed label, so picking it serves
+    // every video and material filed under either name.
+    const collapsed = new Set<string>();
+    const claimed = new Set<string>();
+    for (const raw of set) {
+      const fam = subjectFamilyOf(raw);
+      if (fam) {
+        if (!claimed.has(fam.key)) {
+          claimed.add(fam.key);
+          collapsed.add(fam.label);
+        }
+      } else {
+        collapsed.add(raw);
+      }
+    }
+    return Array.from(collapsed).sort((a, b) => a.localeCompare(b));
+  }, [student, timetable]);
 
   const [viewingSession, setViewingSession] = useState<TimetableSlot | null>(null);
   const [ratingSlot, setRatingSlot] = useState<TimetableSlot | null>(null);
@@ -274,6 +329,21 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
     if (subjectFilter === 'All') return true;
     return slot.subject === subjectFilter;
   });
+  // Batch 255: a saved pick that is no longer on the student's profile
+  // (subjects change between sessions) falls back to All instead of leaving
+  // the student on a filter nothing matches. Family labels count: the saved
+  // value and the registered rows come from the same dropdown, so the
+  // comparison is case-blind on the raw names.
+  const learningSubjectRef = useRef<string>(learningSubject);
+  learningSubjectRef.current = learningSubject;
+  useEffect(() => {
+    const pick = learningSubjectRef.current;
+    if (pick === 'All') return;
+    if (!registeredSubjects.length) return;
+    if (!registeredSubjects.some((s: string) => String(s).trim().toUpperCase() === pick.trim().toUpperCase())) setLearningSubject('All');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registeredSubjects]);
+
 
   return (
     <div className="space-y-4 px-4 py-3 max-w-lg mx-auto animate-in fade-in duration-300">
@@ -665,17 +735,19 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                         inSession
                           ? 'bg-emerald-600 border-emerald-500 text-white'
                           : finished
-                          ? 'bg-slate-400 border-slate-300 text-white'
+                          ? 'bg-transparent border-transparent text-slate-600 shadow-none'
                           : 'bg-slate-50 border-slate-200 text-slate-700'
                       }`}
                     >
                       <div className="flex items-center space-x-2">
                         {inSession || finished ? (
-                          <div
-                            className={`w-2.5 h-2.5 rounded-full bg-white shadow-xs ${
-                              inSession ? 'animate-pulse' : ''
-                            }`}
-                          />
+                          inSession ? (
+                            <div className="w-2.5 h-2.5 rounded-full bg-white shadow-xs animate-pulse" />
+                          ) : (
+                            /* Batch 227: Completed in the popup drops the grey
+                               pill for the plain check-icon style the cards use. */
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          )
                         ) : (
                           <Clock className="w-4 h-4 text-slate-500 shrink-0" />
                         )}

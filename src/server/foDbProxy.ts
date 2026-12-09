@@ -891,6 +891,7 @@ export function registerFoDbProxy(app: express.Express): void {
         return {
           id: s.id,
           examType: String(d.examType || "jamb"),
+          use: String(d.use || "both"),
           subject: String(d.subject || ""),
           klass: String(d.klass || ""),
           topic: String(d.topic || ""),

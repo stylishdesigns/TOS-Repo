@@ -1,11 +1,3 @@
-/**
- * Batch 115 checks: a student can sit more than one exam programme. The
- * enrolment form and the student's own academic-details editor tick each
- * programme and pick that programme's subjects beneath it, capped at each
- * exam's TOS subject maximum; practice and mock exams read the whole exam
- * set across the student's programmes, not just the primary one.
- * Run: npx tsx src/components/tos/batch115.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

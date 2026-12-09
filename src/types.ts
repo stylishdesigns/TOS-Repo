@@ -323,6 +323,9 @@ export interface VideoResource {
   topic: string;
   description?: string;
   examTypes: string[];
+  /** Batch 249: the slashed label for subjects exam bodies name two ways
+   *  ("Financial Accounting / Principles of Accounts"); empty otherwise. */
+  subjectLabel?: string;
   youtubeUrl: string;
   videoId: string;
   addedAt: string;

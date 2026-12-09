@@ -1,16 +1,3 @@
-/**
- * Batch 141 checks: dark-mode sweep keeps dark text on elements that paint
- * their own white background. User, 2 Dec 2026 evening: the "Exam program fee"
- * button's label was faded/invisible in dark admin mode. Root cause: the
- * tos-canvas-dark sweep flips text-slate-900 to near-white #f1f5f9 unless the
- * element sits INSIDE a light background, and the button carries bg-white and
- * text-slate-900 on the SAME element (no light ancestor on the dark canvas),
- * so its white pill kept white paint while its label went near-white.
- * Fix: every sweep text rule with the ancestor-light exclusion list now also
- * excludes the same-element compound (.bg-white.text-slate-900 etc.), so dark
- * text on a self-white element stays dark app-wide.
- * Run: npx tsx src/components/tos/batch141.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

@@ -34,7 +34,13 @@ const QUICK_ACCESS = [
 ];
 
 export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
-  const { timetable, settings, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder } = useApp();
+  const { timetable, settings, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, getTutorRatingStats } = useApp();
+
+  // Batch 226: the rating card reads the live classRatings pool through
+  // getTutorRatingStats, so the average shown is the real average of every
+  // rating left on this tutor's classes. tutor.rating was a field nothing
+  // ever updated, which is why the card stayed at 0.0 after a rating.
+  const tutorRatingStats = getTutorRatingStats(tutor.id);
   const [showSchedule, setShowSchedule] = useState(false);
   const [consentSplash, setConsentSplash] = useState(false);
   const [nextPayOpen, setNextPayOpen] = useState(false);
@@ -156,45 +162,47 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
       {/* 1. Tutor Hero Welcome Card: the same design language as the student portal */}
       <div
         onClick={() => setShowGreeting(true)}
-        className="relative overflow-hidden rounded-2xl bg-white text-slate-900 p-5 shadow-lg border border-slate-200 cursor-pointer active:scale-[0.99] transition-transform"
+        className="relative overflow-hidden rounded-2xl bg-white text-slate-900 shadow-lg border border-slate-200 cursor-pointer active:scale-[0.99] transition-transform"
       >
         <div className="absolute top-0 right-0 w-36 h-36 bg-orange-500/15 rounded-full blur-2xl pointer-events-none" />
         <div className="absolute bottom-0 left-10 w-24 h-24 bg-amber-500/10 rounded-full blur-xl pointer-events-none" />
 
-        <div className="relative z-10 flex items-start justify-between gap-3">
-          <div className="flex items-center space-x-3.5 min-w-0">
-            <div className="relative shrink-0">
-              {tutor.avatar ? (
-                <img
-                  src={tutor.avatar}
-                  alt={tutor.name}
-                  className="w-14 h-14 rounded-2xl object-cover border-2 border-orange-500/70 shadow-md"
-                />
-              ) : (
-                <div className="w-14 h-14 rounded-2xl bg-slate-50 border-2 border-orange-500/70 flex items-center justify-center text-lg font-black text-slate-500">
-                  {tutor.name.split(' ').map(n => n[0]).slice(0, 2).join('')}
-                </div>
-              )}
-            </div>
-            <div className="min-w-0">
+        {/* Batch 230: the profile photo is a proper circle now (the old tall
+            strip cropped every picture like a zoom) and every line of text
+            sits centred; the department and session tag closes the card at
+            the bottom centre. The card tap still opens the full greetings
+            (Batch 112 kept). */}
+        <div className="relative z-10 flex items-center gap-5 px-5 py-5">
+          <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-500/70 bg-slate-50">
+            {tutor.avatar ? (
+              <img
+                src={tutor.avatar}
+                alt={tutor.name}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            ) : (
+              <div className="absolute inset-0 bg-slate-50 flex items-center justify-center text-2xl font-black text-slate-400">
+                {tutor.name.split(' ').map(n => n[0]).slice(0, 2).join('')}
+              </div>
+            )}
+          </div>
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="text-center">
               <span className="text-xs text-orange-400 font-semibold">{`Good ${timeOfDay},`}</span>
               <h2 className="text-lg font-black tracking-tight text-slate-900 line-clamp-1">
                 {tutor.name}
               </h2>
-              <p className="text-[10px] font-bold text-slate-500 mt-0.5 flex items-center gap-1">
+              <p className="text-[10px] font-bold text-slate-500 mt-0.5 flex items-center justify-center gap-1">
                 <Calendar className="w-3 h-3 text-orange-400" />
                 <span>Day: {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
               </p>
             </div>
-          </div>
-          {/* Batch 112: the Award ("tie") icon button is gone, matching the
-              student card; the card tap still opens the full greetings. */}
-        </div>
-
-        <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between text-xs">
-          <div className="flex items-center space-x-1.5 text-slate-500 min-w-0">
-            <BookOpen className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-            <span className="font-semibold truncate">{tutor.department || 'Academics'} • {settings.academicSession}</span>
+            <div className="mt-auto pt-4 flex justify-center">
+              <div className="inline-flex items-center space-x-1.5 text-slate-500 text-xs bg-slate-50 border border-slate-200 rounded-full px-3 py-1">
+                <BookOpen className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                <span className="font-semibold truncate">{tutor.department || 'Academics'} • {settings.academicSession}</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -224,14 +232,14 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
                 : 'bg-[var(--brand,#EA580C)] border-black/10 text-white'
             }`}
           >
-            <Wallet className="w-4 h-4 shrink-0" />
+            <Wallet style={{ color: '#FFFFFF' }} className="w-4 h-4 shrink-0" />
             <div className="min-w-0">
-              <p className="text-[10px] font-black uppercase tracking-widest opacity-90">Next Pay</p>
-              <p className="text-xs font-bold truncate">
+              <p style={{ color: '#FFFFFF' }} className="text-[10px] font-black uppercase tracking-widest opacity-90">Next Pay</p>
+              <p style={{ color: '#FFFFFF' }} className="text-xs font-bold truncate">
                 {formatDateLong(nextPay)}{amount ? ` · ${amount}` : ''}
               </p>
             </div>
-            <ChevronRight className="w-4 h-4 shrink-0 opacity-90" />
+            <ChevronRight style={{ color: '#FFFFFF' }} className="w-4 h-4 shrink-0 opacity-90" />
           </button>
         );
       })()}
@@ -265,7 +273,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
             </div>
             <ChevronRight strokeWidth={2.75} className="w-3.5 h-3.5 text-slate-700" />
           </div>
-          <p className="text-3xl font-black tracking-tighter text-slate-900">{tutor.rating?.toFixed(1) || '0.0'}</p>
+          <p className="text-3xl font-black tracking-tighter text-slate-900">{tutorRatingStats.totalRatings > 0 ? tutorRatingStats.averageRating.toFixed(1) : (typeof tutor.rating === 'number' ? tutor.rating.toFixed(1) : '0.0')}</p>
           <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">Tutor Rating</p>
         </button>
       </div>
@@ -467,7 +475,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
                   { label: 'Next class', value: nextClass ? `${nextClass.subject} · ${formatTimeAMPM(nextClass.startTime || nextClass.time.split(' - ')[0])}` : 'Nothing else today' },
                   { label: 'Awaiting your consent', value: `${pendingCount}` },
                   { label: 'Classes this week', value: `${weekCount}` },
-                  { label: 'Tutor rating', value: tutor.rating?.toFixed(1) || '0.0' },
+                  { label: 'Tutor rating', value: tutorRatingStats.totalRatings > 0 ? tutorRatingStats.averageRating.toFixed(1) : (typeof tutor.rating === 'number' ? tutor.rating.toFixed(1) : '0.0') },
                 ].map(row => (
                   <div key={row.label} className="flex items-center justify-between p-4 bg-white rounded-2xl border border-slate-200">
                     <span className="text-xs font-black text-slate-500 uppercase tracking-wider">{row.label}</span>

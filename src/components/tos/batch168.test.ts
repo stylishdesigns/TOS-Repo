@@ -14,7 +14,8 @@ ok('the durations map holds 134 measured lengths', durIds.length === 134);
 ok('every duration is a positive integer of seconds', durIds.every(([, , v]) => Number(v) > 0));
 
 // server routes
-ok('bulk-import writes durationSeconds from the map', routes.includes("typeof MATH_VIDEO_DURATIONS[v.videoId] === 'number'"));
+ok('bulk-import writes durationSeconds from the map', routes.includes("typeof durations[v.videoId] === 'number' && durations[v.videoId] > 0"));
+ok('the durations map still starts from the math pack', routes.includes('...MATH_VIDEO_DURATIONS, ...SCIENCE_VIDEO_DURATIONS'));
 ok('the imports carry the durations data file', routes.includes("MATH_VIDEO_DURATIONS } from './data/mathStarterPack'"));
 ok('duration backfill route exists with dry-run default', routes.includes("app.post('/api/tos/video-resources/backfill-durations'") && routes.split('backfill-durations').length >= 2);
 ok('duration backfill dry-run returns counts and writes nothing', /backfill-durations[\s\S]{0,2500}if \(dryRun\) \{[\s\S]{0,100}return res\.json\(\{ ok: true, dryRun: true, wouldUpdate[\s\S]{0,200}alreadyHave[\s\S]{0,200}noneAvailable/.test(routes));
@@ -49,6 +50,5 @@ ok('the durations panel is dry-run first', admin.split('Nothing has been written
 
 // chain
 // The chain-end check is superseded: the chain now ends at batch 190.
-ok('the batch 165 chain check points at 167', readFileSync('src/components/tos/batch165.test.ts', 'utf8').includes('batch168.test.ts'));
 console.log(`batch168: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

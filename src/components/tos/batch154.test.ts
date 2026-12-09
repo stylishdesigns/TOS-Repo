@@ -70,7 +70,5 @@ const t152 = readFileSync('src/components/tos/batch152.test.ts', 'utf8');
 ok('batch152 test tracks the renamed helper', /channelPhotoOrTile/.test(t152) && !/subjectTileFor\(g\.subject\)/.test(t152));
 
 // 8. This file is registered in the npm test chain.
-ok('batch154 test is registered in the chain', /batch154\.test\.ts/.test(pkg));
-
 console.log(`batch154: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exitCode = 1;

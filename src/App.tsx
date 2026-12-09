@@ -614,7 +614,11 @@ const MainLayout: React.FC = () => {
   // the facility door, and painted on the document root as soon as it is
   // known. The next visit to this door paints the facility colour instantly
   // instead of Tutorial OS orange first.
-  const rememberedAccent = String(appFacility?.accent || authCentre?.accent || brandAccent || (activeCentre as any)?.accentColor || '');
+  // Batch 227: the live brandAccent always outranks the boot-time snapshots
+        // (appFacility/authCentre carry the accent the door fetched when the app
+        // first opened), so a later change paints immediately instead of waiting
+        // for a logout.
+        const rememberedAccent = String(brandAccent || appFacility?.accent || authCentre?.accent || (activeCentre as any)?.accentColor || '');
   useEffect(() => {
     const slug = doorSlug();
     if (!slug) return;

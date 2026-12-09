@@ -1,9 +1,18 @@
 import { allowedSectionsFor, isSectionInList } from '../lib/roleAccess';
+import { warmStudentOfflineCache } from '../lib/offlineWarmup';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { initialsAvatar } from '../lib/avatar';
 import { api } from '../components/tos/tosShared';
 import { resolveStudentFee, resolveStudentPaid, studentProgrammeSet } from '../lib/fees';
 import { useProgrammePackages } from '../lib/programmePackages';
+// BATCH 222: student changes drop the directory's server-page cache so the
+// paged list re-asks the server instead of showing a stale record.
+import { invalidateStudentsPageCache } from '../lib/studentPages';
+import {
+  invalidateAttendanceDay,
+  invalidateExamResults,
+  invalidatePayments,
+} from '../lib/centrePages';
 import {
   TenantSettings,
   Branch,
@@ -48,7 +57,6 @@ import {
   INITIAL_ADMISSIONS,
   INITIAL_TIMETABLE,
   INITIAL_RESULTS,
-  INITIAL_CBT_QUESTIONS,
   INITIAL_PAYMENTS,
   INITIAL_ANNOUNCEMENTS,
   INITIAL_ADMINS,
@@ -71,7 +79,10 @@ import {
   addDoc,
   getDocFromServer,
   arrayUnion,
-  arrayRemove
+  arrayRemove,
+  orderBy,
+  limit,
+  documentId
 } from 'firebase/firestore';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { 
@@ -88,6 +99,7 @@ import { setThemeColor } from '../lib/brand';
 import { setLastGoodOwner, clearAllLastGood } from '../lib/lastGood';
 import { signOutAndReset } from '../lib/authReset';
 import { deviceKey } from '../lib/sessions';
+import { applyAccentToRoot } from '../lib/brandCache';
 
 // -------------------------------------------------------------------------
 // CONSTANTS
@@ -123,6 +135,15 @@ interface FirestoreErrorInfo {
     email?: string | null;
     emailVerified?: boolean | null;
   }
+}
+
+// Batch 221: key-sorted JSON so an unchanged record can never look new just
+// because a snapshot listed its fields in a different order.
+function stableStringify(v: any): string {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v) ?? 'null';
+  if (Array.isArray(v)) return '[' + v.map(stableStringify).join(',') + ']';
+  const keys = Object.keys(v).sort();
+  return '{' + keys.map((k) => JSON.stringify(k) + ':' + stableStringify(v[k])).join(',') + '}';
 }
 
 function handleFirestoreError(error: any, operationType: OperationType, path: string | null) {
@@ -259,7 +280,6 @@ interface AppContextType {
   results: StudentResult[];
   addResult: (result: Omit<StudentResult, 'id'>) => void;
 
-  cbtQuestions: CBTQuestion[];
   addCBTQuestion: (question: Omit<CBTQuestion, 'id'>) => void;
 
   payments: PaymentRecord[];
@@ -298,6 +318,7 @@ interface AppContextType {
   // Navigation & View mode
   viewMode: 'portal' | 'website' | 'student' | 'tutor';
   brandAccent: string;
+  applyBrandAccent: (accent: string) => void;
   setViewMode: (mode: 'portal' | 'website' | 'student' | 'tutor') => void;
   adminSection: AdminSection;
   setAdminSection: (section: AdminSection) => void;
@@ -541,14 +562,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
-  const [cbtQuestions, setCbtQuestions] = useState<CBTQuestion[]>(() => {
-    try {
-      const saved = localStorage.getItem(scopedKey('cbt'));
-      return saved ? JSON.parse(saved) : INITIAL_CBT_QUESTIONS;
-    } catch {
-      return INITIAL_CBT_QUESTIONS;
-    }
-  });
+  // Batch 224: the centre question bank state is gone. Nothing in the
+  // portals read it through the context (exam questions load on demand),
+  // so the whole-collection listener behind it was pure read cost.
 
   const [payments, setPayments] = useState<PaymentRecord[]>(() => {
     try {
@@ -834,6 +850,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       await setDoc(doc(db, 'attendance_logs', logId), tenantWrite(newLog));
+      invalidateAttendanceDay(today);
       
       // Update student total count
       const student = students.find(s => s.id === studentId);
@@ -887,6 +904,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           clockOutAt: nowISO,
           status: finalStatus
         });
+        invalidateAttendanceDay(today);
         addToast({
           type: 'success',
           title: 'Clocked Out',
@@ -1019,6 +1037,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch(() => {});
     return () => { dead = true; };
+  }, [activeCentreId]);
+
+  // Batch 222: a colour saved in facility settings paints immediately. The
+  // effect above only re-fetches when the centre changes, so a fresh accent
+  // kept the old value until a page refresh; this setter pushes the new
+  // colour into the same state every portal paints from, live.
+  const applyBrandAccent = (accent: string) => {
+    const a = String(accent || '').trim();
+    if (!/^#[0-9a-fA-F]{6}$/.test(a)) return;
+    setBrandAccent(a);
+    setThemeColor(a);
+    // Batch 227: paint the shared surface variables (--brand, the orange
+    // scale) in the same tick, so the change lands everywhere at once and the
+    // remembered-accent paint below can never win back an older colour.
+    if (typeof document !== 'undefined') { try { applyAccentToRoot(a); } catch { /* no DOM */ } }
+  };
+
+  // Batch 226: live brand accent on every portal. The facility settings save
+  // writes accentColor straight onto the centre document, so a listener on that
+  // document pushes every change into the same brandAccent state all portals
+  // paint from. Tutors and students see the new colour the moment it is saved,
+  // with no refresh, on any device.
+  useEffect(() => {
+    if (!activeCentreId) return;
+    const centreDocRef = doc(db, 'centres', activeCentreId);
+    const unsubAccent = onSnapshot(centreDocRef, (snap) => {
+      const a = String((snap.data() as any)?.accentColor || '').trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(a)) applyBrandAccent(a);
+    }, (error: any) => console.warn('[brand] centre accent listener:', error?.message || error));
+    return () => unsubAccent();
   }, [activeCentreId]);
   const [adminSection, setAdminSectionState] = useState<AdminSection>(initialNav.adminSection);
   const [adminAllowedSections, setAdminAllowedSections] = useState<string[]>([]);
@@ -1352,6 +1400,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               setViewMode('tutor');
             } else {
               setViewMode('student');
+              // Batch 214: quietly prime this device's offline copy of the
+              // practice bank while the connection is up. Fire-and-forget:
+              // warm-up must never delay or break sign-in.
+              warmStudentOfflineCache(u.uid).catch(() => {});
             }
           }
         } catch (e: any) {
@@ -1824,6 +1876,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return s;
       })
     );
+    // BATCH 222: the paged directory re-reads this facility's first page.
+    invalidateStudentsPageCache(cId);
   };
 
   const setSeatSwitch = async (seatId: string, active: boolean) => {
@@ -1890,6 +1944,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     await refreshSeatsSummary(cId);
+    // BATCH 222: the paged directory re-reads this facility's first page.
+    invalidateStudentsPageCache(cId);
     return data;
   };
 
@@ -1944,7 +2000,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem(scopedKey('programmes'), JSON.stringify(programmes));
       localStorage.setItem(scopedKey('timetable'), JSON.stringify(timetable));
       localStorage.setItem(scopedKey('results'), JSON.stringify(results));
-      localStorage.setItem(scopedKey('cbt'), JSON.stringify(cbtQuestions));
       if (isAdmin) localStorage.setItem(scopedKey('payments'), JSON.stringify(payments)); // A student's device keeps no fee cache
       localStorage.setItem(scopedKey('announcements'), JSON.stringify(announcements));
       localStorage.setItem(scopedKey('admins'), JSON.stringify(admins));
@@ -1964,7 +2019,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     programmes,
     timetable,
     results,
-    cbtQuestions,
     payments,
     announcements,
     admins,
@@ -2057,7 +2111,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProgrammes(INITIAL_PROGRAMMES);
     setTimetable(INITIAL_TIMETABLE);
     setResults(INITIAL_RESULTS);
-    setCbtQuestions(INITIAL_CBT_QUESTIONS);
     setPayments(INITIAL_PAYMENTS);
     setAnnouncements(INITIAL_ANNOUNCEMENTS);
     setAdmins(INITIAL_ADMINS);
@@ -2326,7 +2379,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (user && !isAdmin) {
         const myTutorData = data.find(t => t.id === user.uid || t.email === user.email);
         if (myTutorData) {
-          setActiveTutor(myTutorData);
+          // Batch 221: only swap the record when its content actually changed.
+          // Every snapshot built a fresh object, and because activeTutor sits
+          // in the big listeners effect's dependency array, each identical
+          // swap re-ran the effect and tore down and reopened every Firestore
+          // listener in an endless resubscribe loop, so the tutor portal's
+          // listener-fed screens (Classes, Assessment) never filled while
+          // one-shot reads (greeting, Next Pay) kept working. Returning the
+          // previous value makes React bail out of the state update, so the
+          // listeners stay up.
+          setActiveTutor((prev) =>
+            prev && stableStringify(prev) === stableStringify(myTutorData)
+              ? prev
+              : myTutorData
+          );
         }
       }
     }, (error) => handleFirestoreError(error, OperationType.GET, 'tutors'));
@@ -2379,18 +2445,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }, (error) => handleFirestoreError(error, OperationType.GET, 'facility attendance settings')) : () => {};
 
-    // Payments listener: admins load their centre's payment records. A
-    // non-admin's own fees are loaded by the dedicated listener below once
-    // their own student record is known, so a student's session never asks
-    // the database for the centre's whole payment list.
+    // Payments listener. Batch 224: the fees views no longer keep the
+    // facility's whole payment book alive. A student's own fees still stream
+    // live below, and staff views ask the server for summaries and
+    // per-student history (see src/lib/centrePages.ts); every payment change
+    // invalidates that cache.
     let unsubPayments = () => {};
-    if (isAdmin) {
-      const qPayments = centreQuery('payments');
-      unsubPayments = onSnapshot(qPayments, (snapshot) => {
-        const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as PaymentRecord)));
-        setPayments(data);
-      }, (error) => handleFirestoreError(error, OperationType.GET, 'payments'));
-    }
 
     // Programmes listener
     const unsubProgrammes = onSnapshot(centreQuery('programmes'), (snapshot) => {
@@ -2415,17 +2475,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }, (error) => handleFirestoreError(error, OperationType.GET, 'facility website content')) : () => {};
 
-    // Attendance Logs listener
-    let qAttendance = query(collection(db, 'attendance_logs'));
-    if (!isAdmin) {
-      qAttendance = query(collection(db, 'attendance_logs'), where('studentId', '==', user.uid));
-    } else if (activeCentreId) {
-      qAttendance = centreQuery('attendance_logs');
-    }
-    const unsubAttendance = onSnapshot(qAttendance, (snapshot) => {
-      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as AttendanceLog)));
-      setAttendanceLogs(data);
-    }, (error) => handleFirestoreError(error, OperationType.GET, 'attendance_logs'));
+    // Attendance Logs listener. Batch 224: only a student's own clock-ins
+    // stream live. The staff attendance views ask the server for one
+    // attendance date at a time (see src/lib/centrePages.ts), so no session
+    // keeps the facility's whole attendance history alive any more.
+    const unsubAttendance = !user || isAdmin
+      ? () => {}
+      : onSnapshot(
+          query(collection(db, 'attendance_logs'), where('studentId', '==', user.uid)),
+          (snapshot) => {
+            const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as AttendanceLog)));
+            setAttendanceLogs(data);
+          },
+          (error) => handleFirestoreError(error, OperationType.GET, 'attendance_logs')
+        );
 
     // Announcements listener
     const unsubAnnouncements = onSnapshot(centreQuery('announcements'), (snapshot) => {
@@ -2451,26 +2514,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTimetable(data);
     }, (error) => handleFirestoreError(error, OperationType.GET, 'timetable'));
 
-    // Results listener
-    let qResults = query(collection(db, 'results'));
-    // Staff (Admins and Tutors) should see all results.
-    // Students should only see their own results.
-    const isStaff = isAdmin || !!activeTutor || tutors.some(t => t.id === user?.uid || t.email === user?.email);
-    if (!isStaff && user) {
-      qResults = query(collection(db, 'results'), where('studentId', '==', user.uid));
-    } else if (activeCentreId) {
-      qResults = centreQuery('results');
-    }
-    const unsubResults = onSnapshot(qResults, (snapshot) => {
-      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudentResult)));
-      setResults(data);
-    }, (error) => handleFirestoreError(error, OperationType.GET, 'results'));
+    // Results listener. Batch 227: nothing subscribes here any more. Staff
+    // views fetch one exam's results at a time from the server
+    // (src/lib/centrePages.ts), and a student's own results stream in the
+    // dedicated effect below by their student-record id. Results are written
+    // with the students-collection doc id, so batch 225's auth-uid query
+    // matched nothing and the student Performance tab went empty.
+    const unsubResults = () => {};
 
-    // CBT Questions listener
-    const unsubCBT = onSnapshot(centreQuery('cbt_questions'), (snapshot) => {
-      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as CBTQuestion)));
-      setCbtQuestions(data);
-    }, (error) => handleFirestoreError(error, OperationType.GET, 'cbt_questions'));
+    // CBT Questions listener. Batch 224: nothing reads the centre question
+    // bank through the context any more, so the whole-collection listener is
+    // gone (exam questions load on demand where they are taken).
+    const unsubCBT = () => {};
 
     // CBT Exams listener
     const unsubCBTExams = onSnapshot(centreQuery('cbt_exams'), (snapshot) => {
@@ -2478,8 +2533,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setExams(data);
     }, (error) => handleFirestoreError(error, OperationType.LIST, 'cbt_exams'));
 
-    // Activities listener
-    let qActivities = centreQuery('activities');
+    // Activities listener. Batch 215: bounded to the newest 60 documents by
+    // document id (ids are act-<ms>, so id order is time order); the dashboard
+    // feed shows the latest handful, and the unbounded whole-centre read was
+    // one of the heaviest costs of every admin portal load.
+    const ACTIVITY_LISTEN_CAP = 60;
+    const qActivities = query(
+      centreQuery('activities'),
+      orderBy(documentId(), 'desc'),
+      limit(ACTIVITY_LISTEN_CAP)
+    );
     const unsubActivities = isAdmin ? onSnapshot(qActivities, (snapshot) => {
       // Newest first, and every record carries the real moment it happened.
       // Older records hold the moment only inside their id (act-<ms>), so the
@@ -2617,6 +2680,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return unsubOwnPayments;
   }, [user, isAdmin, ownStudentId]);
 
+  // Batch 227: a signed-in student's own results stream live by their
+  // student-record id (the students-collection doc id results are written
+  // with), with the auth uid kept in the same 'in' query for older rows.
+  // Staff keep no listener here; their assessment views read the server.
+  useEffect(() => {
+    if (!user || isAdmin) return;
+    setResults([]);
+    const ids = ownStudentId ? [ownStudentId, user.uid] : [user.uid];
+    const qOwnResults = query(collection(db, 'results'), where('studentId', 'in', ids));
+    const unsubOwnResults = onSnapshot(qOwnResults, (snapshot) => {
+      const docs = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudentResult));
+      setResults(activeCentreId ? docs.filter((d: any) => d.centreId === activeCentreId) : []);
+    }, (error) => handleFirestoreError(error, OperationType.GET, 'results'));
+    return unsubOwnResults;
+  }, [user, isAdmin, ownStudentId]);
+
   const addStudent = async (studentData: Omit<Student, 'id' | 'registrationDate'>) => {
     try {
       const id = `stu-${Date.now()}`;
@@ -2676,6 +2755,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const data = await res.json().catch(() => ({}) as any);
     if (!res.ok) throw new Error(data.error || 'Could not enrol the student.');
     refreshSeatsSummary(centreId);
+    // BATCH 222: the paged directory re-reads this facility's first page.
+    invalidateStudentsPageCache(centreId);
     logActivity({
       title: `Student Enrolled: ${(payload as any).name || 'New student'}`,
       subtitle: `${(payload as any).programmeName || 'Programme'} • Registered by ${activeUser?.name || 'Admin'} • Login created`,
@@ -2692,6 +2773,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // list, so a saved change (a new profile picture, for instance) shows
       // everywhere at once instead of only after a reload.
       setStudents((prev) => prev.map((st) => (st.id === id ? { ...st, ...studentData } : st)));
+      // BATCH 222: the paged directory re-reads this facility's first page.
+      invalidateStudentsPageCache(activeCentreId);
       logActivity({
         title: `Student Record Updated: ${studentData.name || 'a student'}`,
         subtitle: `Changed ${(Object.keys(studentData) as string[]).slice(0, 3).join(', ') || 'profile details'} • By ${activeUser?.name || 'Admin'}`,
@@ -2715,6 +2798,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteStudent = async (id: string) => {
     try {
       await deleteDoc(doc(db, 'students', id));
+      // BATCH 222: the paged directory re-reads this facility's first page.
+      invalidateStudentsPageCache(activeCentreId);
       addToast({
         type: 'info',
         title: 'Student Removed',
@@ -3596,6 +3681,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       await setDoc(doc(db, 'results', id), tenantWrite(newResult));
+      invalidateExamResults();
       addToast({
         type: 'success',
         title: 'Test Score Recorded',
@@ -3654,6 +3740,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || 'The payment could not be recorded. Please try again.');
       }
+      invalidatePayments();
       return {
         pending: data.pending === true,
         receiptNumber: data.payment?.receiptNumber || '',
@@ -3685,6 +3772,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || 'The payment could not be updated. Please try again.');
       }
+      invalidatePayments();
       addToast({
         type: action === 'confirm' ? 'success' : 'info',
         title: action === 'confirm' ? 'Payment Confirmed' : 'Payment Rejected',
@@ -4116,8 +4204,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clockOut,
         results,
         addResult,
-        cbtQuestions,
-        addCBTQuestion,
+            addCBTQuestion,
         payments,
         recordPayment,
         setStudentTotalFee,
@@ -4171,6 +4258,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isAuthLoading,
         activeCentreId,
         brandAccent,
+        applyBrandAccent,
         activeCentre,
         centreName,
         userCentres,

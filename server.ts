@@ -45,6 +45,7 @@ import { registerWelcomeRoutes } from "./src/server/welcomeTrio";
 import { registerTosMaterialRoutes } from "./src/server/tosMaterialRoutes";
 import { registerTutorAiRoutes } from "./src/server/tutorAiRoutes";
 import { registerAnnouncementRoutes } from "./src/server/announcementRoutes";
+import { registerPaginatedRoutes } from "./src/server/paginatedRoutes";
 
 
 // Source file is ESM, but compiled to CJS for production.
@@ -1781,6 +1782,7 @@ RULES:
   registerNotificationRoutes(app);
   registerWelcomeRoutes(app);
   registerAnnouncementRoutes(app);
+  registerPaginatedRoutes(app);
   registerStudentMockRoutes(app);
 
   // TOS study materials (batch 210): platform materials students alone can

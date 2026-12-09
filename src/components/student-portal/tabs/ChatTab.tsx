@@ -108,6 +108,9 @@ interface ChatMessage {
   localUrl?: string;
   forwardedFrom?: string | null;
   replyTo?: { id: string; username: string; excerpt: string } | null;
+  // Batch 255: context for a message that mirrors a status reply, so the
+  // thread shows the status it answers at the head of the reply.
+  statusReply?: { ownerName: string; ownerUsername: string; kind: string; text: string; bg?: string; photoUrl?: string | null; videoUrl?: string | null } | null;
   reactions?: Record<string, string> | null;
 }
 
@@ -263,10 +266,22 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
     }
   }, [onUnreadTotal]);
 
+  // Batch 254: new messages must feel like they arrive, not like they are
+  // fetched. While the tab is visible the list refreshes every 12 seconds,
+  // and coming back to the app refreshes at once; a hidden tab waits for
+  // its next visible tick instead of burning reads in the background.
   useEffect(() => {
     load();
-    const t = setInterval(load, 45000);
-    return () => clearInterval(t);
+    const tick = () => { if (document.visibilityState === 'visible') load(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    const t = setInterval(tick, 12000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [load]);
 
   const refreshOverview = useCallback(() => {
@@ -1182,7 +1197,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
           </button>
           <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
             {isPersonal ? (
-              <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
+              <span className="w-12 h-12 rounded-full bg-white/20 text-white flex items-center justify-center text-sm font-black overflow-hidden shrink-0">
                 {(resp as any)?.peerAvatar || group?.peerAvatar ? <img src={((resp as any)?.peerAvatar || group?.peerAvatar) as string} alt="" className="w-full h-full object-cover" /> : initialsOf(resp?.groupName || group?.name || '')}
               </span>
             ) : (
@@ -1190,7 +1205,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                 {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon((resp?.kind || (group as any)?.kind || 'custom') as 'custom', 'w-5 h-5')}
               </span>
             )}
-            <p className="text-base font-black text-white truncate">{resp?.groupName || group?.name}</p>
+            <p className={`${isPersonal ? 'text-lg' : 'text-base'} font-black text-white truncate`}>{resp?.groupName || group?.name}</p>
           </div>
           <button onClick={() => setShowInfo(true)} className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition shrink-0" aria-label="Group info">
             <Info className="w-4 h-4" />
@@ -1230,13 +1245,15 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
     return '';
   })();
 
+  // Batch 254: automated staff messages (recorded payments and reminders)
+  // carry the role 'staff', so they must read as Admin, never as student.
   const roleChip = (m: ChatMessage) =>
-    m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'tos' ? 'Admin' : '';
+    m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'staff' ? 'Admin' : m.role === 'tos' ? 'Admin' : '';
 
   const chipStyle = (m: ChatMessage) =>
     m.role === 'tutor'
       ? 'bg-amber-100 text-amber-700'
-      : m.role === 'centre_admin'
+      : m.role === 'centre_admin' || m.role === 'staff'
         ? 'bg-sky-100 text-sky-700'
         : 'bg-orange-100 text-orange-700';
 
@@ -1292,6 +1309,21 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             <p className={`text-[9px] font-bold italic mb-0.5 ${m.mine ? 'text-orange-100' : 'text-slate-400'}`}>
               Forwarded from {m.forwardedFrom}
             </p>
+          )}
+          {m.statusReply && (
+            <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
+              {m.statusReply.photoUrl ? (
+                <img src={m.statusReply.photoUrl} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" referrerPolicy="no-referrer" />
+              ) : m.statusReply.videoUrl ? (
+                <span className={`w-8 h-8 rounded-md shrink-0 flex items-center justify-center text-[10px] font-black ${m.mine ? 'bg-white/15 text-orange-100' : 'bg-orange-100 text-orange-700'}`}>▶</span>
+              ) : (
+                <span className="w-8 h-8 rounded-md shrink-0" style={{ background: m.statusReply.bg || '#1e293b' }} />
+              )}
+              <span className="min-w-0 flex-1">
+                <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status</p>
+                <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.statusReply.kind === 'photo' ? (m.statusReply.text || 'Photo status') : m.statusReply.kind === 'video' ? (m.statusReply.text || 'Video status') : (m.statusReply.text || 'Status')}</p>
+              </span>
+            </div>
           )}
           {m.replyTo && (
             <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
@@ -1427,7 +1459,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
         </button>
         <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
           {isPersonal ? (
-            <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
+            <span className="w-12 h-12 rounded-full bg-white/20 text-white flex items-center justify-center text-sm font-black overflow-hidden shrink-0">
               {(resp as any)?.peerAvatar || group?.peerAvatar ? <img src={((resp as any)?.peerAvatar || group?.peerAvatar) as string} alt="" className="w-full h-full object-cover" /> : initialsOf(resp?.groupName || group?.name || '')}
             </span>
           ) : (
@@ -1435,7 +1467,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon(resp?.kind || 'custom', 'w-5 h-5')}
             </span>
           )}
-          <p className="text-base font-black text-white truncate">{resp?.groupName || group?.name}</p>
+          <p className={`${isPersonal ? 'text-lg' : 'text-base'} font-black text-white truncate`}>{resp?.groupName || group?.name}</p>
           {!isPersonal && resp && resp?.kind !== 'tos_channel' && <p className="text-[10px] font-bold uppercase tracking-wider text-orange-100">{kindLabel}</p>}
         </div>
         <button
@@ -1527,7 +1559,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               placeholder="Type a message"
               maxLength={typeof resp?.messageMaxChars === 'number' ? resp.messageMaxChars : undefined}
-              className="flex-1 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
+              className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-base font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
             />
             <button
               onClick={send}
@@ -1546,7 +1578,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             <button disabled className="w-11 h-11 rounded-2xl bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center shrink-0" aria-label="Attach a file">
               <Plus className="w-5 h-5" />
             </button>
-            <input value="" disabled placeholder="Type a message" className="flex-1 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400" />
+            <input value="" disabled placeholder="Type a message" className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-base font-medium text-slate-800 placeholder:text-slate-400" />
             <button disabled className="w-11 h-11 rounded-2xl bg-orange-600 text-white flex items-center justify-center shrink-0" aria-label="Send">
               <Send className="w-4 h-4" />
             </button>
@@ -1881,7 +1913,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); postComment(); } }}
                 placeholder="Join the conversation"
                 maxLength={500}
-                className="flex-1 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
+                className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-base font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
               />
               <button
                 onClick={postComment}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useExamResults } from '../../lib/centrePages';
 import { ModernSelect } from '../ui/ModernSelect';
 import {
   Award,
@@ -35,8 +36,7 @@ interface PerformanceRecord {
 }
 
 export const PerformanceManager: React.FC = () => {
-  const { students, programmes, exams, results, addToast, subjects: allSubjects, tutors } = useApp();
-
+  const { students, programmes, exams, addToast, subjects: allSubjects, tutors, currentUser: user, activeCentreId } = useApp();
   const [activeToggle, setActiveToggle] = useState<'General' | 'Mock'>('General');
   const [selectedDepartment, setSelectedDepartment] = useState<'All' | 'Science' | 'Commercial' | 'Arts'>('All');
   const [search, setSearch] = useState('');
@@ -147,6 +147,13 @@ export const PerformanceManager: React.FC = () => {
     const timeB = b.startTime ? new Date(b.startTime).getTime() : 0;
     return timeB - timeA;
   });
+
+  // Batch 224: results arrive per exam from the server; the view asks only
+  // for the exams on the current page, in one batched request.
+  const ADMIN_PERFORMANCE_PAGE_SIZE = 20;
+  const performancePageCount = Math.max(1, Math.ceil(filteredExams.length / ADMIN_PERFORMANCE_PAGE_SIZE));
+  const pageExams = filteredExams.slice((performancePage - 1) * ADMIN_PERFORMANCE_PAGE_SIZE, performancePage * ADMIN_PERFORMANCE_PAGE_SIZE);
+  const { byExam: resultsByExam, loading: resultsLoading } = useExamResults(activeCentreId, pageExams.map((e) => e.id), user);
 
   return (
     <div id="academic-performance-page" className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
@@ -259,8 +266,8 @@ export const PerformanceManager: React.FC = () => {
       <div className="space-y-4">
         {(() => {
           const ADMIN_PERFORMANCE_PAGE_SIZE = 20;
-          const totalPerformancePages = Math.max(1, Math.ceil(filteredExams.length / ADMIN_PERFORMANCE_PAGE_SIZE));
-          const paginatedExams = filteredExams.slice((performancePage - 1) * ADMIN_PERFORMANCE_PAGE_SIZE, performancePage * ADMIN_PERFORMANCE_PAGE_SIZE);
+          const totalPerformancePages = performancePageCount;
+          const paginatedExams = pageExams;
 
           if (filteredExams.length === 0) {
             return (
@@ -278,7 +285,7 @@ export const PerformanceManager: React.FC = () => {
               {paginatedExams.map((exam) => {
             const examEnd = exam.endTime ? new Date(exam.endTime) : new Date(9999, 11, 31);
             const isPast = currentTime > examEnd;
-            const examResults = results.filter(r => r.examId === exam.id).sort((a, b) => b.totalScore - a.totalScore);
+            const examResults = (resultsByExam[exam.id] || []).slice().sort((a, b) => b.totalScore - a.totalScore);
 
             return (
               <div key={exam.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden transition-all shadow-sm hover:border-orange-200 relative">
@@ -312,7 +319,7 @@ export const PerformanceManager: React.FC = () => {
                     <div className="flex items-center gap-6 shrink-0">
                        <div className="text-right border-l border-slate-100 pl-6">
                           <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest block">Students</span>
-                          <span className="text-lg font-black text-slate-900">{examResults.length}</span>
+                          <span className="text-lg font-black text-slate-900">{resultsLoading && examResults.length === 0 ? '…' : examResults.length}</span>
                        </div>
                        <button
                           onClick={() => setExpandedExamId(expandedExamId === exam.id ? null : exam.id)}

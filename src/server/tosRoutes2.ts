@@ -4,6 +4,7 @@ import { FieldPath } from 'firebase-admin/firestore';
 import type { CollectionReference, Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { Caller, effectiveStatus, getPlatformConfig, httpError, toggleStudentAccessService } from './tenantService';
 import { normalizeEmail, provisionCentre } from './provisioning';
+import { normalizeExamSubjects, SUBJECT_DEPARTMENTS } from '../lib/examSubjects';
 
 /**
  * TOS console routes split out of extendedRoutes.ts: manual centre creation
@@ -800,6 +801,70 @@ export function registerTosRoutes2(app: express.Express): void {
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Normalising subject casing failed.' });
+    }
+  });
+
+  // Batch 246: the subject-department fix. The exam registry tags every
+  // subject with its department (General, Science, Commercial, Arts); a
+  // wrong tag locks students out of the subject (Mathematics sat under
+  // Science, so a student who was not in Science could not find it). One
+  // pass flips every exam list that carries the subject under a different
+  // department. Dry-run writes NOTHING: it reports the flip each exam list
+  // would make. Only mode 'execute' writes, from the TOS console.
+  app.post('/api/tos/exam-types/fix-subject-department', async (req, res) => {
+    try {
+      requireTos(req);
+      const subject = String(req.body?.subject || '').trim().toUpperCase();
+      const department = String(req.body?.department || '').trim();
+      const mode = String((req.body || {}).mode || 'dry_run') === 'execute' ? 'execute' : 'dry_run';
+      if (!subject) throw httpError(400, 'Type the subject name to fix.');
+      if (!(SUBJECT_DEPARTMENTS as readonly string[]).includes(department)) {
+        throw httpError(400, 'That department is not one of General, Science, Commercial, Arts.');
+      }
+      const now = new Date().toISOString();
+      const typesSnap = await adminDb.collection('examTypes').get();
+      const detail: Array<{ examId: string; examName: string; flips: string[] }> = [];
+      const ops: Array<{ ref: FirebaseFirestore.DocumentReference; subjects: unknown[] }> = [];
+      typesSnap.forEach((d) => {
+        const data = d.data() as any;
+        const subjects = Array.isArray(data.subjects) ? data.subjects : null;
+        if (!subjects || subjects.length === 0) return;
+        const flips: string[] = [];
+        const next = subjects.map((rawItem: unknown) => {
+          const obj = (rawItem && typeof rawItem === 'object' ? rawItem : { name: String(rawItem ?? '') }) as Record<string, unknown>;
+          const name = String(obj.name ?? '').trim().toUpperCase();
+          if (name !== subject) return obj;
+          const before = String(obj.department ?? 'General');
+          if (before === department) return obj;
+          flips.push(name + ': ' + before + ' -> ' + department);
+          return { ...obj, department };
+        });
+        if (flips.length > 0) {
+          detail.push({ examId: d.id, examName: String(data.name || d.id), flips });
+          if (mode === 'execute') ops.push({ ref: d.ref, subjects: normalizeExamSubjects(next) });
+        }
+      });
+      if (mode === 'execute') {
+        for (let i = 0; i < ops.length; i += 400) {
+          const batch = adminDb.batch();
+          for (const op of ops.slice(i, i + 400)) {
+            batch.set(op.ref, { subjects: op.subjects, updatedAt: now } as Record<string, unknown>, { merge: true });
+          }
+          await batch.commit();
+        }
+      }
+      res.json({
+        ok: true,
+        mode,
+        subject,
+        department,
+        examsChanged: detail.length,
+        flips: detail.reduce((a, r) => a + r.flips.length, 0),
+        detail,
+      });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'The department fix failed.' });
     }
   });
 }

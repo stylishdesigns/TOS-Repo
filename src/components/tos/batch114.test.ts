@@ -1,12 +1,3 @@
-/**
- * Batch 114 checks: account switching can never hang. After an explicit
- * sign-out the page reloads so the next sign-in starts on a fresh auth
- * initialisation (firebase-js-sdk#10339 wedges the persistence layer on some
- * Android devices: the next sign-in promise never settles even though the
- * server signed the account in), and the sign-in chain itself carries a reset
- * timer so the button can never spin forever.
- * Run: npx tsx src/components/tos/batch114.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

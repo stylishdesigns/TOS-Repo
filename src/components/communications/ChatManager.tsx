@@ -17,7 +17,7 @@ import {
   Pause,
   Plus,
   Send,
-  Settings,
+  Settings2,
   ShieldAlert,
   ShieldCheck,
   User,
@@ -195,6 +195,20 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
 
   useEffect(() => {
     load();
+    // Batch 254: a message that arrives while the list is on screen must
+    // show up on its own, so the list refreshes every 15 seconds while the
+    // tab is visible and at once when the app comes back into focus. A
+    // hidden tab waits for its next visible tick.
+    const tick = () => { if (document.visibilityState === 'visible') load(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    const t = setInterval(tick, 15000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [load]);
 
   const pendingReports = data?.reports.filter((r) => r.status === 'pending').length || 0;
@@ -254,7 +268,7 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
                   view === 'settings' ? 'bg-orange-600 text-white shadow-sm shadow-orange-200' : 'bg-white text-slate-500 border border-slate-200'
                 }`}
               >
-                <Settings className="w-4 h-4" />
+                <Settings2 className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setView('reports')}
@@ -962,6 +976,9 @@ interface ThreadMsg {
   mine: boolean;
   forwardedFrom?: string | null;
   replyTo?: { id: string; username: string; excerpt: string } | null;
+  // Batch 255: context for a message that mirrors a status reply, so the
+  // thread shows the status it answers at the head of the reply.
+  statusReply?: { ownerName: string; ownerUsername: string; kind: string; text: string; bg?: string; photoUrl?: string | null; videoUrl?: string | null } | null;
   reactions?: Record<string, string> | null;
   pending?: boolean;
   localUrl?: string;
@@ -1011,17 +1028,17 @@ const fmtVvTime = (n: number): string => {
 };
 
 function roleChip(role: string): string {
-  if (role === 'admin') return 'Admin';
+  // Batch 254: automated staff messages (recorded payments and reminders)
+  // carry the role 'staff', so they must read as Admin, never as student.
   if (role === 'tutor') return 'Tutor';
-  if (role === 'tos') return 'Admin';
-  return 'Student';
+  if (role === 'student') return 'Student';
+  return 'Admin';
 }
 
 function roleChipClass(role: string): string {
-  if (role === 'tos') return 'bg-orange-100 text-orange-600';
-  if (role === 'admin') return 'bg-orange-100 text-orange-600';
   if (role === 'tutor') return 'bg-amber-100 text-amber-700';
-  return 'bg-slate-100 text-slate-500';
+  if (role === 'student') return 'bg-slate-100 text-slate-500';
+  return 'bg-orange-100 text-orange-600';
 }
 
 // The last thread shown for each group, kept in memory so reopening a chat puts
@@ -1425,9 +1442,9 @@ const ThreadPanel: React.FC<{
         <button onClick={onBack} className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition shrink-0" aria-label="Back to groups">
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <div className="flex-1 min-w-0 flex items-center gap-2.5">
+        <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
           {group.kind === 'personal' ? (
-            <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
+            <span className="w-12 h-12 rounded-full bg-white/20 text-white flex items-center justify-center text-sm font-black overflow-hidden shrink-0">
               {group.peerAvatar ? <img src={group.peerAvatar} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : (initialsOf(group.name) || <User className="w-5 h-5" />)}
             </span>
           ) : group.photoUrl ? (
@@ -1435,7 +1452,7 @@ const ThreadPanel: React.FC<{
               <img src={group.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
             </span>
           ) : null}
-          <p className="text-base font-black text-white truncate">{group.name}</p>
+          <p className={`${group.kind === 'personal' ? 'text-lg' : 'text-base'} font-black text-white truncate`}>{group.name}</p>
         </div>
         <button
           onClick={() => setInfoOpen(true)}
@@ -1561,6 +1578,21 @@ const ThreadPanel: React.FC<{
               {...press}
               className={`max-w-[85%] select-none px-3.5 py-2 rounded-2xl text-xs leading-relaxed cursor-pointer ${m.mine && !emojiOnly ? 'bg-orange-600 text-white' : 'bg-white text-slate-800 border border-slate-200'}`}
             >
+              {m.statusReply && (
+                <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
+                  {m.statusReply.photoUrl ? (
+                    <img src={m.statusReply.photoUrl} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" referrerPolicy="no-referrer" />
+                  ) : m.statusReply.videoUrl ? (
+                    <span className={`w-8 h-8 rounded-md shrink-0 flex items-center justify-center text-[10px] font-black ${m.mine ? 'bg-white/15 text-orange-100' : 'bg-orange-100 text-orange-700'}`}>▶</span>
+                  ) : (
+                    <span className="w-8 h-8 rounded-md shrink-0" style={{ background: m.statusReply.bg || '#1e293b' }} />
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status</p>
+                    <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.statusReply.kind === 'photo' ? (m.statusReply.text || 'Photo status') : m.statusReply.kind === 'video' ? (m.statusReply.text || 'Video status') : (m.statusReply.text || 'Status')}</p>
+                  </span>
+                </div>
+              )}
               {m.replyTo && (
                 <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
                   <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>{m.replyTo.username}</p>
@@ -1638,11 +1670,11 @@ const ThreadPanel: React.FC<{
           maxLength={messageMaxChars}
           rows={2}
           placeholder="Write a message…"
-          className="flex-1 resize-none px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:border-orange-300"
+          className="flex-1 min-w-0 resize-none px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-base font-medium text-slate-800 focus:outline-none focus:border-orange-300"
         />
         <button
           onClick={() => send()}
-          className="px-4 py-2.5 rounded-xl bg-orange-600 text-white text-xs font-black active:scale-95 transition flex items-center gap-1.5"
+          className="px-4 py-2.5 rounded-xl bg-orange-600 text-white text-xs font-black active:scale-95 transition flex items-center gap-1.5 shrink-0"
         >
           <Send className="w-3.5 h-3.5" /> Send
         </button>

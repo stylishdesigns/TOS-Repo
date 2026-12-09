@@ -1,21 +1,3 @@
-/**
- * Batch 130 checks: picking WAEC or NECO in the question bank/library no
- * longer crashes the question list.
- *
- * The bug: a WAEC/NECO pick widens the exam filter to the legacy WAEC/NECO
- * trio (examCandidateKeys), which turns on the list route's post-filter trim
- * loop. When a full page of questions matches none of them (a bank that is
- * all JAMB-tagged today), the loop's cursor anchor stayed null and the code
- * read `.id` off it, so the whole list request failed with "Cannot read
- * properties of null (reading 'id')". JAMB takes the exact-match path, which
- * never enters the loop, which is why JAMB looked fine.
- *
- * The fix: the loop's anchor is the last matched document, falls back to the
- * page's own last document when a whole page matched nothing, and stops the
- * scan when neither exists.
- *
- * Run: npx tsx src/components/tos/batch130.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

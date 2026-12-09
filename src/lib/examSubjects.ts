@@ -87,7 +87,7 @@ export const planSubjectAdds = (
 const s = (name: string, department: SubjectDepartment): ExamSubject => ({ name, department });
 
 const WAEC_DEFAULTS: ExamSubject[] = [
-  s('ENGLISH LANGUAGE', 'General'), s('MATHEMATICS', 'Science'), s('FURTHER MATHEMATICS', 'Science'),
+  s('ENGLISH LANGUAGE', 'General'), s('MATHEMATICS', 'General'), s('FURTHER MATHEMATICS', 'Science'),
   s('PHYSICS', 'Science'), s('CHEMISTRY', 'Science'), s('BIOLOGY', 'Science'),
   s('AGRICULTURAL SCIENCE', 'Science'), s('GEOGRAPHY', 'Science'), s('TECHNICAL DRAWING', 'Science'),
   s('FOOD AND NUTRITION', 'Science'), s('ECONOMICS', 'Commercial'), s('COMMERCE', 'Commercial'),
@@ -102,7 +102,7 @@ const WAEC_DEFAULTS: ExamSubject[] = [
 
 export const DEFAULT_SUBJECT_LISTS: Record<string, ExamSubject[]> = {
   'exam-jamb': [
-    s('USE OF ENGLISH', 'General'), s('MATHEMATICS', 'Science'), s('PHYSICS', 'Science'),
+    s('USE OF ENGLISH', 'General'), s('MATHEMATICS', 'General'), s('PHYSICS', 'Science'),
     s('CHEMISTRY', 'Science'), s('BIOLOGY', 'Science'), s('AGRICULTURAL SCIENCE', 'Science'),
     s('GEOGRAPHY', 'Science'), s('ECONOMICS', 'Commercial'), s('COMMERCE', 'Commercial'),
     s('PRINCIPLES OF ACCOUNTS', 'Commercial'), s('GOVERNMENT', 'Arts'), s('LITERATURE IN ENGLISH', 'Arts'),
@@ -115,7 +115,7 @@ export const DEFAULT_SUBJECT_LISTS: Record<string, ExamSubject[]> = {
   // NECO SSCE offers the same popular subjects as WAEC.
   'exam-neco': WAEC_DEFAULTS,
   'exam-ijmb': [
-    s('MATHEMATICS', 'Science'), s('PHYSICS', 'Science'), s('CHEMISTRY', 'Science'),
+    s('MATHEMATICS', 'General'), s('PHYSICS', 'Science'), s('CHEMISTRY', 'Science'),
     s('BIOLOGY', 'Science'), s('GEOGRAPHY', 'Science'), s('ECONOMICS', 'Commercial'),
     s('ACCOUNTING', 'Commercial'), s('BUSINESS MANAGEMENT', 'Commercial'), s('GOVERNMENT', 'Arts'),
     s('LITERATURE IN ENGLISH', 'Arts'), s('CHRISTIAN RELIGIOUS STUDIES', 'Arts'),
@@ -124,7 +124,7 @@ export const DEFAULT_SUBJECT_LISTS: Record<string, ExamSubject[]> = {
     s('YORUBA', 'General'),
   ],
   'exam-jupeb': [
-    s('MATHEMATICS', 'Science'), s('PHYSICS', 'Science'), s('CHEMISTRY', 'Science'),
+    s('MATHEMATICS', 'General'), s('PHYSICS', 'Science'), s('CHEMISTRY', 'Science'),
     s('BIOLOGY', 'Science'), s('AGRICULTURAL SCIENCE', 'Science'), s('GEOGRAPHY', 'Science'),
     s('ECONOMICS', 'Commercial'), s('ACCOUNTING', 'Commercial'), s('BUSINESS STUDIES', 'Commercial'),
     s('GOVERNMENT', 'Arts'), s('LITERATURE IN ENGLISH', 'Arts'), s('CHRISTIAN RELIGIOUS STUDIES', 'Arts'),
@@ -133,7 +133,7 @@ export const DEFAULT_SUBJECT_LISTS: Record<string, ExamSubject[]> = {
     s('YORUBA', 'General'), s('VISUAL ARTS', 'Arts'),
   ],
   'exam-bece': [
-    s('ENGLISH LANGUAGE', 'General'), s('MATHEMATICS', 'Science'), s('BASIC SCIENCE', 'Science'),
+    s('ENGLISH LANGUAGE', 'General'), s('MATHEMATICS', 'General'), s('BASIC SCIENCE', 'Science'),
     s('BASIC TECHNOLOGY', 'Science'), s('AGRICULTURAL SCIENCE', 'Science'), s('SOCIAL STUDIES', 'General'),
     s('CIVIC EDUCATION', 'General'), s('BUSINESS STUDIES', 'Commercial'), s('COMPUTER STUDIES', 'General'),
     s('HOME ECONOMICS', 'General'), s('PHYSICAL AND HEALTH EDUCATION', 'General'),
@@ -142,7 +142,7 @@ export const DEFAULT_SUBJECT_LISTS: Record<string, ExamSubject[]> = {
     s('IGBO', 'General'), s('YORUBA', 'General'),
   ],
   'exam-common-entrance': [
-    s('ENGLISH LANGUAGE', 'General'), s('MATHEMATICS', 'Science'), s('GENERAL PAPER', 'General'),
+    s('ENGLISH LANGUAGE', 'General'), s('MATHEMATICS', 'General'), s('GENERAL PAPER', 'General'),
     s('VERBAL REASONING', 'General'), s('QUANTITATIVE REASONING', 'General'),
   ],
 };
@@ -176,4 +176,23 @@ export const mergeDefaultSubjects = (
   const added = defaults.filter((s) => !have.has(s.name.toLowerCase()));
   const merged = [...current, ...added].slice(0, EXAM_SUBJECT_CAP);
   return { merged, added, kept: current.length };
+};
+
+
+/**
+ * Batch 255: the registry is the master for a subject's department. When a
+ * subject appears anywhere in the exam registry, its registry department is
+ * the one every facility surface shows; the facility's own copy only fills in
+ * for subjects the registry has never listed. First registry entry wins.
+ */
+export const registryDepartmentMap = (exams: unknown): Map<string, SubjectDepartment> => {
+  const map = new Map<string, SubjectDepartment>();
+  const list = Array.isArray(exams) ? exams : (exams as { exams?: unknown[] } | null)?.exams;
+  for (const exam of Array.isArray(list) ? list : []) {
+    for (const subject of Array.isArray((exam as { subjects?: unknown[] })?.subjects) ? (exam as { subjects?: unknown[] }).subjects : []) {
+      const hit = normalizeExamSubjects([subject])[0];
+      if (hit && !map.has(hit.name)) map.set(hit.name, hit.department);
+    }
+  }
+  return map;
 };

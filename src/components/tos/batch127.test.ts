@@ -1,12 +1,3 @@
-/**
- * Batch 127 checks: the academic-details editor resets fully when the popup
- * closes without saving (reopening shows the read-only view, never the edit
- * session), and question banks are programme-first: the TOS console must pick
- * an exam programme before any bank opens, that programme's MCQ / theory /
- * both switch sits on the bank screen itself, the pick is remembered on the
- * device, and the student's exam programme picker always shows before practice.
- * Run: npx tsx src/components/tos/batch127.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

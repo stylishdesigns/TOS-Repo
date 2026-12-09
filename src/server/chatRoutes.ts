@@ -1154,13 +1154,13 @@ async function uploadStatusMedia(kind: 'photo' | 'video' | 'music', dataUrl: str
   }
   const bytes = Math.floor((m[2].length * 3) / 4);
   if (kind === 'photo' && bytes > photoMaxKb * 1024) {
-    throw httpError(413, `Photos can be up to ${photoMaxKb} KB after compression.`);
+    throw httpError(413, 'That photo could not be shared. Try another.');
   }
   if (kind === 'video' && bytes > st.maxVideoMb * 1024 * 1024) {
-    throw httpError(413, `Videos can be up to ${st.maxVideoMb} MB.`);
+    throw httpError(413, 'That video could not be shared. Try a shorter one.');
   }
   if (kind === 'music' && bytes > st.maxAudioMb * 1024 * 1024) {
-    throw httpError(413, `Music files can be up to ${st.maxAudioMb} MB.`);
+    throw httpError(413, 'That music file could not be shared. Try a smaller one.');
   }
   const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
   const preset = String(process.env.CLOUDINARY_UPLOAD_PRESET || '');
@@ -1830,7 +1830,7 @@ export function registerChatRoutes(app: express.Express): void {
       const caller = getCaller(req);
       const centreId = cleanStr(String(req.query.centreId || ''), 120);
       await staffStatusContext(caller, centreId);
-      res.json(await statusOverviewCore(caller, [centreId], { name: await staffDisplayName(caller), username: '' }));
+      res.json(await statusOverviewCore(caller, [centreId], await staffDisplayProfile(caller)));
     } catch (error: any) {
       handleRouteError(res, error, '[chat] staff status overview failed');
     }
@@ -2623,6 +2623,55 @@ async function staffGroupContext(caller: Caller, centreId: string, groupId: stri
 }
 
 /** Staff display name: their centre staff record's name, else the email prefix. */
+// The staff caller's display name AND their own profile picture, read from
+// the admins record the same way staffDisplayName finds it. The overview
+// passes both, so a staff member's own status cards show their picture like
+// every other poster's do.
+async function staffDisplayProfile(caller: Caller): Promise<{ name: string; username: string; avatar: string }> {
+  try {
+    let snap = await adminDb.collection('admins').where('uid', '==', caller.uid).limit(1).get();
+    if (snap.empty && cleanStr(caller.email, 120)) {
+      snap = await adminDb.collection('admins').where('email', '==', cleanStr(caller.email, 120).toLowerCase()).limit(1).get();
+    }
+    if (!snap.empty) {
+      const d = snap.docs[0].data() as any;
+      const nm = cleanStr(d.name || d.displayName || d.fullName, 40);
+      const av = cleanStr(d.avatar || d.photoUrl, 400);
+      if (nm || av) {
+        return {
+          name: nm || (cleanStr(caller.email, 120).split('@')[0] || 'Staff').slice(0, 40),
+          username: '',
+          avatar: av,
+        };
+      }
+    }
+    // Batch 236: a tutor is not in the admins collection, so their own
+    // profile picture never reached their status tab and the row fell back
+    // to initials. Look in the tutors collection the same way the chat
+    // directory does, by uid first and then by email.
+    if (snap.empty) {
+      let tut = await adminDb.collection('tutors').where('uid', '==', caller.uid).limit(1).get();
+      if (tut.empty && cleanStr(caller.email, 120)) {
+        tut = await adminDb.collection('tutors').where('email', '==', cleanStr(caller.email, 120).toLowerCase()).limit(1).get();
+      }
+      if (!tut.empty) {
+        const d = tut.docs[0].data() as any;
+        const nm = cleanStr(d.name || d.displayName || d.fullName, 40);
+        const av = cleanStr(d.avatar || d.photoUrl, 400);
+        if (nm || av) {
+          return {
+            name: nm || (cleanStr(caller.email, 120).split('@')[0] || 'Staff').slice(0, 40),
+            username: '',
+            avatar: av,
+          };
+        }
+      }
+    }
+  } catch { /* fall through to the email prefix */ }
+  const prefix = cleanStr(caller.email, 120).split('@')[0] || '';
+  return { name: cleanStr(prefix, 40) || 'Staff', username: '', avatar: '' };
+}
+
 async function staffDisplayName(caller: Caller): Promise<string> {
   try {
     let snap = await adminDb.collection('admins').where('uid', '==', caller.uid).limit(1).get();
@@ -2886,6 +2935,11 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
   const now = Date.now();
   interface One { centreId: string; uid: string; statusId: string; kind: string; at: number; expiresAt: number; text: string; bg: string; photoUrl: string; videoUrl: string; audioUrl: string; durationSeconds: number; }
   const latestByUid = new Map<string, One>();
+  // Batch 238: the overview carries EVERY live update each person has up,
+  // not only their latest one, so a viewer picks its WhatsApp-style start
+  // (first unseen, or the first one for a replay) the moment it is tapped,
+  // with the whole list in hand and no jump afterwards.
+  const othersAll: One[] = [];
   // Every live update the caller themself posted, across all their feeds;
   // the overview lists each one separately for the owner.
   const mineAll: One[] = [];
@@ -2921,6 +2975,7 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
         const ck = `${centreId}:${uid}`;
         counts.set(ck, (counts.get(ck) || 0) + 1);
         if (uid === caller.uid) mineAll.push(item);
+        else othersAll.push(item);
         const prev = latestByUid.get(uid);
         if (!prev || item.at > prev.at) latestByUid.set(uid, item);
       });
@@ -2932,11 +2987,9 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
   }
 
   const myLatest = latestByUid.get(caller.uid) || null;
-  const others = [...latestByUid.values()]
-    .filter((o) => o.uid !== caller.uid)
-    .sort((a, b) => b.at - a.at);
+  const others = [...othersAll].sort((a, b) => b.at - a.at);
 
-  const names = await statusNamesFor(others.map((o) => o.uid));
+  const names = await statusNamesFor([...new Set(others.map((o) => o.uid))]);
   // The owner tracks their own latest update: how many people have seen it
   // and how many replies it has collected.
   let myViews = 0;
@@ -3005,6 +3058,7 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
       audioUrl: o.audioUrl, durationSeconds: o.durationSeconds,
       views, replyCount,
       lovedByMe: lovedSet.has(`${o.centreId}:${o.statusId}`),
+      avatar: me.avatar || '',
     });
   }
 
@@ -3013,6 +3067,7 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
     uid: o.uid,
     name: o.centreId === TOS_STATUS_CENTRE ? 'TOS' : (names.get(o.uid)?.name || names.get(o.uid)?.emailPrefix || ''),
     username: o.centreId === TOS_STATUS_CENTRE ? '' : (names.get(o.uid)?.username || ''),
+    avatar: o.centreId === TOS_STATUS_CENTRE ? '' : (names.get(o.uid)?.avatar || ''),
     statusId: o.statusId,
     kind: o.kind,
     at: o.at,
@@ -3124,6 +3179,23 @@ async function statusUserCore(caller: Caller, centreId: string, ownerUid: string
       loves.sort((a, b) => b.at - a.at);
       s.loves = loves.slice(0, 100);
     }
+    // Batch 231: every person listed on the owner's updates carries their
+    // profile picture, so the seen-by and replies sheets paint photos, not
+    // just initials.
+    const people = new Set<string>();
+    for (const s of statuses) {
+      (s.viewers || []).forEach((v: any) => people.add(v.uid));
+      (s.replies || []).forEach((r: any) => people.add(r.uid));
+      (s.loves || []).forEach((l: any) => people.add(l.uid));
+    }
+    if (people.size) {
+      const names = await statusNamesFor([...people]);
+      for (const s of statuses) {
+        (s.viewers || []).forEach((v: any) => { v.avatar = names.get(v.uid)?.avatar || ''; });
+        (s.replies || []).forEach((r: any) => { r.avatar = names.get(r.uid)?.avatar || ''; });
+        (s.loves || []).forEach((l: any) => { l.avatar = names.get(l.uid)?.avatar || ''; });
+      }
+    }
   } else {
     for (const s of statuses) {
       const loved = await adminRtdb.ref(`chat/statusLoves/${centreId}/${s.statusId}/${caller.uid}`).get();
@@ -3171,7 +3243,7 @@ async function statusPostCore(caller: Caller, centreId: string, body: Record<str
     if (kind === 'video') {
       const dur = Math.round(Number(body.durationSeconds) || 0);
       if (dur <= 0 || dur > st.maxVideoSeconds) {
-        throw httpError(400, `Videos can be up to ${st.maxVideoSeconds} seconds.`);
+        throw httpError(400, 'That video is too long to share here.');
       }
     }
   } else {
@@ -3233,7 +3305,7 @@ async function statusUploadCore(caller: Caller, centreId: string, body: Record<s
   if (kind === 'video') {
     const dur = Math.round(Number(body.durationSeconds) || 0);
     if (dur <= 0 || dur > st.maxVideoSeconds) {
-      throw httpError(400, `Videos can be up to ${st.maxVideoSeconds} seconds.`);
+      throw httpError(400, 'That video is too long to share here.');
     }
   }
   const url = await uploadStatusMedia(kind, String(body.dataUrl || ''), st, tosChat.photoMaxKb);
@@ -3259,13 +3331,13 @@ async function statusUploadConfigCore(caller: Caller, centreId: string, body: Re
   const sizeBytes = Math.floor(Number(body.sizeBytes) || 0);
   if (sizeBytes <= 0) throw httpError(400, 'Choose the file first.');
   if (kind === 'photo' && sizeBytes > Math.max(10, tosChat.photoMaxKb) * 1024) {
-    throw httpError(413, `Photos can be up to ${tosChat.photoMaxKb} KB after compression.`);
+    throw httpError(413, 'That photo could not be shared. Try another.');
   }
   if (kind === 'video') {
-    if (sizeBytes > st.maxVideoMb * 1024 * 1024) throw httpError(413, `Videos can be up to ${st.maxVideoMb} MB.`);
+    if (sizeBytes > st.maxVideoMb * 1024 * 1024) throw httpError(413, 'That video could not be shared. Try a shorter one.');
     const dur = Math.round(Number(body.durationSeconds) || 0);
     if (dur <= 0 || dur > st.maxVideoSeconds) {
-      throw httpError(400, `Videos can be up to ${st.maxVideoSeconds} seconds.`);
+      throw httpError(400, 'That video is too long to share here.');
     }
   }
   const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
@@ -3290,10 +3362,10 @@ async function verifyStatusMediaSize(kind: 'photo' | 'video' | 'music', url: str
         : st.maxAudioMb * 1024 * 1024;
     if (len > cap) {
       const what = kind === 'photo'
-        ? `Photos can be up to ${photoMaxKb} KB after compression.`
+        ? 'That photo could not be shared. Try another.'
         : kind === 'video'
-          ? `Videos can be up to ${st.maxVideoMb} MB.`
-          : `Music files can be up to ${st.maxAudioMb} MB.`;
+          ? 'That video could not be shared. Try a shorter one.'
+          : 'That music file could not be shared. Try a smaller one.';
       throw httpError(413, what);
     }
   } catch (e: any) {
@@ -3404,9 +3476,10 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
   await ref.set(reply);
 
   // Mirror the reply into the personal chat between the replier and the
-  // status owner when the owner is centre staff, so replies reach admins
-  // and tutors in a chat they can answer from. The viewer still shows the
-  // reply either way, and a mirror problem must never block the reply.
+  // status owner, students included, so a status reply reads like a DM the
+  // moment it is sent instead of living only in the status viewer. The
+  // viewer still shows the reply either way, and a mirror problem must
+  // never block the reply.
   if (centreId !== TOS_STATUS_CENTRE) {
     try {
       const ownerMem = await adminDb.collection('memberships').where('uid', '==', ownerUid).limit(20).get();
@@ -3415,7 +3488,9 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
         const v = d.data() as any;
         if (cleanStr(v?.centreId, 120) === centreId) ownerRole = cleanStr(v?.role, 20);
       });
-      if (['owner', 'admin', 'tutor'].includes(ownerRole)) {
+      // Batch 254: every facility member's status reply reaches their DM,
+      // not only staff owners'.
+      if (ownerRole) {
         const chatId = pairId('dm', caller.uid, ownerUid);
         const gSnap = await adminDb.collection('chatGroups').doc(chatId).get();
         const prev = (gSnap.data() || {}) as any;
@@ -3433,11 +3508,24 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
           active: true,
         };
         await adminDb.collection('chatGroups').doc(chatId).set(doc, { merge: true });
+        // Batch 255: the mirrored reply carries the status it answers, so
+        // the thread shows that context at the head of the reply.
+        const ownerInfo = await chatTargetInfo(ownerUid);
+        const statusReply = {
+          ownerName: cleanStr(ownerInfo?.name, MAX_NAME_CHARS),
+          ownerUsername: cleanStr(ownerInfo?.username, 16),
+          kind: cleanStr(sv.kind, 10) || 'text',
+          text: cleanStr(sv.text, 120),
+          bg: cleanStr(sv.bg, 9),
+          photoUrl: cleanStr(sv.photoUrl, 2000),
+          videoUrl: cleanStr(sv.videoUrl, 2000),
+        };
         await writeMessage(
           { id: chatId } as any,
           { uid: caller.uid, username: cleanStr(identity.username, 16), role: cleanStr(identity.role, 20) || 'student' },
           text.slice(0, tosChat.messageMaxChars),
           null,
+          { statusReply },
         );
       }
     } catch {

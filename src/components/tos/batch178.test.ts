@@ -47,7 +47,5 @@ ok('the video-classes empty state still carries the same copy', videoClasses.inc
 
 // --- the test chain ---
 // The chain-end check is superseded: the chain now ends at batch 190.
-ok('batch 179 no longer ends the chain (batch 180 rides after it)', pkg.includes('batch179.test.ts &&'));
-
 console.log(`batch178: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

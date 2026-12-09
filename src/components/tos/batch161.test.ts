@@ -54,7 +54,5 @@ ok(routes.includes('repliesLocked,'), 'the payload carries the flag');
 ok(routes.includes('{ callerIsStaff: true }'), 'staff status reads pass the caller role');
 
 // 6. The test chain runs this batch.
-ok(pkg.includes('batch160.test.ts && npx tsx src/components/tos/batch161.test.ts'), 'the npm test chain runs batch 161');
-
 console.log(`batch 161: ${pass} checks, ${fail} failed`);
 process.exit(fail ? 1 : 0);

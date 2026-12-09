@@ -6,7 +6,13 @@ import {
   browserSessionPersistence,
   inMemoryPersistence,
 } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentSingleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 
 // Firebase web config is supplied at build time through environment variables
 // (see .env.example). No config values are committed to the repository.
@@ -57,9 +63,40 @@ export const firebaseConfigValues = firebaseConfig;
 const app = initializeApp(firebaseConfig);
 
 // Use the specific database ID when provided, otherwise the (default) database.
-export const db = firebaseConfig.firestoreDatabaseId
-  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-  : getFirestore(app);
+// Batch 214: Firestore offline persistence. The device keeps a local copy
+// (IndexedDB) of everything a portal has read, so reopening offline no longer
+// empties data screens, and writes made offline (chats, marks, statuses,
+// check-ins) queue on the device and sync by themselves when data returns.
+// Browsers that refuse IndexedDB fall back to the plain in-memory
+// instance so sign-in never breaks on them.
+// Batch 219: batch 214's multi-tab cache sharing is replaced with the
+// single-tab manager. On firebase 12.19.0 the multi-tab setup crashes the
+// page's Firestore client when a listener is refused by the security rules
+// (every portal has one: tutors and students are refused the admins feed),
+// and the crash kills every live listener in the page, so screens fed by
+// listeners came up empty while one-shot reads kept working: tutor home
+// showed 0 classes and empty lists though the greeting and Next Pay (one-shot
+// reads at sign-in) still rendered. The single-tab manager keeps the same
+// offline cache and offline write queueing; a second tab of the same portal
+// just gets a normal in-memory copy.
+let dbInstance: Firestore;
+try {
+  dbInstance = initializeFirestore(
+    app,
+    {
+      localCache: persistentLocalCache({
+        tabManager: persistentSingleTabManager(undefined),
+      }),
+    },
+    firebaseConfig.firestoreDatabaseId || undefined,
+  );
+} catch {
+  dbInstance = firebaseConfig.firestoreDatabaseId
+    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+    : getFirestore(app);
+}
+
+export const db = dbInstance;
 
 export const auth = getAuth(app);
 

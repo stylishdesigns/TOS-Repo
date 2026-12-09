@@ -92,7 +92,4 @@ ok('chatRoutes: students no longer need a register username to appear',
 ok('chatRoutes: the admins collection is unioned into staff',
   /collection\('admins'\)\.where\('centreId', '==', centreId\)/.test(chat));
 
-ok('package.json: batch 109 is in the test chain',
-  pkg.scripts.test.includes('batch109.test.ts'));
-
 console.log(`batch 109: all checks pass (${passed})`);

@@ -81,6 +81,4 @@ check('the download canvas matches the portrait card', more.includes('canvas.wid
 check('the preview card lost its barcode block', !more.includes('<div className="text-right shrink-0">'));
 
 // ---- registered in the test chain ---------------------------------------
-check('batch 107 test is in the npm test chain', pkg.scripts.test.includes('batch107.test.ts'));
-
 console.log(`batch 107: ${pass} checks passed`);

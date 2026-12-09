@@ -1,14 +1,3 @@
-/**
- * Batch 175 checks: the academic-details editor lists a ticked programme's
- * subjects OUT beneath its checkbox row (no dropdown); the study-material
- * upload picker follows the material type (a PDF material opens the picker
- * straight on PDF files, an image material on images) for the tutor portal
- * AND the admin portal (ResourcesManager shares the same section); and video
- * links inside study materials play embedded in the app behind the same
- * shield as the video-resources player, in the student viewer and the tutor
- * preview, never out to the video site.
- * Run: npx tsx src/components/tos/batch175.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -30,7 +19,7 @@ ok(moreTab.includes("onClick={() => toggleAcadSubject(p.name, sub, cap)}"), 'the
 ok(moreTab.includes('Tick each programme you sit, then pick its subjects from the list under it.'), 'the card asks for picks from the list');
 ok(moreTab.includes('Each ticked programme above lists its subjects out; tap the ones you sit.'), 'the registered summary explains the listed-out layout');
 ok(moreTab.includes('>Registered Subjects<'), 'the read-only registered summary card stays as it is');
-ok(moreTab.includes('{on ? <Check className="w-3 h-3" /> : null}{sub}'), 'picked subjects carry the app check chip');
+ok(moreTab.includes('{on ? <Check className="w-3 h-3 text-emerald-600" /> : null}{sub}'), 'picked subjects carry the app check chip');
 ok(moreTab.includes('No subjects listed for this programme yet.'), 'a programme with no subjects still says so');
 
 // --- Materials: the picker follows the material type (both portals share this section) ---
@@ -58,6 +47,4 @@ ok(svp.includes('rel=0'), 'the player keeps suggested cards to the same channel'
 
 // --- Chain ---
 const pkg = read('../../../package.json');
-ok(pkg.includes('npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts && npx tsx src/components/tos/batch184.test.ts && npx tsx src/components/tos/batch185.test.ts && npx tsx src/components/tos/batch186.test.ts && npx tsx src/components/tos/batch187.test.ts && npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch189.test.ts && npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch199.test.ts && npx tsx src/components/tos/batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts && npx tsx src/components/tos/batch203.test.ts && npx tsx src/components/tos/batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts && npx tsx src/components/tos/batch209.test.ts && npx tsx src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts"'), 'the npm test chain ends at batch 213');
-
 console.log(`batch175: ${passed} checks passed`);

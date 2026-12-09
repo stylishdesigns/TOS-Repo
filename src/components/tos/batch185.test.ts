@@ -24,7 +24,7 @@ ok('no service account needed on Firebase', !idx.includes('process.env.FIREBASE_
 const crons: Array<[string, string]> = [
   ['feeReminderSweep', '0 6 * * *'],
   ['mockReleaseSweep', '0 5 * * *'],
-  ['pushSenderSweep', '*/10 * * * *'],
+  ['pushSenderSweep', '0 * * * *'],
   ['seatPolicySweep', '30 6 * * *'],
   ['staffPayRemindersSweep', '0 6 * * *'],
 ];
@@ -60,7 +60,7 @@ const rootTs = readFileSync('tsconfig.json', 'utf8');
 ok('root tsc excludes the functions dir', /"exclude"\s*:\s*\[\s*"functions"\s*\]/.test(rootTs));
 
 const envEx = readFileSync('functions/.env.example', 'utf8');
-const envNames = ['APP_URL','CAPTCHA_SECRET','CLOUDINARY_API_KEY','CLOUDINARY_API_SECRET','CLOUDINARY_CLOUD_NAME','CLOUDINARY_UPLOAD_PRESET','EMAIL_FROM','EXCELLENT_API_KEY','FIREBASE_RTDB_REGION','FIREBASE_RTDB_URL','FO_DB_PROXY_KEY_SHA','INTERNAL_API_SECRET','MOCK_PAPER_SECRET','RESEND_API_KEY','SUPER_ADMIN_EMAILS','TOS_ADMIN_EMAILS','TOS_BOOTSTRAP_EMAILS','WEB_PUSH_CONTACT','WEB_PUSH_PRIVATE_KEY','ZEPTOMAIL_AGENT_ALIAS','ZEPTOMAIL_API','ZEPTOMAIL_BOUNCE','ZEPTOMAIL_FEE_REMINDER_TEMPLATE_KEY','ZEPTOMAIL_HOST','ZEPTOMAIL_TEST_TRIGGER'];
+const envNames = ['APP_URL','CAPTCHA_SECRET','CLOUDINARY_API_KEY','CLOUDINARY_API_SECRET','CLOUDINARY_CLOUD_NAME','CLOUDINARY_UPLOAD_PRESET','EMAIL_FROM','EXCELLENT_API_KEY','FIREBASE_RTDB_REGION','FIREBASE_RTDB_URL','FO_DB_PROXY_KEY_SHA256','INTERNAL_API_SECRET','MOCK_PAPER_SECRET','RESEND_API_KEY','SUPER_ADMIN_EMAILS','TOS_ADMIN_EMAILS','TOS_BOOTSTRAP_EMAILS','WEB_PUSH_CONTACT','WEB_PUSH_PRIVATE_KEY','ZEPTOMAIL_AGENT_ALIAS','ZEPTOMAIL_API','ZEPTOMAIL_BOUNCE','ZEPTOMAIL_FEE_REMINDER_TEMPLATE_KEY','ZEPTOMAIL_HOST','ZEPTOMAIL_TEST_TRIGGER'];
 for (const n of envNames) ok(`.env.example lists ${n}`, envEx.includes(n + '='));
 ok('.env.example omits host-only vars', !envEx.includes('NETLIFY=') && !envEx.includes('PORT='));
 ok('.env.example notes ADC replaces the service account', envEx.includes('FIREBASE_SERVICE_ACCOUNT_JSON'));

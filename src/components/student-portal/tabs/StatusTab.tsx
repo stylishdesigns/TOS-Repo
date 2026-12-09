@@ -3,6 +3,9 @@ import { Plus, X, Eye, Heart, Loader2, MessageCircle, Lock, Image as ImageIcon, 
 import { Student } from '../../../types';
 import { api } from '../../tos/tosShared';
 import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
+import { statusVideoSrc, statusVideoPoster, statusVideoSources } from '../../../lib/statusMedia';
+import { buildRingGroups, ringLayout } from '../../../lib/statusRing';
+import type { RingGroup } from '../../../lib/statusRing';
 import { useApp } from '../../../context/AppContext';
 import { getAuth } from 'firebase/auth';
 import { createPortal } from 'react-dom';
@@ -23,6 +26,7 @@ interface StatusEntry {
   name: string;
   username: string;
   centreId?: string;
+  avatar?: string;
   // How many live updates this person has up in the feed (more than one
   // when they posted several today); shown on the row as a small count.
   count?: number;
@@ -42,6 +46,7 @@ interface StatusReply {
   uid: string;
   name: string;
   username: string;
+  avatar?: string;
   text: string;
   at: number;
   replyId?: string;
@@ -51,6 +56,7 @@ interface ViewerPerson {
   uid: string;
   name: string;
   username: string;
+  avatar?: string;
   at: number;
 }
 
@@ -127,6 +133,7 @@ interface MineEntry {
   audioUrl?: string;
   durationSeconds?: number;
   centreId?: string;
+  avatar?: string;
   views?: number;
   replyCount?: number;
 }
@@ -194,13 +201,21 @@ const STATUS_BG = [
   '#CA8A04', '#DB2777', '#EA580C', '#0F766E',
 ];
 
-/** A small preview of what an update holds, for the circles and the My
- *  status rows: the photo itself, a video frame, or the words for text. */
-const StatusThumb: React.FC<{ kind: string; photoUrl?: string; videoUrl?: string }> = ({ kind, photoUrl, videoUrl }) => {
+/** A small preview of what an update holds, for the circles: the photo
+ *  itself, a video frame, a music note, or the post's own background
+ *  colour for text. */
+const StatusThumb: React.FC<{ kind: string; photoUrl?: string; videoUrl?: string; bg?: string }> = ({ kind, photoUrl, videoUrl, bg }) => {
   if (kind === 'photo' && photoUrl) {
     return <img src={photoUrl} alt="" loading="lazy" className="w-full h-full object-cover" />;
   }
   if (kind === 'video' && videoUrl) {
+    // Batch 246: cards show the video's first frame as a still poster
+    // (kilobytes, instant) instead of a video element the phone must
+    // download before anything shows.
+    const poster = statusVideoPoster(videoUrl);
+    if (poster) {
+      return <img src={poster} alt="" loading="lazy" className="w-full h-full object-cover" />;
+    }
     return (
       <video
         src={videoUrl.includes('#') ? videoUrl : `${videoUrl}#t=0.1`}
@@ -214,7 +229,9 @@ const StatusThumb: React.FC<{ kind: string; photoUrl?: string; videoUrl?: string
     );
   }
   if (kind === 'music') return <Music className="w-5 h-5" />;
-  return <span className="text-[11px] font-black leading-none">Aa</span>;
+  // A text update's icon is the exact background colour the poster picked
+  // for it; the letter pair is gone.
+  return <span className="w-full h-full rounded-full" style={{ backgroundColor: bg || '#334155' }} />;
 };
 
 /** The short word for an update's kind on the My status rows. Text rows
@@ -295,7 +312,7 @@ export const TextComposer: React.FC<{
           placeholder="Type an update"
           rows={4}
           className="w-full bg-transparent text-center text-2xl font-black tracking-tight resize-none outline-none placeholder:opacity-40"
-          style={{ color: dark ? '#FFFFFF' : '#0F172A' }}
+          style={{ color: '#FFFFFF' }}
         />
       </div>
       {err && (
@@ -393,6 +410,23 @@ export const MediaComposer: React.FC<{
   const [fatal, setFatal] = useState('');
   const [progress, setProgress] = useState(0);
   const durationRef = React.useRef(0);
+  const previewVideoRef = React.useRef<HTMLVideoElement>(null);
+  // The preview plays on its own with no player chrome: no play button, no
+  // download control, nothing. A tap is the only control, pausing or
+  // resuming. When the phone refuses sound before a tap the preview starts
+  // silent instead of stalling on the first frame.
+  React.useEffect(() => {
+    if (kind !== 'video' || !preview) return;
+    const el = previewVideoRef.current;
+    if (!el) return;
+    const p = el.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        el.muted = true;
+        el.play().catch(() => undefined);
+      });
+    }
+  }, [preview, kind]);
 
   useEffect(() => {
     if (kind === 'photo') {
@@ -402,23 +436,25 @@ export const MediaComposer: React.FC<{
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
-          const max = 1400;
-          const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
-          const w = Math.max(1, Math.round((img.width || max) * scale));
-          const h = Math.max(1, Math.round((img.height || max) * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) { setFatal('That photo could not be read. Try another.'); return; }
-          ctx.drawImage(img, 0, 0, w, h);
           const capBytes = Math.max(10, settings.photoMaxKb) * 1024;
-          let q = 0.82;
-          let out = canvas.toDataURL('image/jpeg', q);
-          while (out.length * 0.75 > capBytes && q > 0.35) { q -= 0.15; out = canvas.toDataURL('image/jpeg', q); }
-          if (out.length * 0.75 > capBytes) {
-            setFatal(`Photos can be up to ${settings.photoMaxKb} KB. Choose a smaller one.`);
-            return;
+          // Any photo shares: shrink the long edge step by step until even the
+          // lowest quality step fits under the stored cap, so no picture is
+          // ever refused and no size notice is ever shown.
+          let out = '';
+          for (const max of [1400, 1000, 700, 500, 350, 250]) {
+            const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
+            const w = Math.max(1, Math.round((img.width || max) * scale));
+            const h = Math.max(1, Math.round((img.height || max) * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) { setFatal('That photo could not be read. Try another.'); return; }
+            ctx.drawImage(img, 0, 0, w, h);
+            let q = 0.82;
+            out = canvas.toDataURL('image/jpeg', q);
+            while (out.length * 0.75 > capBytes && q > 0.35) { q -= 0.15; out = canvas.toDataURL('image/jpeg', q); }
+            if (out.length * 0.75 <= capBytes) break;
           }
           setPreview(out);
           setReady(true);
@@ -432,7 +468,7 @@ export const MediaComposer: React.FC<{
     }
     if (kind === 'video') {
       if (file.size > settings.maxVideoMb * 1024 * 1024) {
-        setFatal(`Videos can be up to ${settings.maxVideoMb} MB.`);
+        setFatal('That video could not be shared. Try a shorter one.');
         return;
       }
       const url = URL.createObjectURL(file);
@@ -443,7 +479,7 @@ export const MediaComposer: React.FC<{
         if (dur <= 0) { URL.revokeObjectURL(url); setFatal('That video could not be read. Try another.'); return; }
         if (dur > settings.maxVideoSeconds) {
           URL.revokeObjectURL(url);
-          setFatal(`Videos can be up to ${settings.maxVideoSeconds} seconds. This one is ${dur}.`);
+          setFatal('That video is too long to share here.');
           return;
         }
         durationRef.current = dur;
@@ -458,7 +494,7 @@ export const MediaComposer: React.FC<{
     }
     // Music: an audio file on a colour background.
     if (file.size > settings.maxAudioMb * 1024 * 1024) {
-      setFatal(`Music files can be up to ${settings.maxAudioMb} MB.`);
+      setFatal('That music file could not be shared. Try a smaller one.');
       return;
     }
     const url = URL.createObjectURL(file);
@@ -572,7 +608,18 @@ export const MediaComposer: React.FC<{
         ) : kind === 'photo' && preview ? (
           <img src={preview} alt="Status preview" className="max-h-full max-w-full rounded-2xl object-contain" />
         ) : kind === 'video' && preview ? (
-          <video src={preview} controls playsInline className="max-h-full max-w-full rounded-2xl" />
+          <video
+            ref={previewVideoRef}
+            src={preview}
+            playsInline
+            onClick={() => {
+              const el = previewVideoRef.current;
+              if (!el) return;
+              if (el.paused) el.play().catch(() => undefined);
+              else el.pause();
+            }}
+            className="max-h-full max-w-full rounded-2xl cursor-pointer"
+          />
         ) : kind === 'music' ? (
           <div className="w-full max-w-sm rounded-3xl p-6 space-y-4" style={{ backgroundColor: 'rgba(255,255,255,0.12)' }}>
             <div className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center" style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}>
@@ -589,13 +636,6 @@ export const MediaComposer: React.FC<{
         <p className="px-6 pb-2 text-xs font-bold text-center" style={{ color: '#FCA5A5' }}>{err}</p>
       )}
       <div className="p-5 pb-8">
-        <p className="text-center text-[11px] font-bold mb-1" style={{ color: 'rgba(255,255,255,0.6)' }}>
-          {kind === 'photo'
-            ? `Photos can be up to ${settings.photoMaxKb} KB`
-            : kind === 'video'
-              ? `Videos can be up to ${settings.maxVideoSeconds} seconds and ${settings.maxVideoMb} MB`
-              : `Music files can be up to ${settings.maxAudioMb} MB`}
-        </p>
         <input
           value={caption}
           onChange={(e) => setCaption(e.target.value.slice(0, settings.maxTextChars))}
@@ -638,13 +678,28 @@ export const StatusViewer: React.FC<{
   useEscape(onClose);
   useLockBodyScroll();
   const [statuses, setStatuses] = useState<ViewerStatus[] | null>(seed && seed.length ? seed : null);
-  const [idx, setIdx] = useState(() => {
+  // Batch 236: the viewer is anchored to the update it is showing by the
+  // update's id, never by its position in the list. When the person's full
+  // list arrives after the open, the viewer stays on exactly the update it
+  // was showing instead of shuffling to wherever that update now sits.
+  const [currentId, setCurrentId] = useState<string | null>(() => {
     if (startStatusId && seed && seed.length) {
       const at = seed.findIndex((x: ViewerStatus) => x.statusId === startStatusId);
-      if (at >= 0) return at;
+      if (at >= 0) return seed[at].statusId;
     }
-    return 0;
+    return seed && seed.length ? seed[0].statusId : null;
   });
+  // Batch 238: the pick happens once, at open. The overview carries every
+  // live update the person has up, so the seed is the whole list and the
+  // first-unseen pick made in openViewer is on complete information. The
+  // viewer never moves again after that: when the /user fetch lands it only
+  // refreshes replies and seen counts, and the id anchor holds the update
+  // that is showing exactly where it is.
+  const idx = statuses ? statuses.findIndex((s) => s.statusId === currentId) : -1;
+  const statusesRef = React.useRef<ViewerStatus[] | null>(statuses);
+  const currentIdRef = React.useRef<string | null>(currentId);
+  React.useEffect(() => { statusesRef.current = statuses; }, [statuses]);
+  React.useEffect(() => { currentIdRef.current = currentId; }, [currentId]);
   const [err, setErr] = useState('');
   const [replyText, setReplyText] = useState('');
   const [replyBusy, setReplyBusy] = useState(false);
@@ -654,6 +709,11 @@ export const StatusViewer: React.FC<{
   const [repliesLocked, setRepliesLocked] = useState(false);
   const seenFired = React.useRef<Set<string>>(new Set());
   const [ownerSheet, setOwnerSheet] = useState<'viewers' | 'replies' | null>(null);
+  // Batch 228: the reply box opens through the Comment button now, and a
+  // profile photo that fails to load falls back to the initials disc.
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [avatarBroken, setAvatarBroken] = useState(false);
+  React.useEffect(() => { setAvatarBroken(false); }, [person.uid, person.avatar]);
 
   // While an owner sheet (who saw it / replies and loves) is open, the
   // update holds still: the white progress line stops and a playing video
@@ -677,28 +737,31 @@ export const StatusViewer: React.FC<{
         if (d && d.ok) {
           setRepliesLocked(!mine && !!d.repliesLocked);
           const list = Array.isArray(d.statuses) ? d.statuses : [];
-          if (seed && seed.length) {
-            // Merge into what is already on screen instead of replacing it:
-            // the viewer never jumps back or re-shuffles while the replies
-            // and seen counts finish loading.
-            setStatuses((prev) => {
-              if (!prev || prev.length === 0) return list;
-              const byId = new Map<string, ViewerStatus>(
-                list.map((x: ViewerStatus): [string, ViewerStatus] => [x.statusId, x]),
-              );
-              const known = new Set(prev.map((st) => st.statusId));
-              const merged = prev.map((st) => {
-                const upd = byId.get(st.statusId);
-                return upd ? { ...st, ...upd } : st;
-              });
-              for (const st of list) if (!known.has(st.statusId)) merged.push(st);
-              return merged;
-            });
-          } else {
-            setStatuses(list);
+          // Merge into what is already on screen instead of replacing it:
+          // the viewer never jumps back or re-shuffles while the replies
+          // and seen counts finish loading. The shown update is anchored by
+          // its id, so the re-sort cannot move the viewer off it.
+          const prev = statusesRef.current;
+          const merged: ViewerStatus[] = !prev || prev.length === 0
+            ? (list as ViewerStatus[])
+            : (() => {
+                const byId = new Map<string, ViewerStatus>(
+                  list.map((x: ViewerStatus): [string, ViewerStatus] => [x.statusId, x]),
+                );
+                const known = new Set(prev.map((st) => st.statusId));
+                const out = prev.map((st) => {
+                  const upd = byId.get(st.statusId);
+                  return upd ? { ...st, ...upd } : st;
+                });
+                for (const st of list) if (!known.has(st.statusId)) out.push(st);
+                out.sort((a, b) => a.at - b.at);
+                return out;
+              })();
+          setStatuses(merged);
+          if (!seed || !seed.length) {
             if (startStatusId) {
-              const at = list.findIndex((x: ViewerStatus) => x.statusId === startStatusId);
-              if (at >= 0) setIdx(at);
+              const at = merged.findIndex((x: ViewerStatus) => x.statusId === startStatusId);
+              if (at >= 0) setCurrentId(merged[at].statusId);
             }
           }
         } else setErr(String(d?.error || 'The status could not load. Try again.'));
@@ -711,7 +774,7 @@ export const StatusViewer: React.FC<{
     };
   }, [person.uid]);
 
-  const current: ViewerStatus | null = statuses && idx < statuses.length ? statuses[idx] : null;
+  const current: ViewerStatus | null = statuses && idx >= 0 && idx < statuses.length ? statuses[idx] : null;
 
   // Marking seen: fire once per status the moment it is on screen. Errors are
   // ignored here on purpose; the next overview refresh settles the row's
@@ -787,6 +850,24 @@ export const StatusViewer: React.FC<{
     }
   };
 
+  // Batch 228: the two viewer actions are big white circles with real
+  // shadows, so they read clearly over any photo or colour background.
+  const loveButton = (
+    <button
+      onClick={toggleLove}
+      disabled={lovingBusy}
+      aria-label={current?.lovedByMe ? 'Remove your love' : 'Love this update'}
+      className="relative w-14 h-14 rounded-full bg-white shadow-xl flex items-center justify-center active:scale-95 transition shrink-0 disabled:opacity-50"
+    >
+      <Heart className={`w-6 h-6 ${current?.lovedByMe ? 'text-red-500 fill-red-500' : 'text-[#0F172A]'}`} />
+      {current && (current.loves || []).length > 0 && (
+        <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-orange-600 text-white text-[9px] font-black flex items-center justify-center">
+          {(current.loves || []).length}
+        </span>
+      )}
+    </button>
+  );
+
   const bg =
     current && (current.kind === 'text' || current.kind === 'music') && /^#[0-9a-fA-F]{6}$/.test(String(current.bg || ''))
       ? String(current.bg)
@@ -808,10 +889,26 @@ export const StatusViewer: React.FC<{
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const [vidMuted, setVidMuted] = useState(false);
   const [mediaLoaded, setMediaLoaded] = useState(false);
+  // Batch 236: a video that cannot be fetched or played says so instead of
+  // spinning forever, and a slow one admits it is still loading.
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [videoSlow, setVideoSlow] = useState(false);
+  // Batch 251: the playback ladder. The compressed copy is tried first and
+  // the stored original is the step-down before the failure message.
+  const [videoSrcIdx, setVideoSrcIdx] = useState(0);
   React.useEffect(() => {
     setVidMuted(false);
     setMediaLoaded(false);
+    setVideoFailed(false);
+    setVideoSlow(false);
+    setVideoSrcIdx(0);
   }, [current?.statusId]);
+  React.useEffect(() => {
+    if (!current || current.kind !== 'video' || mediaLoaded) return;
+    const t = window.setTimeout(() => setVideoSlow(true), 8000);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.statusId, mediaLoaded]);
   const mediaUrl = current
     ? current.kind === 'photo'
       ? current.photoUrl
@@ -820,6 +917,9 @@ export const StatusViewer: React.FC<{
         : null
     : null;
   const mediaReady = !mediaUrl || mediaLoaded;
+  // Batch 251: the ladder of playback addresses for the current video.
+  const videoSources = current && current.videoUrl ? statusVideoSources(current.videoUrl) : [];
+  const videoSrc = videoSources.length ? videoSources[Math.min(videoSrcIdx, videoSources.length - 1)] : '';
   const playVideo = () => {
     const el = videoRef.current;
     if (!el) return;
@@ -857,7 +957,7 @@ export const StatusViewer: React.FC<{
   const advance = (n: number) => {
     if (idx + n >= total) onClose();
     else {
-      setIdx(idx + n);
+      setCurrentId(statuses && statuses[idx + n] ? statuses[idx + n].statusId : null);
       setTick(0);
       pausedRef.current = false;
     }
@@ -914,8 +1014,8 @@ export const StatusViewer: React.FC<{
       <div className="p-4 space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5 min-w-0">
-            {person.avatar ? (
-              <img src={person.avatar} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" />
+            {person.avatar && !avatarBroken ? (
+              <img src={person.avatar} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" onError={() => setAvatarBroken(true)} />
             ) : (
               <div
                 className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-black shrink-0"
@@ -925,10 +1025,10 @@ export const StatusViewer: React.FC<{
               </div>
             )}
             <div className="min-w-0">
-              <p className="text-sm font-black truncate" style={{ color: dark ? '#FFFFFF' : '#0F172A' }}>
+              <p className="text-sm font-black truncate" style={{ color: '#FFFFFF' }}>
                 {mine ? 'My status' : person.name || (person.username ? `@${person.username}` : 'Student')}
               </p>
-              <p className="text-[11px] font-medium truncate" style={{ color: dark ? 'rgba(255,255,255,0.7)' : 'rgba(15,23,42,0.55)' }}>
+              <p className="text-[11px] font-medium truncate" style={{ color: 'rgba(255,255,255,0.75)' }}>
                 {current ? statusTimeLabel(current.at) : ''}
               </p>
             </div>
@@ -1022,7 +1122,7 @@ export const StatusViewer: React.FC<{
         onTouchCancel={() => { swipeFired.current = false; }}
       >
         {current && current.kind === 'text' && (
-          <p className="text-center text-2xl font-black tracking-tight" style={{ color: dark ? '#FFFFFF' : '#0F172A' }}>
+          <p className="text-center text-2xl font-black tracking-tight" style={{ color: '#FFFFFF' }}>
             {current.text}
           </p>
         )}
@@ -1045,22 +1145,36 @@ export const StatusViewer: React.FC<{
         )}
         {current && current.kind === 'video' && current.videoUrl && (
           <video
-            key={current.statusId}
+            key={`${current.statusId}-${videoSrcIdx}`}
             ref={videoRef}
-            src={current.videoUrl}
+            src={videoSrc}
+            poster={statusVideoPoster(current.videoUrl)}
             autoPlay
             playsInline
+            preload="auto"
             muted={vidMuted}
             className="absolute inset-0 w-full h-full object-cover"
             onLoadedMetadata={playVideo}
+            onCanPlay={() => setMediaLoaded(true)}
             onLoadedData={() => setMediaLoaded(true)}
+            onError={() => { if (videoSrcIdx < videoSources.length - 1) setVideoSrcIdx(videoSrcIdx + 1); else setVideoFailed(true); }}
             onTimeUpdate={mediaTime}
             onEnded={() => advance(1)}
           />
         )}
-        {current && current.kind === 'video' && current.videoUrl && !mediaReady && (
-          <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+        {current && current.kind === 'video' && current.videoUrl && !mediaReady && !videoFailed && (
+          <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 pointer-events-none">
             <Loader2 className="w-6 h-6 animate-spin text-white/80" />
+            {videoSlow && (
+              <span className="text-[11px] font-bold text-white/80">The video is still loading...</span>
+            )}
+          </span>
+        )}
+        {current && current.kind === 'video' && current.videoUrl && videoFailed && (
+          <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <span className="rounded-2xl px-4 py-2 text-xs font-bold text-white" style={{ backgroundColor: 'rgba(15,23,42,0.55)' }}>
+              This video could not be played.
+            </span>
           </span>
         )}
         {current && current.kind === 'music' && current.audioUrl && (
@@ -1075,14 +1189,14 @@ export const StatusViewer: React.FC<{
           <>
             {idx > 0 && (
               <button
-                onClick={() => setIdx(idx - 1)}
+                onClick={() => { if (statuses && idx > 0) { setCurrentId(statuses[idx - 1].statusId); } }}
                 className="absolute left-0 top-0 bottom-0 w-1/4"
                 aria-label="Previous update"
               />
             )}
             {idx < total - 1 && (
               <button
-                onClick={() => setIdx(idx + 1)}
+                onClick={() => { if (statuses && idx + 1 < total) { setCurrentId(statuses[idx + 1].statusId); } }}
                 className="absolute right-0 top-0 bottom-0 w-1/4"
                 aria-label="Next update"
               />
@@ -1150,57 +1264,70 @@ export const StatusViewer: React.FC<{
         </>
       )}
       {!mine && current && settings.allowReplies && (
-        <div className="p-4 pb-8 space-y-2 flex items-center gap-2">
-          <button
-            onClick={toggleLove}
-            disabled={lovingBusy}
-            aria-label={current.lovedByMe ? 'Remove your love' : 'Love this update'}
-            className="w-11 h-11 rounded-full flex items-center justify-center active:scale-95 transition shrink-0 disabled:opacity-50"
-            style={{ backgroundColor: current.lovedByMe ? '#FEE2E2' : (dark ? 'rgba(255,255,255,0.15)' : 'rgba(15,23,42,0.06)') }}
-          >
-            <Heart className={`w-5 h-5 ${current.lovedByMe ? 'text-red-500 fill-red-500' : (dark ? 'text-white' : 'text-[#0F172A]')}`} />
-          </button>
-          <div className="flex-1 space-y-2 min-w-0">
+        <div className="p-4 pb-8 space-y-3">
           {replyNote && (
             <p className="text-[11px] font-bold text-center" style={{ color: dark ? '#FFFFFF' : '#0F172A' }}>{replyNote}</p>
           )}
           {repliesLocked ? (
-            <div className="flex items-center justify-center gap-1.5 h-11 rounded-full px-4"
-                 style={{ backgroundColor: dark ? 'rgba(255,255,255,0.15)' : 'rgba(15,23,42,0.06)' }}>
-              <Lock className="w-4 h-4 shrink-0" style={{ color: dark ? 'rgba(255,255,255,0.8)' : 'rgba(15,23,42,0.6)' }} />
-              <p className="text-xs font-bold truncate" style={{ color: dark ? 'rgba(255,255,255,0.8)' : 'rgba(15,23,42,0.6)' }}>
+            /* Replies are off on this update: the love button stands alone,
+               with a line saying why the reply box is not there. */
+            <div className="flex flex-col items-center gap-2">
+              {loveButton}
+              <p className="text-xs font-bold text-center" style={{ color: dark ? 'rgba(255,255,255,0.8)' : 'rgba(15,23,42,0.6)' }}>
                 Replies are switched off on this status
               </p>
             </div>
+          ) : replyOpen ? (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => { replyInputRef.current?.blur(); pausedRef.current = false; setReplyOpen(false); }}
+                aria-label="Close the reply box"
+                className="w-11 h-11 rounded-full bg-white shadow-xl flex items-center justify-center active:scale-95 transition shrink-0"
+              >
+                <X className="w-5 h-5 text-[#0F172A]" />
+              </button>
+              <input
+                ref={replyInputRef}
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                onFocus={() => { pausedRef.current = true; }}
+                onBlur={() => { pausedRef.current = false; }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    sendReply();
+                  }
+                }}
+                placeholder="Reply to status"
+                className="flex-1 min-w-0 h-11 rounded-full px-4 text-base font-medium outline-none shadow-lg"
+                style={{ color: '#0F172A', backgroundColor: '#FFFFFF' }}
+              />
+              <button
+                onClick={sendReply}
+                disabled={!replyText.trim() || replyBusy}
+                className="shrink-0 px-4 h-11 rounded-full font-black text-sm active:scale-95 transition disabled:opacity-40 shadow-lg"
+                style={{ color: '#0F172A', backgroundColor: '#FFFFFF' }}
+              >
+                {replyBusy ? 'Sending...' : 'Send'}
+              </button>
+            </div>
           ) : (
-          <div className="flex items-center gap-2">
-            <input
-              ref={replyInputRef}
-              value={replyText}
-              onChange={(e) => setReplyText(e.target.value)}
-              onFocus={() => { pausedRef.current = true; }}
-              onBlur={() => { pausedRef.current = false; }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  sendReply();
-                }
-              }}
-              placeholder="Reply to status"
-              className="flex-1 h-11 rounded-full px-4 text-sm font-medium outline-none"
-              style={{ color: dark ? '#FFFFFF' : '#0F172A', backgroundColor: dark ? 'rgba(255,255,255,0.15)' : 'rgba(15,23,42,0.06)' }}
-            />
-            <button
-              onClick={sendReply}
-              disabled={!replyText.trim() || replyBusy}
-              className="px-4 h-11 rounded-full font-black text-sm active:scale-95 transition disabled:opacity-40"
-              style={{ color: dark ? '#0F172A' : '#FFFFFF', backgroundColor: dark ? '#FFFFFF' : 'rgba(255,255,255,0.25)' }}
-            >
-              {replyBusy ? 'Sending...' : 'Send'}
-            </button>
-          </div>
+            <div className="flex items-center justify-center gap-6">
+              {loveButton}
+              <button
+                onClick={() => { setReplyOpen(true); window.setTimeout(() => replyInputRef.current?.focus(), 60); }}
+                aria-label="Reply to this update"
+                className="relative w-14 h-14 rounded-full bg-white shadow-xl flex items-center justify-center active:scale-95 transition shrink-0"
+              >
+                <MessageCircle className="w-6 h-6 text-[#0F172A]" />
+                {(typeof current.replyCount === 'number' ? current.replyCount : (current.replies || []).length) > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-orange-600 text-white text-[9px] font-black flex items-center justify-center">
+                    {typeof current.replyCount === 'number' ? current.replyCount : (current.replies || []).length}
+                  </span>
+                )}
+              </button>
+            </div>
           )}
-          </div>
         </div>
       )}
       {ownerSheet && mine && current && (
@@ -1220,9 +1347,13 @@ export const StatusViewer: React.FC<{
               )}
               {ownerSheet === 'viewers' && (current.viewers || []).map((vp) => (
                 <div key={vp.uid} className="flex items-center gap-3 py-1">
-                  <div className="w-9 h-9 rounded-full bg-orange-50 text-orange-700 border border-orange-600/30 flex items-center justify-center text-[10px] font-black shrink-0">
-                    {initials(vp.name || (vp.username ? `@${vp.username}` : 'Student'))}
-                  </div>
+                  {vp.avatar ? (
+                    <img src={vp.avatar} alt="" className="w-9 h-9 rounded-full object-cover shrink-0 border border-orange-600/30" />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-orange-50 text-orange-700 border border-orange-600/30 flex items-center justify-center text-[10px] font-black shrink-0">
+                      {initials(vp.name || (vp.username ? `@${vp.username}` : 'Student'))}
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-black text-slate-900 truncate">{vp.name || (vp.username ? `@${vp.username}` : 'Student')}</p>
                     {vp.username && <p className="text-[10px] text-slate-500 font-medium truncate">@{vp.username}</p>}
@@ -1232,9 +1363,9 @@ export const StatusViewer: React.FC<{
               ))}
               {ownerSheet === 'replies' && (() => {
                 const lovedUids = new Set((current.loves || []).map((l) => l.uid));
-                const rows: { key: string; name: string; username: string; text: string; at: number; loved: boolean }[] = [
-                  ...(current.replies || []).map((rp, i) => ({ key: `r-${rp.replyId || i}`, name: rp.name, username: rp.username, text: rp.text, at: rp.at, loved: lovedUids.has(rp.uid) })),
-                  ...(current.loves || []).filter((l) => !lovedUids.has(l.uid) && !(current.replies || []).some((rp) => rp.uid === l.uid)).map((l) => ({ key: `l-${l.uid}`, name: l.name, username: l.username, text: '', at: l.at, loved: true })),
+                const rows: { key: string; name: string; username: string; avatar?: string; text: string; at: number; loved: boolean }[] = [
+                  ...(current.replies || []).map((rp, i) => ({ key: `r-${rp.replyId || i}`, name: rp.name, username: rp.username, avatar: rp.avatar, text: rp.text, at: rp.at, loved: lovedUids.has(rp.uid) })),
+                  ...(current.loves || []).filter((l) => !lovedUids.has(l.uid) && !(current.replies || []).some((rp) => rp.uid === l.uid)).map((l) => ({ key: `l-${l.uid}`, name: l.name, username: l.username, avatar: l.avatar, text: '', at: l.at, loved: true })),
                 ];
                 rows.sort((a, b) => b.at - a.at);
                 if (rows.length === 0) {
@@ -1242,9 +1373,13 @@ export const StatusViewer: React.FC<{
                 }
                 return rows.map((row) => (
                   <div key={row.key} className="flex items-start gap-3 py-1.5">
-                    <div className="w-9 h-9 rounded-full bg-orange-50 text-orange-700 border border-orange-600/30 flex items-center justify-center text-[10px] font-black shrink-0">
-                      {initials(row.name || (row.username ? `@${row.username}` : 'Student'))}
-                    </div>
+                    {row.avatar ? (
+                      <img src={row.avatar} alt="" className="w-9 h-9 rounded-full object-cover shrink-0 border border-orange-600/30" />
+                    ) : (
+                      <div className="w-9 h-9 rounded-full bg-orange-50 text-orange-700 border border-orange-600/30 flex items-center justify-center text-[10px] font-black shrink-0">
+                        {initials(row.name || (row.username ? `@${row.username}` : 'Student'))}
+                      </div>
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-black text-slate-900">{row.name || (row.username ? `@${row.username}` : 'Student')}</p>
                       {row.text && <p className="text-xs text-slate-600 font-medium break-words">{row.text}</p>}
@@ -1285,15 +1420,14 @@ const statusLeftLabel = (ms: number): string => {
   return h >= 24 ? '1d+' : `${h}h`;
 };
 
-const StatusBubble: React.FC<{ entry: StatusEntry; dimmed?: boolean; now: number; onPress: () => void }> = ({ entry, dimmed, now, onPress }) => {
+const StatusBubble: React.FC<{ entry: StatusEntry; dimmed?: boolean; now: number; onPress: () => void; size?: number; showLabel?: boolean }> = ({ entry, dimmed, now, onPress, size = 56, showLabel = true }) => {
   const life = Math.max(1, entry.expiresAt - entry.at);
   const remain = Math.max(0, entry.expiresAt - now);
   if (remain <= 0) return null; // the 24h window ran out: gone at once.
   const f = Math.max(0, Math.min(1, remain / life));
-  const ring = dimmed ? '#CBD5E1' : '#EA580C';
   const inside = (
     <span className="w-full h-full flex items-center justify-center overflow-hidden rounded-full">
-      <StatusThumb kind={entry.kind} photoUrl={entry.photoUrl} videoUrl={entry.videoUrl} />
+      <StatusThumb kind={entry.kind} photoUrl={entry.photoUrl} videoUrl={entry.videoUrl} bg={entry.bg} />
     </span>
   );
   return (
@@ -1303,11 +1437,12 @@ const StatusBubble: React.FC<{ entry: StatusEntry; dimmed?: boolean; now: number
       aria-label={`Status, ${statusLeftLabel(remain)} left`}
       className="shrink-0 flex flex-col items-center gap-1 cursor-pointer active:scale-95 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded-full"
     >
-      <span className={`relative block w-14 h-14 ${dimmed ? 'opacity-70' : ''}`}>
-        <svg viewBox="0 0 64 64" className="w-14 h-14" aria-hidden="true">
+      <span className={`relative block ${dimmed ? 'opacity-70' : ''}`} style={{ width: size, height: size }}>
+        <svg viewBox="0 0 64 64" style={{ width: size, height: size }} aria-hidden="true">
           <circle cx="32" cy="32" r="30" fill="none" stroke="#F1F5F9" strokeWidth="3.5" />
           <circle
-            cx="32" cy="32" r="30" fill="none" stroke={ring} strokeWidth="3.5"
+            cx="32" cy="32" r="30" fill="none" strokeWidth="3.5"
+            style={{ stroke: dimmed ? '#CBD5E1' : 'var(--brand, #EA580C)' }}
             strokeLinecap="round" strokeDasharray={RING_C}
             strokeDashoffset={RING_C * (1 - f)}
             transform="rotate(-90 32 32)"
@@ -1317,50 +1452,124 @@ const StatusBubble: React.FC<{ entry: StatusEntry; dimmed?: boolean; now: number
           {inside}
         </span>
       </span>
-      <span className="text-[9px] font-black text-slate-500 leading-none">{statusLeftLabel(remain)}</span>
+      {showLabel && (
+        <span className="text-[9px] font-black text-slate-500 leading-none">{statusLeftLabel(remain)}</span>
+      )}
     </button>
+  );
+};
+
+// Batch 248: one ring PER PERSON. Each person's own ring carries one circle
+// per status they have, with their profile picture and name sitting in the
+// middle of it, and the rings line up three per row on the phone. Tapping a
+// circle opens that exact update; tapping the middle opens that person's
+// first unseen one. The order is fixed by posting time and viewing only
+// changes a circle's colour, never the layout. The viewer's own updates keep
+// the rows above.
+const RING_BOX = 116;
+const PersonRing: React.FC<{ group: RingGroup<StatusEntry>; now: number; onOpen: (e: StatusEntry, startStatusId?: string) => void }> = ({ group, now, onOpen }) => {
+  const spots = ringLayout(group.entries.length, RING_BOX);
+  const firstUnseen = group.entries.find((it) => !it.seen) || group.entries[0];
+  // The name sits under the picture in the middle; it narrows only when a
+  // crowded ring brings the circles closer to the centre.
+  const nameMax = Math.max(40, Math.min(64, 2 * (RING_BOX / 2 - spots[0].size - 6)));
+  return (
+    <div className="relative" style={{ width: RING_BOX, height: RING_BOX, maxWidth: '100%' }}>
+      <button
+        type="button"
+        onClick={() => onOpen(firstUnseen)}
+        aria-label={`Open ${group.name}'s statuses`}
+        className="absolute inset-0 flex flex-col items-center justify-center cursor-pointer focus:outline-none rounded-full"
+      >
+        {group.avatar ? (
+          <img src={group.avatar} alt="" className="w-10 h-10 rounded-full object-cover shrink-0 border border-slate-200" />
+        ) : (
+          <div
+            className="w-10 h-10 rounded-full bg-orange-50 text-orange-700 border border-orange-600/40 text-xs font-black flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            {initials(group.name)}
+          </div>
+        )}
+        <span className="text-[9px] font-black text-slate-900 leading-tight truncate" style={{ maxWidth: nameMax }} title={group.name}>
+          {group.name}
+        </span>
+      </button>
+      {group.entries.map((it, i) => {
+        const s = spots[i];
+        return (
+          <div
+            key={it.statusId}
+            className="absolute"
+            style={{ left: s.x - s.size / 2, top: s.y - s.size / 2, width: s.size }}
+          >
+            <StatusBubble entry={it} dimmed={it.seen} now={now} size={s.size} showLabel={false} onPress={() => onOpen(it, it.statusId)} />
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const StatusRing: React.FC<{ groups: RingGroup<StatusEntry>[]; onOpen: (e: StatusEntry, startStatusId?: string) => void }> = ({ groups, onOpen }) => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+  // Expired updates leave their person's ring at once; a person whose every
+  // update ran out leaves the grid entirely.
+  const live = groups
+    .map((g) => ({ ...g, entries: g.entries.filter((it) => it.expiresAt > now) }))
+    .filter((g) => g.entries.length > 0);
+  if (!live.length) return null;
+  return (
+    <div className="space-y-2">
+      <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-1">Updates from your centre</p>
+      <div className="grid grid-cols-3 gap-2">
+        {live.map((g) => (
+          <PersonRing key={g.key} group={g} now={now} onOpen={onOpen} />
+        ))}
+      </div>
+    </div>
   );
 };
 
 // One component per poster: their updates sit side by side as circles inside
 // the same card, the cards run horizontally, and more than fits scrolls
 // sideways so nothing is ever stacked vertically.
-const StatusRail: React.FC<{ label: string; items: StatusEntry[]; dimmed?: boolean; onOpen: (e: StatusEntry) => void }> = ({ label, items, dimmed, onOpen }) => {
+const StatusRail: React.FC<{ label: string; groups: { key: string; name: string; username: string; avatar?: string; centreId?: string; statuses: StatusEntry[] }[]; dimmed?: boolean; onOpen: (e: StatusEntry) => void }> = ({ label, groups, dimmed, onOpen }) => {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(t);
   }, []);
-  const live = items.filter((it) => it.expiresAt > now);
+  // Expired updates drop out of their person's card at once; a person whose
+  // every update ran out leaves the rail entirely.
+  const live = groups
+    .map((g) => ({ ...g, statuses: g.statuses.filter((it) => it.expiresAt > now) }))
+    .filter((g) => g.statuses.length > 0);
   if (!live.length) return null;
-  const groups: { key: string; name: string; username: string; centreId?: string; statuses: StatusEntry[] }[] = [];
-  const byKey = new Map<string, { key: string; name: string; username: string; centreId?: string; statuses: StatusEntry[] }>();
-  for (const it of live) {
-    const k = `${it.centreId || ''}:${it.uid}`;
-    let g = byKey.get(k);
-    if (!g) {
-      g = { key: k, name: it.name || (it.username ? `@${it.username}` : 'Student'), username: it.username, centreId: it.centreId, statuses: [] };
-      byKey.set(k, g);
-      groups.push(g);
-    }
-    g.statuses.push(it);
-  }
   return (
     <div className="space-y-2">
       <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-1">{label}</p>
       <div className="flex gap-3 overflow-x-auto no-scrollbar -mx-4 px-4 pb-1">
-        {groups.map((g) => (
+        {live.map((g) => (
           <div
             key={g.key}
             className={`shrink-0 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3 ${dimmed ? 'opacity-75' : ''}`}
           >
             <div className="flex items-center gap-2 max-w-[168px]">
-              <div
-                className={`w-7 h-7 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${dimmed ? 'bg-slate-100 text-slate-400 border border-slate-200' : 'bg-orange-50 text-orange-700 border border-orange-600/40'}`}
-                aria-hidden="true"
-              >
-                {initials(g.name)}
-              </div>
+              {g.avatar ? (
+                <img src={g.avatar} alt="" className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200" />
+              ) : (
+                <div
+                  className={`w-7 h-7 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${dimmed ? 'bg-slate-100 text-slate-400 border border-slate-200' : 'bg-orange-50 text-orange-700 border border-orange-600/40'}`}
+                  aria-hidden="true"
+                >
+                  {initials(g.name)}
+                </div>
+              )}
               <p className="text-[11px] font-black text-slate-900 truncate">{g.name}</p>
             </div>
             <div className="flex gap-2 mt-2.5">
@@ -1417,6 +1626,9 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
   const recent = data?.recent || [];
   const viewed = data?.viewed || [];
   const showLists = recent.length > 0 || viewed.length > 0;
+  // Batch 246: everyone else's updates in one ring, newest first, one circle
+  // each; the seen flag only decides a circle's ring colour.
+  const ringGroups = React.useMemo(() => buildRingGroups(recent, viewed, uid), [recent, viewed, uid]);
   // My status lists every update I have up, one row each, so each stays
   // individually viewable with its own permanent seen and reply counts.
   // Until the first sync lands, the latest update stands in alone.
@@ -1424,20 +1636,34 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
     data?.mine && data.mine.length ? data.mine : me?.latest ? [me.latest] : [];
 
   // Any posted update (text, photo, video or music) lands in the My status
-  // row right away; the next overview sync reconciles it.
+  // list the moment Share succeeds, and one overview sync fires right away
+  // so the seen and reply counts follow within seconds, never a minute.
   const applyPosted = (status: Record<string, any>) => {
     setComposing(false);
     setMedia(null);
     setFanOpen(false);
     setData((prev) => {
       if (!prev) return prev;
+      const sid = String(status?.statusId || '');
+      const mine = (prev.mine || []).filter((m) => m.statusId !== sid);
+      mine.push(status as unknown as MineEntry);
+      mine.sort((a, b) => a.at - b.at);
       const next: StatusOverview = {
         ...prev,
-        me: { name: prev.me?.name || fallbackName, username: prev.me?.username || '', latest: status },
+        mine,
+        me: { name: prev.me?.name || fallbackName, username: prev.me?.username || '', avatar: prev.me?.avatar || '', latest: status },
       };
       saveLastGood(cacheKey, next);
       return next;
     });
+    call('/overview')
+      .then((d: StatusOverview) => {
+        if (d && d.ok) {
+          setData(d);
+          saveLastGood(cacheKey, d);
+        }
+      })
+      .catch(() => undefined);
   };
 
   // Viewing a status moves its row to VIEWED straight away, and closing the
@@ -1456,14 +1682,45 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
     views: (e as MineEntry).views,
     replyCount: (e as MineEntry).replyCount,
   });
-  const openViewer = (entry: StatusEntry) => setViewer({
-    person: { uid: entry.uid, name: entry.name, username: entry.username, centreId: entry.centreId },
-    mine: false,
-    startStatusId: entry.statusId,
-    seed: [...recent, ...viewed]
+  // One person, one sequence: their updates play in posting order (oldest
+  // first) no matter which rail they were opened from, and the same update
+  // never plays twice.
+  const seedFor = (entry: StatusEntry): ViewerStatus[] => {
+    const known = new Set<string>();
+    const out: ViewerStatus[] = [];
+    for (const o of [...recent, ...viewed]) {
+      if (o.uid !== entry.uid || (o.centreId || '') !== (entry.centreId || '')) continue;
+      if (known.has(o.statusId)) continue;
+      known.add(o.statusId);
+      out.push(toViewerStatus(o));
+    }
+    out.sort((a, b) => a.at - b.at);
+    return out;
+  };
+  // Opening a person's statuses follows WhatsApp: the viewer starts on the
+  // first update of theirs the viewer has not seen (for a viewer who has
+  // seen none of them, that is the first one posted), and someone who has
+  // seen everything replays from the first. The overview carries every live
+  // update the person has up, so this pick is made once on the full list and
+  // the viewer never moves afterwards.
+  const openViewer = (entry: StatusEntry, startStatusId?: string) => {
+    const seed = seedFor(entry);
+    const seen = viewed
       .filter((o) => o.uid === entry.uid && (o.centreId || '') === (entry.centreId || ''))
-      .map(toViewerStatus),
-  });
+      .map((o) => o.statusId);
+    const firstUnseen = seed.find((s) => !seen.includes(s.statusId));
+    // Batch 246: a ring tap opens the exact update that was tapped; without
+    // an explicit pick the WhatsApp rule stands (first unseen, else first).
+    const start = startStatusId && seed.some((s) => s.statusId === startStatusId)
+      ? startStatusId
+      : (firstUnseen || seed[0])?.statusId;
+    setViewer({
+      person: { uid: entry.uid, name: entry.name, username: entry.username, avatar: entry.avatar, centreId: entry.centreId },
+      mine: false,
+      startStatusId: start,
+      seed,
+    });
+  };
   const closeViewer = () => {
     setViewer(null);
     call('/overview')
@@ -1490,6 +1747,34 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
     });
   };
 
+  // The rails group by person, not by update: someone with an update you
+  // have not seen sits in RECENT with ALL their live updates in posting
+  // order; once everything of theirs is seen the whole person moves to
+  // VIEWED. Nobody shows up in both rails and no update plays twice.
+  const railGroups = (wanted: 'recent' | 'viewed') => {
+    const groups: { key: string; name: string; username: string; avatar?: string; centreId?: string; statuses: StatusEntry[]; unseen: number }[] = [];
+    const index = new Map<string, number>();
+    const add = (e: StatusEntry, seen: boolean) => {
+      const k = `${e.centreId || ''}:${e.uid}`;
+      let gi = index.get(k);
+      if (gi === undefined) {
+        gi = groups.length;
+        index.set(k, gi);
+        groups.push({ key: k, name: e.name || (e.username ? `@${e.username}` : 'Student'), username: e.username, avatar: e.avatar, centreId: e.centreId, statuses: [], unseen: 0 });
+      }
+      groups[gi].statuses.push(e);
+      if (!seen) groups[gi].unseen += 1;
+    };
+    for (const e of viewed) add(e, true);
+    for (const e of recent) add(e, false);
+    for (const g of groups) {
+      const known = new Set<string>();
+      g.statuses = g.statuses
+        .filter((st) => (known.has(st.statusId) ? false : (known.add(st.statusId), true)))
+        .sort((a, b) => a.at - b.at);
+    }
+    return groups.filter((g) => (wanted === 'recent' ? g.unseen > 0 : g.unseen === 0));
+  };
   const staff = variant === 'staff';
   return (
     <div className={staff ? 'space-y-5 px-4 sm:px-5 animate-in fade-in duration-300' : 'space-y-5 animate-in fade-in duration-300'}>
@@ -1549,9 +1834,13 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
               through the orange + button in the corner, never here. */}
           {mineRows.length === 0 ? (
             <div className="w-full bg-white rounded-3xl p-4 border border-slate-200/90 shadow-sm flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-orange-50 border-2 border-orange-600 flex items-center justify-center text-orange-700 text-sm font-black shrink-0">
-                {initials(me?.name || fallbackName)}
-              </div>
+              {me?.avatar ? (
+                <img src={me.avatar} alt="" className="w-12 h-12 rounded-full object-cover border-2 border-orange-600 shrink-0" />
+              ) : (
+                <div className="w-12 h-12 rounded-full bg-orange-50 border-2 border-orange-600 flex items-center justify-center text-orange-700 text-sm font-black shrink-0">
+                  {initials(me?.name || fallbackName)}
+                </div>
+              )}
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-black text-slate-900">My status</p>
                 <p className="text-xs text-slate-500 font-medium truncate">No status up right now</p>
@@ -1566,15 +1855,26 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
                   role="button"
                   className="w-full text-left bg-white rounded-3xl p-4 border border-slate-200/90 shadow-sm flex items-center gap-3 active:scale-[0.99] transition cursor-pointer"
                 >
-                  <div className="w-12 h-12 rounded-full bg-orange-50 border-2 border-orange-600 flex items-center justify-center text-orange-700 shrink-0 overflow-hidden">
-                    <StatusThumb kind={m.kind} photoUrl={m.photoUrl} videoUrl={m.videoUrl} />
-                  </div>
+                  {/* Batch 236: once there is a status up, the row icon shows
+                    what was posted (the photo, a video frame, or the text's
+                    own background colour); the profile picture only leads
+                    when nothing is posted, which is the empty row above. */}
+                  <span className="w-12 h-12 rounded-full overflow-hidden border-2 border-orange-600 shrink-0 bg-orange-50 text-orange-700 flex items-center justify-center">
+                    <StatusThumb kind={m.kind} photoUrl={m.photoUrl} videoUrl={m.videoUrl} bg={m.bg} />
+                  </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-black text-slate-900 truncate">
-                      {m.kind === 'text' && m.text ? m.text : 'My status'}
+                    <p className="text-sm font-black text-slate-900 truncate flex items-center gap-1.5">
+                      {m.kind === 'text' && (
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0 border border-black/10"
+                          style={{ backgroundColor: m.bg || '#334155' }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      {statusKindWord(m.kind)}
                     </p>
                     <p className="text-xs text-slate-500 font-medium truncate">
-                      {statusKindWord(m.kind)} · {statusTimeLabel(m.at)} · {statusLeftLabel(m.expiresAt - Date.now())} left
+                      {statusTimeLabel(m.at)} · {statusLeftLabel(m.expiresAt - Date.now())} left
                       {typeof m.views === 'number' ? ` · ${m.views} seen · ${m.replyCount || 0} replies` : ''}
                     </p>
                   </div>
@@ -1589,8 +1889,11 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
             </div>
           )}
 
-          {recent.length > 0 && <StatusRail label="RECENT UPDATES" items={recent} onOpen={openViewer} />}
-          {viewed.length > 0 && <StatusRail label="VIEWED" items={viewed} dimmed onOpen={openViewer} />}
+          {/* Batch 249: the rails are gone; each person's updates sit in
+              their own ring and a tap lands on the exact update tapped. */}
+          {ringGroups.length > 0 && (
+            <StatusRing groups={ringGroups} onOpen={openViewer} />
+          )}
         </>
       )}
 

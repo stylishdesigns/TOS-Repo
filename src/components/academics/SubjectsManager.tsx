@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   BookOpen,
@@ -10,7 +10,7 @@ import {
   Check,
   ChevronDown,
 } from 'lucide-react';
-import { planSubjectAdds, type ExamSubject } from '../../lib/examSubjects';
+import { planSubjectAdds, registryDepartmentMap, type ExamSubject } from '../../lib/examSubjects';
 import { examKeyOf } from '../student-portal/tabs/classes/utils/practice';
 import { ModernSelect } from '../ui/ModernSelect';
 
@@ -147,6 +147,15 @@ export const SubjectsManager: React.FC = () => {
     };
   }, []);
 
+  // Batch 255: the exam registry is the master for a subject's department. A
+  // facility copy saved before a registry change (mathematics stored as
+  // Science while the registry says General) reads the registry department at
+  // render, so one registry change reaches every facility without editing the
+  // stored list. First registry entry wins.
+  const registryDept = useMemo(() => registryDepartmentMap(registry), [registry]);
+  const effectiveDept = (s: { name?: string; department?: string }): SubjectEntry['department'] =>
+    registryDept.get(String(s.name || '').trim().toUpperCase()) || ((s.department as SubjectEntry['department']) || 'General');
+
   const registrySubjectsFor = (name: string): ExamSubject[] => {
     const key = examKeyOf(name);
     const hit = registry.find((e) => examKeyOf(e.name) === key);
@@ -202,7 +211,7 @@ export const SubjectsManager: React.FC = () => {
   const mostRegistered = getMostRegistered();
 
   const filteredSubjects = (subjects || []).filter((s) => {
-    const matchesDept = selectedDept === 'All' || s.department === selectedDept;
+    const matchesDept = selectedDept === 'All' || effectiveDept(s) === selectedDept;
     const matchesSearch =
       !search ||
       s.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -477,10 +486,10 @@ export const SubjectsManager: React.FC = () => {
                     <td className="py-3.5 px-4">
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${departmentBadge(
-                          sub.department
+                          effectiveDept(sub)
                         )}`}
                       >
-                        {sub.department}
+                        {effectiveDept(sub)}
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">

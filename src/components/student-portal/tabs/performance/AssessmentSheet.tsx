@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { X, Clock, BookOpen, AlertCircle, Award, ChevronLeft } from 'lucide-react';
 import { StudentResult, CBTExam } from '../../../../types';
+import { useApp } from '../../../../context/AppContext';
+import { displayExamTitle } from './utils/performance';
 import {
   calculateResultPercent,
   getWaecGrade,
@@ -48,6 +50,8 @@ export const AssessmentSheet: React.FC<AssessmentSheetProps> = ({
     };
   }, [result, onClose, parentSubject]);
 
+  const { programmes } = useApp();
+
   if (!result) return null;
 
   const percent = calculateResultPercent(result);
@@ -88,14 +92,12 @@ export const AssessmentSheet: React.FC<AssessmentSheetProps> = ({
         {/* Header */}
         <div className="p-5 pb-3 border-b border-slate-100 flex items-start justify-between shrink-0 gap-3">
           <div className="min-w-0 flex-1">
+            {/* Batch 227: the subject chip moved to the bottom of the sheet */}
             <div className="flex items-center space-x-2">
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 font-mono">
-                {subject}
-              </span>
               <span className="text-[10px] font-mono text-slate-400">{result.date}</span>
             </div>
-            <h3 className="text-base font-black text-slate-900 tracking-tight mt-1 line-clamp-1">
-              {result.examTitle}
+            <h3 className="text-base font-black text-slate-900 tracking-tight mt-1 break-words">
+              {displayExamTitle(result.examTitle, programmes)}
             </h3>
           </div>
 
@@ -231,6 +233,12 @@ export const AssessmentSheet: React.FC<AssessmentSheetProps> = ({
 
           {/* Action Button: "Review my answers" linking directly to assessment review page */}
           <div className="pt-2">
+            {/* Batch 227: the subject lives at the bottom of the sheet */}
+            <div className="flex items-center gap-2 mb-2">
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 font-mono">
+                {subject}
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => {

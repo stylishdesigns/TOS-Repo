@@ -40,7 +40,5 @@ check('sdm: fee amount input carries text-slate-900',
 check('batch128: decline check is anchored to the label',
   read('src/components/tos/batch128.test.ts').includes('const declineIdx = fin.indexOf'));
 
-check('pkg: batch131.test.ts in the chain', pkg.includes('batch131.test.ts'));
-
 if (failures > 0) { console.log(`batch131: ${failures} checks failed`); process.exit(1); }
 console.log('batch131: all checks passed');

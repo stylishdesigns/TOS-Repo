@@ -2,6 +2,12 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { STARTING_CONFIG } from './platformDefaults';
 import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT, MATH_VIDEO_DURATIONS } from './data/mathStarterPack';
+import { SCIENCE_STARTER_PACKS, SCIENCE_VIDEO_DURATIONS } from './data/scienceStarterPack';
+import { COMMERCIAL_STARTER_PACKS, COMMERCIAL_VIDEO_DURATIONS } from './data/commercialStarterPack';
+import { ART_STARTER_PACKS, ART_VIDEO_DURATIONS } from './data/artStarterPack';
+import { ENGLISH_STARTER_PACKS } from './data/englishStarterPack';
+import { CIVIC_STARTER_PACKS } from './data/civicStarterPack';
+import { canonicalVideoSubjectName, familyLabelOf, subjectKey } from '../lib/subjectFamilies';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
@@ -795,13 +801,13 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       await requireMembership(caller, centreId);
       const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
       const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit || '10'), 10) || 10));
-      const subjectQ = String(req.query.subject || '').trim().toLowerCase();
+      const subjectQ = subjectKey(String(req.query.subject || ''));
       const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
       const all = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
         .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
       const rows = subjectQ && subjectQ !== 'all'
-        ? all.filter((m) => String(m.subject || '').trim().toLowerCase() === subjectQ)
+        ? all.filter((m) => subjectKey(m.subject) === subjectQ)
         : all;
       const total = rows.length;
       const paged = rows.slice((page - 1) * limit, page * limit);
@@ -993,25 +999,42 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
-  // MATH STARTER PACK (batch 166): one-tap import of the curated mathematics
-  // lesson library (video-harvest, every link validated live) into
-  // videoResources. Dry-run writes NOTHING: it reads the existing videoIds and
-  // reports what a confirm would add, skip as duplicates, and the topics the
-  // students will see. Only a call with { dryRun: false } writes, and the TOS
-  // console drives both steps, so nothing lands without the admin's confirm.
+  // STARTER PACKS (batch 166 for Mathematics, batch 240 for every science
+  // subject): one-tap import of the curated YouTube lesson libraries (video
+  // harvest, every link validated live) into videoResources. The console
+  // picks the subject (Mathematics default, plus the eight science subjects
+  // from SCIENCE_STARTER_PACKS). Dry-run writes NOTHING: it reads the existing
+  // videoIds and reports what a confirm would add, skip as duplicates, and the
+  // topics the students will see. Only a call with { dryRun: false } writes,
+  // and the TOS console drives both steps, so nothing lands without the
+  // admin's confirm.
   app.post('/api/tos/video-resources/bulk-import', async (req, res) => {
     try {
-      const caller = requireTos(req);
+            const caller = requireTos(req);
       const dryRun = req.body?.dryRun !== false;
-      const subject = MATH_STARTER_PACK_SUBJECT;
+      // Batch 240: the console picks the subject; Mathematics stays the default.
+      const requested = String(req.body?.subject || '').trim();
+      const sciencePack = Object.prototype.hasOwnProperty.call(SCIENCE_STARTER_PACKS, requested) ? SCIENCE_STARTER_PACKS[requested] : null;
+      const commercialPack = Object.prototype.hasOwnProperty.call(COMMERCIAL_STARTER_PACKS, requested) ? COMMERCIAL_STARTER_PACKS[requested] : null;
+      const artPack = Object.prototype.hasOwnProperty.call(ART_STARTER_PACKS, requested) ? ART_STARTER_PACKS[requested] : null;
+      // Batch 258: the English Language / Use of English family pack and the
+      // Civic Education pack join the same one-tap dry-run import flow.
+      const englishPack = Object.prototype.hasOwnProperty.call(ENGLISH_STARTER_PACKS, requested) ? ENGLISH_STARTER_PACKS[requested] : null;
+      const civicPack = Object.prototype.hasOwnProperty.call(CIVIC_STARTER_PACKS, requested) ? CIVIC_STARTER_PACKS[requested] : null;
+      if (requested && !sciencePack && !commercialPack && !artPack && !englishPack && !civicPack && requested !== MATH_STARTER_PACK_SUBJECT) {
+        return res.status(400).json({ error: 'Unknown starter pack subject.' });
+      }
+      const subject = sciencePack || commercialPack || artPack || englishPack || civicPack ? requested : MATH_STARTER_PACK_SUBJECT;
+      const pack = sciencePack || commercialPack || artPack || englishPack || civicPack || MATH_STARTER_PACK;
+      const durations: Record<string, number> = { ...MATH_VIDEO_DURATIONS, ...SCIENCE_VIDEO_DURATIONS, ...COMMERCIAL_VIDEO_DURATIONS, ...ART_VIDEO_DURATIONS };
       const snap = await adminDb.collection('videoResources').get();
       const existing = new Set<string>(snap.docs.map((d) => String((d.data() as any)?.videoId || '')));
-      const fresh = MATH_STARTER_PACK.filter((v) => !existing.has(v.videoId));
-      const skipped = MATH_STARTER_PACK.length - fresh.length;
+      const fresh = pack.filter((v) => !existing.has(v.videoId));
+      const skipped = pack.length - fresh.length;
       if (dryRun) {
         const topics: Record<string, number> = {};
         for (const v of fresh) topics[v.topic] = (topics[v.topic] || 0) + 1;
-        return res.json({ ok: true, dryRun: true, total: MATH_STARTER_PACK.length, toAdd: fresh.length, skipped, topics });
+        return res.json({ ok: true, dryRun: true, subject, total: pack.length, toAdd: fresh.length, skipped, topics });
       }
       const now = new Date().toISOString();
       let written = 0;
@@ -1023,14 +1046,14 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           batch.set(adminDb.collection('videoResources').doc(id), JSON.parse(JSON.stringify({
             id, subject, topic: v.topic, description: v.description, examTypes: v.examTypes,
             videoId: v.videoId, youtubeUrl: `https://www.youtube.com/watch?v=${v.videoId}`,
-            ...(typeof MATH_VIDEO_DURATIONS[v.videoId] === 'number' && MATH_VIDEO_DURATIONS[v.videoId] > 0 ? { durationSeconds: MATH_VIDEO_DURATIONS[v.videoId] } : {}),
+            ...(typeof durations[v.videoId] === 'number' && durations[v.videoId] > 0 ? { durationSeconds: durations[v.videoId] } : {}),
             addedAt: now, addedBy: String(caller.email || caller.uid || ''), updatedAt: now,
           })));
         }
         await batch.commit();
         written += slice.length;
       }
-      res.json({ ok: true, written, skipped, total: MATH_STARTER_PACK.length });
+      res.json({ ok: true, subject, written, skipped, total: pack.length });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Import failed.' });
@@ -1053,7 +1076,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       let noneAvailable = 0;
       for (const d of snap.docs) {
         const v = d.data() as Record<string, any>;
-        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')];
+        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')] ?? SCIENCE_VIDEO_DURATIONS[String(v.videoId || '')] ?? COMMERCIAL_VIDEO_DURATIONS[String(v.videoId || '')] ?? ART_VIDEO_DURATIONS[String(v.videoId || '')];
         if (typeof v.durationSeconds === 'number' && v.durationSeconds > 0) { already += 1; continue; }
         if (typeof sec === 'number' && sec > 0) planned.push({ id: d.id, videoId: String(v.videoId), durationSeconds: sec });
         else noneAvailable += 1;
@@ -1134,6 +1157,12 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // Batch 249: subject families — exam bodies that list the SAME subject
+  // under two names (JAMB's PRINCIPLES OF ACCOUNTS vs WAEC and NECO's
+  // FINANCIAL ACCOUNTING; JAMB's USE OF ENGLISH vs WAEC and NECO's ENGLISH
+  // LANGUAGE). The library files the lessons under the family's primary
+  // name, and every match below compares the family key, so either name on
+  // a student's profile serves the same lessons.
   // Student-side read: any verified caller (student, tutor or centre admin)
   // gets the same platform library, newest first, capped at 300.
   app.get('/api/student/video-resources', async (req, res) => {
@@ -1151,6 +1180,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // exam tags (added before batch 42) and callers without an exam on
       // their profile (tutors, admins) see the whole library.
       let examStrings: string[] = [];
+      // Batch 241: the subjects the student registered for scope the video
+      // library too: a student registered for four subjects sees only those
+      // four subjects' videos, whatever else the library holds.
+      let subjectStrings: string[] = [];
       let callerCentreId = '';
       try {
         const stu = await adminDb.collection('students').where('uid', '==', caller.uid).limit(20).get();
@@ -1162,14 +1195,28 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
             if (v && !examStrings.includes(v)) examStrings.push(v);
           }
           // Batch 115: a multi-programme student carries every exam they sit.
+          // Batch 241: the flat registered-subjects list and every
+          // programme's own subject picks both feed the scope.
+          if (Array.isArray(row.subjects)) {
+            for (const sub of row.subjects) {
+              const v = subjectKey(sub);
+              if (v && !subjectStrings.includes(v)) subjectStrings.push(v);
+            }
+          }
           if (Array.isArray(row.programmes)) {
             for (const p of row.programmes) {
               const v = String(p?.programmeName || '').trim().toUpperCase();
               if (v && !examStrings.includes(v)) examStrings.push(v);
+              if (Array.isArray(p?.subjects)) {
+                for (const sub of p.subjects) {
+                  const sv = subjectKey(sub);
+                  if (sv && !subjectStrings.includes(sv)) subjectStrings.push(sv);
+                }
+              }
             }
           }
         }
-      } catch { examStrings = []; }
+      } catch { examStrings = []; subjectStrings = []; }
       // Batch 44: every facility decides whether its students ever see the
       // TOS video class library. The switch is read on this very request
       // from the centre's document, so it lands the moment the admin flips
@@ -1183,7 +1230,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         } catch { videoClassesOff = false; }
       }
       let hidden = 0;
-      const videos = videoClassesOff ? [] : all.filter((v) => {
+      const examScoped = videoClassesOff ? [] : all.filter((v) => {
         const tags: string[] = Array.isArray(v.examTypes)
           ? (v.examTypes as any[]).map((x) => String(x).trim().toUpperCase()).filter(Boolean)
           : [];
@@ -1192,7 +1239,21 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         const hit = examStrings.some((s) => tags.some((t) => s.includes(t) || t.includes(s)));
         if (!hit) hidden += 1;
         return hit;
-      }).slice(0, 300);
+      });
+      // Batch 241: subject scoping sits after the exam filter. A student
+      // with registered subjects sees only videos whose subject is one of
+      // theirs (videos without a subject stay out too); a caller with no
+      // registered subjects on their profile keeps the whole library, the
+      // same convention the batch 42 exam filter set.
+      const videos = (subjectStrings.length
+        ? examScoped.filter((v) => {
+            const sv = subjectKey(v.subject);
+            const hit = !!sv && subjectStrings.includes(sv);
+            if (!hit) hidden += 1;
+            return hit;
+          })
+        : examScoped
+      ).slice(0, 300);
       // Batch 45: pagination is enforced HERE, on the server, never by
       // slicing in the browser. 10 lessons per page by default; the student
       // app asks for the next page when it needs it. The subject filter is
@@ -1200,9 +1261,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // page of that subject.
       const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
       const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit || '10'), 10) || 10));
-      const subjectQ = String(req.query.subject || '').trim().toLowerCase();
+      const subjectQ = subjectKey(String(req.query.subject || ''));
       const rows = subjectQ && subjectQ !== 'all'
-        ? videos.filter((v) => String(v.subject || '').trim().toLowerCase() === subjectQ)
+        ? videos.filter((v) => subjectKey(v.subject) === subjectQ)
         : videos;
       // Batch 165: the topic dropdown the student sees is built from the
       // topics actually present on the videos THEY can watch (same subject,
@@ -1224,7 +1285,13 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         });
       }
       const total = finalRows.length;
-      const paged = finalRows.slice((page - 1) * limit, page * limit);
+      // Batch 249: the paged rows carry their slashed family label
+      // ("Financial Accounting / Principles of Accounts") when the subject
+      // is one exam bodies name two ways, so the student screens show the
+      // merged name without any Firestore rewrite.
+      const paged = finalRows
+        .slice((page - 1) * limit, page * limit)
+        .map((v) => ({ ...(v as Record<string, any>), subjectLabel: familyLabelOf(v.subject) }));
       res.json({ ok: true, videos: paged, hidden, page, limit, hasMore: page * limit < total, total, topics });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -2461,6 +2528,53 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     } catch (error: any) {
       console.error('[facility-by-code] lookup failed:', error?.message || error);
       res.status(500).json({ error: 'Could not look up that code. Please try again.' });
+    }
+  });
+
+  // ==========================================================================
+  // PUBLIC: centre lookup by facility NAME, for facilities that switched
+  // their access code off. Such a facility's staff and students have never
+  // held a code, so the access-code gate must not demand one from them:
+  // typing the facility's own name identifies it instead. A facility name is
+  // public (it is the facility's own page address), so this lookup hands
+  // back only the same public identity the access-code lookup returns, and
+  // only for a facility whose access code is switched off; a facility that
+  // still requires its code answers requiresCode so the gate sends the
+  // visitor back to the code box.
+  // ==========================================================================
+  app.get('/api/public/centre-by-name', async (req, res) => {
+    try {
+      const raw = String(req.query.name || '').trim().slice(0, 120);
+      if (raw.length < 2) {
+        return res.status(400).json({ error: "Enter your facility's name." });
+      }
+      const ip = clientIp(req);
+      if (!(await countRateLimit(`code-lookup-${ip.replace(/\W/g, '')}`, 60, 15 * 60 * 1000))) {
+        return res.status(429).json({ error: 'Too many lookups. Please try again shortly.' });
+      }
+      const slug = slugifyName(raw);
+      if (!slug) return res.status(400).json({ error: "Enter your facility's name." });
+      const snap = await adminDb.collection('centres').limit(200).get();
+      const doc = snap.docs.find((d) => slugifyName(String((d.data() as any)?.name || '')) === slug);
+      if (!doc) {
+        return res.status(404).json({ error: 'No facility found with that name. Check the spelling and try again.' });
+      }
+      const c = doc.data() as any;
+      if (c.accessCodeRequired === true) {
+        return res.status(403).json({ requiresCode: true, error: 'This facility uses an access code. Enter the 6-digit code your facility gave you.' });
+      }
+      res.json({
+        centreId: doc.id,
+        centreName: c.name || 'Education facility',
+        logoUrl: typeof c.logoUrl === 'string' ? c.logoUrl : '',
+        accentColor: typeof c.accentColor === 'string' ? c.accentColor : '',
+        suspended: c.status === 'suspended' || c.status === 'closed',
+        welcomeImageUrl: typeof c.welcomeImageUrl === 'string' ? c.welcomeImageUrl : '',
+        accessCodeRequired: false,
+      });
+    } catch (error: any) {
+      console.error('[facility-by-name] lookup failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not look up that facility. Please try again.' });
     }
   });
 

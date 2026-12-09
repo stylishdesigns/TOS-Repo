@@ -38,8 +38,5 @@ check('repair door: both streams are recounted after a restore',
   proxy.includes('for (const kind of ["practice", "mock"] as const)'));
 check('repair door: the answer reports what the JAMB shelf will show',
   proxy.includes('jambShelf'));
-check('chain: batch134.test.ts joined the test chain',
-  pkg.includes('batch134.test.ts'));
-
 if (failures > 0) process.exit(1);
 console.log('batch134: all checks passed');

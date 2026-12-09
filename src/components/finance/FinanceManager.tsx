@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { resolveStudentFee, resolveStudentBalance } from '../../lib/fees';
 import { useProgrammePackages } from '../../lib/programmePackages';
-import { PaymentRecord, isConfirmedPayment, Student } from '../../types';
+import { PaymentRecord, Student } from '../../types';
+import { usePaymentsSummary } from '../../lib/centrePages';
 import { DEFAULT_FEE_REMINDER_SETTINGS, FEE_REMINDER_DAY_OPTIONS, normalizeFeeReminderSettings, renderChatTemplate } from '../../lib/feeReminders';
 import { nextPaymentDue, formatDateLong, todayISO } from '../../lib/paymentDates';
 import { ModernSelect } from '../ui/ModernSelect';
@@ -33,7 +34,6 @@ import {
 export const FinanceManager: React.FC = () => {
   const {
     brandAccent,
-    payments,
     students,
     programmes,
     settings,
@@ -44,6 +44,8 @@ export const FinanceManager: React.FC = () => {
     updateSettings,
     addToast,
     centreName,
+    activeCentreId,
+    user,
   } = useApp();
 
   const [search, setSearch] = useState('');
@@ -90,11 +92,12 @@ export const FinanceManager: React.FC = () => {
   const [reviewReason, setReviewReason] = useState('');
   const [reviewBusy, setReviewBusy] = useState(false);
 
-  // Only confirmed payments count as money collected.
-  const totalCollected = payments
-    .filter(isConfirmedPayment)
-    .reduce((sum, p) => sum + (p.amountPaid || 0), 0);
-  const pendingPayments = payments.filter((p) => p.status === 'Pending');
+  // Batch 224: the money numbers come from the server's payment summary, and
+  // the roster's per-student history arrives with it, so this page no longer
+  // keeps the facility's whole payment book alive.
+  const paySummary = usePaymentsSummary(activeCentreId, user, true);
+  const totalCollected = paySummary.totalCollected;
+  const pendingPayments = paySummary.pendingPayments;
   const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
 
   // Automatic payment reminder settings (Fees & Payments > settings > Automatic Reminders).
@@ -144,7 +147,6 @@ export const FinanceManager: React.FC = () => {
     }
   };
   // BATCH 116: the facility's fee packages price a multi-programme student.
-  const { activeCentreId } = useApp();
   const packages = useProgrammePackages(activeCentreId);
   // BATCH 139: no payment-cover picker. Every student's balance is the COMBINED
   // balance across all their programmes, so a recorded payment covers the whole
@@ -203,12 +205,9 @@ export const FinanceManager: React.FC = () => {
   // Payment roster: one row per student, built from the live student and
   // payment lists. A student's name appears once no matter how many times
   // they pay; every payment updates their single row.
-  const paymentsByStudent = new Map<string, PaymentRecord[]>();
-  payments.forEach((p) => {
-    const list = paymentsByStudent.get(p.studentId) || [];
-    list.push(p);
-    paymentsByStudent.set(p.studentId, list);
-  });
+  const paymentsByStudent = new Map<string, PaymentRecord[]>(
+    Object.entries(paySummary.byStudent || {})
+  );
 
   const rosterSearch = search.trim().toLowerCase();
   const allRows = students

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { familyLabelOf, subjectKey } from '../../../../lib/subjectFamilies';
 import { getAuth } from 'firebase/auth';
 import {
   Search, Play, X, MonitorPlay, RefreshCw, BookOpen, WifiOff,
@@ -230,7 +231,7 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
           <div className="min-w-0">
             <h4 className="text-xs font-extrabold text-white truncate">{video.topic}</h4>
             <p className={`text-[11px] truncate ${subTone}`}>
-              {video.subject}
+              {video.subjectLabel || video.subject}
             </p>
           </div>
           <button
@@ -418,24 +419,31 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   };
 
   const subjects = useMemo(
-    () => Array.from(new Set<string>(videos.map((v) => v.subject).filter(Boolean))).sort((a: string, b: string) => a.localeCompare(b)),
+    () => Array.from(new Set<string>(videos.map((v) => familyLabelOf(v.subject) || v.subject).filter(Boolean))).sort((a: string, b: string) => a.localeCompare(b)),
     [videos],
   );
 
   // Dropdown options: the student's registered subjects when the parent
   // supplies them, otherwise the subjects on the videos themselves.
   const dropdownSubjects = useMemo(
-    () => (registeredSubjects && registeredSubjects.length ? registeredSubjects : subjects),
+    // Batch 241: alphabetical, always, so the list reads the same whichever
+    // side supplies it: the student's registered subjects first, the
+    // subjects present on the videos otherwise.
+    () => [...(registeredSubjects && registeredSubjects.length ? registeredSubjects : subjects)].sort((a: string, b: string) => a.localeCompare(b)),
     [registeredSubjects, subjects],
   );
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return videos.filter((v) => {
-      if (subjectFilter !== 'All' && v.subject !== subjectFilter) return false;
+      // Batch 249: the screen's own filter compares family keys, never raw
+      // strings, so a stored subject's case or name variant (Financial
+      // Accounting vs Principles of Accounts, either case) can never drop
+      // the student's own videos after the server has already matched them.
+      if (subjectFilter !== 'All' && subjectKey(v.subject) !== subjectKey(subjectFilter)) return false;
       if (topicFilter !== 'All' && v.topic !== topicFilter) return false;
       if (!q) return true;
-      return `${v.topic || ''} ${v.subject} ${(v.examTypes || []).join(' ')} ${v.description || ''}`.toLowerCase().includes(q);
+      return `${v.topic || ''} ${v.subjectLabel || v.subject} ${(v.examTypes || []).join(' ')} ${v.description || ''}`.toLowerCase().includes(q);
     });
   }, [videos, query, subjectFilter, topicFilter]);
 
@@ -486,7 +494,10 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
           keeps its right-hand place. */}
       <div className="grid grid-cols-3 gap-2">
         <SubjectDropdown dark={dark} subjects={dropdownSubjects} value={subjectFilter} onChange={setSubjectFilter} />
-        {topics.length > 0 ? (
+        {/* Batch 241: the topic filter stays off until a subject is picked.
+            On All subjects no topics render at all, only the quiet
+            placeholder; picking a subject brings that subject's topics. */}
+        {subjectFilter !== 'All' && topics.length > 0 ? (
           <SubjectDropdown
             dark={dark}
             subjects={topics}

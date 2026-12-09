@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { api } from '../../tos/tosShared';
 import { ModernSelect } from '../../ui/ModernSelect';
 import { BrandDatePicker } from '../../ui/BrandDatePicker';
 import { useApp } from '../../../context/AppContext';
+import { useExamResults, invalidateExamResults } from '../../../lib/centrePages';
 import {
   Laptop,
   Clock,
@@ -10,6 +11,7 @@ import {
   X,
   Plus,
   FileText,
+  Library,
   Copy,
   Filter,
   Pencil,
@@ -30,6 +32,11 @@ import {
   History,
   Wand2,
 } from 'lucide-react';
+// Batch 235: the assessment question bank.
+import { BankQuestionFetcher } from '../../common/BankQuestionPicker';
+import { bankTopicCounts, type BankSourceQuestion } from '../../../utils/bankPick';
+import { loadBankForSubject } from '../../../lib/bankLoader';
+import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme } from '../../../lib/examRegistryClient';
 import { 
   collection, 
   onSnapshot, 
@@ -46,6 +53,11 @@ import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText, cleanOptionText } from '../../common/MathText';
 import { buildAssessmentAIPrompt } from '../../../utils/aiPromptBuilder';
 
+// Batch 238: exam programmes whose exam has no theory/essay section
+// (JAMB is MCQ-only) are not offered as a target while Assessment Mode is
+// Essay. Unknown categories stay listed.
+const MCQ_ONLY_EXAM_CATEGORIES: string[] = ['JAMB'];
+
 interface AssessmentTabProps {
   tutor: Tutor;
   initialView?: string | null;
@@ -60,13 +72,26 @@ const ASSESSMENT_TIME_OPTIONS = Array.from({ length: 36 }, (_, i) => {
   return { value: t, label: t };
 });
 
+// Batch 222: the weekly date picker defaults to the CURRENT week instead of
+// "All Assessments" on the Performance and Archive views. Same Monday-start
+// week and en-GB label shape the generateWeeks dropdown uses, so the default
+// always matches one of its entries.
+function currentWeekRange(): string {
+  const now = new Date();
+  const start = new Date(now);
+  start.setDate(now.getDate() - (now.getDay() === 0 ? 6 : now.getDay() - 1));
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return `${start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} - ${end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+}
+
 export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView }) => {
-  const { programmes, subjects: allSubjects, addToast, exams, results, students, activeCentreId, centreName, bgTheme } = useApp();
+  const { programmes, subjects: allSubjects, addToast, exams, students, activeCentreId, centreName, bgTheme, currentUser: user } = useApp();
   const [activeFrequency] = useState<'General'>('General');
   const [activeTab, setActiveTab] = useState<'Assessment' | 'Performance'>(initialView === 'performance' ? 'Performance' : 'Assessment');
   const [expandedExamId, setExpandedExamId] = useState<string | null>(null);
   const [showArchive, setShowArchive] = useState(false);
-  const [selectedWeek, setSelectedWeek] = useState<string>('all');
+  const [selectedWeek, setSelectedWeek] = useState<string>(currentWeekRange());
   const [currentTime, setCurrentTime] = useState(new Date());
   const [archivePage, setArchivePage] = useState(1);
   const [performancePage, setPerformancePage] = useState(1);
@@ -159,7 +184,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     duration: 60,
     startTime: '',
     endTime: '',
-    questionInputMode: 'Paste' as 'Paste' | 'AI',
+    // Batch 243: the bank is the default way in, so a fresh page opens on Question Bank.
+    questionInputMode: 'Bank' as 'Paste' | 'AI' | 'Bank',
     scorePerQuestion: 1,
     essayMarksPerQuestion: 5,
     questionCount: 10,
@@ -177,7 +203,59 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
   const [endWindowDate, setEndWindowDate] = useState('');
 
   const [pastedText, setPastedText] = useState('');
-  const [parsedQuestions, setParsedQuestions] = useState<QuizQuestion[]>([]);
+  // Batch 255: each acquisition mode keeps its own questions. Paste, AI and
+  // Bank never leak into one another: the preview shows only the active
+  // mode's list, and a save gathers everything added across the modes.
+  const [pasteQ, setPasteQ] = useState<QuizQuestion[]>([]);
+  const [bankQ, setBankQ] = useState<QuizQuestion[]>([]);
+  const parsedQuestions = useMemo<QuizQuestion[]>(() => [...pasteQ, ...bankQ], [pasteQ, bankQ]);
+  const activeModeQ = setupData.questionInputMode === 'Bank' ? bankQ : setupData.questionInputMode === 'AI' ? generatedQuestions : pasteQ;
+  // Batch 235: the TOS question bank for the selected subject. Only
+  // assessment-or-both questions surface here; practice-only ones never do.
+  const [bankQuestions, setBankQuestions] = useState<BankSourceQuestion[]>([]);
+  const [bankLoading, setBankLoading] = useState(false);
+  const [bankError, setBankError] = useState('');
+  const [bankFetchedSubject, setBankFetchedSubject] = useState('');
+  const bankSubjectName = allSubjects.find((s) => s.id === setupData.subjectIds[0])?.name || '';
+  // Batch 249: the exam registry drives the subject list per programme and the
+  // programme's own bank pool (WAEC and NECO share one pool).
+  const [registryExams, setRegistryExams] = useState<any[]>([]);
+  useEffect(() => {
+    let alive = true;
+    loadExamRegistry().then((list) => { if (alive) setRegistryExams(list); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const programmeName = (() => { const p = programmes.find((x) => x.id === setupData.programmeId); return String(p?.category || p?.name || ''); })();
+  const registrySubjectNames = useMemo(() => registrySubjectsForExam(registryExams, programmeName), [registryExams, programmeName]);
+  // Batch 255: the subject list follows the exam registry exactly. With no
+  // programme picked, or an exam the registry does not list, the select
+  // offers nothing instead of falling back to the facility's whole list.
+  const subjectChoices = setupData.programmeId && registrySubjectNames.length > 0
+    ? allSubjects.filter((s) => registrySubjectNames.includes(String(s.name).toUpperCase()))
+    : [];
+  const bankTopics = useMemo(() => bankTopicCounts(bankQuestions), [bankQuestions]);
+  const bankUsedTexts = useMemo(
+    () => exams.flatMap((e: any) => (Array.isArray(e.questions) ? e.questions.map((q: any) => String(q.question || '')) : [])),
+    [exams]
+  );
+  const bankTopicValue = bankTopics.some((t) => t.topic === setupData.topic) ? (setupData.topic || '') : '';
+  const loadBank = () => {
+    if (!bankSubjectName) return;
+    setBankFetchedSubject(bankSubjectName);
+    setBankLoading(true);
+    setBankError('');
+    loadBankForSubject(bankSubjectName)
+      .then((list) => setBankQuestions(list
+        .filter((q) => (q.use || 'both') !== 'practice')
+        .filter((q) => !programmeName || bankQuestionMatchesExam(q.examType, examKeysForProgramme(programmeName)))))
+      .catch((e: any) => { setBankError(e?.message || 'Could not load the question bank.'); setBankQuestions([]); })
+      .finally(() => setBankLoading(false));
+  };
+  useEffect(() => {
+    if (setupData.questionInputMode !== 'Bank') return;
+    if (!bankSubjectName || bankFetchedSubject === bankSubjectName) return;
+    loadBank();
+  }, [setupData.questionInputMode, bankSubjectName, bankFetchedSubject]);
   const [showFormatGuide, setShowFormatGuide] = useState(false);
 
   // Filter subjects to only those assigned to this tutor
@@ -203,7 +281,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     const isActuallyPast = currentTime.getTime() > examEnd.getTime() || isPastDay;
 
     // 1. Weekly Filter (Consolidated)
-    if (selectedWeek && selectedWeek !== 'all' && selectedWeek.includes(' - ')) {
+    if ((activeTab === 'Performance' || showArchive) && selectedWeek && selectedWeek !== 'all' && selectedWeek.includes(' - ')) {
       const [startStr, endStr] = selectedWeek.split(' - ');
       const now = new Date();
       const currentYear = now.getFullYear();
@@ -273,6 +351,14 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     return createB - createA;
   });
 
+  // Batch 224: results arrive per exam from the server; the view asks for
+  // the exams it shows plus the analytics modal's exam, in one batch.
+  const resultsExamIds = [
+    ...filteredExams.map((e) => e.id),
+    ...(showAnalyticsModal ? [showAnalyticsModal.id] : []),
+  ].filter((id, i, arr) => arr.indexOf(id) === i);
+  const { byExam: resultsByExam, loading: resultsLoading } = useExamResults(activeCentreId, resultsExamIds, user);
+
   const handleOpenSetup = () => {
     setEditingExamId(null);
     setSetupData({
@@ -288,14 +374,15 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
       duration: 60,
       startTime: '',
       endTime: '',
-      questionInputMode: 'Paste',
+      questionInputMode: 'Bank',
       scorePerQuestion: 1,
       questionCount: 10,
     });
     setStartWindowDate('');
     setEndWindowDate('');
     setPastedText('');
-    setParsedQuestions([]);
+    setPasteQ([]);
+    setBankQ([]);
     setGeneratedQuestions([]);
     setAiPrompt('');
     setShowSetupModal(true);
@@ -336,7 +423,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
         }
       }).join('\n\n');
       setPastedText(text);
-      setParsedQuestions(exam.questions);
+      setPasteQ(exam.questions);
     }
     
     setShowSetupModal(true);
@@ -421,7 +508,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
       }
     });
 
-    setParsedQuestions(questions);
+    setPasteQ(questions);
     if (questions.length > 0) {
       addToast({ type: 'success', title: 'Parsing Complete', description: `Detected ${questions.length} questions.` });
     } else {
@@ -600,7 +687,6 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
         addToast({ type: 'warning', title: 'AI Warnings', description: data.warnings.join(' ') });
       }
 
-      setParsedQuestions(formattedQuestions);
       setGeneratedQuestions(formattedQuestions);
       addToast({ type: 'success', title: 'AI Generation Complete', description: `Successfully generated ${formattedQuestions.length} questions.` });
     } catch (error: any) {
@@ -641,7 +727,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     const programme = programmes.find(p => p.id === setupData.programmeId);
     const selectedSubjectsNames = allSubjects.filter(s => setupData.subjectIds.includes(s.id)).map(s => s.name);
     
-    const finalQuestions = parsedQuestions.length > 0 ? parsedQuestions : generatedQuestions;
+    const finalQuestions = [...parsedQuestions, ...generatedQuestions];
     if (finalQuestions.length === 0) {
       addToast({ type: 'error', title: 'No Questions', description: 'Please add or generate questions before publishing.' });
       setIsSaving(false);
@@ -751,6 +837,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
         gradingMethod: 'manual_override',
         updatedAt: new Date().toISOString()
       }, { merge: true });
+      invalidateExamResults();
 
       addToast({ type: 'success', title: 'Override Saved', description: 'Student result has been updated.' });
       setShowOverrideModal(null);
@@ -1018,13 +1105,23 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                 const examEnd = exam.endTime ? new Date(exam.endTime) : new Date(9999, 11, 31);
                 const isPast = currentTime > examEnd;
                 const isLive = currentTime >= examStart && !isPast;
-                const examResults = results.filter(r => r.examId === exam.id).sort((a, b) => b.totalScore - a.totalScore);
+                const examResults = (resultsByExam[exam.id] || []).slice().sort((a, b) => b.totalScore - a.totalScore);
+
+                // Batch 226: the programme already renders as its own tag on the
+                // card, so the title no longer repeats it ("SS2 Science - CBT
+                // Assessment" -> "CBT Assessment"), and with the shorter title
+                // nothing truncates into dots any more.
+                const cardProgrammeObj = programmes.find(p => p.name === exam.title.split(' - ')[0]);
+                const cardTitle = (cardProgrammeObj && exam.title.startsWith(cardProgrammeObj.name + ' - ')
+                  ? exam.title.slice(cardProgrammeObj.name.length + 3)
+                  : exam.title
+                ).replace(/General Assessment/g, 'CBT Assessment').replace(/General/g, 'CBT');
 
                 if (activeTab === 'Performance') {
                   return (
                     <div key={exam.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden transition-all shadow-lg hover:border-orange-200 relative">
                        {/* Top Right Corner - Created Date */}
-                       <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600 rounded-bl-lg z-10">
+                       <div className="absolute top-0 right-0 px-3 py-1 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 border-b border-l border-slate-600 rounded-bl-lg z-10">
                           <Clock className="w-3.5 h-3.5 text-orange-400" />
                           <span>Created: <span className="text-orange-300">{exam.createdAt ? new Date(exam.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : (exam.startTime ? new Date(exam.startTime).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A')}</span></span>
                        </div>
@@ -1046,8 +1143,9 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                    {exam.subjects.join(', ')}
                                 </span>
                              </div>
-                         <h3 className="text-slate-900 font-black text-base truncate">{exam.title}</h3>
-                         <p className="text-[10px] text-slate-500 font-bold uppercase tracking-tighter mt-1">{exam.targetExam}</p>
+                         <h3 className="text-slate-900 font-black text-base break-words">{cardTitle}</h3>
+                         {/* Batch 222: the programme type shows in full: the name of the programme this assessment is attached to, not the short category code. */}
+                         <p className="text-[10px] text-slate-500 font-bold uppercase tracking-tighter mt-1">{(() => { const cardProgramme = programmes.find(p => p.name === exam.title.split(' - ')[0]); return cardProgramme?.name || exam.targetExam; })()}</p>
                       </div>
 
                       <div className="flex items-center gap-6 shrink-0">
@@ -1103,7 +1201,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                                 </div>
                                              </td>
                                              <td className="px-4 py-4 text-center">
-                                                <span className="px-2.5 py-1 rounded-md bg-white border border-slate-100 text-[9px] font-black uppercase text-slate-500 tracking-tighter">
+                                                <span className="px-2.5 py-1 rounded-md bg-white border border-slate-100 text-[11px] font-black uppercase text-slate-500 tracking-tighter">
                                                    {res.timeTakenSeconds ? (
                                                      `${Math.floor(res.timeTakenSeconds / 60)}m ${res.timeTakenSeconds % 60}s`
                                                    ) : (
@@ -1126,9 +1224,9 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                                             <Pencil className="w-3 h-3" />
                                                          </button>
                                                       )}
-                                                      <span className="text-sm font-black text-orange-600">{res.totalScore}</span>
+                                                      <span className="text-base font-black text-orange-600">{res.totalScore}</span>
                                                    </div>
-                                                   <span className="text-[9px] font-bold text-slate-400 uppercase">{res.averagePercent}% Acc.</span>
+                                                   <span className="text-[11px] font-bold text-slate-400 uppercase">{res.averagePercent}% Acc.</span>
                                                 </div>
                                              </td>
                                           </tr>
@@ -1194,7 +1292,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="px-3 py-1 rounded-lg text-[10px] font-black bg-slate-50 text-slate-600 border border-slate-200 uppercase tracking-tighter">
-                        {exam.targetExam}
+                        {/* Batch 222: full programme name, not the short category code. */}
+                        {(() => { const cardProgramme = programmes.find(p => p.name === exam.title.split(' - ')[0]); return cardProgramme?.name || exam.targetExam; })()}
                       </span>
                     </div>
 
@@ -1206,7 +1305,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
 
                   <div className="mt-3 space-y-1">
                     <h3 className="font-black text-slate-900 text-lg group-hover:text-orange-600 transition-colors leading-tight">
-                      {exam.title.replace(/General Assessment/g, 'CBT Assessment').replace(/General/g, 'CBT')}
+                      {cardTitle}
                     </h3>
                     {exam.topic && (
                       <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tight flex items-center gap-1">
@@ -1217,14 +1316,6 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 mt-3">
-                    {exam.subjects.map((sub, idx) => (
-                      <span
-                        key={idx}
-                        className="px-2.5 py-1 rounded-md bg-orange-50/50 text-orange-600 text-[11px] font-bold border border-orange-100"
-                      >
-                        {sub}
-                      </span>
-                    ))}
                     {exam.isClasswork && (
                       <span className="px-2.5 py-1 rounded-md bg-purple-50 text-purple-600 text-[10px] font-black border border-purple-100 uppercase tracking-tighter">
                         Classwork
@@ -1241,6 +1332,17 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                     <Users className="w-3.5 h-3.5 text-slate-400" />
                     <span className="uppercase tracking-tight">Tutor: {tutor.name}</span>
                   </div>
+                  {/* Batch 226: subject chips live at the bottom of the card */}
+                  <div className="flex flex-wrap gap-1.5 mt-3">
+                    {exam.subjects.map((sub, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2.5 py-1 rounded-md bg-orange-50/50 text-orange-600 text-[11px] font-bold border border-orange-100"
+                      >
+                        {sub}
+                      </span>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="pt-5 border-t border-slate-100 flex items-center justify-between relative">
@@ -1248,7 +1350,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                     <div className="flex flex-col">
                       <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">Attempts</span>
                       <span className="text-sm font-black text-slate-700">
-                         {results.filter(r => r.examId === exam.id).length}
+                         {(resultsByExam[exam.id] || []).length}
                       </span>
                     </div>
                   </div>
@@ -1327,9 +1429,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                           </thead>
                           <tbody className="divide-y divide-slate-200">
                             {(() => {
-                              const examResults = results
-                                .filter(r => r.examId === exam.id)
-                                .sort((a, b) => b.totalScore - a.totalScore);
+                              const examResults = (resultsByExam[exam.id] || []).slice().sort((a, b) => b.totalScore - a.totalScore);
                               
                               if (examResults.length === 0) {
                                 return (
@@ -1358,7 +1458,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                       {res.studentName}
                                     </td>
                                     <td className="px-4 py-3 text-center">
-                                      <span className="px-2.5 py-1 rounded-md bg-white border border-slate-100 text-[9px] font-black uppercase text-slate-500 tracking-tighter">
+                                      <span className="px-2.5 py-1 rounded-md bg-white border border-slate-100 text-[11px] font-black uppercase text-slate-500 tracking-tighter">
                                          {res.timeTakenSeconds ? (
                                            `${Math.floor(res.timeTakenSeconds / 60)}m ${res.timeTakenSeconds % 60}s`
                                          ) : (
@@ -1368,8 +1468,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                                     </td>
                                     <td className="px-4 py-3 text-right">
                                       <div className="flex flex-col items-end">
-                                        <span className="text-sm font-black text-orange-600">{res.totalScore}</span>
-                                        <span className="text-[9px] text-slate-400 uppercase font-bold tracking-tighter">{res.averagePercent}% Acc.</span>
+                                        <span className="text-base font-black text-orange-600">{res.totalScore}</span>
+                                        <span className="text-[11px] text-slate-400 uppercase font-bold tracking-tighter">{res.averagePercent}% Acc.</span>
                                       </div>
                                     </td>
                                   </tr>
@@ -1434,12 +1534,6 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                     <div className="space-y-6">
                       <div className="grid grid-cols-2 gap-4">
                         <ModernSelect
-                          label="Target Programme"
-                          value={setupData.programmeId}
-                          onChange={(val) => setSetupData({ ...setupData, programmeId: val })}
-                          options={programmes.map(p => ({ value: p.id, label: p.name }))}
-                        />
-                        <ModernSelect
                           label="Department"
                           value={setupData.department}
                           onChange={(val) => setSetupData({ ...setupData, department: val as any })}
@@ -1452,30 +1546,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                         />
                       </div>
 
-                      <div className="space-y-1.5">
-                        <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Select Subject</label>
-                        <ModernSelect
-                          value={setupData.subjectIds[0] || ''}
-                          onChange={(val) => setSetupData({ ...setupData, subjectIds: [val] })}
-                          options={[
-                            { value: '', label: 'Select Subject...' },
-                            ...allSubjects.map(s => ({ value: s.id, label: s.name }))
-                          ]}
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Topic / Focus Area</label>
-                        <input
-                          type="text"
-                          value={setupData.topic || ''}
-                          onChange={(e) => setSetupData({...setupData, topic: e.target.value})}
-                          placeholder="e.g. Calculus, Atomic Structure, etc."
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium outline-none focus:bg-white focus:border-orange-500 transition-all text-xs"
-                        />
-                      </div>
-
-                      <div className="flex flex-row items-center gap-6 py-2">
+<div className="flex flex-row items-center gap-6 py-2">
                          <label className={`flex items-center space-x-2.5 cursor-pointer group transition-all ${setupData.isAssignment ? 'opacity-40 grayscale' : 'opacity-100'}`}>
                             <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${setupData.isClasswork ? 'bg-orange-500 border-orange-500 shadow-md scale-110' : 'border-slate-300 group-hover:border-orange-400'}`}>
                                {setupData.isClasswork && <CheckCircle2 className="w-3.5 h-3.5 text-white" />}
@@ -1620,14 +1691,14 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                 <div className="space-y-6 pt-8 border-t border-slate-100">
                   <div className="space-y-3">
                     <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Assessment Mode</label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['MCQ', 'Essay', 'Both'] as const).map(m => (
+                    <div className="grid grid-cols-2 gap-2">
+                      {(['MCQ', 'Essay'] as const).map(m => (
                         <button
                           key={m}
                           type="button"
-                          disabled={parsedQuestions.length > 0}
+                          disabled={parsedQuestions.length + generatedQuestions.length > 0}
                           onClick={() => setSetupData({...setupData, mode: m})}
-                          className={`py-3 rounded-xl font-black transition-all border text-[12px] uppercase tracking-widest ${setupData.mode === m ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          className={`py-3 rounded-xl font-black transition-all border text-[12px] uppercase tracking-widest ${setupData.mode === m ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length + generatedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           {m}
                         </button>
@@ -1635,9 +1706,69 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                     </div>
                   </div>
 
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Target Programme</label>
+                        <ModernSelect
+                          value={setupData.programmeId}
+                          onChange={(val) => {
+                            const np = programmes.find((x) => x.id === val);
+                            const allowed = registrySubjectsForExam(registryExams, String(np?.category || np?.name || ''));
+                            const cur = allSubjects.find((s) => s.id === setupData.subjectIds[0]);
+                            const keep = Boolean(cur && allowed.includes(String(cur.name).toUpperCase()));
+                            setSetupData({ ...setupData, programmeId: val, subjectIds: keep ? setupData.subjectIds : [] });
+                          }}
+                          options={programmes.filter((p) => setupData.mode !== 'Essay' || !MCQ_ONLY_EXAM_CATEGORIES.includes(p.category)).map(p => ({ value: p.id, label: p.name }))}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Select Subject</label>
+                        <ModernSelect
+                          value={setupData.subjectIds[0] || ''}
+                          onChange={(val) => setSetupData({ ...setupData, subjectIds: [val] })}
+                          options={[
+                            { value: '', label: !setupData.programmeId ? 'Select a programme first...' : registrySubjectNames.length === 0 ? 'No subjects in the exam registry for this programme' : subjectChoices.length === 0 ? "None of this exam's registry subjects are registered yet" : 'Select Subject...' },
+                            ...subjectChoices.map(s => ({ value: s.id, label: s.name }))
+                          ]}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Topic / Focus Area</label>
+                        {setupData.questionInputMode === 'Bank' ? (
+                          <ModernSelect
+                            value={bankTopicValue}
+                            onChange={(val) => setSetupData({ ...setupData, topic: val })}
+                            options={[
+                              { value: '', label: bankTopics.length === 0 ? 'No topics in the bank yet...' : 'All bank topics' },
+                              ...bankTopics.map((t) => ({ value: t.topic, label: `${t.topic} (${t.count})` }))
+                            ]}
+                          />
+                        ) : (
+                          <input
+                          type="text"
+                          value={setupData.topic || ''}
+                          onChange={(e) => setSetupData({...setupData, topic: e.target.value})}
+                          placeholder="e.g. Calculus, Atomic Structure, etc."
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium outline-none focus:bg-white focus:border-orange-500 transition-all text-xs"
+                        />
+                        )}
+
+                      </div>
+                      </div>
+
                   <div className="space-y-3">
                     <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Question Acquisition Mode</label>
-                    <div className="flex items-center space-x-3">
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSetupData({...setupData, questionInputMode: 'Bank'})}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Bank' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
+                      >
+                        <Library className="w-6 h-6" />
+                        <span className="text-[10px] font-black uppercase tracking-widest">Question Bank</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'Paste'})}
@@ -1646,6 +1777,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                         <FileText className="w-6 h-6" />
                         <span className="text-[10px] font-black uppercase tracking-widest">Paste Copied Text</span>
                       </button>
+
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'AI'})}
@@ -1664,7 +1796,28 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       )}
                   </div>
 
-                  {setupData.questionInputMode === 'AI' ? (
+                  {setupData.questionInputMode === 'Bank' && (
+                    <BankQuestionFetcher
+                      subjectName={bankSubjectName}
+                      questions={bankQuestions}
+                      loading={bankLoading}
+                      error={bankError}
+                      onRetry={() => setBankFetchedSubject('')}
+                      topicFilter={bankTopicValue}
+                      questionCount={setupData.questionCount ?? 10}
+                      usedTexts={bankUsedTexts}
+                      onFetch={(qs) => {
+                        setBankQ(qs);
+                        addToast({ type: 'success', title: 'Questions fetched', description: `${qs.length} question${qs.length === 1 ? '' : 's'} fetched from the bank.` });
+                      }}
+                      onClear={() => setBankQ([])}
+                    />
+                  )}
+
+                  // Batch 243: bank mode is bank-only. The paste box and the AI prompt
+                  // panel never render under the bank fetcher; switching back to Paste or AI
+                  // brings them back.
+                  {setupData.questionInputMode !== 'Bank' && (setupData.questionInputMode === 'AI' ? (
                     <div className="p-5 bg-orange-50 border border-orange-100 rounded-2xl space-y-4 animate-in slide-in-from-top-2">
                        <div className="flex items-center justify-between">
                          <div className="flex items-center gap-2">
@@ -1673,7 +1826,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                          <button
                            type="button"
                            onClick={handleAutoFillPrompt}
-                           className="px-3 py-1.5 bg-white text-orange-600 hover:bg-orange-100/60 border border-orange-200 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-all shadow-xs active:scale-95"
+                           disabled={!!(qgenCredits && !qgenCredits.available)}
+                           className={`px-3 py-1.5 bg-white text-orange-600 hover:bg-orange-100/60 border border-orange-200 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-all shadow-xs active:scale-95 ${qgenCredits && !qgenCredits.available ? 'opacity-40 cursor-not-allowed' : ''}`}
                            title="Auto-fill dynamic prompt from current setup settings"
                          >
                            <Wand2 className="w-3.5 h-3.5" />
@@ -1860,7 +2014,7 @@ Number of Questions: ${setupData.questionCount}`;
                       <div className="space-y-4">
                         <div className="flex items-center justify-between">
                            <label className="font-black text-slate-700 uppercase tracking-widest text-[10px]">Paste Content Below</label>
-                           <button type="button" onClick={() => {setPastedText(''); setParsedQuestions([]);}} className="text-[10px] font-black text-rose-500 uppercase hover:underline">
+                           <button type="button" onClick={() => {setPastedText(''); setPasteQ([]);}} className="text-[10px] font-black text-rose-500 uppercase hover:underline">
                               Clear All
                            </button>
                         </div>
@@ -1881,17 +2035,17 @@ Number of Questions: ${setupData.questionCount}`;
                         </button>
                       </div>
                     </div>
-                  )}
+                  ))}
 
-                  {(parsedQuestions.length > 0 || generatedQuestions.length > 0) && (
+                  {activeModeQ.length > 0 && (
                     <div className="space-y-4 pt-4">
                       <div className="flex items-center justify-between bg-blue-50 p-4 rounded-xl border border-blue-100">
-                          <span className="font-black uppercase tracking-widest text-blue-600 text-[10px]">Ready for Professional Preview ({parsedQuestions.length || generatedQuestions.length})</span>
-                          <button type="button" onClick={() => {setParsedQuestions([]); setGeneratedQuestions([]);}} className="text-[10px] font-black text-rose-500 uppercase">Clear All</button>
+                          <span className="font-black uppercase tracking-widest text-blue-600 text-[10px]">{setupData.questionInputMode === 'Bank' ? 'Question Bank Preview' : setupData.questionInputMode === 'AI' ? 'AI-Generated Preview' : 'Pasted Questions Preview'} ({activeModeQ.length})</span>
+                          <button type="button" onClick={() => { if (setupData.questionInputMode === 'Bank') { setBankQ([]); } else if (setupData.questionInputMode === 'AI') { setGeneratedQuestions([]); } else { setPasteQ([]); } }} className="text-[10px] font-black text-rose-500 uppercase">Clear All</button>
                       </div>
 
                       <div className="grid grid-cols-1 gap-6 max-h-[500px] overflow-y-auto pr-2 custom-scrollbar">
-                        {(parsedQuestions.length > 0 ? parsedQuestions : generatedQuestions).map((q, i) => (
+                        {activeModeQ.map((q, i) => (
                           <div key={i} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm transition-all hover:shadow-md space-y-4">
                             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                               <span className="font-black text-blue-600 uppercase tracking-widest text-lg">Question {i + 1}</span>
@@ -1905,7 +2059,7 @@ Number of Questions: ${setupData.questionCount}`;
                                   question={q}
                                   mode="preview"
                                   theme="light"
-                                  alloc={allocateEssayMarks(parsedQuestions.length > 0 ? parsedQuestions : generatedQuestions, (setupData.essayMarksPerQuestion || 20))[i]}
+                                  alloc={allocateEssayMarks(activeModeQ, (setupData.essayMarksPerQuestion || 20))[i]}
                                 />
                               ) : (
                                 <div className="space-y-4">
@@ -2107,14 +2261,14 @@ Number of Questions: ${setupData.questionCount}`;
                 <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
                   <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Total Attempts</span>
                   <span className="text-2xl font-black text-slate-900">
-                    {results.filter(r => r.examId === showAnalyticsModal.id).length}
+                    {(resultsByExam[showAnalyticsModal.id] || []).length}
                   </span>
                 </div>
                 <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
                   <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Avg. Score</span>
                   <span className="text-2xl font-black text-emerald-600">
                     {(() => {
-                      const examResults = results.filter(r => r.examId === showAnalyticsModal.id);
+                      const examResults = resultsByExam[showAnalyticsModal.id] || [];
                       return examResults.length > 0 
                         ? Math.round(examResults.reduce((acc, curr) => acc + curr.averagePercent, 0) / examResults.length) 
                         : 0;
@@ -2127,7 +2281,7 @@ Number of Questions: ${setupData.questionCount}`;
                 <h4 className="font-black text-slate-900 text-sm uppercase tracking-widest">Performance Snapshot</h4>
                 <div className="space-y-3">
                   {(() => {
-                    const examResults = results.filter(r => r.examId === showAnalyticsModal.id);
+                    const examResults = resultsByExam[showAnalyticsModal.id] || [];
                     const avgAccuracy = examResults.length > 0 
                       ? Math.round(examResults.reduce((acc, curr) => acc + curr.averagePercent, 0) / examResults.length) 
                       : 0;

@@ -148,7 +148,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
             </div>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 self-start lg:self-center">
             <button
               onClick={() => setViewMode('website')}
               title="Open Public Website"

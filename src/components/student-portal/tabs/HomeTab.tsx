@@ -30,6 +30,24 @@ import { CalendarView } from '../../common/CalendarView';
 import { dayNameFromDate, localDateKey, slotsToActivities } from '../../../lib/planner';
 import { ClassRatingSheet } from './classes/ClassRatingSheet';
 
+// Batch 224: parseTo24H moved to module scope. The slot helpers above it
+// (isFinished / isInSession / isNextUp / slotEndTime) call it, and the
+// unratedFinishedToday useMemo runs during render before this const used to
+// initialise, so any student whose timetable carries a dated class crashed the
+// portal with "Cannot access 'parseTo24H' before initialization" (the
+// minified 'Ue' on the crash screen). A hoisted module function has no
+// temporal-dead-zone ordering hazard.
+function parseTo24H(timeStr: string): string {
+  if (!timeStr) return "00:00";
+  const cleaned = timeStr.trim().toUpperCase();
+  if (!cleaned.includes('AM') && !cleaned.includes('PM')) return cleaned;
+  const [time, modifier] = cleaned.split(' ');
+  let [hours, minutes] = time.split(':').map(Number);
+  if (modifier === 'PM' && hours < 12) hours += 12;
+  if (modifier === 'AM' && hours === 12) hours = 0;
+  return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
+}
+
 interface HomeTabProps {
   student: Student;
   onNavigateTab: (tab: 'home' | 'timetable' | 'cbt' | 'results' | 'more' | 'profile' | 'assessment') => void;
@@ -239,18 +257,6 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
     return Math.min(100, Math.round((checked.size / expected) * 100));
   }, [attendanceLogs, student.id, student.createdAt, currentUid, timetable]);
 
-  const parseTo24H = (timeStr: string) => {
-    if (!timeStr) return "00:00";
-    const cleaned = timeStr.trim().toUpperCase();
-    if (!cleaned.includes('AM') && !cleaned.includes('PM')) return cleaned;
-    
-    const [time, modifier] = cleaned.split(' ');
-    let [hours, minutes] = time.split(':').map(Number);
-    if (modifier === 'PM' && hours < 12) hours += 12;
-    if (modifier === 'AM' && hours === 12) hours = 0;
-    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
-  };
-
   // Helper to parse AM/PM time to minutes from midnight
   const parseTimeToMinutes = (timeStr: string) => {
     const time24 = parseTo24H(timeStr);
@@ -311,6 +317,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
 
 
   const handleClockInAction = () => {
+    // After the facility's closing time the day is settled: no route to
+    // this handler (the button or the running-late nudge) may check in.
+    if (afterClosing) return;
     clockIn(student.id);
   };
 
@@ -321,43 +330,42 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   return (
     <div className="space-y-4 px-4 py-3">
       {/* 1. Student Hero Welcome Card */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-[#0F172A] text-white p-5 shadow-lg border border-slate-700/60">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-[#0F172A] text-white shadow-lg border border-slate-700/60">
         <div className="absolute top-0 right-0 w-36 h-36 bg-orange-500/15 rounded-full blur-2xl pointer-events-none" />
         <div className="absolute bottom-0 left-10 w-24 h-24 bg-amber-500/10 rounded-full blur-xl pointer-events-none" />
 
-        <div className="relative z-10 flex items-start justify-between gap-3">
-          <div className="flex items-center space-x-3.5">
-            <div className="relative">
-              <img
-                src={studentAvatar}
-                alt={student.name}
-                className="w-14 h-14 rounded-2xl object-cover border-2 border-orange-500/70 shadow-md"
-              />
-              <span className="absolute -bottom-1 -right-1 w-4 h-4 bg-emerald-500 border-2 border-slate-900 rounded-full flex items-center justify-center">
-                <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
-              </span>
-            </div>
-            <div>
-              <div className="flex items-center space-x-1.5">
-                <span className="text-xs text-orange-400 font-semibold">{timeGreeting},</span>
-              </div>
+        {/* Batch 230: the profile photo is a proper circle now (the old tall
+            strip cropped every picture like a zoom) and every line of text
+            sits centred; the programme tag closes the card at the bottom
+            centre. */}
+        <div className="relative z-10 flex items-center gap-5 px-5 py-5">
+          <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-500/70 bg-slate-800">
+            <img
+              src={studentAvatar}
+              alt={student.name}
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+            <span className="absolute bottom-0.5 right-0.5 w-4 h-4 bg-emerald-500 border-2 border-slate-900 rounded-full flex items-center justify-center">
+              <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
+            </span>
+          </div>
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="text-center">
+              <span className="text-xs text-orange-400 font-semibold">{timeGreeting},</span>
               <h2 className="text-lg font-black tracking-tight text-white line-clamp-1">
                 {student.name}
               </h2>
-              <p className="text-[10px] font-bold text-slate-400 mt-0.5 flex items-center gap-1">
+              <p className="text-[10px] font-bold text-slate-400 mt-0.5 flex items-center justify-center gap-1">
                 <Calendar className="w-3 h-3 text-orange-400" />
                 <span>Day: {dateStr}</span>
               </p>
             </div>
-          </div>
-
-        </div>
-
-        {/* Programme Banner Pill */}
-        <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
-          <div className="flex items-center space-x-1.5 text-slate-300">
-            <BookOpen className="w-3.5 h-3.5 text-orange-400" />
-            <span className="font-semibold">{student.programmeName}</span>
+            <div className="mt-auto pt-4 flex justify-center">
+              <div className="inline-flex items-center space-x-1.5 text-slate-300 text-xs bg-white/5 border border-white/10 rounded-full px-3 py-1">
+                <BookOpen className="w-3.5 h-3.5 text-orange-400" />
+                <span className="font-semibold truncate">{student.programmeName}</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -391,7 +399,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
           </div>
         )}
 
-        {openToday && isRunningLate && (
+        {openToday && isRunningLate && !beforeResumption && !afterClosing && (
           <button
             type="button"
             onClick={handleClockInAction}
@@ -723,7 +731,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
                           ● In-Session
                         </span>
                       ) : finished ? (
-                        <span className="inline-flex items-center px-2 py-1 rounded-full text-[9px] font-black uppercase bg-slate-200 text-slate-600 border border-slate-300">
+                        <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase text-slate-600">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                           Completed
                         </span>
                       ) : isNextUp(slot.time, slot.date) ? (

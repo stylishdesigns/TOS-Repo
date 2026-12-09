@@ -26,6 +26,8 @@ import { computeNextPayDate, payDueStatus, overdueDays } from '../../lib/staffPa
 import { CalendarView } from '../common/CalendarView';
 import { slotsToActivities } from '../../lib/planner';
 import { seatFeeBalance } from '../../lib/fees';
+import { useAttendanceDay, usePaymentsSummary, useResultsSummary } from '../../lib/centrePages';
+import type { StudentResult } from '../../types';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -36,12 +38,10 @@ export const DashboardOverview: React.FC = () => {
     admissions,
     programmes,
     activities,
-    payments,
     timetable,
-    results,
-    attendanceLogs,
     activeUser,
     activeCentreId,
+    user,
     viewMode,
     setViewMode,
     setAdminSection,
@@ -55,6 +55,14 @@ export const DashboardOverview: React.FC = () => {
     removePlannerReminder,
   } = useApp();
 
+  // Batch 224: the dashboard reads exactly the slices it shows from the
+  // server: today's clock-ins, the collected total and the four best
+  // results, so no session keeps the facility's whole collections alive.
+  const dashTodayISO = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
+  const todayAttendance = useAttendanceDay(activeCentreId, dashTodayISO, user);
+  const paySummary = usePaymentsSummary(activeCentreId, user, false);
+  const resultsSummary = useResultsSummary(activeCentreId, user);
+
   // Calendar planner: the same facility master timetable and day planner the
   // timetable page uses, opened straight from the greeting card.
   const [showPlanner, setShowPlanner] = React.useState(false);
@@ -67,9 +75,7 @@ export const DashboardOverview: React.FC = () => {
   const activeStudents = students.filter((s) => s.status === 'Active');
 
   // Only confirmed money counts as revenue; pending or rejected claims do not.
-  const totalRevenue = payments
-    .filter((p) => p.status === 'Paid' || p.status === 'Partial')
-    .reduce((sum, p) => sum + p.amountPaid, 0);
+  const totalRevenue = paySummary.totalCollected;
   // Batch 101: outstanding fees count only students holding a running seat;
   // while the seat pool is still loading, show a dash rather than a total
   // that would wrongly count seatless students as owing.
@@ -125,6 +131,7 @@ export const DashboardOverview: React.FC = () => {
   // Live "today" for the facility's own clock.
   const now = new Date();
   const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
   const todayName = WEEKDAYS[now.getDay()];
 
   // Today's timetable: match the slot's exact date, fall back to its weekday.
@@ -137,16 +144,14 @@ export const DashboardOverview: React.FC = () => {
     .sort((a, b) => (a.startTime || a.time).localeCompare(b.startTime || b.time));
 
   // Today's attendance from the facility's own clock-in logs.
-  const todayLogs = attendanceLogs.filter((l) => l.date === todayISO);
+  const todayLogs = todayAttendance.logs;
   const attendedToday = todayLogs.filter((l) => l.status === 'Present' || l.status === 'Late').length;
   const attendancePct = todayLogs.length > 0 ? Math.round((attendedToday / todayLogs.length) * 100) : null;
 
-  // Top performers straight from recorded results, best average first.
-  const topPerformers = results
-    .slice()
-    .sort((a, b) => b.averagePercent - a.averagePercent)
-    .slice(0, 4);
-  const maxScoreOf = (r: typeof results[number]) =>
+  // Top performers straight from recorded results, best average first; the
+  // server sorts and returns the best four.
+  const topPerformers = resultsSummary.topPerformers;
+  const maxScoreOf = (r: StudentResult) =>
     r.scores && r.scores.length > 0 ? r.scores.reduce((s, x) => s + (x.maxScore || 0), 0) : 0;
 
   // Live programme enrollment, most enrolled first. Suspended students and
@@ -177,19 +182,32 @@ export const DashboardOverview: React.FC = () => {
       {/* 1. Greeting card */}
       <div
         id="admin-greeting-card"
-        className="bg-white rounded-2xl p-6 sm:p-7 border border-slate-200/90 shadow-sm relative overflow-hidden transition-all hover:shadow-md"
+        className="bg-white rounded-2xl border border-slate-200/90 shadow-sm relative overflow-hidden transition-all hover:shadow-md"
       >
-        <div className="absolute top-6 right-6 text-right hidden sm:block">
-          <span className="text-sm font-black text-orange-600">{settings.academicSession}</span>
-        </div>
-
         <div className="absolute top-0 right-0 w-96 h-full bg-gradient-to-l from-orange-50/80 via-amber-50/30 to-transparent pointer-events-none" />
         <div className="absolute -top-12 -right-12 w-40 h-40 bg-orange-400/10 rounded-full blur-2xl pointer-events-none" />
-        <div className="absolute top-0 left-0 w-1.5 h-full bg-orange-600" />
 
-        <div className="relative z-10">
+        {/* Batch 230: the admin's photo is a proper circle now (the old tall
+            strip cropped every picture like a zoom) and every line of text
+            sits centred; the session tag closes the card at the bottom
+            centre. */}
+        <div className="relative z-10 flex items-center gap-5 px-6 py-6 sm:px-7 sm:py-7">
+          <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-600/70 bg-orange-50">
+            {activeUser?.avatar ? (
+              <img
+                src={activeUser.avatar}
+                alt={activeUser?.name || 'Administrator'}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            ) : (
+              <div className="absolute inset-0 bg-orange-50 flex items-center justify-center text-3xl font-black text-orange-600">
+                {(activeUser?.name || 'A').split(' ').map(n => n[0]).slice(0, 2).join('')}
+              </div>
+            )}
+          </div>
+          <div className="flex-1 min-w-0">
           <div className="space-y-2.5 max-w-3xl">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
               <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-600 border border-orange-200/80">
                 <Shield className="w-3.5 h-3.5" />
                 <span>{centreName} Admin Hub</span>
@@ -212,20 +230,20 @@ export const DashboardOverview: React.FC = () => {
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center justify-center gap-2">
                   <span>{getGreeting()}, {activeUser?.name || 'Administrator'}</span>
                   <span className="text-2xl">👋</span>
                 </h1>
-                <p className="text-xs font-bold text-orange-600 uppercase tracking-[0.15em] mt-1.5 flex items-center gap-2">
+                <p className="text-xs font-bold text-orange-600 uppercase tracking-[0.15em] mt-1.5 flex items-center justify-center gap-2">
                   <Calendar className="w-3.5 h-3.5" />
                   <span>{now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
                 </p>
-                <p className="text-[15px] font-bold text-slate-700 mt-2 leading-relaxed">
+                <p className="text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-center">
                   A live snapshot of students, tutors, classes and money in {centreName}.
                 </p>
 
               {/* Calendar planner: open the facility day planner from here */}
-              <div className="shrink-0">
+              <div className="shrink-0 flex justify-end">
                 <button
                   id="dashboard-planner-btn"
                   onClick={() => setShowPlanner(true)}
@@ -236,6 +254,13 @@ export const DashboardOverview: React.FC = () => {
                 </button>
               </div>
             </div>
+            <div className="pt-4 flex justify-center">
+              <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-600 border border-orange-200/80">
+                <Calendar className="w-3.5 h-3.5" />
+                <span>{settings.academicSession}</span>
+              </span>
+            </div>
+          </div>
           </div>
         </div>
       </div>

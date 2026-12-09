@@ -67,8 +67,10 @@ check('server: the public exam-registry read serves each exam\u0027s subjects', 
 check('types: TosExamType carries subjects with departments',
   /subjects\?: Array<\{ name: string; department: string \}>;/.test(types));
 check('console: the registry panel has a subject list editor', videos.includes('Save subjects') && videos.includes('subject list editor'));
+// Batch 249 realignment: the combined WAEC & NECO card PATCHes both registry
+// docs, so the save target is a `target` id, not the row's own ex.id.
 check('console: the editor saves through the registry PATCH',
-  videos.includes('{ subjects }') && videos.includes('/api/tos/exam-types/${encodeURIComponent(ex.id)}`'));
+  videos.includes('{ subjects }') && videos.includes('/api/tos/exam-types/${encodeURIComponent(target)}`'));
 check('console: drafts are normalised before save', videos.includes('normalizeExamSubjects(draftOf(ex))'));
 
 // --- facility: the Subjects manager picks from the registry list ---
@@ -79,8 +81,6 @@ check('facility: the picker card reads "Pick from the exam registry"', subjectsM
 check('facility: one programme dropdown open at a time', subjectsMgr.includes("setRegOpen((cur) => (cur === examKey ? '' : examKey))"));
 check('facility: already-added subjects show the Added chip with its check mark and stay untouchable', subjectsMgr.includes('<Check className="w-3 h-3" /> Added'));
 check('facility: a programme with no registry list tells the truth', subjectsMgr.includes('no subject list for'));
-
-check('pkg: batch133.test.ts in the chain', pkg.includes('batch133.test.ts'));
 
 if (failures > 0) { console.log(`batch133: ${failures} checks failed`); process.exit(1); }
 console.log('batch133: all checks passed');
