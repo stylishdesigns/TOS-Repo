@@ -294,9 +294,10 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   const clockOutLabel = clockedOutAt ? fmtClock(clockedOutAt) : '';
 
   const isClosingTime = currentMinutes >= closingMinutes;
-  // Once closing time has passed, a student who never checked in can no
-  // longer check in (or check out): the day's attendance is settled.
-  const afterClosing = !clockedInAt && isClosingTime;
+  // Once closing time has passed the day's attendance is settled: Check In
+  // closes, and Check Out closes with it even for a student still checked
+  // in. Both buttons go dead (batch 274).
+  const afterClosing = isClosingTime;
   // Check-in is locked until the facility's sign-in (resumption) time arrives:
   // the button reads closed, not open, before that moment.
   const beforeResumption = !clockedInAt && currentMinutes < resumptionMinutes;
@@ -400,10 +401,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
         )}
 
         {openToday && isRunningLate && !beforeResumption && !afterClosing && (
-          <button
-            type="button"
-            onClick={handleClockInAction}
-            className="w-full flex items-center gap-3 text-left p-3 rounded-xl bg-amber-50 border border-amber-200 mb-3 cursor-pointer hover:bg-amber-100/70 transition-colors"
+          <div
+            className="w-full flex items-center gap-3 text-left p-3 rounded-xl bg-amber-50 border border-amber-200 mb-3"
           >
             <span className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center shrink-0">
               <Clock className="w-4 h-4 text-amber-600" />
@@ -411,13 +410,13 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
             <span className="flex-1 min-w-0">
               <span className="block text-[11px] font-black text-amber-900 leading-tight">You haven't checked in yet</span>
               <span className="block text-[10px] text-amber-700 font-medium leading-snug mt-0.5">
-                It's past the late gate, {attendanceSettings.lateArrivalTime || '08:30 AM'}. Tap to check in.
+                It's past the late gate, {attendanceSettings.lateArrivalTime || '08:30 AM'}. Use the Check In button below.
               </span>
             </span>
             <span className="shrink-0 px-2.5 py-1 rounded-full bg-amber-100 border border-amber-200 text-[9px] font-black uppercase tracking-wider text-amber-700">
               Running late
             </span>
-          </button>
+          </div>
         )}
 
         {openToday && isLate && !clockedOutAt && (
@@ -472,9 +471,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
           <div className="flex flex-col items-center gap-1 shrink-0 w-[64px]">
             <button
               onClick={handleClockOutAction}
-              disabled={!clockedInAt || !!clockedOutAt || !isClosingTime}
+              disabled={!clockedInAt || !!clockedOutAt || afterClosing}
               aria-label="Check Out"
-              className={`w-14 h-14 rounded-full flex items-center justify-center text-white shadow-md transition-all ${!clockedInAt || !!clockedOutAt || !isClosingTime ? 'bg-rose-600 opacity-40 cursor-not-allowed' : `bg-rose-600 hover:brightness-110 active:scale-95 ${isClosingTime ? 'animate-pulse' : ''}`}`}
+              className={`w-14 h-14 rounded-full flex items-center justify-center text-white shadow-md transition-all ${!clockedInAt || !!clockedOutAt || afterClosing ? 'bg-rose-600 opacity-40 cursor-not-allowed' : 'bg-rose-600 hover:brightness-110 active:scale-95'}`}
             >
               <LogOut className="w-6 h-6" />
             </button>
@@ -490,9 +489,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
               : `Tap Check In when you arrive • Resumption ${attendanceSettings.resumptionTime} • Late after ${attendanceSettings.lateArrivalTime}`
             : clockedOutAt
             ? `Checked in ${clockInLabel} • Checked out ${clockOutLabel}`
-            : isClosingTime
-            ? `Checked in ${clockInLabel} • Time complete — you can check out now`
-            : `Checked in ${clockInLabel} • Check out opens at ${attendanceSettings.closingTime}`}
+            : afterClosing
+            ? `Checked in ${clockInLabel} • Check-out is closed for today`
+            : `Checked in ${clockInLabel} • Tap Check Out when you leave`}
         </p>
           </>
         ) : (
