@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { subjectFamilyOf } from '../../../lib/subjectFamilies';
+import { canonicalVideoSubjectName, subjectFamilyOf, subjectKey } from '../../../lib/subjectFamilies';
 import { useApp } from '../../../context/AppContext';
 import { Student, TimetableSlot } from '../../../types';
 import {
@@ -146,7 +146,10 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
           collapsed.add(fam.label);
         }
       } else {
-        collapsed.add(raw);
+        // Batch 265: every subject the student sees renders uppercase, so a
+        // profile that still stores lowercase names cannot leak them into
+        // the learning-resources dropdown.
+        collapsed.add(canonicalVideoSubjectName(raw));
       }
     }
     return Array.from(collapsed).sort((a, b) => a.localeCompare(b));
@@ -340,7 +343,7 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
     const pick = learningSubjectRef.current;
     if (pick === 'All') return;
     if (!registeredSubjects.length) return;
-    if (!registeredSubjects.some((s: string) => String(s).trim().toUpperCase() === pick.trim().toUpperCase())) setLearningSubject('All');
+    if (!registeredSubjects.some((s: string) => subjectKey(s) === subjectKey(pick))) setLearningSubject('All');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registeredSubjects]);
 

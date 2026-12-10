@@ -291,8 +291,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
               <div className="w-9 h-9 rounded-xl bg-slate-50 flex items-center justify-center">
                 <s.icon className="w-4 h-4 text-[var(--brand,#EA580C)]" />
               </div>
-              <p className="text-[11px] font-black text-slate-900 mt-2.5 leading-tight">{s.label}</p>
-              <p className="text-[9px] font-bold text-slate-400 mt-0.5">{s.caption}</p>
+              <p className="text-[13px] font-black text-slate-900 mt-2.5 leading-tight">{s.label}</p>
+              <p className="text-[11px] font-bold text-slate-400 mt-0.5">{s.caption}</p>
             </button>
           ))}
 
@@ -303,8 +303,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
             <div className="w-9 h-9 rounded-xl bg-slate-50 flex items-center justify-center">
               <Calendar className="w-4 h-4 text-[var(--brand,#EA580C)]" />
             </div>
-            <p className="text-[11px] font-black text-slate-900 mt-2.5 leading-tight">My Planner</p>
-            <p className="text-[9px] font-bold text-slate-400 mt-0.5">Your schedule</p>
+            <p className="text-[13px] font-black text-slate-900 mt-2.5 leading-tight">My Planner</p>
+            <p className="text-[11px] font-bold text-slate-400 mt-0.5">Your schedule</p>
           </button>
         </div>
       </div>

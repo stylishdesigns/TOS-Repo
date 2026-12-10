@@ -201,11 +201,11 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
           </div>
         </div>
         <div>
-          <h2 className="text-lg font-black text-slate-900 tracking-tight">{tutor.name}</h2>
-          <p className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">
+          <h2 className="text-xl font-black text-slate-900 tracking-tight">{tutor.name}</h2>
+          <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">
             {(tutor as any).role || 'Tutor'}{(tutor as any).department ? ` • ${(tutor as any).department}` : ''}
           </p>
-          {tutor.bio && <p className="text-xs text-slate-500 font-medium mt-1.5 max-w-xs">{tutor.bio}</p>}
+          {tutor.bio && <p className="text-sm text-slate-500 font-medium mt-1.5 max-w-xs">{tutor.bio}</p>}
         </div>
       </div>
 
@@ -219,7 +219,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
             <div className="p-2 rounded-xl bg-orange-50 text-orange-500">
               <User className="w-5 h-5" />
             </div>
-            <span className="text-xs font-black text-slate-700 tracking-tight">Profile setup</span>
+            <span className="text-sm font-black text-slate-700 tracking-tight">Profile setup</span>
           </div>
           <ChevronRightSpacer />
         </button>
@@ -232,10 +232,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
             <div className="p-2 rounded-xl bg-violet-50 text-violet-500">
               <Palette className="w-5 h-5" />
             </div>
-            <span className="text-xs font-black text-slate-700 tracking-tight">Appearance</span>
+            <span className="text-sm font-black text-slate-700 tracking-tight">Appearance</span>
           </div>
           <span className="flex items-center gap-2">
-            <span className="text-[10px] font-bold text-slate-400 capitalize">{selectedTheme}</span>
+            <span className="text-xs font-bold text-slate-400 capitalize">{selectedTheme}</span>
             <ChevronRightSpacer />
           </span>
         </button>
@@ -249,8 +249,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
               <Wallet className="w-5 h-5" />
             </div>
             <div className="text-left min-w-0">
-              <span className="text-xs font-black text-slate-700 tracking-tight">My Pay</span>
-              <p className="text-[10px] font-bold text-slate-400 truncate max-w-[190px]">{formatPayInfo(tutor as any, true)}</p>
+              <span className="text-sm font-black text-slate-700 tracking-tight">My Pay</span>
+              <p className="text-xs font-bold text-slate-400 truncate max-w-[190px]">{formatPayInfo(tutor as any, true)}</p>
             </div>
           </div>
           <ChevronRightSpacer />
@@ -265,8 +265,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div className="text-left">
-              <span className="text-xs font-black text-slate-700 tracking-tight">Security</span>
-              <p className="text-[10px] font-bold text-slate-400">Change your password</p>
+              <span className="text-sm font-black text-slate-700 tracking-tight">Security</span>
+              <p className="text-xs font-bold text-slate-400">Change your password</p>
             </div>
           </div>
           <ChevronRightSpacer />
@@ -284,7 +284,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
               <LogOut className="w-5 h-5" />
             </div>
             <div className="text-left">
-              <p className="text-xs font-black text-slate-700 tracking-tight">Log out</p>
+              <p className="text-sm font-black text-slate-700 tracking-tight">Log out</p>
             </div>
           </div>
           <ChevronRightSpacer />
@@ -298,36 +298,36 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
         <div className="fixed inset-0 z-[80] bg-slate-950/50 flex flex-col justify-end" onClick={() => setPayOpen(false)}>
           <div className="bg-white rounded-t-3xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="p-5 pb-3 border-b border-slate-100 flex items-center justify-between shrink-0">
-              <h3 className="text-base font-black text-slate-900">My Pay</h3>
+              <h3 className="text-lg font-black text-slate-900">My Pay</h3>
               <button onClick={() => setPayOpen(false)} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-5 pt-4 overflow-y-auto space-y-4">
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-100">
-                <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">Pay Setup</p>
-                <p className="text-sm font-black text-slate-900 mt-1">{formatPayInfo(tutor as any, true)}</p>
+                <p className="text-xs font-black uppercase tracking-widest text-emerald-700">Pay Setup</p>
+                <p className="text-base font-black text-slate-900 mt-1">{formatPayInfo(tutor as any, true)}</p>
               </div>
               <div>
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Payment History</p>
+                <p className="text-xs font-black uppercase tracking-widest text-slate-400 mb-2">Payment History</p>
                 {payLoading ? (
-                  <p className="text-xs text-slate-400 font-bold py-4 text-center">Loading...</p>
+                  <p className="text-sm text-slate-400 font-bold py-4 text-center">Loading...</p>
                 ) : !payHistory || payHistory.length === 0 ? (
-                  <p className="text-xs text-slate-400 font-bold py-4 text-center">No payments recorded yet.</p>
+                  <p className="text-sm text-slate-400 font-bold py-4 text-center">No payments recorded yet.</p>
                 ) : (
                   <div className="space-y-2">
                     {payHistory.map((p) => (
                       <div key={p.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-xs font-black text-slate-900">₦{Number(p.amount).toLocaleString('en-NG')}</p>
-                          <p className="text-[10px] text-slate-400 font-bold">
+                          <p className="text-sm font-black text-slate-900">₦{Number(p.amount).toLocaleString('en-NG')}</p>
+                          <p className="text-xs text-slate-400 font-bold">
                             {formatDateLong(p.datePaid)} · {p.mode}
                             {(tutor as any).payFrequency && p.periodsCovered ? ` · ${p.periodsCovered} class${p.periodsCovered > 1 ? 'es' : ''}` : ''}
                           </p>
-                          {p.note && <p className="text-[10px] text-slate-500 mt-0.5 truncate">{p.note}</p>}
+                          {p.note && <p className="text-xs text-slate-500 mt-0.5 truncate">{p.note}</p>}
                         </div>
                         {p.evidenceUrl ? (
-                          <button type="button" onClick={() => setProofUrl(String(p.evidenceUrl))} className="text-[10px] font-black text-orange-600 uppercase tracking-wider shrink-0">
+                          <button type="button" onClick={() => setProofUrl(String(p.evidenceUrl))} className="text-xs font-black text-orange-600 uppercase tracking-wider shrink-0">
                             View Proof
                           </button>
                         ) : null}
@@ -348,26 +348,26 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
         <div className="fixed inset-0 z-[80] bg-slate-950/50 flex flex-col justify-end" onClick={() => { if (!pwSaving) setPwOpen(false); }}>
           <div className="bg-white rounded-t-3xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="p-5 pb-3 border-b border-slate-100 flex items-center justify-between shrink-0">
-              <h3 className="text-base font-black text-slate-900">Security</h3>
+              <h3 className="text-lg font-black text-slate-900">Security</h3>
               <button onClick={() => setPwOpen(false)} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleChangePassword} className="p-5 pt-4 space-y-4 overflow-y-auto">
-              <p className="text-[11px] text-slate-500 font-medium">Confirm your current password, then choose a new one. You stay signed in on this device after the change.</p>
+              <p className="text-xs text-slate-500 font-medium">Confirm your current password, then choose a new one. You stay signed in on this device after the change.</p>
               <div>
-                <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1.5">Current password</label>
+                <label className="block text-xs font-black text-slate-500 uppercase tracking-wider mb-1.5">Current password</label>
                 <input
                   type="password"
                   value={currentPw}
                   onChange={(e) => setCurrentPw(e.target.value)}
                   autoComplete="current-password"
                   required
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-base font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1.5">New password</label>
+                <label className="block text-xs font-black text-slate-500 uppercase tracking-wider mb-1.5">New password</label>
                 <input
                   type="password"
                   value={newPw}
@@ -376,24 +376,24 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                   minLength={6}
                   required
                   placeholder="At least 6 characters"
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-base font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1.5">Confirm new password</label>
+                <label className="block text-xs font-black text-slate-500 uppercase tracking-wider mb-1.5">Confirm new password</label>
                 <input
                   type="password"
                   value={confirmPw}
                   onChange={(e) => setConfirmPw(e.target.value)}
                   autoComplete="new-password"
                   required
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-base font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
                 />
               </div>
               <button
                 type="submit"
                 disabled={pwSaving}
-                className="w-full py-3.5 rounded-2xl bg-orange-600 text-white text-sm font-black active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2"
+                className="w-full py-3.5 rounded-2xl bg-orange-600 text-white text-base font-black active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2"
               >
                 {pwSaving && <Loader2 className="w-4 h-4 animate-spin" />} Change password
               </button>
@@ -407,7 +407,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
         <div className="fixed inset-0 z-[80] bg-slate-950/50 flex flex-col justify-end" onClick={() => { if (!saving) setEditOpen(false); }}>
           <div className="bg-white rounded-t-3xl max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="sticky top-0 bg-white rounded-t-3xl border-b border-slate-100 px-5 pt-4 pb-3 flex items-center justify-between">
-              <h3 className="text-base font-black text-slate-900">Profile setup</h3>
+              <h3 className="text-lg font-black text-slate-900">Profile setup</h3>
               <button onClick={() => setEditOpen(false)} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close">
                 <X className="w-4 h-4" />
               </button>
@@ -427,13 +427,13 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                   )}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-black text-slate-700 tracking-tight">Profile photo</p>
-                  <p className="text-[11px] text-slate-500 font-medium">Shown to students and staff across the portal.</p>
+                  <p className="text-sm font-black text-slate-700 tracking-tight">Profile photo</p>
+                  <p className="text-xs text-slate-500 font-medium">Shown to students and staff across the portal.</p>
                   {profileEditing && (
                     <button
                       onClick={() => avatarRef.current?.click()}
                       disabled={uploadingAvatar}
-                      className="mt-2 px-3 py-1.5 rounded-xl bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest active:scale-[0.98] transition disabled:opacity-60"
+                      className="mt-2 px-3 py-1.5 rounded-xl bg-orange-600 text-white text-xs font-black uppercase tracking-widest active:scale-[0.98] transition disabled:opacity-60"
                     >
                       {uploadingAvatar ? 'Uploading...' : 'Change photo'}
                     </button>
@@ -448,17 +448,17 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1.5">Full name</label>
+                <label className="block text-xs font-black text-slate-500 uppercase tracking-wider mb-1.5">Full name</label>
                 <input
                   value={draftName}
                   onChange={(e) => setDraftName(e.target.value)}
                   readOnly={!profileEditing}
                   maxLength={80}
-                  className={`w-full px-4 py-3 rounded-2xl border text-sm font-bold focus:outline-none ${profileEditing ? 'bg-slate-50 border-slate-200 text-slate-800 focus:border-orange-300' : 'bg-slate-50 border-slate-100 text-slate-500 cursor-default'}`}
+                  className={`w-full px-4 py-3 rounded-2xl border text-base font-bold focus:outline-none ${profileEditing ? 'bg-slate-50 border-slate-200 text-slate-800 focus:border-orange-300' : 'bg-slate-50 border-slate-100 text-slate-500 cursor-default'}`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1.5">Phone</label>
+                <label className="block text-xs font-black text-slate-500 uppercase tracking-wider mb-1.5">Phone</label>
                 <input
                   value={draftPhone}
                   onChange={(e) => setDraftPhone(e.target.value)}
@@ -466,11 +466,11 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                   maxLength={24}
                   inputMode="tel"
                   placeholder="Your phone number"
-                  className={`w-full px-4 py-3 rounded-2xl border text-sm font-bold focus:outline-none placeholder:text-slate-400 ${profileEditing ? 'bg-slate-50 border-slate-200 text-slate-800 focus:border-orange-300' : 'bg-slate-50 border-slate-100 text-slate-500 cursor-default'}`}
+                  className={`w-full px-4 py-3 rounded-2xl border text-base font-bold focus:outline-none placeholder:text-slate-400 ${profileEditing ? 'bg-slate-50 border-slate-200 text-slate-800 focus:border-orange-300' : 'bg-slate-50 border-slate-100 text-slate-500 cursor-default'}`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1.5">About you</label>
+                <label className="block text-xs font-black text-slate-500 uppercase tracking-wider mb-1.5">About you</label>
                 <textarea
                   value={draftBio}
                   onChange={(e) => setDraftBio(e.target.value)}
@@ -478,16 +478,16 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                   rows={3}
                   maxLength={300}
                   placeholder="A short note students and colleagues see"
-                  className={`w-full px-4 py-3 rounded-2xl border text-sm font-medium focus:outline-none placeholder:text-slate-400 resize-none ${profileEditing ? 'bg-slate-50 border-slate-200 text-slate-800 focus:border-orange-300' : 'bg-slate-50 border-slate-100 text-slate-500 cursor-default'}`}
+                  className={`w-full px-4 py-3 rounded-2xl border text-base font-medium focus:outline-none placeholder:text-slate-400 resize-none ${profileEditing ? 'bg-slate-50 border-slate-200 text-slate-800 focus:border-orange-300' : 'bg-slate-50 border-slate-100 text-slate-500 cursor-default'}`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1.5">Subjects</label>
+                <label className="block text-xs font-black text-slate-500 uppercase tracking-wider mb-1.5">Subjects</label>
                 <div className="flex flex-wrap gap-1.5">
                   {(tutor.subjects || []).length > 0 ? tutor.subjects.map((sub) => (
-                    <span key={sub} className="text-[11px] font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-1.5">{sub}</span>
+                    <span key={sub} className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-1.5">{sub}</span>
                   )) : (
-                    <p className="text-[11px] text-slate-400 font-medium">No subjects assigned yet.</p>
+                    <p className="text-xs text-slate-400 font-medium">No subjects assigned yet.</p>
                   )}
                 </div>
               </div>
@@ -496,7 +496,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
               <button
                 onClick={() => { if (!profileEditing) setProfileEditing(true); else saveProfile(); }}
                 disabled={saving}
-                className="w-full py-3.5 rounded-2xl bg-orange-600 text-white text-sm font-black active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2"
+                className="w-full py-3.5 rounded-2xl bg-orange-600 text-white text-base font-black active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2"
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />} {profileEditing ? 'Save Changes' : 'Edit Details'}
               </button>
@@ -515,7 +515,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-[11px] text-slate-500 font-medium px-5 pb-3">Select your preferred display appearance</p>
+            <p className="text-xs text-slate-500 font-medium px-5 pb-3">Select your preferred display appearance</p>
             <div className="px-5 pb-6 space-y-2">
               {themeItems.map((item) => {
                 const active = selectedTheme === item.id;
@@ -531,14 +531,14 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
                       <item.icon className="w-5 h-5" />
                     </span>
                     <span className="flex-1 min-w-0">
-                      <span className="block text-sm font-black text-slate-900">{item.label}</span>
-                      <span className="block text-[11px] text-slate-500 font-medium">{item.desc}</span>
+                      <span className="block text-base font-black text-slate-900">{item.label}</span>
+                      <span className="block text-xs text-slate-500 font-medium">{item.desc}</span>
                     </span>
                     {active && <Check className="w-4 h-4 text-orange-600" />}
                   </button>
                 );
               })}
-              <p className="text-[10px] text-slate-400 font-medium pt-1 flex items-center gap-1.5">
+              <p className="text-xs text-slate-400 font-medium pt-1 flex items-center gap-1.5">
                 <Monitor className="w-3.5 h-3.5" /> Dark mode dims the screens that support it.
               </p>
             </div>

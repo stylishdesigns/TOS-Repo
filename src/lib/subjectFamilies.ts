@@ -27,15 +27,21 @@ export interface SubjectFamily {
 export const SUBJECT_FAMILIES: SubjectFamily[] = [
   {
     key: 'accounting',
-    label: 'Financial Accounting / Principles of Accounts',
+    label: 'FINANCIAL ACCOUNTING / PRINCIPLES OF ACCOUNTS',
     primary: 'FINANCIAL ACCOUNTING',
     members: ['FINANCIAL ACCOUNTING', 'PRINCIPLES OF ACCOUNTS'],
   },
   {
     key: 'english',
-    label: 'English Language / Use of English',
+    label: 'ENGLISH LANGUAGE / USE OF ENGLISH',
     primary: 'ENGLISH LANGUAGE',
     members: ['ENGLISH LANGUAGE', 'USE OF ENGLISH'],
+  },
+  {
+    key: 'mathematics',
+    label: 'MATHEMATICS / GENERAL MATHEMATICS',
+    primary: 'MATHEMATICS',
+    members: ['MATHEMATICS', 'GENERAL MATHEMATICS'],
   },
 ];
 
