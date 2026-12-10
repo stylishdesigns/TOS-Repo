@@ -4259,6 +4259,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         login,
         logout,
         currentUser: user,
+        // Batch 267: the batch 223/224/225 server-slice hooks (the fees page
+        // and bell badge payment summary, the students directory page, the
+        // dashboard summaries, attendance day, results summary and one
+        // student's payment history) read user off this context, but the
+        // value never carried it, so every one of those reads gated on
+        // undefined and never fetched. Expose the signed-in auth user as
+        // user too.
+        user,
         isAdmin,
         isAuthLoading,
         activeCentreId,

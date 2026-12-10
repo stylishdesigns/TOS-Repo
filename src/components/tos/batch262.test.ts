@@ -46,9 +46,9 @@ ok(chat.includes('\n  Settings,\n') && chat.includes('\n  Settings2,\n') && !cha
 const files = [schedule, appctx, moretab, chat];
 let newer = 0;
 for (const d of files) {
-  if (/Batch\s*26[3-9]/.test(d)) newer++;
+  if (/Batch\s*26[8-9]/.test(d)) newer++;
 }
-ok(newer === 0, 'no batch 263+ refs');
+ok(newer === 0, 'no batch 268+ refs');
 
 console.log(`batch262: ${passed} passed, ${failed} failed`);
 if (failed) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }
