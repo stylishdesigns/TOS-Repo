@@ -16,7 +16,10 @@ export const RecentList: React.FC<RecentListProps> = ({
   onSelectResult,
 }) => {
   const [showAll, setShowAll] = useState(false);
-  const { programmes } = useApp();
+  const { programmes, activeCentre } = useApp();
+  // Batch 270: when a result's subject cannot be resolved the tile no longer
+  // renders the hardcoded 'EX' fallback; it shows the facility's logo instead.
+  const centreLogo = String(activeCentre?.logoUrl || activeCentre?.branding?.logo || activeCentre?.branding?.logoUrl || '');
 
   if (!items || items.length === 0) return null;
 
@@ -53,10 +56,14 @@ export const RecentList: React.FC<RecentListProps> = ({
               {/* Top row: initials tile, title, score */}
               <div className="flex items-center justify-between gap-[10px]">
                 <div className="flex items-center gap-[10px] flex-1 min-w-0">
-                  <div className="w-[44px] h-[44px] rounded-[12px] bg-[#F1F5F9] flex items-center justify-center shrink-0">
-                    <span className="text-[12px] font-extrabold text-[#334155] tracking-wider">
-                      {item.initials}
-                    </span>
+                  <div className="w-[44px] h-[44px] rounded-[12px] bg-[#F1F5F9] flex items-center justify-center shrink-0 overflow-hidden">
+                    {item.initials === 'EX' && centreLogo ? (
+                      <img src={centreLogo} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : (
+                      <span className="text-[12px] font-extrabold text-[#334155] tracking-wider">
+                        {item.initials === 'EX' ? '' : item.initials}
+                      </span>
+                    )}
                   </div>
                   <h4 className="text-[14px] font-extrabold text-[#0F172A] break-words min-w-0 group-hover:text-orange-700 transition-colors">
                     {displayTitle}

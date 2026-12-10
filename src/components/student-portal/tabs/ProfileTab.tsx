@@ -36,9 +36,9 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({ student, onSelectStudent
   const liveBalance = Math.max(0, liveFee - Number(student.paidAmount || 0));
 
   const [showPayModal, setShowPayModal] = useState(false);
-  const [payAmount, setPayAmount] = useState<number>(
-    liveBalance > 0 ? liveBalance : 10000
-  );
+  // Batch 270: the field starts empty; the student enters what they are
+  // paying. The outstanding balance shows under the field for reference.
+  const [payAmount, setPayAmount] = useState<number | ''>('');
 
   // Student payments
   const studentPayments = payments.filter((p) => p.studentId === student.id);
@@ -54,11 +54,11 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({ student, onSelectStudent
   // Simulate payment
   const handleCompletePayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (payAmount <= 0) return;
+    if (!Number(payAmount)) return;
 
     const result = await recordPayment({
       studentId: student.id,
-      amountPaid: payAmount,
+      amountPaid: Number(payAmount),
       method: 'Card',
     });
     if (!result) return; // The payment helper already explained the failure.
@@ -68,8 +68,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({ student, onSelectStudent
       type: 'success',
       title: result.pending ? 'Payment Sent for Confirmation' : 'Payment Successful',
       description: result.pending
-        ? `Your payment of ${settings.currencySymbol}${(payAmount || 0).toLocaleString()} was sent to the facility. Your balance updates once the facility confirms it.`
-        : `Payment of ${settings.currencySymbol}${(payAmount || 0).toLocaleString()} confirmed. Receipt ${result.receiptNumber} issued.`,
+        ? `Your payment of ${settings.currencySymbol}${(Number(payAmount) || 0).toLocaleString()} was sent to the facility. Your balance updates once the facility confirms it.`
+        : `Payment of ${settings.currencySymbol}${(Number(payAmount) || 0).toLocaleString()} confirmed. Receipt ${result.receiptNumber} issued.`,
     });
   };
 
@@ -371,7 +371,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({ student, onSelectStudent
                   min="1000"
                   max={liveBalance}
                   value={payAmount}
-                  onChange={(e) => setPayAmount(Number(e.target.value))}
+                  onChange={(e) => setPayAmount(e.target.value === '' ? '' : Number(e.target.value))}
                   className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold text-sm outline-none focus:border-orange-500"
                 />
                 <span className="text-[10px] text-slate-400 mt-1 block">

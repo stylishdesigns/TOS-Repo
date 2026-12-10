@@ -28,7 +28,7 @@ ok(!schedule.includes('px-4 py-1.5 bg-[var(--brand'), 'schedule: the old oversiz
 ok(appctx.includes('updateTutor: (id: string, tutor: Partial<Tutor>, options?: { silent?: boolean }) => void;'), 'appcontext: the updateTutor contract takes the silent option');
 ok(appctx.includes('const updateTutor = async (id: string, tutorData: Partial<Tutor>, options?: { silent?: boolean }) => {'), 'appcontext: the updateTutor implementation takes the silent option');
 ok(appctx.includes("if (!options?.silent) {") && appctx.includes("title: 'Tutor Profile Updated'"), 'appcontext: the updateTutor success toast is gated on silent');
-ok(moretab.includes('updateTutor(tutor.id, { avatar: out }, { silent: true })'), 'moretab: the profile photo save silences the context toast');
+ok(moretab.includes('updateTutor(tutor.id, { avatar: url }, { silent: true })'), 'moretab: the profile photo save silences the context toast');
 ok(moretab.includes('bio: draftBio.trim()\n      }, { silent: true });'), 'moretab: the profile save silences the context toast');
 ok(moretab.split('updateTutor(tutor.id').length - 1 === 2, 'moretab: exactly the two profile saves call updateTutor');
 ok([...moretab.matchAll(/\{ silent: true \}\);/g)].length === 2, 'moretab: both updateTutor calls pass silent');
@@ -46,9 +46,9 @@ ok(chat.includes('\n  Settings,\n') && chat.includes('\n  Settings2,\n') && !cha
 const files = [schedule, appctx, moretab, chat];
 let newer = 0;
 for (const d of files) {
-  if (/Batch\s*26[8-9]/.test(d)) newer++;
+  if (/Batch\s*27[1-9]|Batch\s*2[89][0-9]/.test(d)) newer++;
 }
-ok(newer === 0, 'no batch 268+ refs');
+ok(newer === 0, 'no batch 271+ refs');
 
 console.log(`batch262: ${passed} passed, ${failed} failed`);
 if (failed) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

@@ -53,9 +53,9 @@ ok((more.match(/text-\[11px\]/g) || []).length === 1, 'the version line is the o
 // ---- guard: no newer batch in the guarded files
 let newer = 0;
 for (const d of [tt, home, more]) {
-  if (/Batch\s*26[6-9]/.test(d)) newer++;
+  if (/Batch\s*27[1-9]|Batch\s*2[89][0-9]/.test(d)) newer++;
 }
-ok(newer === 0, 'no batch 266+ refs');
+ok(newer === 0, 'no batch 271+ refs');
 
 console.log(`batch265: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

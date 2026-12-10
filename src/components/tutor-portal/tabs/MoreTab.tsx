@@ -27,7 +27,7 @@ interface MoreTabProps {
 }
 
 export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
-  const { addToast, activeCentreId, centreName, bgTheme, setBgTheme, updateTutor } = useApp();
+  const { addToast, activeCentreId, centreName, bgTheme, setBgTheme, updateTutor, uploadCentreImage } = useApp();
   const [editOpen, setEditOpen] = useState(false);
   // Batch 112: the profile sheet opens read-only; Edit at the bottom unlocks it.
   const [profileEditing, setProfileEditing] = useState(false);
@@ -112,9 +112,23 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
         if (!ctx) { setUploadingAvatar(false); return; }
         ctx.drawImage(img, 0, 0, w, h);
         const out = canvas.toDataURL('image/jpeg', 0.82);
-        updateTutor(tutor.id, { avatar: out }, { silent: true }); // Batch 262: one toast, not two
-        setUploadingAvatar(false);
-        addToast({ type: 'success', title: 'Photo updated', description: 'Your profile photo has been saved.' });
+        // Batch 270: the avatar travels as a hosted URL, never as a base64
+        // data URL. Data URLs run tens of thousands of characters long and the
+        // server clips avatar strings on the way to the student portal, so
+        // students kept seeing a broken image no matter how often the tutor
+        // re-uploaded.
+        void (async () => {
+          try {
+            const url = await uploadCentreImage(out, 'profile');
+            if (!url) throw new Error('upload returned no url');
+            updateTutor(tutor.id, { avatar: url }, { silent: true }); // Batch 262: one toast, not two
+            addToast({ type: 'success', title: 'Photo updated', description: 'Your profile photo has been saved.' });
+          } catch {
+            addToast({ type: 'error', title: 'Upload failed', description: 'Your photo could not be uploaded. Try again.' });
+          } finally {
+            setUploadingAvatar(false);
+          }
+        })();
       };
       img.onerror = () => {
         setUploadingAvatar(false);
