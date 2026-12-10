@@ -110,6 +110,12 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   const [topicInto, setTopicInto] = useState('');
   const [topicPreview, setTopicPreview] = useState<Json | null>(null);
   const [topicMsg, setTopicMsg] = useState('');
+  // Batch 275: the MCQ/essay split in the topic view, plus the add-essay form.
+  const [essayView, setEssayView] = useState<'mcq' | 'essay'>('mcq');
+  const [essayAddOpen, setEssayAddOpen] = useState(false);
+  const [essayAddBusy, setEssayAddBusy] = useState(false);
+  const [essayAddMsg, setEssayAddMsg] = useState('');
+  const [essayForm, setEssayForm] = useState<{ subject: string; topic: string; text: string; markingGuide: string; marks: string; difficulty: string; use: string }>({ subject: '', topic: '', text: '', markingGuide: '', marks: '10', difficulty: 'easy', use: 'both' });
 
   // Imports register (L5)
   const [imports, setImports] = useState<Json[] | null>(null);
@@ -145,7 +151,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
 
   // A stream switch from the shared header clears the tree scope, exactly as
   // the old in-tab toggle did.
-  useEffect(() => { setScope(null); setActiveSubject(null); setDifficulty(''); if (sort === 'year') setSort('updated'); }, [kind, examPick]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setScope(null); setActiveSubject(null); setDifficulty(''); setEssayView('mcq'); if (sort === 'year') setSort('updated'); }, [kind, examPick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadTree = useCallback(async () => {
     const examQ = examPick ? `&exam=${encodeURIComponent(examPick)}` : '';
@@ -250,6 +256,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
           text: it.text, options: (it.options || []).map((o: any) => ({ key: o.key, text: o.text })),
           correct: it.correct, explanation: it.explanation, imageLink: it.imageLink || '',
           use: it.use || 'both',
+          type: String(it.type || 'mcq'), markingGuide: String(it.markingGuide || ''), marks: it.marks ?? null,
         },
       });
       setEditor(null);
@@ -269,6 +276,38 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
       loadTree();
     } catch (e: any) { setEditorError(e.message || 'Failed to remove.'); }
     setSaving(false);
+  };
+
+  const openEssayAdd = (subjectLabel: string, topicLabel: string) => {
+    setEssayForm({ subject: subjectLabel, topic: topicLabel, text: '', markingGuide: '', marks: '10', difficulty: 'easy', use: 'both' });
+    setEssayAddMsg('');
+    setEssayAddOpen(true);
+  };
+
+  const saveNewEssay = async () => {
+    if (!essayForm.text.trim()) { setEssayAddMsg('Write the essay question first.'); return; }
+    if (!essayForm.markingGuide.trim()) { setEssayAddMsg('Add the marking guide: what a complete answer covers.'); return; }
+    const m = Number(essayForm.marks);
+    if (!Number.isInteger(m) || m < 1 || m > 100) { setEssayAddMsg('Marks must be a whole number between 1 and 100.'); return; }
+    setEssayAddBusy(true); setEssayAddMsg('');
+    try {
+      await api('/api/tos/questionbank/questions', {
+        method: 'POST',
+        body: {
+          kind: 'practice', type: 'essay', examType: examPick,
+          subject: essayForm.subject, klass: '', topic: essayForm.topic,
+          year: null, difficulty: essayForm.difficulty,
+          text: essayForm.text, options: [], correct: '', explanation: '',
+          markingGuide: essayForm.markingGuide, marks: m,
+          use: essayForm.use,
+        },
+      });
+      setEssayAddOpen(false);
+      fetchTopicQuestions();
+      loadTree();
+      loadList('replace');
+    } catch (e: any) { setEssayAddMsg(e.message || 'Failed to save.'); }
+    setEssayAddBusy(false);
   };
 
   // ---- Bulk actions -------------------------------------------------------
@@ -622,6 +661,28 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   // (a subject, topic or year, a search, one import batch, a difficulty filter
   // or a status tab). With nothing active the shelf is the whole screen.
   const listViewActive = listOpen || Boolean(scope) || qDebounced.length >= 2 || Boolean(batchFilter) || Boolean(difficulty) || tab !== 'all';
+
+  // BATCH 275: the MCQ/essay split. The toggle lives in the topic view and
+  // appears only when the active programme serves BOTH modes; an MCQ-only
+  // programme shows no toggle and an essay-only programme has no MCQ list.
+  // The merged WAEC/NECO chip has no registry row of its own, so the pool is
+  // essay-capable unless every exam in it is MCQ-only.
+  const activeExamQType = useMemo(() => {
+    const pick = examKeyOf(examPick);
+    if (pick === 'waec_neco') {
+      const pool = exams.filter((e) => ['waec', 'neco'].includes(examKeyOf(e.name)));
+      if (pool.length === 0) return 'both';
+      return pool.every((e) => String(e.questionType || 'both') === 'mcq') ? 'mcq' : 'both';
+    }
+    const found = exams.find((e) => examKeyOf(e.name) === pick);
+    return String(found?.questionType || 'both');
+  }, [exams, examPick]);
+  const essayAllowed = kind === 'practice' && activeExamQType !== 'mcq';
+  const activeEssayView: 'mcq' | 'essay' = activeExamQType === 'theory' ? 'essay' : essayAllowed ? essayView : 'mcq';
+  const shownTopicQs = useMemo(
+    () => (topicQuestions || []).filter((q: any) => activeEssayView === 'essay' ? String(q.type || 'mcq') === 'essay' : String(q.type || 'mcq') !== 'essay'),
+    [topicQuestions, activeEssayView]
+  );
   const showingLine = scopeParamActive
     ? `Showing ${items.length}${hasMore ? ' (more available)' : ''}`
     : countsHidden
@@ -915,14 +976,33 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{topicModal.sLabel}</p>
                 <h3 className="text-lg font-extrabold text-white">{topicModal.tLabel}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {topicModal.total} question{topicModal.total === 1 ? '' : 's'}{topicQCapped ? ' · showing the first 800' : ''}
+                  {essayAllowed
+                    ? `${shownTopicQs.length} ${activeEssayView === 'essay' ? 'essay' : 'MCQ'} question${shownTopicQs.length === 1 ? '' : 's'} of ${topicModal.total}${topicQCapped ? ' · showing the first 800' : ''}`
+                    : `${topicModal.total} question${topicModal.total === 1 ? '' : 's'}${topicQCapped ? ' · showing the first 800' : ''}`}
                 </p>
               </div>
               <button onClick={closeTopicPreview} className="p-2 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
             </div>
+            {essayAllowed && (
+              <div className="flex flex-wrap gap-2 items-center">
+                <div className="flex rounded-xl border border-slate-700/60 p-1 gap-1 bg-slate-950/60">
+                  <button type="button" onClick={() => setEssayView('mcq')}
+                    className={`px-4 py-2 rounded-lg text-sm font-bold transition-colors ${activeEssayView === 'mcq' ? 'bg-orange-500 text-white' : 'text-slate-300 hover:text-white'}`}>
+                    MCQ
+                  </button>
+                  <button type="button" onClick={() => setEssayView('essay')}
+                    className={`px-4 py-2 rounded-lg text-sm font-bold transition-colors ${activeEssayView === 'essay' ? 'bg-orange-500 text-white' : 'text-slate-300 hover:text-white'}`}>
+                    Essay
+                  </button>
+                </div>
+                {activeEssayView === 'essay' && topicModal && (
+                  <button onClick={() => openEssayAdd(topicModal.sLabel, topicModal.tLabel)} className={btnPrimary}>Add essay question</button>
+                )}
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
-              <button onClick={startBulkEdit} disabled={topicQState !== 'ready' || !topicQuestions || topicQuestions.length === 0} className={btnPrimary}>Edit all together</button>
-              <button onClick={() => setConfirmTopicDelete(true)} disabled={topicQState !== 'ready' || !topicQuestions || topicQuestions.length === 0}
+              <button onClick={startBulkEdit} disabled={topicQState !== 'ready' || activeEssayView === 'essay' || !topicQuestions || topicQuestions.length === 0} className={btnPrimary}>Edit all together</button>
+              <button onClick={() => setConfirmTopicDelete(true)} disabled={topicQState !== 'ready' || activeEssayView === 'essay' || !topicQuestions || topicQuestions.length === 0}
                 className="px-4 py-2.5 rounded-xl border border-red-500/50 text-red-200 text-sm font-bold min-h-[44px] hover:bg-red-500/10">
                 Delete all
               </button>
@@ -969,26 +1049,49 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                 {topicQState === 'ready' && topicQuestions && topicQuestions.length === 0 && (
                   <p className="text-sm text-slate-500">No live questions in this topic; the shelf count may be stale. Refresh the page and try again.</p>
                 )}
-                {topicQState === 'ready' && (topicQuestions || []).map((q: any, i: number) => (
+                {topicQState === 'ready' && topicQuestions && topicQuestions.length > 0 && shownTopicQs.length === 0 && (
+                  <div className="rounded-2xl border border-slate-700/50 bg-slate-900/40 p-4 space-y-2 text-center">
+                    <p className="text-sm text-slate-400">{activeEssayView === 'essay' ? 'No essay questions in this topic yet.' : 'No MCQ questions in this topic.'}</p>
+                    {activeEssayView === 'essay' && topicModal && (
+                      <button onClick={() => openEssayAdd(topicModal.sLabel, topicModal.tLabel)} className={btnPrimary}>Add essay question</button>
+                    )}
+                  </div>
+                )}
+                {topicQState === 'ready' && shownTopicQs.map((q: any, i: number) => (
                   <div key={q.id} className="rounded-2xl border border-slate-700/50 bg-slate-900/40 p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-semibold text-slate-100"><span className="text-orange-300 font-bold mr-1">Q{i + 1}.</span>{q.text}</p>
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${q.status === 'published' ? 'bg-emerald-500/15 text-emerald-300' : q.status === 'draft' ? 'bg-sky-500/15 text-sky-300' : 'bg-amber-500/15 text-amber-300'}`}>{q.status}</span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {(q.options || []).map((o: any) => {
-                        const good = o.key === q.correct;
-                        return (
-                          <div key={o.key} className={`flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 border ${good ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200 font-semibold' : 'border-slate-700/60 text-slate-300'}`}>
-                            <span className="font-bold shrink-0">{o.key}.</span><span>{o.text}</span>
-                            {good && <Check className="w-3.5 h-3.5 ml-auto shrink-0" />}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <p className="text-[11px] font-bold text-emerald-300">Answer: {q.correct}</p>
-                    {String(q.explanation || '') && (
-                      <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Explanation: </span>{q.explanation}</p>
+                    {String(q.type || 'mcq') === 'essay' ? (
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap gap-1.5 items-center">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">Essay</span>
+                          {q.marks != null && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{q.marks} marks</span>}
+                          {kind !== 'mock' && q.difficulty && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{DIFF_LABELS[q.difficulty] || q.difficulty}</span>}
+                        </div>
+                        {String(q.markingGuide || '') && (
+                          <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Marking guide: </span>{q.markingGuide}</p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {(q.options || []).map((o: any) => {
+                            const good = o.key === q.correct;
+                            return (
+                              <div key={o.key} className={`flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 border ${good ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200 font-semibold' : 'border-slate-700/60 text-slate-300'}`}>
+                                <span className="font-bold shrink-0">{o.key}.</span><span>{o.text}</span>
+                                {good && <Check className="w-3.5 h-3.5 ml-auto shrink-0" />}
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[11px] font-bold text-emerald-300">Answer: {q.correct}</p>
+                        {String(q.explanation || '') && (
+                          <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Explanation: </span>{q.explanation}</p>
+                        )}
+                      </div>
                     )}
                     <div className="flex flex-wrap gap-1.5 items-center">
                       {kind !== 'mock' && q.year != null && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{q.year}</span>}
@@ -1001,6 +1104,43 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {essayAddOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/90 overflow-y-auto p-4" onClick={() => { if (!essayAddBusy) setEssayAddOpen(false); }}>
+          <div className="max-w-2xl mx-auto my-6 rounded-2xl border border-slate-700 bg-slate-900 p-4 sm:p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Add essay question</p>
+                <h3 className="text-lg font-extrabold text-white">{essayForm.subject} · {essayForm.topic}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Essays serve practice and assessments. AI marks every attempt against the marking guide.</p>
+              </div>
+              <button onClick={() => setEssayAddOpen(false)} disabled={essayAddBusy} className="p-2 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+            </div>
+            <textarea value={essayForm.text} onChange={(e) => setEssayForm((f) => ({ ...f, text: e.target.value }))} rows={4} placeholder="The essay question, including any extracts or prompts..." className={inputCls} />
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Marking guide (the model answer the marker expects)</p>
+              <textarea value={essayForm.markingGuide} onChange={(e) => setEssayForm((f) => ({ ...f, markingGuide: e.target.value }))} rows={6} placeholder="List what a complete, correct answer must cover..." className={inputCls} />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <input type="number" min={1} max={100} value={essayForm.marks} onChange={(e) => setEssayForm((f) => ({ ...f, marks: e.target.value }))} placeholder="Marks" className={inputCls} />
+              <select value={essayForm.difficulty} onChange={(e) => setEssayForm((f) => ({ ...f, difficulty: e.target.value }))} className={inputCls}>
+                <option value="easy">Easy</option>
+                <option value="hard">Hard</option>
+              </select>
+              <select value={essayForm.use} onChange={(e) => setEssayForm((f) => ({ ...f, use: e.target.value }))} className={inputCls}>
+                <option value="both">Practice and assessments</option>
+                <option value="practice">Practice only</option>
+                <option value="assessment">Assessments only</option>
+              </select>
+            </div>
+            {essayAddMsg && <p className="text-sm text-orange-200">{essayAddMsg}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button onClick={saveNewEssay} disabled={essayAddBusy} className={btnPrimary}>{essayAddBusy ? 'Saving...' : 'Save essay question'}</button>
+              <button onClick={() => setEssayAddOpen(false)} disabled={essayAddBusy} className={btnGhost}>Cancel</button>
+            </div>
           </div>
         </div>
       )}
@@ -1023,45 +1163,71 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                 </div>
                 <p className="text-[11px] text-slate-500">Subject, topic and class are edited on the Import & edit tab, where the guides live.</p>
                 <textarea value={editor.item.text} onChange={(e) => setEditorField('text', e.target.value)} rows={4} className={inputCls} />
-                {['A', 'B', 'C', 'D'].map((k) => {
-                  const opt = (editor.item.options || []).find((o: any) => o.key === k);
-                  return (
-                    <div key={k} className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-500 w-4">{k}</span>
-                      <input
-                        value={opt?.text || ''}
-                        onChange={(e) => setEditorField('options', (editor.item.options || []).map((o: any) => (o.key === k ? { ...o, text: e.target.value } : o)))}
-                        className={inputCls}
-                      />
+                {String(editor.item.type || 'mcq') === 'essay' ? (
+                  <>
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Marking guide (what a complete answer covers)</p>
+                      <textarea value={editor.item.markingGuide || ''} onChange={(e) => setEditorField('markingGuide', e.target.value)} rows={6} className={inputCls} />
                     </div>
-                  );
-                })}
-                <div className="grid grid-cols-2 gap-2">
-                  <select value={editor.item.correct} onChange={(e) => setEditorField('correct', e.target.value)} className={inputCls}>
-                    {['A', 'B', 'C', 'D'].map((k) => <option key={k} value={k}>Correct: {k}</option>)}
-                  </select>
-                  {kind !== 'mock' && (
-                  <select value={String(editor.item.difficulty)} onChange={(e) => setEditorField('difficulty', e.target.value)} className={inputCls}>
-                    <option value="easy">Easy</option>
-                    <option value="hard">Hard</option>
-                  </select>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {kind !== 'mock' && (
-                  <select value={String(editor.item.year ?? '')} onChange={(e) => setEditorField('year', e.target.value === '' ? '' : Number(e.target.value))} className={inputCls}>
-                    <option value="">No year</option>
-                    {BANK_YEARS.map((y: number) => <option key={y} value={y}>{y}</option>)}
-                  </select>
-                  )}
-                  <p className="text-[11px] text-slate-500 self-center">Status: {editor.item.status}</p>
-                </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Marks</p>
+                        <input type="number" min={1} max={100} value={String(editor.item.marks ?? '')} onChange={(e) => setEditorField('marks', e.target.value === '' ? null : Number(e.target.value))} className={inputCls} />
+                      </div>
+                      {kind !== 'mock' && (
+                      <select value={String(editor.item.difficulty)} onChange={(e) => setEditorField('difficulty', e.target.value)} className={inputCls}>
+                        <option value="easy">Easy</option>
+                        <option value="hard">Hard</option>
+                      </select>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 self-center">Status: {editor.item.status}</p>
+                  </>
+                ) : (
+                  <>
+                    {['A', 'B', 'C', 'D'].map((k) => {
+                      const opt = (editor.item.options || []).find((o: any) => o.key === k);
+                      return (
+                        <div key={k} className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-slate-500 w-4">{k}</span>
+                          <input
+                            value={opt?.text || ''}
+                            onChange={(e) => setEditorField('options', (editor.item.options || []).map((o: any) => (o.key === k ? { ...o, text: e.target.value } : o)))}
+                            className={inputCls}
+                          />
+                        </div>
+                      );
+                    })}
+                    <div className="grid grid-cols-2 gap-2">
+                      <select value={editor.item.correct} onChange={(e) => setEditorField('correct', e.target.value)} className={inputCls}>
+                        {['A', 'B', 'C', 'D'].map((k) => <option key={k} value={k}>Correct: {k}</option>)}
+                      </select>
+                      {kind !== 'mock' && (
+                      <select value={String(editor.item.difficulty)} onChange={(e) => setEditorField('difficulty', e.target.value)} className={inputCls}>
+                        <option value="easy">Easy</option>
+                        <option value="hard">Hard</option>
+                      </select>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {kind !== 'mock' && (
+                      <select value={String(editor.item.year ?? '')} onChange={(e) => setEditorField('year', e.target.value === '' ? '' : Number(e.target.value))} className={inputCls}>
+                        <option value="">No year</option>
+                        {BANK_YEARS.map((y: number) => <option key={y} value={y}>{y}</option>)}
+                      </select>
+                      )}
+                      <p className="text-[11px] text-slate-500 self-center">Status: {editor.item.status}</p>
+                    </div>
+                  </>
+                )}
                 <select value={editor.item.use || 'both'} onChange={(e) => setEditorField('use', e.target.value)} className={inputCls}>
                   <option value="both">Serves: practice and assessments</option>
                   <option value="practice">Practice only</option>
                   <option value="assessment">Assessments only</option>
                 </select>
-                <textarea value={editor.item.explanation || ''} onChange={(e) => setEditorField('explanation', e.target.value)} rows={3} placeholder="Explanation (optional)" className={inputCls} />
+                {String(editor.item.type || 'mcq') !== 'essay' && (
+                  <textarea value={editor.item.explanation || ''} onChange={(e) => setEditorField('explanation', e.target.value)} rows={3} placeholder="Explanation (optional)" className={inputCls} />
+                )}
                 {editorError && <p className="text-sm text-red-300">{editorError}</p>}
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button onClick={saveEditor} disabled={saving} className={btnPrimary}>{saving ? 'Saving...' : 'Save changes'}</button>

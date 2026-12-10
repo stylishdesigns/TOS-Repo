@@ -129,7 +129,7 @@ export function programmeSupportsEssay(list: any[], p: { name?: string; category
   if (entry) {
     const qt = String((entry as any)?.questionType || '').trim().toLowerCase();
     if (qt) return qt !== 'mcq';
-    // Batch 270: the public registry serves only id/name/subject counts and
+    // Batch 271: the public registry serves only id/name/subject counts and
     // the subject list; it carries no questionType at all, so the qt check
     // above can never decide and the old code fell through to the
     // programme's STORED category, which for this facility's NECO cohort is

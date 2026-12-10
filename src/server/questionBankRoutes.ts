@@ -51,6 +51,9 @@ type Kind = (typeof KINDS)[number];
 // Batch 235: where a question may serve. Absent on older docs reads as both.
 const USE_KINDS = ['practice', 'assessment', 'both'] as const;
 type UseKind = (typeof USE_KINDS)[number];
+// Batch 275: the question type. Legacy docs carry no field and read as MCQ.
+const QUESTION_TYPES = ['mcq', 'essay'] as const;
+type QuestionType = (typeof QUESTION_TYPES)[number];
 // Two exam pipelines. Both carry objective (MCQ) questions; essay authoring
 // rides with the mock piece.
 const EXAM_TYPES = ['jamb', 'waec_neco'] as const;
@@ -114,6 +117,11 @@ interface ValidatedQuestion {
   explanation: string;
   imageLink: string;
   use: UseKind;
+  // Batch 275: essay questions carry a marking guide and their own marks and
+  // skip the options/correct pair entirely.
+  type: QuestionType;
+  markingGuide: string;
+  marks: number | null;
 }
 
 function parseYear(raw: any, required: boolean): number | null {
@@ -139,6 +147,23 @@ async function validateQuestion(body: any): Promise<ValidatedQuestion> {
     throw httpError(400, `${reg.key.toUpperCase()} is set to theory questions only. Switch it to MCQ or Both in Question types before saving objective questions.`);
   }
   const examType = reg.key as ExamType;
+
+  // Batch 275: the question type. Absent reads as MCQ so older clients and
+  // older imports keep saving objective questions untouched.
+  const qtypeRaw = String(body.type ?? 'mcq').trim().toLowerCase();
+  if (!(QUESTION_TYPES as readonly string[]).includes(qtypeRaw)) {
+    throw httpError(400, 'Question type must be MCQ or essay.');
+  }
+  const qtype = qtypeRaw as QuestionType;
+  if (qtype === 'essay') {
+    // Essays serve practice and assessments; the daily mock stays objective.
+    if (kind !== 'practice') {
+      throw httpError(400, 'Essays serve practice and assessments. Save essay questions in the practice bank.');
+    }
+    if (reg.questionType === 'mcq') {
+      throw httpError(400, `${reg.key.toUpperCase()} is set to objective questions only. Switch it to Both in Question types before saving essay questions.`);
+    }
+  }
 
   const subject = String(body.subject ?? '').trim();
   const klass = String(body.klass ?? '').trim();
@@ -167,11 +192,22 @@ async function validateQuestion(body: any): Promise<ValidatedQuestion> {
     }
     if (imageLink.length > 2048) throw httpError(400, 'Image link is too long.');
   }
-  const year = kind === 'mock' ? null : parseYear(body.year, true);
+  const year = kind === 'mock' || qtype === 'essay' ? null : parseYear(body.year, true);
 
-  const rawOptions: any[] = Array.isArray(body.options) ? body.options : [];
-  if (rawOptions.length !== 4) throw httpError(400, 'Exactly four options (A to D) are required.');
-  const options = OPTION_KEYS.map((key, i) => {
+  // Batch 275: essays carry a marking guide instead of options.
+  const markingGuide = qtype === 'essay' ? String(body.markingGuide ?? '').trim() : '';
+  if (qtype === 'essay') {
+    if (!markingGuide) throw httpError(400, 'Marking guide is required.');
+    if (markingGuide.length > TEXT_MAX) throw httpError(400, `Marking guide is too long (max ${TEXT_MAX} characters).`);
+  }
+  const marks = qtype === 'essay' ? (() => {
+    const m = Number(body.marks);
+    if (!Number.isInteger(m) || m < 1 || m > 100) throw httpError(400, 'Marks must be a whole number between 1 and 100.');
+    return m;
+  })() : null;
+  const rawOptions: any[] = qtype === 'essay' ? [] : (Array.isArray(body.options) ? body.options : []);
+  if (qtype !== 'essay' && rawOptions.length !== 4) throw httpError(400, 'Exactly four options (A to D) are required.');
+  const options = qtype === 'essay' ? [] : OPTION_KEYS.map((key, i) => {
     const t = String(rawOptions[i]?.text ?? '').trim();
     if (!t) throw httpError(400, `Option ${key} must not be empty.`);
     if (t.length > OPTION_TEXT_MAX) throw httpError(400, `Option ${key} is too long (max ${OPTION_TEXT_MAX} characters).`);
@@ -185,12 +221,12 @@ async function validateQuestion(body: any): Promise<ValidatedQuestion> {
   }
   const use = useRaw as UseKind;
 
-  const correct = String(body.correct ?? '').trim().toUpperCase();
-  if (!(OPTION_KEYS as readonly string[]).includes(correct)) {
+  const correct = qtype === 'essay' ? '' : String(body.correct ?? '').trim().toUpperCase();
+  if (qtype !== 'essay' && !(OPTION_KEYS as readonly string[]).includes(correct)) {
     throw httpError(400, 'The correct answer must be one of A, B, C or D.');
   }
 
-  return { kind, examType, year, topic, subject, klass, difficulty: (kind === 'mock' ? null : difficulty) as Difficulty | null, text, options, correct: correct as OptionKey, explanation, imageLink, use };
+  return { kind, examType, year, topic, subject, klass, difficulty: (kind === 'mock' ? null : difficulty) as Difficulty | null, text, options, correct: correct as OptionKey, explanation, imageLink, use, type: qtype, markingGuide, marks };
 }
 
 // ---------------------------------------------------------------------------
@@ -225,6 +261,9 @@ function publicQuestion(d: DocumentData, id: string) {
     klass: String(d.klass || ''),
     difficulty: String(d.difficulty || ''),
     use: String(d.use || 'both'),
+    type: String(d.type || 'mcq'),
+    markingGuide: String(d.markingGuide || ''),
+    marks: d.marks ?? null,
     text: String(d.text || ''),
     options: Array.isArray(d.options) ? d.options : [],
     correct: String(d.correct || ''),
@@ -768,6 +807,13 @@ export function registerQuestionBankRoutes(app: express.Express): void {
           correct: String(d.correct || ''),
           explanation: String(d.explanation || ''),
           imageLink: String(d.imageLink || ''),
+          // Batch 275: essay questions ride the same published file with their
+          // marking guide and marks; MCQ rows carry the type stamp. use rides
+          // too, the batch 235 field the file shape never carried.
+          type: String(d.type || 'mcq'),
+          markingGuide: String(d.markingGuide || ''),
+          marks: d.marks ?? null,
+          use: String(d.use || 'both'),
         };
       });
       const bySubject: Record<string, number> = {};
