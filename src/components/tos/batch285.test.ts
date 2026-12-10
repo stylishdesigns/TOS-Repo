@@ -47,10 +47,10 @@ ok(validateEssayBlock(good).valid, 'a hand-authored block in the WAEC/NECO shape
 ok(!validateEssayBlock('State one use of water.\na. Name one use of water.\nAnswer: Drinking and cooking.').valid, 'a block with fewer than two parts is rejected');
 ok(!validateEssayBlock('Explain photosynthesis.\na. Define photosynthesis.\nb. State where photosynthesis happens.').valid, 'a block whose parts carry no answers is rejected');
 
-// 4. Chain placement: batch 282 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 286 + i).some((n) => {
+// 4. Chain placement: batch 288 is the newest test in the chain.
+ok(!Array.from({ length: 24 }, (_, i) => 289 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 285 exists yet');
+}), 'no batch number beyond 288 exists yet');
 
 console.log(`batch285: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

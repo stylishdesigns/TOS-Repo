@@ -14,11 +14,14 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useFirebase } from '../../../context/FirebaseContext';
-import type { Student } from '../../../types';
+import type { Student, QuizQuestion } from '../../../types';
 import { programmePicksOf } from '../../../lib/programmeGate';
 import { examMatchesStudent, examKeyOf } from './classes/utils/practice';
 import { ModernSelect } from '../../ui/ModernSelect';
 import type { PracticeReviewRequest } from './practiceReview';
+import { gradeAllEssays, type EssayGrade } from '../../../utils/essayGrading';
+import { buildEssayQuestionFromBlock } from '../../../utils/essay';
+import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText } from './MathText';
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
 import {
@@ -41,6 +44,10 @@ interface BankQuestion {
   correct: string;
   explanation: string;
   imageLink: string;
+  /** Batch 288: essay rows carry the stamp, their whole block in text and no
+   * options; marks is the per-question total the library composer saved. */
+  type?: string;
+  marks?: number | null;
 }
 
 interface BankPayload {
@@ -52,6 +59,13 @@ interface BankPayload {
   subjects: Record<string, number>;
   questions: BankQuestion[];
 }
+
+// Batch 288: essays ride the practice bank (use both) with their whole block
+// in text and no options. Rows without the stamp stay objective questions.
+const isEssayRow = (q: { type?: string }) => String(q.type || '').trim().toLowerCase() === 'essay';
+// Practice essays are marked by AI out of a flat 10 each; the library's own
+// marks field overrides it when it is set.
+const PRACTICE_ESSAY_MARKS = 10;
 
 interface Pointer {
   version: number;
@@ -183,6 +197,45 @@ interface StudentPracticeProps {
 
 // Batch 168: one review row, shared by the done screen and the reopened
 // review screen so both always look the same.
+// Batch 288: the post-submit review row for an essay: what the student
+// wrote, and the AI marks once marking lands. Essays are never labelled
+// wrong; until marking returns the row just says Essay.
+const EssayDoneRow: React.FC<{ sq: any; i: number; answer: Record<string, string>; grade?: EssayGrade; marking: boolean; marksEach: number }> = ({ sq, i, answer, grade, marking, marksEach }) => {
+  const stem = String(sq.text || '').split('\n')[0];
+  const parts = Object.entries(answer || {}).filter(([, t]) => String(t || '').trim().length > 0);
+  const feedback = grade && grade.leaves
+    ? grade.leaves.map((l) => l?.feedback).filter(Boolean).slice(0, 2).join(' ')
+    : '';
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-bold text-slate-400">
+          #{i + 1} · {pipelineLabel(sq.examType)} · {sq.subject}
+        </span>
+        <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-extrabold ${
+          marking ? 'bg-slate-100 text-slate-500' : grade ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-orange-700'
+        }`}>
+          {marking ? 'Marking…' : grade ? `${grade.got}/${grade.max || marksEach} marks` : 'Essay'}
+        </span>
+      </div>
+      <MathText text={stem} className="text-sm font-bold text-slate-900 leading-relaxed" />
+      <div className="space-y-1">
+        {parts.length > 0 ? parts.map(([k, t]) => (
+          <p key={k} className="text-xs text-slate-600 font-medium whitespace-pre-wrap">
+            <span className="font-black text-slate-400 uppercase">{String(k)}) </span>{String(t)}
+          </p>
+        )) : <p className="text-xs text-slate-400 font-medium">Not answered</p>}
+      </div>
+      {grade && feedback ? (
+        <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 space-y-1">
+          <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">AI feedback</p>
+          <p className="text-xs text-slate-600 leading-relaxed font-medium">{feedback}</p>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
 const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boolean }> = ({ sq, i, given, ok }) => (
   <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
     <div className="flex items-center justify-between gap-2">
@@ -245,6 +298,12 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   const [length, setLength] = useState<string>('10');
   const [feedbackMode, setFeedbackMode] = useState<'instant' | 'end'>('instant');
   const [wrongOnly, setWrongOnly] = useState(false);
+  // Batch 288: essays in practice. The written parts live per question id,
+  // the AI marks land once marking finishes, and marking is a background step
+  // the results screen shows without waiting for it.
+  const [essayAnswers, setEssayAnswers] = useState<Record<string, Record<string, string>>>({});
+  const [essayGrades, setEssayGrades] = useState<Record<string, EssayGrade>>({});
+  const [essayMarking, setEssayMarking] = useState(false);
 
   // Batch 168: a Review tap in Analytics lands here with the stored session.
   // Keyed on the session id so a repeat tap on the same review still reopens
@@ -559,9 +618,17 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   // record, so a closed tab or lost connection can pick up where it stopped.
   useEffect(() => {
     if (screen !== 'session' || session.length === 0) return;
+    // Batch 288: essay answers serialize into the same record as JSON per
+    // question id, so a closed tab resumes mid-essay exactly where it stopped.
+    const merged: Record<string, string> = { ...answers };
+    Object.entries(essayAnswers).forEach(([qid, parts]) => {
+      if (Object.values(parts || {}).some((t) => String(t || '').trim().length > 0)) {
+        merged[qid] = JSON.stringify(parts);
+      }
+    });
     writeResume({
       questionIds: session.map((sq) => sq.id),
-      answers,
+      answers: merged,
       qIndex,
       mode: feedbackMode,
       subject,
@@ -569,7 +636,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
       examType: pipeline,
       savedAt: Date.now(),
     });
-  }, [screen, session, answers, qIndex, feedbackMode, subject, topic, pipeline]);
+  }, [screen, session, answers, essayAnswers, qIndex, feedbackMode, subject, topic, pipeline]);
 
   // Batch 125: while a practice session is on screen, the bottom nav and the
   // Practice | Analytics toggle stand down so nothing pulls the student out
@@ -602,8 +669,16 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   }, [user]);
 
   // Fire-and-forget summary send: the results screen never waits for it.
-  const sendSessionSummary = () => {
+  // Batch 288: the essays the student wrote ride the summary as JSON per
+  // question id, and the AI marks join them once marking lands.
+  const sendSessionSummary = (essayResult?: { marks: Record<string, number>; max: number } | null) => {
     if (!user) return;
+    const essayOut: Record<string, string> = {};
+    Object.entries(essayAnswers).forEach(([qid, parts]) => {
+      if (Object.values(parts || {}).some((t) => String(t || '').trim().length > 0)) {
+        essayOut[qid] = JSON.stringify(parts);
+      }
+    });
     const payload = buildSummaryPayload({
       centreId: activeCentre?.id || '',
       examType: pipeline,
@@ -612,9 +687,90 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
       mode: feedbackMode,
       questions: session,
       answers,
+      essayAnswers: essayOut,
+      essayMarks: essayResult?.marks,
+      essayMaxMarks: essayResult?.max,
     });
     if (!payload) return;
     void sendPracticeSummary(payload, () => user.getIdToken());
+  };
+
+  // Batch 288: essay rows rebuild through the same block parser the paste
+  // flow uses, keyed by the bank question's own id so answers and marks stay
+  // attached to the row the student saw.
+  const essayQuizById = useMemo(() => {
+    const m = new Map<string, QuizQuestion>();
+    session.forEach((sq) => {
+      if (!isEssayRow(sq)) return;
+      try {
+        const built = buildEssayQuestionFromBlock(sq.text);
+        m.set(sq.id, { ...built, id: sq.id });
+      } catch { /* a block that cannot parse renders as plain text */ }
+    });
+    return m;
+  }, [session]);
+
+  const essayHasAnswer = (qid: string) =>
+    Object.values(essayAnswers[qid] || {}).some((t) => String(t || '').trim().length > 0);
+  const hasAnswer = (sq: BankQuestion): boolean =>
+    isEssayRow(sq) ? essayHasAnswer(sq.id) : Boolean(answers[sq.id]);
+
+  // Batch 288: AI marks every essay attempt in practice too. The essays are
+  // graded out of a flat 10 each, marking runs in the background, and a
+  // failure still sends the summary with the written answers intact.
+  const gradeSessionEssays = async (): Promise<{ marks: Record<string, number>; max: number } | null> => {
+    const essayRows = session.filter(isEssayRow);
+    if (essayRows.length === 0) return null;
+    setEssayMarking(true);
+    try {
+      const quizQs: QuizQuestion[] = [];
+      const partAnswers: Record<number, Record<string, string>> = {};
+      essayRows.forEach((sq) => {
+        const built = essayQuizById.get(sq.id);
+        if (!built) return;
+        partAnswers[quizQs.length] = essayAnswers[sq.id] || {};
+        quizQs.push(built);
+      });
+      if (quizQs.length === 0) { setEssayMarking(false); return null; }
+      const marks: Record<string, number> = {};
+      essayRows.forEach((sq) => {
+        const saved = sq.marks;
+        if (typeof saved === 'number' && saved > 0 && saved <= 50) marks[sq.id] = saved;
+      });
+      const perEssay = Object.keys(marks).length === essayRows.length ? 0 : PRACTICE_ESSAY_MARKS;
+      const exam = {
+        questions: quizQs,
+        essayMarksPerQuestion: perEssay || PRACTICE_ESSAY_MARKS,
+        totalEssayMarks: perEssay
+          ? PRACTICE_ESSAY_MARKS * quizQs.length
+          : essayRows.reduce((sum, sq) => sum + (marks[sq.id] || 0), 0),
+      };
+      const res = await gradeAllEssays(exam as any, partAnswers, {});
+      const grades: Record<string, EssayGrade> = {};
+      quizQs.forEach((_, i) => {
+        const g = (res.grades as Record<number, EssayGrade>)[i];
+        const row = essayRows[i];
+        if (g && row) { grades[row.id] = g; marks[row.id] = g.got; }
+      });
+      setEssayGrades(grades);
+      setEssayMarking(false);
+      return { marks, max: PRACTICE_ESSAY_MARKS };
+    } catch {
+      setEssayMarking(false);
+      return null;
+    }
+  };
+
+  // Batch 288: finishing a session marks the essays first, then sends the
+  // summary so the AI marks ride with it. The results screen never waits.
+  const finishSession = () => {
+    setConfirmSubmit(false);
+    clearResume();
+    setScreen('done');
+    void (async () => {
+      const essayResult = await gradeSessionEssays();
+      sendSessionSummary(essayResult);
+    })();
   };
 
   const startSession = () => {
@@ -627,6 +783,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     setPicked(null);
     setAnswers({});
     setWrongOnly(false);
+    setEssayAnswers({});
+    setEssayGrades({});
+    setEssayMarking(false);
     // Remember the choices on this device (P4a) so the next visit is one tap.
     writeLastSetup({
       examType: pipeline, subject, topic, year, difficulty, length, mode: feedbackMode,
@@ -638,7 +797,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   const q = session[qIndex];
 
   const choose = (key: string) => {
-    if (!q) return;
+    if (!q || isEssayRow(q)) return;
     if (feedbackMode === 'instant') {
       if (picked) return;
       setPicked(key);
@@ -654,22 +813,25 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
 
   const next = () => {
     if (qIndex + 1 >= session.length) {
-      clearResume();
-      sendSessionSummary();
-      setScreen('done');
+      // Batch 288: finishing marks the essays before the summary leaves.
+      finishSession();
     } else {
       setQIndex((i) => i + 1);
       setPicked(null);
     }
   };
 
+  // Batch 288: the score counts objective questions only; essays are marked
+  // by AI and shown on their own card, never as wrong answers.
+  const objectiveRows = useMemo(() => session.filter((sq) => !isEssayRow(sq)), [session]);
+  const essayRowsAll = useMemo(() => session.filter(isEssayRow), [session]);
   const score = useMemo(() => {
     let correct = 0;
-    session.forEach((sq) => {
+    objectiveRows.forEach((sq) => {
       if (answers[sq.id] && answers[sq.id] === sq.correct) correct += 1;
     });
-    return { correct, total: session.length };
-  }, [session, answers]);
+    return { correct, total: objectiveRows.length };
+  }, [objectiveRows, answers]);
 
   const resetFilters = () => {
     setPipeline('all'); setSubject('all'); setYear('all'); setTopic('all'); setDifficulty('all'); setLength('10');
@@ -782,10 +944,14 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     // Batch 170: calculation subjects carry a floating calculator during the
     // session, so maths questions never need scratch paper for powers.
     const sessionCalc = session.length > 0 && session.every((sq) => isCalculationSubject(sq.subject));
+    const isEssayQ = isEssayRow(q);
+    const essayQuiz = isEssayQ ? essayQuizById.get(q.id) : null;
     const selected = endMode ? (answers[q.id] || null) : picked;
     const isCorrect = !endMode && picked !== null && picked === q.correct;
     const optionKeys = Object.keys(q.options).sort();
     const isLast = qIndex + 1 >= session.length;
+    // Batch 288: essays are typed, not picked, so they never block Next.
+    const nextBlocked = isEssayQ ? false : (endMode ? selected === null : picked === null);
     return (
       <div className="space-y-4">
         {sessionCalc ? <PracticeCalculator /> : null}
@@ -812,7 +978,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
           <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
             <div
               className="h-full rounded-full bg-orange-600 transition-all duration-300"
-              style={{ width: `${((qIndex + (selected ? 1 : 0)) / session.length) * 100}%` }}
+              style={{ width: `${((qIndex + ((selected || (isEssayQ && essayHasAnswer(q.id))) ? 1 : 0)) / session.length) * 100}%` }}
             />
           </div>
         </div>
@@ -831,8 +997,19 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
           ) : null}
         </div>
 
-        {/* Options */}
-        <div className="space-y-2.5">
+        {/* Options; essays (batch 288) render their parts with text boxes
+            instead of a picker, through the same essay component the exams
+            use. Instant feedback never fires for essays. */}
+        {isEssayQ && essayQuiz ? (
+          <EssayQuestion
+            question={essayQuiz}
+            mode="attempt"
+            answers={essayAnswers[q.id] || {}}
+            onChange={(partKey, text) =>
+              setEssayAnswers((prev) => ({ ...prev, [q.id]: { ...(prev[q.id] || {}), [partKey]: text } }))}
+          />
+        ) : (
+          <div className="space-y-2.5">
           {optionKeys.map((key) => {
             const chosen = selected === key;
             const isAnswer = key === q.correct;
@@ -866,7 +1043,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
               </button>
             );
           })}
-        </div>
+          </div>
+        )}
 
         {/* Feedback (instant mode only) */}
         {!endMode && picked !== null ? (
@@ -907,7 +1085,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
             {qJump ? (
               <div className="absolute top-full mt-2 left-1/2 -translate-x-1/2 w-60 max-h-72 overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-1.5 z-30">
                 {session.map((sq, i) => {
-                  const answered = Boolean(answers[sq.id]);
+                  // Batch 288: essays answer through text, not a picked key.
+                  const answered = hasAnswer(sq);
                   const current = i === qIndex;
                   return (
                     <button
@@ -934,10 +1113,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
           </div>
           <button
             type="button"
-            disabled={endMode ? selected === null : picked === null}
+            disabled={nextBlocked}
             onClick={next}
             className={`shrink-0 h-12 px-4 rounded-2xl flex items-center justify-center gap-1.5 text-sm font-extrabold transition-all ${
-              (endMode ? selected === null : picked === null)
+              nextBlocked
                 ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
                 : 'bg-orange-600 text-white shadow-sm hover:bg-orange-700 cursor-pointer'
             }`}
@@ -986,12 +1165,17 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
             <div className="bg-white rounded-3xl p-5 w-full max-w-sm space-y-4 shadow-xl">
               <h3 className="text-lg font-black text-slate-900">Submit practice?</h3>
               <p className="text-sm text-slate-500 font-medium">
-                You have answered {session.filter((sq) => answers[sq.id]).length} of {session.length}. Anything unanswered won&apos;t count.
+                You have answered {session.filter(hasAnswer).length} of {session.length}. Anything unanswered won&apos;t count.
               </p>
+              {essayRowsAll.length > 0 ? (
+                <p className="text-xs text-slate-500 font-medium">
+                  {essayRowsAll.length} essay{essayRowsAll.length === 1 ? '' : 's'} in this session {essayRowsAll.length === 1 ? 'is' : 'are'} marked by AI right after you submit.
+                </p>
+              ) : null}
               <div className="flex gap-2.5">
                 <button
                   type="button"
-                  onClick={() => { setConfirmSubmit(false); clearResume(); sendSessionSummary(); setScreen('done'); }}
+                  onClick={finishSession}
                   className="flex-1 h-12 rounded-2xl bg-orange-600 text-white text-sm font-extrabold hover:bg-orange-700 cursor-pointer"
                 >
                   Submit practice
@@ -1014,26 +1198,61 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   // -------------------------------------------------------------------- done
   if (screen === 'done') {
     const pct = score.total ? Math.round((score.correct / score.total) * 100) : 0;
+    // Batch 288: essays never count as wrong. They sort after the objective
+    // rows and show their AI marks on their own card.
     const reviewRows = session
-      .map((sq, i) => ({
-        q: sq,
-        i,
-        given: answers[sq.id] || '',
-        ok: Boolean(answers[sq.id]) && answers[sq.id] === sq.correct,
-      }))
-      .sort((a, b) => Number(a.ok) - Number(b.ok) || a.i - b.i);
-    const visibleRows = wrongOnly ? reviewRows.filter((r) => !r.ok) : reviewRows;
+      .map((sq, i) => {
+        const essay = isEssayRow(sq);
+        return {
+          q: sq,
+          i,
+          essay,
+          given: essay ? JSON.stringify(essayAnswers[sq.id] || {}) : (answers[sq.id] || ''),
+          ok: essay ? null : (Boolean(answers[sq.id]) && answers[sq.id] === sq.correct),
+        };
+      })
+      .sort((a, b) => ((a.essay ? 2 : (a.ok ? 1 : 0)) - (b.essay ? 2 : (b.ok ? 1 : 0))) || a.i - b.i);
+    const visibleRows = wrongOnly ? reviewRows.filter((r) => !r.essay && !r.ok) : reviewRows;
+    const essayEarned = essayRowsAll.reduce((sum, sq) => sum + (essayGrades[sq.id]?.got || 0), 0);
+    const essayMaxAll = essayRowsAll.length * PRACTICE_ESSAY_MARKS;
     return (
       <div className="space-y-4">
         <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm text-center space-y-2">
-          <p className={`text-5xl font-black tracking-tight ${
-            pct >= 70 ? 'text-emerald-600' : pct >= 50 ? 'text-orange-600' : 'text-red-600'
-          }`}>{score.correct}</p>
-          <p className="text-sm font-bold text-slate-500">{score.correct} of {score.total} correct</p>
+          {score.total > 0 ? (
+            <>
+              <p className={`text-5xl font-black tracking-tight ${
+                pct >= 70 ? 'text-emerald-600' : pct >= 50 ? 'text-orange-600' : 'text-red-600'
+              }`}>{score.correct}</p>
+              <p className="text-sm font-bold text-slate-500">{score.correct} of {score.total} objective correct</p>
+            </>
+          ) : (
+            <>
+              <p className={`text-5xl font-black tracking-tight ${
+                essayMarking ? 'text-slate-400' : (essayMaxAll ? (essayEarned / essayMaxAll >= 0.7 ? 'text-emerald-600' : essayEarned / essayMaxAll >= 0.5 ? 'text-orange-600' : 'text-red-600') : 'text-slate-400')
+              }`}>{essayMarking ? '...' : essayEarned}</p>
+              <p className="text-sm font-bold text-slate-500">
+                {essayMarking ? 'Marking your essays...' : `${essayEarned} of ${essayMaxAll} essay marks`}
+              </p>
+            </>
+          )}
         </div>
 
-        {/* Review wrong answers (primary) */}
-        {reviewRows.some((r) => !r.ok) ? (
+        {essayRowsAll.length > 0 && score.total > 0 ? (
+          <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-2">
+            <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Essays · marked by AI</p>
+            {essayMarking ? (
+              <p className="text-xs text-slate-500 font-medium">Marking your {essayRowsAll.length === 1 ? 'essay' : `${essayRowsAll.length} essays`}...</p>
+            ) : (
+              <p className="text-sm font-extrabold text-slate-900">
+                {essayEarned} of {essayMaxAll} marks
+                <span className="text-xs font-bold text-slate-400"> · {essayRowsAll.length} essay{essayRowsAll.length === 1 ? '' : 's'} at {PRACTICE_ESSAY_MARKS} marks each</span>
+              </p>
+            )}
+          </div>
+        ) : null}
+
+        {/* Review wrong answers (primary); essays never count as wrong */}
+        {reviewRows.some((r) => !r.essay && !r.ok) ? (
           <button
             type="button"
             onClick={() => {
@@ -1063,8 +1282,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
 
         {/* Review rows: wrong first */}
         <div className="space-y-2.5">
-          {visibleRows.map(({ q: sq, i, given, ok }) => (
-            <PracticeReviewRow key={sq.id} sq={sq} i={i} given={given} ok={ok} />
+          {visibleRows.map(({ q: sq, i, essay }) => essay ? (
+            <EssayDoneRow key={sq.id} sq={sq} i={i} answer={essayAnswers[sq.id] || {}} grade={essayGrades[sq.id]} marking={essayMarking} marksEach={PRACTICE_ESSAY_MARKS} />
+          ) : (
+            <PracticeReviewRow key={sq.id} sq={sq} i={i} given={answers[sq.id] || ''} ok={Boolean(answers[sq.id]) && answers[sq.id] === sq.correct} />
           ))}
           {visibleRows.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center">
@@ -1113,6 +1334,18 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     const missingCount = rows.length - foundRows.length;
     const ordered = [...foundRows].sort((a, b) => Number(a.ok) - Number(b.ok) || a.i - b.i);
     const visibleRows = wrongOnly ? ordered.filter((r) => !r.ok) : ordered;
+    // Batch 288: essays written in this session, stored as JSON per question
+    // id with the AI marks. They show after the objective rows and never
+    // count as wrong.
+    const essayReviewRows = Object.entries(rec.essayAnswers || {}).map(([qid, json], idx) => {
+      const q = byId.get(qid);
+      let parts: Record<string, string> = {};
+      try {
+        const parsed = JSON.parse(String(json || '{}'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parts = parsed;
+      } catch { /* an unparsable stored answer still shows its raw text */ }
+      return { q, qid, parts, marks: rec.essayMarks ? rec.essayMarks[qid] : undefined, max: rec.essayMaxMarks, idx };
+    });
     const shownCorrect = typeof rec.correct === 'number' ? rec.correct : foundRows.filter((r) => r.ok).length;
     const shownAnswered = typeof rec.answered === 'number' ? rec.answered : rows.length;
     const pctShown = shownAnswered ? Math.round((shownCorrect / shownAnswered) * 100) : 0;
@@ -1176,12 +1409,39 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
               {visibleRows.map((r) => (
                 <PracticeReviewRow key={r.q.id} sq={r.q} i={r.i} given={r.given} ok={r.ok} />
               ))}
-              {visibleRows.length === 0 ? (
+              {visibleRows.length === 0 && essayReviewRows.length === 0 ? (
                 <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center">
                   <p className="text-xs font-bold text-emerald-700">Nothing wrong in this practice. Well done!</p>
                 </div>
               ) : null}
             </div>
+            {!wrongOnly && essayReviewRows.length > 0 ? (
+              <div className="space-y-2.5">
+                <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 px-1">Essays in this practice · marked by AI</p>
+                {essayReviewRows.map(({ q, qid, parts, marks, max, idx }) => (
+                  <div key={qid} className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-400">
+                        #{idx + 1} · {q ? pipelineLabel(q.examType) : ''}{q ? ` · ${q.subject}` : ''}
+                      </span>
+                      <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-extrabold ${
+                        typeof marks === 'number' ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-orange-700'
+                      }`}>
+                        {typeof marks === 'number' ? `${marks}/${max || 10} marks` : 'Essay'}
+                      </span>
+                    </div>
+                    {q ? <MathText text={String(q.text || '').split('\n')[0]} className="text-sm font-bold text-slate-900 leading-relaxed" /> : null}
+                    <div className="space-y-1">
+                      {Object.entries(parts).length > 0 ? Object.entries(parts).map(([k, t]) => (
+                        <p key={k} className="text-xs text-slate-600 font-medium whitespace-pre-wrap">
+                          <span className="font-black text-slate-400 uppercase">{String(k)}) </span>{String(t)}
+                        </p>
+                      )) : <p className="text-xs text-slate-400 font-medium">Not answered</p>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <button
               type="button"
               onClick={closeReview}
@@ -1230,8 +1490,21 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     const qs = rec.questionIds.map((id) => byId.get(id)).filter((x): x is BankQuestion => Boolean(x));
     if (qs.length === 0) return null;
     const savedAnswers: Record<string, string> = {};
-    Object.entries(rec.answers || {}).forEach(([k, v]) => { if (typeof v === 'string') savedAnswers[k] = v; });
+    // Batch 288: essay answers resume as JSON per question id; the letters
+    // stay in the same map they were saved with.
+    const savedEssays: Record<string, Record<string, string>> = {};
+    Object.entries(rec.answers || {}).forEach(([k, v]) => {
+      if (typeof v !== 'string') return;
+      if (v.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(v);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) savedEssays[k] = parsed;
+          else savedAnswers[k] = v;
+        } catch { savedAnswers[k] = v; }
+      } else savedAnswers[k] = v;
+    });
     return {
+      essays: savedEssays,
       questions: qs,
       answers: savedAnswers,
       qIndex: Math.max(0, Math.min(Number(rec.qIndex) || 0, qs.length - 1)),
@@ -1245,6 +1518,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     if (!resumeData) return;
     setSession(resumeData.questions);
     setAnswers(resumeData.answers);
+    setEssayAnswers(resumeData.essays);
+    setEssayGrades({});
+    setEssayMarking(false);
     setQIndex(resumeData.qIndex);
     setPicked(null);
     setWrongOnly(false);

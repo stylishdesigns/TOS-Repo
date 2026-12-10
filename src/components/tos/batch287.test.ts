@@ -44,7 +44,7 @@ const pickSrc = readFileSync('src/utils/bankPick.ts', 'utf8');
 ok(pickSrc.includes("type?: 'mcq' | 'essay';"), 'a bank row carries its kind');
 ok(bankQuestionIsEssay(essayRow()), 'an essay row is recognised');
 ok(!bankQuestionIsEssay(mcqRow()), 'a row without the stamp stays an MCQ');
-ok(bankQuestionIsEssay(mcqRow({ type: 'ESSAY' })), 'the stamp is matched case-insensitively');
+ok(bankQuestionIsEssay(mcqRow({ type: 'ESSAY' as any })), 'the stamp is matched case-insensitively');
 ok(bankQuestionIsEssay(mcqRow({ type: 'essay' })), 'an explicit essay stamp wins over the row shape');
 
 // 3. The mixed mapping.

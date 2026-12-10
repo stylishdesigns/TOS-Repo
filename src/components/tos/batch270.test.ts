@@ -46,10 +46,10 @@ ok(chat.includes('cleanStr(d.avatar || d.photoUrl, 400)'), 'the chat roster clip
 // ProfileTab.tsx, so prof rejects only 274+; the untouched files stay strict.
 let newer = 0;
 for (const d of [recent, tmore]) {
-  if (/Batch\s*28[6-9]|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*289|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
 }
-if (/Batch\s*28[6-9]|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(prof)) newer++;
-ok(newer === 0, 'no batch 271+ refs');
+if (/Batch\s*289|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(prof)) newer++;
+ok(newer === 0, 'no batch 289+ refs');
 
 console.log(`batch270: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

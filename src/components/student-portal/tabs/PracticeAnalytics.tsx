@@ -221,6 +221,9 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
       correct: typeof hit.correct === 'number' ? hit.correct : undefined,
       at: typeof hit.at === 'number' ? hit.at : undefined,
       answers: hit.answers as Record<string, string>,
+      essayAnswers: hit.essayAnswers && typeof hit.essayAnswers === 'object' ? (hit.essayAnswers as Record<string, string>) : undefined,
+      essayMarks: hit.essayMarks && typeof hit.essayMarks === 'object' ? (hit.essayMarks as Record<string, number>) : undefined,
+      essayMaxMarks: typeof hit.essayMaxMarks === 'number' ? hit.essayMaxMarks : undefined,
     };
   }, [summary]);
 

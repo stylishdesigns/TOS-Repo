@@ -6,8 +6,8 @@ const server = readFileSync('server.ts', 'utf8');
 const fnIdx = readFileSync('functions/src/index.ts', 'utf8');
 const pkg = readFileSync('package.json', 'utf8');
 
-ok('the /api redirect now proxies straight to the tosApi Cloud Run URL as a same-origin 200 rewrite',
-  /from = "\/api\/\*"\n  to = "https:\/\/tosapi-a5hewjbziq-uc\.a\.run\.app\/api\/:splat"\n  status = 200/.test(toml));
+ok('the /api redirect proxies straight to the tosApi Cloud Run URL, forced so the deployed function cannot answer first (batch 290 hotfix), as a same-origin 200 rewrite',
+  /from = "\/api\/\*"\n  to = "https:\/\/tosapi-a5hewjbziq-uc\.a\.run\.app\/api\/:splat"\n  force = true\n  status = 200/.test(toml));
 ok('the proposal links proxy to tosApi too so Open Graph tags still render per facility',
   toml.includes('from = "/proposal/*"') && toml.includes('to = "https://tosapi-a5hewjbziq-uc.a.run.app/proposal/:splat"'));
 ok('the SPA fallback stays after the API redirects', toml.indexOf('from = "/api/*"') < toml.indexOf('from = "/*"'));

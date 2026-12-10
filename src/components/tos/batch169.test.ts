@@ -38,7 +38,7 @@ ok(practice.includes("Questions for this practice weren&apos;t saved"), 'old ses
 ok(practice.includes("no longer in the bank"), 'questions that left the bank are counted');
 ok(practice.includes("const ordered = [...foundRows].sort((a, b) => Number(a.ok) - Number(b.ok) || a.i - b.i);"), 'review rows sort wrong first');
 ok(practice.includes("const PracticeReviewRow"), 'review row extracted to a shared component');
-const doneRowUses = practice.includes("<PracticeReviewRow key={sq.id} sq={sq} i={i} given={given} ok={ok} />");
+const doneRowUses = practice.includes("<PracticeReviewRow key={sq.id} sq={sq} i={i} given={answers[sq.id] || ''} ok={Boolean(answers[sq.id]) && answers[sq.id] === sq.correct} />");
 ok(doneRowUses, 'the done screen uses the shared review row');
 ok(practice.includes("<PracticeReviewRow key={r.q.id} sq={r.q} i={r.i} given={r.given} ok={r.ok} />"), 'the review screen uses the shared review row');
 ok(practice.includes("onReviewOpened?.();"), 'backing out of the review clears the request');

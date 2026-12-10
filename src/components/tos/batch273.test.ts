@@ -44,9 +44,9 @@ ok(!hasStandaloneEX(pwa), 'no hardcoded EX text left in the install guide');
 const guarded = ['src/components/student-portal/tabs/CbtTab.tsx', 'src/components/tutor-portal/tabs/AssessmentTab.tsx', 'src/components/student-portal/tabs/ProfileTab.tsx', 'src/components/pwa/PWAInstallButton.tsx'];
 let newer = 0;
 for (const f of guarded) {
-  if (/Batch\s*28[6-9]|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(readFileSync(f, 'utf8'))) newer += 1;
+  if (/Batch\s*289|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(readFileSync(f, 'utf8'))) newer += 1;
 }
-ok(newer === 0, 'no batch 274+ refs');
+ok(newer === 0, 'no batch 289+ refs');
 
 console.log(`batch273: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

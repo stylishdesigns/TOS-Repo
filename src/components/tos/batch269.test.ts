@@ -25,7 +25,7 @@ ok(picker.includes('Every bank question for {subjectName} is already drawn.'), '
 ok(picker.includes('Clear the fetched set or pick another subject.'), 'the note offers the two ways out');
 
 // ---- 2. the note does not outlive its subject
-ok(/React\.useEffect\(\(\) => \{ setNoFresh\(false\); \}, \[subjectName, topicFilter\]\)/.test(picker), 'switching subject or topic resets the note');
+ok(/React\.useEffect\(\(\) => \{ setNoFresh\(false\); setKindFilter\('all'\); \}, \[subjectName, topicFilter\]\)/.test(picker), 'switching subject or topic resets the note');
 ok(/const clearSet = \(\) => \{[\s\S]*?setNoFresh\(false\);/.test(picker), 'clearing the set resets the note');
 ok(/setNoFresh\(false\);\s*\n\s*setLastDrawn\(picked\.map/.test(picker), 'a successful draw clears the note');
 
@@ -36,9 +36,9 @@ ok(!/if \(picked\.length === 0\) return;/.test(picker), 'no bare silent return r
 // ---- 4. guard: no newer batch in the guarded files
 let newer = 0;
 for (const d of [picker, cbt, at, er]) {
-  if (/Batch\s*28[6-9]|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*289|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
 }
-ok(newer === 0, 'no batch 282+ refs');
+ok(newer === 0, 'no batch 289+ refs');
 
 console.log(`batch269: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }
