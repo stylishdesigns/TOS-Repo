@@ -1,5 +1,6 @@
 // Batch 235: pure helpers for the assessment question-bank picker. Kept free
 // of Firebase imports so the chain tests can exercise the draw directly.
+import type { QuizQuestion } from '../types';
 export interface BankSourceQuestion {
   id: string;
   topic: string;
@@ -9,6 +10,10 @@ export interface BankSourceQuestion {
   explanation?: string;
   use?: string;
   examType?: string;
+  // Batch 287: the bank holds essay questions too. Essay rows carry their
+  // whole block in text and no options; the composer maps them through the
+  // same block parser the paste flow uses.
+  type?: 'mcq' | 'essay';
 }
 
 export interface BankQuizQuestion {
@@ -87,4 +92,31 @@ export function autoPickFromBank(pool: BankSourceQuestion[], n: number, usedText
   }
   if (picked.length < wanted) picked.push(...shuffle(leftovers).slice(0, wanted - picked.length));
   return picked;
+}
+
+export function bankQuestionIsEssay(q: BankSourceQuestion): boolean {
+  return String(q.type || 'mcq').trim().toLowerCase() === 'essay';
+}
+
+// Batch 287: the composer's bank draw can now mix objective questions and
+// essays. Objective rows map exactly as before; essay rows rebuild through
+// buildEssayQuestionFromBlock, the same parser the paste flow uses, and a
+// block that cannot parse is skipped rather than breaking the whole draw.
+export function toComposerQuestions(
+  picked: BankSourceQuestion[],
+  buildEssay: (blockText: string) => QuizQuestion
+): QuizQuestion[] {
+  const out: QuizQuestion[] = [];
+  for (const q of picked) {
+    if (!bankQuestionIsEssay(q)) {
+      const mcq = toQuizQuestions([q]);
+      if (mcq.length > 0) out.push(mcq[0]);
+      continue;
+    }
+    try {
+      const essay = buildEssay(q.text);
+      if (essay && essay.question) out.push(essay);
+    } catch { /* a block that cannot parse is skipped */ }
+  }
+  return out;
 }
