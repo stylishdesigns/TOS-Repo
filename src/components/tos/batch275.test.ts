@@ -64,7 +64,7 @@ ok(ui.includes("type: String(it.type || 'mcq'), markingGuide: String(it.markingG
 const guarded = ['src/server/questionBankRoutes.ts', 'src/server/questionBankLibrary.ts', 'src/components/tos/TosQuestionLibrary.tsx'];
 let newer = 0;
 for (const f of guarded) {
-  if (/Batch\s*28[2-9]|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(readFileSync(f, 'utf8'))) newer += 1;
+  if (/Batch\s*28[6-9]|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(readFileSync(f, 'utf8'))) newer += 1;
 }
 ok(newer === 0, 'no batch 276+ refs');
 

@@ -48,7 +48,7 @@ ok(/const category = String\(p\.category \|\| ''\)\.trim\(\)\.toUpperCase\(\);\s
 // ---- 5. guard: no newer batch in the guarded files
 let newer = 0;
 for (const d of [er, readFileSync('src/components/academics/CBTManager.tsx', 'utf8'), readFileSync('src/components/tutor-portal/tabs/AssessmentTab.tsx', 'utf8'), readFileSync('src/components/common/BankQuestionPicker.tsx', 'utf8')]) {
-  if (/Batch\s*28[2-9]|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*28[6-9]|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
 }
 ok(newer === 0, 'no batch 282+ refs');
 

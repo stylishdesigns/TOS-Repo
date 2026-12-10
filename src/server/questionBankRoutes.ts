@@ -317,6 +317,7 @@ export async function seedEssaysForTopic(opts: {
   askCount: number;
   skipExisting: boolean;
   actor: { uid: string; email: string };
+  suppliedBlocks?: string[];
 }): Promise<{ ok: boolean; created: number; existing: number; skipped?: boolean; warnings?: string[] }> {
   const examType = String(opts.examType ?? 'waec_neco').trim().toLowerCase();
   if (examType !== 'waec_neco') {
@@ -364,13 +365,18 @@ export async function seedEssaysForTopic(opts: {
       const stripLeadingNumber = (t: string): string => t.replace(/^\s*\d+\s*[.:)]\s*/, '');
       const textKey = (t: string): string => t.trim().toLowerCase().replace(/\s+/g, ' ');
 
-      const ai = await getAiClient();
+      // Batch 285: Fo-authored mode. When the caller supplies finished essay
+      // blocks, the app AI never runs on this path; the blocks ride the same
+      // validation, dedupe and insert flow below.
+      const supplied = Array.isArray(opts.suppliedBlocks) ? opts.suppliedBlocks : null;
+      const ai = supplied ? null : await getAiClient();
       const scopeLine = scopeStems.length
         ? `These existing questions on this topic show its scope; keep every essay inside it:\n${scopeStems.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
         : '';
       const prompt = `You are a professional CBT essay question generator. Generate ${genCount} structured essay questions for ${subject} on the topic "${topic}" for the WAEC/NECO senior secondary curriculum. ${scopeLine}\n\nFormat every question EXACTLY like this, because the output is imported directly into a CBT engine:\n\n1. Discuss the causes and effects of inflation in an economy.\na. Define inflation.\nAnswer: Inflation is a persistent increase in the general price level of goods and services over a period of time.\nb. State:\ni. Two major causes of inflation.\nAnswer: Excessive money supply and increased production costs.\nii. One effect of inflation on consumers.\nAnswer: Reduced purchasing power.\n###\n\nRULES:\n- Number each main question 1., 2., 3. Use lowercase letters for parts (a., b., c.) and lowercase Roman numerals for sub-points (i., ii., iii.).\n- Each essay has 2 to 4 lettered parts. Use sub-points only where natural.\n- A question line contains only what the student sees. Never put solutions, hints, working or final answers in it.\n- Every part or sub-point that asks something has its own single-line 'Answer:' directly below it. Do not write an Answer line for the opening statement.\n- Write each Answer on ONE line. Chain calculation steps with semicolons. Never start a line inside an answer with a letter, Roman numeral or number followed by a period or bracket.\n- Answers are complete but concise, with key working and the final result with units.\n- Do not mention marks, mark allocation or totals anywhere. The system assigns marks.\n- Write all maths, equations, formulas, matrices and chemical formulas in LaTeX inside single $...$, for example $x^{2}$, $\\frac{3}{5}$, $\\begin{pmatrix} 5 & 2 \\\\ 7 & 3 \\end{pmatrix}$, $\\mathrm{CuSO_4}$. Ordinary words stay outside the dollar signs. No unicode superscripts.\n- Put a line containing only ### after each question.\n- Do not repeat any sentence or phrase. No introduction, no closing sentence, no commentary, no tables, no bullets, no headings. Output only the questions and answers.`;
 
       const genBlocks = async (n: number): Promise<string[]> => {
+        if (supplied) return supplied;
         const response = await ai.models.generateContent({
           model: AI_MODEL,
           contents: prompt.replace(`Generate ${genCount} structured`, `Generate ${n} structured`),
@@ -389,7 +395,7 @@ export async function seedEssaysForTopic(opts: {
       };
       for (const b of await genBlocks(genCount)) keepIfFresh(b);
       const shortfall = genCount - kept.length;
-      if (shortfall >= 2) {
+      if (shortfall >= 2 && !supplied) {
         for (const b of await genBlocks(shortfall)) keepIfFresh(b);
       }
 

@@ -811,12 +811,19 @@ export function registerFoDbProxy(app: express.Express): void {
         console.log(`[fo-db-proxy] qb-essay-seed topics: ${topicPairs.length} pair(s), ${topicPairs.reduce((n, p) => n + p.essays, 0)} existing essay(s)`);
         return res.json({ ok: true, topics: topicPairs });
       }
+      // Batch 285: the door can take finished essay blocks from the caller
+      // (the Fo-authored path); without them it seeds through the shared AI
+      // client exactly as the library's staff route does.
+      const suppliedBlocks = Array.isArray(body.blocks)
+        ? (body.blocks as unknown[]).filter((b): b is string => typeof b === "string" && b.trim().length > 0).slice(0, 40)
+        : [];
       const out = await seedEssaysForTopic({
         subject: String(body.subject ?? ""),
         topic: String(body.topic ?? ""),
         askCount: Number(body.count) || 10,
         skipExisting: body.skipExisting !== false,
         actor: { uid: "fo-internal", email: "" },
+        ...(suppliedBlocks.length ? { suppliedBlocks } : {}),
       });
       console.log(`[fo-db-proxy] qb-essay-seed ${String(body.subject ?? "")} / ${String(body.topic ?? "")}: created ${out.created}, existing ${out.existing}${out.skipped ? " (skipped)" : ""}`);
       return res.json(out);
