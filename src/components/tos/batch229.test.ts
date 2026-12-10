@@ -52,7 +52,7 @@ ok(status.includes('style={{ color: \'#0F172A\', backgroundColor: \'#FFFFFF\' }}
 ok(status.includes('onClick={() => { replyInputRef.current?.blur(); pausedRef.current = false; setReplyOpen(false); }}'), 'closing the reply box unpauses the status clock');
 ok(!status.includes("backgroundColor: current.lovedByMe ? '#FEE2E2' : (dark ? 'rgba(255,255,255,0.15)' : 'rgba(15,23,42,0.06)')"), 'the washed-out translucent love button is gone');
 ok(status.includes('{loveButton}\n              <button'), 'love and comment sit side by side, centred');
-ok(status.includes('/* Replies are off on this update: the love button stands alone,') && status.includes('Replies are switched off on this status'), 'locked replies still show the love button alone, with the why line');
+ok(status.includes('/* Batch 278: replies are off on this update') && status.includes('<div className="flex flex-col items-center gap-2">{loveButton}</div>') && !status.includes('Replies are switched off on this status'), 'locked replies show the love button alone, with no why line (batch 278)');
 
 // 3. Next Pay card text pinned white
 ok(tutorHome.includes("<p style={{ color: '#FFFFFF' }} className=\"text-[10px] font-black uppercase tracking-widest opacity-90\">Next Pay</p>"), 'the Next Pay label is pinned white');

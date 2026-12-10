@@ -161,7 +161,11 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 // straight away while a fresh sync runs behind it.
 const bootstrapCache = new Map<string, Bootstrap>();
 
-export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => void }> = ({ onThreadOpenChange }) => {
+export const ChatManager: React.FC<{
+  onThreadOpenChange?: (open: boolean) => void;
+  // Batch 278: tapping a status-reply quote opens the status it answers.
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string }) => void;
+}> = ({ onThreadOpenChange, onOpenStatusReply }) => {
   const { activeCentreId, addToast } = useApp();
   const cachedBoot: Bootstrap | null = activeCentreId
     ? (bootstrapCache.has(activeCentreId) ? bootstrapCache.get(activeCentreId) || null : loadLastGood<Bootstrap>(`chat:bootstrap:${activeCentreId}`))
@@ -223,10 +227,21 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
     { id: 'channels', label: 'Channels', icon: Megaphone },
   ];
 
+  // Batch 278: the chat list wears skeleton rows while its first sync runs.
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center p-8">
-        <Loader2 className="w-6 h-6 animate-spin text-orange-600" />
+      <div className="flex-1 overflow-y-auto" role="status" aria-label="Loading chats">
+        <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-2">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm flex items-center gap-3 animate-pulse">
+              <span className="w-11 h-11 rounded-2xl bg-slate-200/80 shrink-0" />
+              <span className="min-w-0 flex-1 space-y-2">
+                <span className="block h-3 w-1/3 rounded bg-slate-200/80" />
+                <span className="block h-2.5 w-2/3 rounded bg-slate-100" />
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -331,9 +346,11 @@ interface SectionProps {
   reload: () => Promise<void>;
   addToast: (msg: string, kind?: string) => void;
   centreId: string;
+  // Batch 278: tapping a status-reply quote opens the status it answers.
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string }) => void;
 }
 
-const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups' | 'channels' }> = ({ data, isAdmin, reload, addToast, centreId, onThreadOpenChange, setData, staffFilter }) => {
+const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups' | 'channels' }> = ({ data, isAdmin, reload, addToast, centreId, onThreadOpenChange, setData, staffFilter, onOpenStatusReply }) => {
   const [listImage, setListImage] = useState('');
   const [listImageName, setListImageName] = useState('');
   const [creating, setCreating] = useState(false);
@@ -435,6 +452,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
           ].map((g) => ({ id: g.id, name: g.name, kind: g.kind }))}
           addToast={addToast}
           onBack={() => setOpenId(null)}
+          onOpenStatusReply={onOpenStatusReply}
         />
       ) : (
       <>
@@ -981,7 +999,8 @@ interface ThreadMsg {
   replyTo?: { id: string; username: string; excerpt: string } | null;
   // Batch 255: context for a message that mirrors a status reply, so the
   // thread shows the status it answers at the head of the reply.
-  statusReply?: { ownerName: string; ownerUsername: string; kind: string; text: string; bg?: string; photoUrl?: string | null; videoUrl?: string | null } | null;
+  // Batch 278: the ids let the chat open the status this reply answers.
+  statusReply?: { ownerName: string; ownerUsername: string; kind: string; text: string; bg?: string; photoUrl?: string | null; videoUrl?: string | null; statusId?: string; ownerUid?: string } | null;
   reactions?: Record<string, string> | null;
   pending?: boolean;
   localUrl?: string;
@@ -1056,7 +1075,9 @@ const ThreadPanel: React.FC<{
   forwardOptions?: { id: string; name: string; kind: string }[];
   addToast: (msg: string, kind?: string) => void;
   onBack: () => void;
-}> = ({ group, centreId, messageMaxChars, videosAllowed, forwardOptions, addToast, onBack }) => {
+  // Batch 278: tapping a status-reply quote opens the status it answers.
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string }) => void;
+}> = ({ group, centreId, messageMaxChars, videosAllowed, forwardOptions, addToast, onBack, onOpenStatusReply }) => {
   // Batch 160: facility brand colours for sender names and read ticks, the
   // roster that resolves a sender's photo, and the clock under each message.
   const { brandAccent, students } = useApp();
@@ -1582,21 +1603,45 @@ const ThreadPanel: React.FC<{
               className={`max-w-[85%] select-none px-3.5 py-2 rounded-2xl text-xs leading-relaxed cursor-pointer ${m.mine && !emojiOnly ? 'bg-orange-600 text-white' : 'bg-white text-slate-800 border border-slate-200'}`}
             >
               {m.statusReply && (
-                <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
-                  {m.statusReply.photoUrl ? (
-                    <img src={m.statusReply.photoUrl} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" referrerPolicy="no-referrer" />
-                  ) : m.statusReply.videoUrl ? (
-                    <span className={`w-8 h-8 rounded-md shrink-0 flex items-center justify-center text-[10px] font-black ${m.mine ? 'bg-white/15 text-orange-100' : 'bg-orange-100 text-orange-700'}`}>▶</span>
-                  ) : (
-                    <span className="w-8 h-8 rounded-md shrink-0" style={{ background: m.statusReply.bg || '#1e293b' }} />
-                  )}
-                  <span className="min-w-0 flex-1">
-                    <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status</p>
-                    <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.statusReply.kind === 'photo' ? (m.statusReply.text || 'Photo status') : m.statusReply.kind === 'video' ? (m.statusReply.text || 'Video status') : (m.statusReply.text || 'Status')}</p>
-                  </span>
-                </div>
+                /* Batch 278: when the mirror carried the status it answers, the
+                   quote is a button that opens that status in the viewer,
+                   WhatsApp-style. Older mirrors without the ids stay plain. */
+                m.statusReply.statusId && m.statusReply.ownerUid && onOpenStatusReply ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenStatusReply({ ownerUid: m.statusReply!.ownerUid as string, statusId: m.statusReply!.statusId as string, ownerName: m.statusReply!.ownerName, ownerUsername: m.statusReply!.ownerUsername })}
+                    aria-label="Open the status this reply answers"
+                    className={`mb-1 w-full text-left rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}
+                  >
+                    {m.statusReply.photoUrl ? (
+                      <img src={m.statusReply.photoUrl} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" referrerPolicy="no-referrer" />
+                    ) : m.statusReply.videoUrl ? (
+                      <span className={`w-8 h-8 rounded-md shrink-0 flex items-center justify-center text-[10px] font-black ${m.mine ? 'bg-white/15 text-orange-100' : 'bg-orange-100 text-orange-700'}`}>▶</span>
+                    ) : (
+                      <span className="w-8 h-8 rounded-md shrink-0" style={{ background: m.statusReply.bg || '#1e293b' }} />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status</p>
+                      <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.statusReply.kind === 'photo' ? (m.statusReply.text || 'Photo status') : m.statusReply.kind === 'video' ? (m.statusReply.text || 'Video status') : (m.statusReply.text || 'Status')}</p>
+                    </span>
+                  </button>
+                ) : (
+                  <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
+                    {m.statusReply.photoUrl ? (
+                      <img src={m.statusReply.photoUrl} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" referrerPolicy="no-referrer" />
+                    ) : m.statusReply.videoUrl ? (
+                      <span className={`w-8 h-8 rounded-md shrink-0 flex items-center justify-center text-[10px] font-black ${m.mine ? 'bg-white/15 text-orange-100' : 'bg-orange-100 text-orange-700'}`}>▶</span>
+                    ) : (
+                      <span className="w-8 h-8 rounded-md shrink-0" style={{ background: m.statusReply.bg || '#1e293b' }} />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status</p>
+                      <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.statusReply.kind === 'photo' ? (m.statusReply.text || 'Photo status') : m.statusReply.kind === 'video' ? (m.statusReply.text || 'Video status') : (m.statusReply.text || 'Status')}</p>
+                    </span>
+                  </div>
+                )
               )}
-              {m.replyTo && (
+{m.replyTo && (
                 <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
                   <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>{m.replyTo.username}</p>
                   <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.replyTo.excerpt}</p>

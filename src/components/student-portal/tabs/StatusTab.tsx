@@ -705,8 +705,13 @@ export const StatusViewer: React.FC<{
   const [replyBusy, setReplyBusy] = useState(false);
   const [replyNote, setReplyNote] = useState('');
   // Batch 161: the owner's privacy choice can switch replies off on their
-  // statuses; the payload says so and the reply box locks.
-  const [repliesLocked, setRepliesLocked] = useState(false);
+  // statuses; the payload says so and the reply box locks. Batch 278: the
+  // lock starts ON and resets when the viewer moves to the next person, so
+  // a status whose owner allows replies never flashes the Comment button
+  // for a split second before the owner's settings land - the action bar
+  // paints the love button alone and Comment joins only when the settings
+  // say it may.
+  const [repliesLocked, setRepliesLocked] = useState(true);
   const seenFired = React.useRef<Set<string>>(new Set());
   const [ownerSheet, setOwnerSheet] = useState<'viewers' | 'replies' | null>(null);
   // Batch 228: the reply box opens through the Comment button now, and a
@@ -731,6 +736,8 @@ export const StatusViewer: React.FC<{
 
   useEffect(() => {
     let alive = true;
+    // Batch 278: start locked for the new person; the fetch decides.
+    setRepliesLocked(true);
     call(`/user/${encodeURIComponent(person.uid)}${person.centreId ? `?centreId=${encodeURIComponent(person.centreId)}` : ''}`)
       .then((d: any) => {
         if (!alive) return;
@@ -1269,14 +1276,10 @@ export const StatusViewer: React.FC<{
             <p className="text-[11px] font-bold text-center" style={{ color: dark ? '#FFFFFF' : '#0F172A' }}>{replyNote}</p>
           )}
           {repliesLocked ? (
-            /* Replies are off on this update: the love button stands alone,
-               with a line saying why the reply box is not there. */
-            <div className="flex flex-col items-center gap-2">
-              {loveButton}
-              <p className="text-xs font-bold text-center" style={{ color: dark ? 'rgba(255,255,255,0.8)' : 'rgba(15,23,42,0.6)' }}>
-                Replies are switched off on this status
-              </p>
-            </div>
+            /* Batch 278: replies are off on this update and the love button
+               stands alone - no explanatory line under it. The owner's
+               choice shows through what is missing, not through a caption. */
+            <div className="flex flex-col items-center gap-2">{loveButton}</div>
           ) : replyOpen ? (
             <div className="flex items-center gap-2">
               <button
@@ -1604,8 +1607,40 @@ const StatusRail: React.FC<{ label: string; groups: { key: string; name: string;
   );
 };
 
-export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Promise<any>; uid: string; cacheKey?: string; fallbackName?: string; variant?: 'student' | 'staff' }> =
-({ call, uid, cacheKey = 'chat:status', fallbackName = '', variant = 'student' }) => {
+// Batch 278: while the status page's first sync runs (and no cached copy
+// exists yet) the page wears skeleton placeholders instead of a spinner or a
+// premature "no updates" card, so it reads as on its way, never as empty.
+const StatusSkeleton: React.FC = () => (
+  <div className="space-y-5" role="status" aria-label="Loading statuses">
+    <div className="bg-white rounded-3xl p-4 border border-slate-200/90 shadow-sm flex items-center gap-3 animate-pulse">
+      <span className="w-12 h-12 rounded-full bg-slate-200/80 shrink-0" />
+      <span className="min-w-0 flex-1 space-y-2">
+        <span className="block h-3 w-28 rounded bg-slate-200/80" />
+        <span className="block h-2.5 w-40 rounded bg-slate-100" />
+      </span>
+    </div>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="rounded-3xl bg-white border border-slate-200/90 shadow-sm p-4 flex items-center justify-center animate-pulse">
+          <span className="w-16 h-16 rounded-full bg-slate-200/80" />
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+// Batch 278: a chat reply quote deep-links into the status viewer: the chat
+// hands over the owner's uid and the exact status it answered.
+export interface StatusDeepLink {
+  ownerUid: string;
+  statusId: string;
+  ownerName?: string;
+  ownerUsername?: string;
+  nonce?: number;
+}
+
+export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Promise<any>; uid: string; cacheKey?: string; fallbackName?: string; variant?: 'student' | 'staff'; deepLink?: StatusDeepLink | null; onDeepLinkConsumed?: () => void }> =
+({ call, uid, cacheKey = 'chat:status', fallbackName = '', variant = 'student', deepLink, onDeepLinkConsumed }) => {
   const [data, setData] = useState<StatusOverview | null>(() => loadLastGood<StatusOverview>(cacheKey));
   const [failed, setFailed] = useState(false);
   const [fanOpen, setFanOpen] = useState(false);
@@ -1620,6 +1655,25 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
   const [viewer, setViewer] = useState<{ person: { uid: string; name: string; username: string; avatar?: string; centreId?: string }; mine: boolean; startStatusId?: string; seed?: ViewerStatus[] } | null>(null);
 
   useEscape(() => setFanOpen(false));
+
+  // Batch 278: a status-reply quote in the chat opens the status it answers.
+  // The link waits until the overview is in (the viewer needs its settings),
+  // then opens this person with no seed: the /user fetch lands the viewer on
+  // the exact update the chat quote pointed at, because the viewer already
+  // anchors by id when it has no seed. The link is consumed once, so opening
+  // the status page again later starts clean instead of replaying the link.
+  const dlKey = deepLink ? `${deepLink.ownerUid}:${deepLink.statusId}:${deepLink.nonce || 0}:${data ? 'ready' : 'wait'}` : '';
+  React.useEffect(() => {
+    if (!deepLink || !deepLink.ownerUid || !deepLink.statusId || !data?.settings) return;
+    setFanOpen(false);
+    setViewer({
+      person: { uid: deepLink.ownerUid, name: deepLink.ownerName || 'Status', username: deepLink.ownerUsername || '' },
+      mine: false,
+      startStatusId: deepLink.statusId,
+    });
+    onDeepLinkConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dlKey]);
 
   useEffect(() => {
     let alive = true;
@@ -1813,6 +1867,10 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
         )}
       </div>
 
+      {/* Batch 278: skeletons until the first sync lands (or admits it
+          failed); the "no updates yet" card only speaks once real data is in. */}
+      {!data && !failed && <StatusSkeleton />}
+
       {/* Batch 112: the chip text is pinned dark inline. In dark mode the
           shared canvas text flip turned the chip label light on these white
           chips, which read as faded; light mode was unaffected. */}
@@ -1903,7 +1961,7 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
             </div>
           )}
 
-          {!showLists && (
+          {data && !showLists && (
             <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-sm text-center">
               <p className="text-xs text-slate-500 font-medium">No updates from your facility yet.</p>
             </div>
@@ -2022,18 +2080,18 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
 };
 
 // Student entry point: the student's own endpoints.
-export const StatusScreen: React.FC<{ student: Student }> = ({ student }) => {
+export const StatusScreen: React.FC<{ student: Student; deepLink?: StatusDeepLink | null; onDeepLinkConsumed?: () => void }> = ({ student, deepLink, onDeepLinkConsumed }) => {
   const call = React.useCallback(
     (path: string, opts?: any) => api('/api/student/chat/status' + path, opts),
     [],
   );
-  return <StatusScreenCore call={call} uid={student.uid || ''} fallbackName={student.name} />;
+  return <StatusScreenCore call={call} uid={student.uid || ''} fallbackName={student.name}  deepLink={deepLink} onDeepLinkConsumed={onDeepLinkConsumed} />;
 };
 
 // Staff entry point (ST1): admins and tutors use the same screen against
 // their centre's status endpoints; centreId comes from the shared app
 // context, the same way ChatManager finds it.
-export const StaffStatusScreen: React.FC = () => {
+export const StaffStatusScreen: React.FC<{ deepLink?: StatusDeepLink | null; onDeepLinkConsumed?: () => void }> = ({ deepLink, onDeepLinkConsumed }) => {
   const { activeCentreId } = useApp();
   const myUid = getAuth().currentUser?.uid || '';
   const call = React.useCallback(
@@ -2048,5 +2106,5 @@ export const StaffStatusScreen: React.FC = () => {
     },
     [activeCentreId],
   );
-  return <StatusScreenCore call={call} uid={myUid} cacheKey="chat:staff-status" variant="staff" />;
+  return <StatusScreenCore call={call} uid={myUid} cacheKey="chat:staff-status" variant="staff"  deepLink={deepLink} onDeepLinkConsumed={onDeepLinkConsumed} />;
 };

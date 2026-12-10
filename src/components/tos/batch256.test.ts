@@ -36,7 +36,7 @@ ok(server.includes('          { statusReply },\n        );'), 'writeMessage rece
 
 // --- 2. Both portals show the status at the head of the reply ---
 for (const [name, src] of [['ChatTab', chatTab], ['ChatManager', chatMgr]] as const) {
-  ok(src.includes("statusReply?: { ownerName: string; ownerUsername: string; kind: string; text: string; bg?: string; photoUrl?: string | null; videoUrl?: string | null } | null;"), `${name} message type carries statusReply`);
+  ok(src.includes("statusReply?: { ownerName: string; ownerUsername: string; kind: string; text: string; bg?: string; photoUrl?: string | null; videoUrl?: string | null; statusId?: string; ownerUid?: string } | null;"), `${name} message type carries statusReply`);
   ok(src.includes("Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status"), `${name} quotes the status owner`);
   ok(src.includes("'Photo status'") && src.includes("'Video status'"), `${name} labels media statuses`);
   ok(src.includes('m.statusReply.photoUrl ? (') && src.includes('m.statusReply.videoUrl ? ('), `${name} shows the status media in the quote`);

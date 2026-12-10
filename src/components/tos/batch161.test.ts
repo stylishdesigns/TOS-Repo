@@ -46,7 +46,7 @@ ok(routes.split("chatSettingsFor(ownerUid)").length >= 2, 'both reply and read p
 
 // 5. The viewer learns about the lock from the payload.
 ok(status.includes('repliesLocked'), 'the viewer knows about the reply lock');
-ok(status.includes('Replies are switched off on this status'), 'the locked reply box says why');
+ok(!status.includes('Replies are switched off on this status') && status.includes('<div className="flex flex-col items-center gap-2">{loveButton}</div>'), 'the locked reply box is the love button alone, no caption (batch 278)');
 ok(status.includes('repliesLocked ? ('), 'the reply input only renders when replies are open');
 ok(status.includes("setRepliesLocked(!mine && !!d.repliesLocked)"), 'the owner\'s own viewer is never locked');
 ok(status.includes('onClick={toggleLove}'), 'the love button stays right beside the lock');

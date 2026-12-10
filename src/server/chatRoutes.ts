@@ -2,6 +2,7 @@ import express from 'express';
 import { ServerValue } from 'firebase-admin/database';
 import { DocumentData, FieldPath, FieldValue, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { adminDb, adminRtdb } from './firebaseAdmin';
+import { tickFor } from './chatTicks';
 import {
   Caller,
   getCentreEntitlements,
@@ -966,19 +967,7 @@ async function loadReadStates(gid: string): Promise<Record<string, { deliveredAt
   } catch { return {}; }
 }
 
-/** One of the caller's own messages: seen when someone else had the room open
- *  after it was written, delivered when their app pulled the thread, sent
- *  otherwise. */
-function tickFor(at: number, states: Record<string, { deliveredAt?: number; seenAt?: number }>, callerUid: string, otherUids?: string[]): 'sent' | 'delivered' | 'seen' {
-  const targets = (otherUids && otherUids.length ? otherUids : Object.keys(states || {})).filter((u) => u && u !== callerUid);
-  if (!targets.length) return 'sent';
-  // Groups tick all-or-nothing: the double tick moves only when every
-  // member has been delivered, and to yellow only when every member has
-  // had the room open.
-  if (targets.every((uid) => Number(states?.[uid]?.seenAt) >= at)) return 'seen';
-  if (targets.every((uid) => Number(states?.[uid]?.deliveredAt) >= at)) return 'delivered';
-  return 'sent';
-}
+// Batch 278: tickFor moved to src/server/chatTicks.ts (floors added).
 
 /** Messages stored before file kinds existed still read as videos when the
  *  URL itself is one. */
@@ -2242,6 +2231,10 @@ export function registerChatRoutes(app: express.Express): void {
             bg: typeof v.statusReply.bg === 'string' ? v.statusReply.bg.slice(0, 9) : '',
             photoUrl: typeof v.statusReply.photoUrl === 'string' ? v.statusReply.photoUrl.slice(0, 2000) : null,
             videoUrl: typeof v.statusReply.videoUrl === 'string' ? v.statusReply.videoUrl.slice(0, 2000) : null,
+            // Batch 278: the ids the chat needs to open the status this
+            // reply answers.
+            statusId: cleanStr(v.statusReply.statusId, 64),
+            ownerUid: cleanStr(v.statusReply.ownerUid, 64),
           } : null,
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
@@ -2253,7 +2246,12 @@ export function registerChatRoutes(app: express.Express): void {
       await markReadState(ctx.group.id, caller.uid, 'seen');
       const readStates = await loadReadStates(ctx.group.id);
       const otherUids = (ctx.group.members || []).filter((u: string) => u !== caller.uid);
-      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids); });
+      // Batch 278: a member's first message in the loaded window proves the
+      // room was open by then, so old conversations tick from the reply
+      // history instead of freezing at the lone grey tick.
+      const replyFloors: Record<string, number> = {};
+      messages.forEach((m) => { if (!m.mine && m.uid && m.at > 0) { const prev = replyFloors[m.uid]; if (prev === undefined || m.at < prev) replyFloors[m.uid] = m.at; } });
+      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids, replyFloors); });
       // Channel posts show a Comments button with a live count, so count the
       // stored comments per post in one read.
       if (ctx.group.kind === 'tos_channel') {
@@ -3531,6 +3529,10 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
           bg: cleanStr(sv.bg, 9),
           photoUrl: cleanStr(sv.photoUrl, 2000),
           videoUrl: cleanStr(sv.videoUrl, 2000),
+          // Batch 278: the quote in the chat carries the exact status it
+          // answers, so tapping it opens that status in the viewer.
+          statusId: cleanStr(statusId, 64),
+          ownerUid: cleanStr(ownerUid, 64),
         };
         await writeMessage(
           { id: chatId } as any,
@@ -3679,6 +3681,10 @@ async function staffStatusContext(caller: Caller, centreId: string) {
             bg: typeof v.statusReply.bg === 'string' ? v.statusReply.bg.slice(0, 9) : '',
             photoUrl: typeof v.statusReply.photoUrl === 'string' ? v.statusReply.photoUrl.slice(0, 2000) : null,
             videoUrl: typeof v.statusReply.videoUrl === 'string' ? v.statusReply.videoUrl.slice(0, 2000) : null,
+            // Batch 278: the ids the chat needs to open the status this
+            // reply answers.
+            statusId: cleanStr(v.statusReply.statusId, 64),
+            ownerUid: cleanStr(v.statusReply.ownerUid, 64),
           } : null,
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
@@ -3690,7 +3696,12 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       await markReadState(ctx.group.id, caller.uid, 'seen');
       const readStates = await loadReadStates(ctx.group.id);
       const otherUids = (ctx.group.members || []).filter((u: string) => u !== caller.uid);
-      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids); });
+      // Batch 278: a member's first message in the loaded window proves the
+      // room was open by then, so old conversations tick from the reply
+      // history instead of freezing at the lone grey tick.
+      const replyFloors: Record<string, number> = {};
+      messages.forEach((m) => { if (!m.mine && m.uid && m.at > 0) { const prev = replyFloors[m.uid]; if (prev === undefined || m.at < prev) replyFloors[m.uid] = m.at; } });
+      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids, replyFloors); });
       const isChannel = ctx.group.kind === 'tos_channel';
       const meta = await readMeta(ctx.group.id);
       res.json({
@@ -4498,6 +4509,10 @@ async function staffStatusContext(caller: Caller, centreId: string) {
             bg: typeof v.statusReply.bg === 'string' ? v.statusReply.bg.slice(0, 9) : '',
             photoUrl: typeof v.statusReply.photoUrl === 'string' ? v.statusReply.photoUrl.slice(0, 2000) : null,
             videoUrl: typeof v.statusReply.videoUrl === 'string' ? v.statusReply.videoUrl.slice(0, 2000) : null,
+            // Batch 278: the ids the chat needs to open the status this
+            // reply answers.
+            statusId: cleanStr(v.statusReply.statusId, 64),
+            ownerUid: cleanStr(v.statusReply.ownerUid, 64),
           } : null,
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,

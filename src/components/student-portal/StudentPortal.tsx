@@ -377,6 +377,9 @@ export const StudentPortal: React.FC = () => {
   const [chatFanOpen, setChatFanOpen] = useState(false);
   const [chatView, setChatView] = useState<'chats' | 'channels'>('chats');
   const [statusScreenOpen, setStatusScreenOpen] = useState(false);
+  // Batch 278: a status-reply quote in the chat hands over the status it
+  // answers; the status page opens it straight away in the viewer.
+  const [statusDeepLink, setStatusDeepLink] = useState<{ ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; nonce: number } | null>(null);
   const [titoOpen, setTitoOpen] = useState(false);
   const fanOpenedAtRef = React.useRef(0);
   const fanWing = (open: () => void) => () => {
@@ -826,6 +829,7 @@ export const StudentPortal: React.FC = () => {
                 onHideBottomNav={setHideBottomNav}
                 onUnreadTotal={setOrbUnread}
                 view={chatView}
+                onOpenStatusReply={(link) => { setStatusDeepLink({ ...link, nonce: Date.now() }); setStatusScreenOpen(true); }}
                               />
             )}
 
@@ -905,7 +909,7 @@ export const StudentPortal: React.FC = () => {
           {statusScreenOpen && !hideBottomNav && (
             <div className={`fixed inset-0 z-40 ${bgTheme === 'dark' ? 'bg-[#0B1220]' : 'bg-slate-50'} overflow-y-auto animate-in fade-in duration-200`}>
               <div className="p-4 sm:p-5 max-w-lg mx-auto pt-6 pb-24">
-                <StatusScreen student={activeStudent} />
+                <StatusScreen student={activeStudent} deepLink={statusDeepLink} onDeepLinkConsumed={() => setStatusDeepLink(null)} />
               </div>
             </div>
           )}
