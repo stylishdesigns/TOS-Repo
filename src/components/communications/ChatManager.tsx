@@ -164,7 +164,7 @@ const bootstrapCache = new Map<string, Bootstrap>();
 export const ChatManager: React.FC<{
   onThreadOpenChange?: (open: boolean) => void;
   // Batch 278: tapping a status-reply quote opens the status it answers.
-  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string }) => void;
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
 }> = ({ onThreadOpenChange, onOpenStatusReply }) => {
   const { activeCentreId, addToast } = useApp();
   const cachedBoot: Bootstrap | null = activeCentreId
@@ -347,7 +347,7 @@ interface SectionProps {
   addToast: (msg: string, kind?: string) => void;
   centreId: string;
   // Batch 278: tapping a status-reply quote opens the status it answers.
-  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string }) => void;
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
 }
 
 const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups' | 'channels' }> = ({ data, isAdmin, reload, addToast, centreId, onThreadOpenChange, setData, staffFilter, onOpenStatusReply }) => {
@@ -1076,7 +1076,7 @@ const ThreadPanel: React.FC<{
   addToast: (msg: string, kind?: string) => void;
   onBack: () => void;
   // Batch 278: tapping a status-reply quote opens the status it answers.
-  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string }) => void;
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
 }> = ({ group, centreId, messageMaxChars, videosAllowed, forwardOptions, addToast, onBack, onOpenStatusReply }) => {
   // Batch 160: facility brand colours for sender names and read ticks, the
   // roster that resolves a sender's photo, and the clock under each message.
@@ -1609,7 +1609,7 @@ const ThreadPanel: React.FC<{
                 m.statusReply.statusId && m.statusReply.ownerUid && onOpenStatusReply ? (
                   <button
                     type="button"
-                    onClick={() => onOpenStatusReply({ ownerUid: m.statusReply!.ownerUid as string, statusId: m.statusReply!.statusId as string, ownerName: m.statusReply!.ownerName, ownerUsername: m.statusReply!.ownerUsername })}
+                    onClick={() => onOpenStatusReply({ ownerUid: m.statusReply!.ownerUid as string, statusId: m.statusReply!.statusId as string, ownerName: m.statusReply!.ownerName, ownerUsername: m.statusReply!.ownerUsername, kind: m.statusReply!.kind, text: m.statusReply!.text, bg: m.statusReply!.bg, photoUrl: m.statusReply!.photoUrl || undefined, videoUrl: m.statusReply!.videoUrl || undefined })}
                     aria-label="Open the status this reply answers"
                     className={`mb-1 w-full text-left rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}
                   >

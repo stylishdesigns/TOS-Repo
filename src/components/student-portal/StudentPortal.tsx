@@ -379,7 +379,7 @@ export const StudentPortal: React.FC = () => {
   const [statusScreenOpen, setStatusScreenOpen] = useState(false);
   // Batch 278: a status-reply quote in the chat hands over the status it
   // answers; the status page opens it straight away in the viewer.
-  const [statusDeepLink, setStatusDeepLink] = useState<{ ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; nonce: number } | null>(null);
+  const [statusDeepLink, setStatusDeepLink] = useState<{ ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; nonce: number; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string } | null>(null);
   // Batch 280: true while the status screen was opened straight from a chat
   // reply quote; it then shows over the open thread even though the thread
   // keeps the bottom nav hidden, and it hands the user back to the thread

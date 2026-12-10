@@ -78,8 +78,8 @@ ok(!server.includes('function tickFor'), 'the tick rule no longer lives in chatR
 ok(server.includes("import { tickFor } from './chatTicks';"), 'chatRoutes imports the tick rule');
 ok(server.includes('ownerUid: cleanStr(ownerUid, 64),'), 'the mirror stores the status it answers');
 ok(server.split('statusId: cleanStr(v.statusReply.statusId, 64)').length >= 4, 'all three readings hand the ids to the app');
-ok(status.includes('const [repliesLocked, setRepliesLocked] = useState(true);'), 'the lock starts on, so no Comment flash');
-ok(status.includes('setRepliesLocked(true);'), 'moving to the next person resets the lock before the fetch');
+ok(status.includes("return typeof known === 'boolean' ? !mine && known : true;"), 'the lock starts on for an unknown owner, so no Comment flash (batch 282 re-anchor)');
+ok(status.includes("setRepliesLocked(typeof knownLock === 'boolean' ? !mine && knownLock : true);"), 'moving to the next person still locks an unknown owner before the fetch (batch 282 re-anchor)');
 ok(!status.includes('Replies are switched off on this status'), 'the replies-are-off caption is gone');
 ok(status.includes('<div className="flex flex-col items-center gap-2">{loveButton}</div>'), 'the locked box is the love button alone');
 ok(status.includes('const StatusSkeleton'), 'the status page has a skeleton');

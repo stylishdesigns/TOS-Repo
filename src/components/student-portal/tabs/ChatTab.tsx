@@ -214,7 +214,7 @@ interface ChatTabProps {
   view?: 'chats' | 'channels';
   // Batch 278: tapping a status-reply quote opens the status it answers,
   // the way WhatsApp jumps from a reply bubble back to the story.
-  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string }) => void;
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
 }
 
 // The chat list's last good copy, scoped to this student and kept across
@@ -711,7 +711,7 @@ interface GroupRoomProps {
   onOpenChat: (chatId: string, name: string) => void;
   postableGroups: { id: string; name: string }[];
   // Batch 278: tapping a status-reply quote opens the status it answers.
-  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string }) => void;
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
 }
 
 const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, onBack, onGoToPractice, onHideBottomNav, onOpenChat, postableGroups, onOpenStatusReply }) => {
@@ -1343,7 +1343,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             m.statusReply.statusId && m.statusReply.ownerUid && onOpenStatusReply ? (
               <button
                 type="button"
-                onClick={() => onOpenStatusReply({ ownerUid: m.statusReply!.ownerUid as string, statusId: m.statusReply!.statusId as string, ownerName: m.statusReply!.ownerName, ownerUsername: m.statusReply!.ownerUsername })}
+                onClick={() => onOpenStatusReply({ ownerUid: m.statusReply!.ownerUid as string, statusId: m.statusReply!.statusId as string, ownerName: m.statusReply!.ownerName, ownerUsername: m.statusReply!.ownerUsername, kind: m.statusReply!.kind, text: m.statusReply!.text, bg: m.statusReply!.bg, photoUrl: m.statusReply!.photoUrl || undefined, videoUrl: m.statusReply!.videoUrl || undefined })}
                 aria-label="Open the status this reply answers"
                 className={`mb-1 w-full text-left rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}
               >
@@ -2426,7 +2426,7 @@ const MemberProfileCard: React.FC<{ uid: string; onClose: () => void }> = ({ uid
 type ChatSettingsValues = { friendRequests: string; messages: string };
 
 const FRIEND_REQUEST_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'everyone', label: 'Everyone on Tutorial OS' },
+  { value: 'everyone', label: 'Everyone' },
   { value: 'nobody', label: 'Nobody' },
 ];
 const MESSAGE_OPTIONS: Array<{ value: string; label: string }> = [

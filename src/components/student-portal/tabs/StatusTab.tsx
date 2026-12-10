@@ -711,7 +711,13 @@ export const StatusViewer: React.FC<{
   // for a split second before the owner's settings land - the action bar
   // paints the love button alone and Comment joins only when the settings
   // say it may.
-  const [repliesLocked, setRepliesLocked] = useState(true);
+  // Batch 282: start from the last known value for this owner when the
+  // viewer has opened them before, so the action bar is right immediately; a
+  // first-ever open still starts locked (batch 278) and the fetch decides.
+  const [repliesLocked, setRepliesLocked] = useState<boolean>(() => {
+    const known = statusLockCache.get(person.uid);
+    return typeof known === 'boolean' ? !mine && known : true;
+  });
   const seenFired = React.useRef<Set<string>>(new Set());
   const [ownerSheet, setOwnerSheet] = useState<'viewers' | 'replies' | null>(null);
   // Batch 228: the reply box opens through the Comment button now, and a
@@ -740,11 +746,14 @@ export const StatusViewer: React.FC<{
   useEffect(() => {
     let alive = true;
     // Batch 278: start locked for the new person; the fetch decides.
-    setRepliesLocked(true);
+    // Batch 282: unless this person's lock is already known, then start right.
+    const knownLock = statusLockCache.get(person.uid);
+    setRepliesLocked(typeof knownLock === 'boolean' ? !mine && knownLock : true);
     call(`/user/${encodeURIComponent(person.uid)}${person.centreId ? `?centreId=${encodeURIComponent(person.centreId)}` : ''}`)
       .then((d: any) => {
         if (!alive) return;
         if (d && d.ok) {
+          statusLockCache.set(person.uid, !!d.repliesLocked);
           setRepliesLocked(!mine && !!d.repliesLocked);
           const list = Array.isArray(d.statuses) ? d.statuses : [];
           // Merge into what is already on screen instead of replacing it:
@@ -1650,7 +1659,31 @@ export interface StatusDeepLink {
   ownerName?: string;
   ownerUsername?: string;
   nonce?: number;
+  // Batch 282: the status's own content rides along from the chat quote, so
+  // the viewer paints the tapped update the instant the quote is tapped,
+  // before the overview lands (which is what made the chat open feel slow).
+  kind?: string;
+  text?: string;
+  bg?: string;
+  photoUrl?: string;
+  videoUrl?: string;
 }
+
+// Batch 282: stand-in policy for a status opened straight from a chat quote
+// before the overview lands. The mirror only exists because someone could
+// reply to the status, so replies are assumed open; the real overview
+// corrects everything once it arrives.
+const STATUS_SEED_SETTINGS: NonNullable<StatusOverview['settings']> = {
+  allowText: true, allowPhoto: true, allowVideo: true, allowMusic: true,
+  allowReplies: true, lastsHours: 24, statusesPerDay: 50, maxTextChars: 500,
+  maxVideoSeconds: 60, maxVideoMb: 50, maxAudioMb: 10, photoMaxKb: 5000,
+};
+
+// Batch 282: the last known replies-locked value for each status owner. The
+// viewer's /user fetch fills it, so re-opening a status (or moving to the
+// next person) starts with the right action bar instead of showing the love
+// button alone until the fetch lands again.
+const statusLockCache = new Map<string, boolean>();
 
 export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Promise<any>; uid: string; cacheKey?: string; fallbackName?: string; variant?: 'student' | 'staff'; deepLink?: StatusDeepLink | null; onDeepLinkConsumed?: () => void; onDeepLinkExit?: () => void }> =
 ({ call, uid, cacheKey = 'chat:status', fallbackName = '', variant = 'student', deepLink, onDeepLinkConsumed, onDeepLinkExit }) => {
@@ -1675,18 +1708,38 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
   // the exact update the chat quote pointed at, because the viewer already
   // anchors by id when it has no seed. The link is consumed once, so opening
   // the status page again later starts clean instead of replaying the link.
+  // Batch 282: the quote carries the status's own content, so when the
+  // overview has not landed yet the viewer opens straight away on the tapped
+  // update as its seed - no loading step - and the person's full list merges
+  // in behind it from the /user fetch, exactly like a ring tap. Music has no
+  // content in the mirror, so it still waits for the overview.
   const dlKey = deepLink ? `${deepLink.ownerUid}:${deepLink.statusId}:${deepLink.nonce || 0}:${data ? 'ready' : 'wait'}` : '';
   // Batch 280: true while the viewer on screen was opened by a deep link,
   // so closing it can hand control back to the caller (the chat thread).
   const dlOpenedRef = React.useRef(false);
   React.useEffect(() => {
-    if (!deepLink || !deepLink.ownerUid || !deepLink.statusId || !data?.settings) return;
+    if (!deepLink || !deepLink.ownerUid || !deepLink.statusId) return;
+    const canSeed = !data?.settings && !!deepLink.kind && deepLink.kind !== 'music'
+      && (deepLink.kind === 'text' || !!deepLink.photoUrl || !!deepLink.videoUrl);
+    if (!data?.settings && !canSeed) return;
     setFanOpen(false);
     dlOpenedRef.current = true;
     setViewer({
       person: { uid: deepLink.ownerUid, name: deepLink.ownerName || 'Status', username: deepLink.ownerUsername || '' },
       mine: false,
       startStatusId: deepLink.statusId,
+      ...(canSeed ? {
+        seed: [{
+          statusId: deepLink.statusId,
+          kind: String(deepLink.kind),
+          at: Date.now(),
+          expiresAt: Date.now() + 86400000,
+          text: deepLink.text || '',
+          bg: deepLink.bg,
+          photoUrl: deepLink.photoUrl || undefined,
+          videoUrl: deepLink.videoUrl || undefined,
+        } as ViewerStatus],
+      } : {}),
     });
     onDeepLinkConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2067,7 +2120,7 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
         </>
       )}
 
-      {viewer && data?.settings && (
+      {viewer && (
         <Overlay>
           <StatusViewer
             person={viewer.person}
@@ -2075,7 +2128,7 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
             startStatusId={viewer.startStatusId}
             seed={viewer.seed}
             call={call}
-            settings={data.settings}
+            settings={data.settings || STATUS_SEED_SETTINGS}
             onClose={closeViewer}
             onSeenUpdate={moveToViewed}
           />

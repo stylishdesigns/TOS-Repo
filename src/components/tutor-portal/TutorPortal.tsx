@@ -72,7 +72,7 @@ export const TutorPortal: React.FC = () => {
   const [chatMode, setChatMode] = useState<ChatMode>('status');
   // Batch 278: a status-reply quote in the staff chat hands over the status
   // it answers; the staff status screen opens it straight away.
-  const [statusDeepLink, setStatusDeepLink] = useState<{ ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; nonce: number } | null>(null);
+  const [statusDeepLink, setStatusDeepLink] = useState<{ ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; nonce: number; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string } | null>(null);
   const [desktopViewMode, setDesktopViewMode] = useState<'mobile_frame' | 'expanded'>('mobile_frame');
 
   // Dark mode (Nov 21) is canvas-only, matching the admin portal: the page

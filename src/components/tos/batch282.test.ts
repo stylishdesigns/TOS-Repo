@@ -42,10 +42,10 @@ ok(!settings.includes('Subjects Added'), 'no subject wording anywhere in the set
 ok(body.includes('addProgramme({'), 'a ticked programme is still created');
 ok(body.includes("updateProgramme(p.id, { status: 'Archived' })"), 'an unticked programme still archives');
 
-// 4. Chain placement: batch 282 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 283 + i).some((n) => {
+// 4. Chain placement: batch 283 is the newest test in the chain (batch 282 realigned).
+ok(!Array.from({ length: 24 }, (_, i) => 284 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 282 exists yet');
+}), 'no batch number beyond 283 exists yet');
 
 console.log(`batch282: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }
