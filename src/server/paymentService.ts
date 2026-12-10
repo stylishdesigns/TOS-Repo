@@ -452,6 +452,15 @@ export async function decidePayment(
       return { status: 'Rejected' as const };
     }
 
+    // BATCH 270: a confirm needs the payment window the admin sets in the
+    // Review modal - the start and the due date the payment covers. The
+    // client disables Confirm until both dates are picked; the server
+    // enforces the same rule, so a hand-built API call cannot confirm a
+    // claim with no window. A reject stays possible without dates.
+    if (!isISODate(effectiveFrom) || !isISODate(expiresAt)) {
+      throw new PaymentError(400, 'Set the payment window (start and due dates) before confirming.');
+    }
+
     // Confirm: the amount comes from the stored claim, never from the request.
     const amount = typeof p.amountPaid === 'number' ? p.amountPaid : 0;
     if (!(amount > 0)) {

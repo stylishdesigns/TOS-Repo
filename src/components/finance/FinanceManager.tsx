@@ -91,6 +91,7 @@ export const FinanceManager: React.FC = () => {
   const [reviewTo, setReviewTo] = useState('');
   const [reviewReason, setReviewReason] = useState('');
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewDeclineOpen, setReviewDeclineOpen] = useState(false);
 
   // Batch 224: the money numbers come from the server's payment summary, and
   // the roster's per-student history arrives with it, so this page no longer
@@ -113,9 +114,10 @@ export const FinanceManager: React.FC = () => {
 
   const openReview = (pay: PaymentRecord) => {
     setReviewPayment(pay);
-    setReviewFrom(pay.effectiveFrom || todayISO());
+    setReviewFrom(pay.effectiveFrom || '');
     setReviewTo(pay.expiresAt || '');
     setReviewReason('');
+    setReviewDeclineOpen(false);
   };
 
   const handleReviewConfirm = async () => {
@@ -141,7 +143,10 @@ export const FinanceManager: React.FC = () => {
     setReviewBusy(true);
     try {
       const ok = await confirmPayment(reviewPayment.id, 'reject', reviewReason.trim() || undefined);
-      if (ok) setReviewPayment(null);
+      if (ok) {
+        setReviewPayment(null);
+        setReviewDeclineOpen(false);
+      }
     } finally {
       setReviewBusy(false);
     }
@@ -1230,39 +1235,72 @@ export const FinanceManager: React.FC = () => {
                   </div>
                 </div>
                 <p className="text-[10px] text-slate-400 mt-1">The expiry date becomes the student's next payment due date.</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">Both the start and due date are required before Confirm activates.</p>
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Reason for declining (optional, shown to the student)
-                </label>
-                <textarea
-                  rows={2}
-                  value={reviewReason}
-                  onChange={(e) => setReviewReason(e.target.value)}
-                  placeholder="e.g. Amount does not match the transfer record"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium bg-white text-slate-900 placeholder:text-slate-400 focus:border-orange-500 outline-none"
-                />
-              </div>
             </div>
 
             <div className="pt-3 border-t border-slate-100 flex justify-end space-x-2 shrink-0">
               <button
                 type="button"
                 disabled={reviewBusy}
-                onClick={handleReviewReject}
+                onClick={() => {
+                  setReviewReason('');
+                  setReviewDeclineOpen(true);
+                }}
                 className="px-4 py-2 text-xs font-bold text-rose-700 bg-white hover:bg-rose-50 disabled:opacity-50 rounded-lg border border-rose-200 cursor-pointer"
               >
                 Decline
               </button>
               <button
                 type="button"
-                disabled={reviewBusy}
+                disabled={reviewBusy || !reviewFrom.trim() || !reviewTo.trim()}
                 onClick={handleReviewConfirm}
                 className="px-4 py-2 text-xs font-bold text-[var(--on-brand,#fff)] bg-[var(--brand,#0f172a)] hover:brightness-110 disabled:opacity-50 rounded-lg shadow-sm cursor-pointer"
               >
                 {reviewBusy ? 'Working...' : 'Confirm Payment'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch 270: the decline reason is a pop-up the Decline button opens, not a parked field. */}
+      {reviewPayment && reviewDeclineOpen && (
+        <div className="fixed inset-0 bg-black/70 z-[80] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between px-4 pt-4 pb-3">
+              <h4 className="font-extrabold text-slate-900 text-base">Reason for declining (shown to the student)</h4>
+              <button type="button" onClick={() => setReviewDeclineOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="px-4 pb-4 space-y-3">
+              <textarea
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium bg-white text-slate-900 placeholder:text-slate-400 focus:border-orange-500 outline-none"
+                rows={3}
+                value={reviewReason}
+                onChange={(e) => setReviewReason(e.target.value)}
+                placeholder="e.g. Amount does not match the transfer record"
+              />
+              <div className="flex justify-end space-x-2">
+                <button
+                  type="button"
+                  disabled={reviewBusy}
+                  onClick={() => setReviewDeclineOpen(false)}
+                  className="px-4 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 rounded-lg border border-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={reviewBusy || !reviewReason.trim()}
+                  onClick={handleReviewReject}
+                  className="px-4 py-2 text-xs font-bold text-[var(--on-brand,#fff)] bg-rose-600 hover:brightness-110 disabled:opacity-50 rounded-lg shadow-sm cursor-pointer"
+                >
+                  {reviewBusy ? 'Working...' : 'Decline Payment'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

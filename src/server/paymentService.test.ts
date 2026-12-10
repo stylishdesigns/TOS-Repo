@@ -95,8 +95,9 @@ const user = (uid: string, tos = false): PaymentCaller => ({ uid, email: `${uid}
 const as = async (db: FakeDb, c: PaymentCaller) => ({ c, a: await loadPaymentActor(db as any, c) });
 const claim = (db: FakeDb, who: { c: PaymentCaller; a: any }, studentId: string, amount: number) =>
   submitPayment(db as any, who.c, who.a, { studentId, amount, method: 'Bank Transfer' });
-const decide = (db: FakeDb, who: { c: PaymentCaller; a: any }, paymentId: string, action: 'confirm' | 'reject', reason?: string) =>
-  decidePayment(db as any, who.c, who.a, { paymentId, action, reason });
+const WIN = { effectiveFrom: '2026-12-10', expiresAt: '2027-01-10' };
+const decide = (db: FakeDb, who: { c: PaymentCaller; a: any }, paymentId: string, action: 'confirm' | 'reject', reason?: string, win?: { effectiveFrom: string; expiresAt: string }) =>
+  decidePayment(db as any, who.c, who.a, { paymentId, action, reason, effectiveFrom: win?.effectiveFrom, expiresAt: win?.expiresAt });
 const setFee = (db: FakeDb, who: { c: PaymentCaller; a: any }, studentId: string, totalFee: number) =>
   setStudentFee(db as any, who.c, who.a, { studentId, totalFee });
 const rejectsWith = async (p: Promise<unknown>, status: number) => {
@@ -163,10 +164,20 @@ const test = async (name: string, fn: () => Promise<void>) => {
     assert.equal(db.get('payments', r.payment.id)!.status, 'Pending');
   });
 
+  await test('a confirm without the payment window is refused (batch 270)', async () => {
+    const db = fresh();
+    const adm = await as(db, user('u-adm1'));
+    const r: any = await claim(db, await as(db, user('u-stu1')), 'stu-1', 40000);
+    await rejectsWith(decide(db, adm, r.payment.id, 'confirm'), 400);
+    await rejectsWith(decide(db, adm, r.payment.id, 'confirm', undefined, { effectiveFrom: '2026-12-10', expiresAt: '' }), 400);
+    assert.equal(db.get('payments', r.payment.id)!.status, 'Pending');
+    assert.deepEqual(feesOf(db, 'stu-1'), { paid: 0, out: 100000, status: 'Pending' });
+  });
+
   await test('admin confirms a claim: balance, receipt and audit all move together', async () => {
     const db = fresh();
     const r: any = await claim(db, await as(db, user('u-stu1')), 'stu-1', 40000);
-    const out: any = await decide(db, await as(db, user('u-adm1')), r.payment.id, 'confirm');
+    const out: any = await decide(db, await as(db, user('u-adm1')), r.payment.id, 'confirm', undefined, WIN);
     assert.equal(out.status, 'Partial');
     assert.match(out.receiptNumber, /^REC-\d{4}-\d{6}$/);
     assert.deepEqual(feesOf(db, 'stu-1'), { paid: 40000, out: 60000, status: 'Partial' });
@@ -181,7 +192,7 @@ const test = async (name: string, fn: () => Promise<void>) => {
     const db = fresh();
     const adm = await as(db, user('u-adm1'));
     const r: any = await claim(db, await as(db, user('u-stu1')), 'stu-1', 40000);
-    await decide(db, adm, r.payment.id, 'confirm');
+    await decide(db, adm, r.payment.id, 'confirm', undefined, WIN);
     await rejectsWith(decide(db, adm, r.payment.id, 'confirm'), 409);
     await rejectsWith(decide(db, adm, r.payment.id, 'reject'), 409);
     assert.deepEqual(feesOf(db, 'stu-1'), { paid: 40000, out: 60000, status: 'Partial' });
@@ -193,8 +204,8 @@ const test = async (name: string, fn: () => Promise<void>) => {
     const adm = await as(db, user('u-adm1'));
     const a: any = await claim(db, stu, 'stu-1', 40000);
     const b: any = await claim(db, stu, 'stu-1', 60000);
-    await decide(db, adm, a.payment.id, 'confirm');
-    const out: any = await decide(db, adm, b.payment.id, 'confirm');
+    await decide(db, adm, a.payment.id, 'confirm', undefined, WIN);
+    const out: any = await decide(db, adm, b.payment.id, 'confirm', undefined, WIN);
     assert.equal(out.status, 'Paid');
     assert.deepEqual(feesOf(db, 'stu-1'), { paid: 100000, out: 0, status: 'Paid' });
   });
@@ -205,8 +216,8 @@ const test = async (name: string, fn: () => Promise<void>) => {
     const adm = await as(db, user('u-adm1'));
     const a: any = await claim(db, stu, 'stu-1', 60000);
     const b: any = await claim(db, stu, 'stu-1', 60000); // both pass: each is under 100000 at submit time
-    await decide(db, adm, a.payment.id, 'confirm');
-    await rejectsWith(decide(db, adm, b.payment.id, 'confirm'), 409);
+    await decide(db, adm, a.payment.id, 'confirm', undefined, WIN);
+    await rejectsWith(decide(db, adm, b.payment.id, 'confirm', undefined, WIN), 409);
     assert.deepEqual(feesOf(db, 'stu-1'), { paid: 60000, out: 40000, status: 'Partial' });
     assert.equal(db.get('payments', b.payment.id)!.status, 'Pending');
     await decide(db, adm, b.payment.id, 'reject', 'Duplicate transfer');
@@ -228,7 +239,7 @@ const test = async (name: string, fn: () => Promise<void>) => {
     const db = fresh();
     const r: any = await claim(db, await as(db, user('u-stu1')), 'stu-1', 40000);
     const other = await as(db, user('u-adm2'));
-    await rejectsWith(decide(db, other, r.payment.id, 'confirm'), 403);
+    await rejectsWith(decide(db, other, r.payment.id, 'confirm', undefined, WIN), 403);
     await rejectsWith(decide(db, other, r.payment.id, 'reject'), 403);
     assert.deepEqual(feesOf(db, 'stu-1'), { paid: 0, out: 100000, status: 'Pending' });
     assert.equal(db.get('payments', r.payment.id)!.status, 'Pending');
@@ -245,7 +256,7 @@ const test = async (name: string, fn: () => Promise<void>) => {
   await test('platform staff (tos) without a facility can act on any facility', async () => {
     const db = fresh();
     const r: any = await claim(db, await as(db, user('u-stub')), 'stu-b', 25000);
-    const out: any = await decide(db, await as(db, user('u-platform', true)), r.payment.id, 'confirm');
+    const out: any = await decide(db, await as(db, user('u-platform', true)), r.payment.id, 'confirm', undefined, WIN);
     assert.equal(out.status, 'Partial');
     assert.deepEqual(feesOf(db, 'stu-b'), { paid: 25000, out: 75000, status: 'Partial' });
   });
@@ -257,7 +268,7 @@ const test = async (name: string, fn: () => Promise<void>) => {
     const r: any = await claim(db, await as(db, user('u-leg')), 'stu-legacy', 500);
     assert.equal(r.pending, true);
     assert.equal(r.payment.centreId, '');
-    await rejectsWith(decide(db, adm, r.payment.id, 'confirm'), 403);
+    await rejectsWith(decide(db, adm, r.payment.id, 'confirm', undefined, WIN), 403);
   });
 
   await test('admin direct record applies immediately, same-facility only, no overpayment', async () => {
@@ -287,7 +298,7 @@ const test = async (name: string, fn: () => Promise<void>) => {
     const adm = await as(db, user('u-adm1'));
     await rejectsWith(decide(db, adm, 'pay-nope', 'confirm'), 404);
     db.seed('payments', 'pay-bad', { studentId: 'stu-1', centreId: 'c1', status: 'Pending', amountPaid: -5 });
-    await rejectsWith(decide(db, adm, 'pay-bad', 'confirm'), 409);
+    await rejectsWith(decide(db, adm, 'pay-bad', 'confirm', undefined, WIN), 409);
     assert.deepEqual(feesOf(db, 'stu-1'), { paid: 0, out: 100000, status: 'Pending' });
   });
 
