@@ -76,9 +76,9 @@ ok('sv: seeder still rides the shared matcher', sv.includes('registrySubjectsFor
 const files = [er, at, cbt, sv];
 let newer = 0;
 for (const d of files) {
-  if (/Batch\s*26[4-9]/.test(d)) newer++;
+  if (/Batch\s*26[7-9]/.test(d)) newer++;
 }
-ok('no batch 264+ refs', newer === 0);
+ok('no batch 267+ refs', newer === 0);
 
 console.log(`batch 263: ${pass} passed, ${fail} failed`);
 if (fail) { console.log(R.join('\n')); process.exit(1); }

@@ -40,7 +40,7 @@ import {
 import { BankQuestionFetcher } from '../common/BankQuestionPicker';
 import { bankTopicCounts, type BankSourceQuestion } from '../../utils/bankPick';
 import { loadBankForSubject } from '../../lib/bankLoader';
-import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme, programmeRegistryExamName } from '../../lib/examRegistryClient';
+import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme, programmeRegistryExamName, programmeSupportsEssay } from '../../lib/examRegistryClient';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, query, where, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { CBTExam, QuizQuestion, EssayPart, EssaySubPart } from '../../types';
@@ -54,7 +54,6 @@ import { normalizeQuestionPaste } from '../../utils/questionParsing';
 // Batch 238: exam programmes whose exam has no theory/essay section
 // (JAMB is MCQ-only) are not offered as a target while Assessment Mode is
 // Essay. Unknown categories stay listed.
-const MCQ_ONLY_EXAM_CATEGORIES: string[] = ['JAMB'];
 
 // -------------------------------------------------------------------------
 // FIRESTORE ERROR HANDLING
@@ -660,7 +659,7 @@ export const CBTManager: React.FC = () => {
     }
 
     let score = 0;
-    const gradingWeight = activeQuizModal.scorePerQuestion || 1;
+    const gradingWeight = Number(activeQuizModal.scorePerQuestion) || 1;
 
     if (activeQuizModal.mode === 'MCQ' || activeQuizModal.mode === 'Both') {
       let correct = 0;
@@ -715,7 +714,7 @@ export const CBTManager: React.FC = () => {
       mode: setupData.mode,
       questionCount: setupData.questionCount || 10,
       totalEssayMarks: setupData.essayMarksPerQuestion || 20,
-      scorePerQuestion: setupData.scorePerQuestion || 1,
+      scorePerQuestion: Number(setupData.scorePerQuestion) || 1,
     });
 
     setAiPrompt(promptText);
@@ -959,7 +958,7 @@ export const CBTManager: React.FC = () => {
         createdAt: editingExamId ? (exams.find(e => e.id === editingExamId)?.createdAt || new Date().toISOString()) : new Date().toISOString(),
         tutorId: setupData.frequency === 'Mock' ? '' : setupData.tutorId,
         tutorName: setupData.frequency === 'Mock' ? '' : tutors.find(t => t.id === setupData.tutorId)?.name || '',
-        scorePerQuestion: setupData.scorePerQuestion,
+        scorePerQuestion: Number(setupData.scorePerQuestion) || 1,
         essayMarksPerQuestion: setupData.essayMarksPerQuestion,
         essayTotalMarks: (setupData.mode === 'Essay' || setupData.mode === 'Both') ? totalEssayMarks : 0,
       };
@@ -975,6 +974,10 @@ export const CBTManager: React.FC = () => {
           title: 'New CBT exam',
           body: `${(examData.subjects || []).length ? examData.subjects.join(', ') + ' - ' : ''}${examData.title} - ${examData.questionCount} questions, ${examData.durationMinutes} minutes`,
           subjects: examData.subjects || [],
+          // Batch 266: the assessment notification belongs to the tutor the
+          // exam is attached to; the staff feed shows it to that tutor only.
+          tutorUid: (tutors.find((t) => t.id === setupData.tutorId) as any)?.uid || '',
+          tutorId: examData.tutorId || '',
         } }).catch(() => {});
       }
       addToast({ 
@@ -1042,7 +1045,7 @@ export const CBTManager: React.FC = () => {
       startTime: exam.startTime || '',
       endTime: exam.endTime || '',
       questionInputMode: 'Paste',
-      scorePerQuestion: exam.scorePerQuestion || 1,
+      scorePerQuestion: Number(exam.scorePerQuestion) || 1,
       essayMarksPerQuestion: exam.essayMarksPerQuestion || 20,
       essayTotalMarks: exam.essayTotalMarks || (exam.questions.filter(q => !q.options || q.options.length === 0).length * (exam.scorePerQuestion || 1)),
       questionCount: exam.questions?.length || exam.questionCount || 10,
@@ -1650,8 +1653,7 @@ export const CBTManager: React.FC = () => {
               <div className="flex items-center space-x-3">
                 <div>
                   <h3 className="font-black text-lg md:text-xl tracking-tight leading-tight">{editingExamId ? 'Edit Assessment' : 'Assessment Setup'}</h3>
-                  <p className="text-white/80 text-[10px] md:text-xs font-medium">Configure real-time academic assessments</p>
-                </div>
+                                  </div>
               </div>
               <button
                 onClick={() => setShowSetupModal(false)}
@@ -1759,13 +1761,15 @@ export const CBTManager: React.FC = () => {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                           {setupData.mode !== 'Essay' && (setupData.frequency === 'General' || (setupData as any).frequency === 'Daily' || (setupData as any).frequency === 'Weekly') && (
                             <ModernSelect
-                              label={setupData.mode === 'Both' ? "Points / MCQ Question" : "Score Grading"}
+                              label={setupData.mode === 'Both' ? "Marks / MCQ Question" : "Marks Grading"}
                               value={setupData.scorePerQuestion}
                               onChange={(val) => setSetupData({...setupData, scorePerQuestion: val})}
                               options={[
-                                { value: 1, label: '1 Point per Question' },
-                                { value: 2, label: '2 Points per Question' },
-                                { value: 3, label: '3 Points per Question' }
+                                { value: 1, label: '1 Mark per Question' },
+                                { value: 2, label: '2 Marks per Question' },
+                                { value: 3, label: '3 Marks per Question' },
+                                { value: 4, label: '4 Marks per Question' },
+                                { value: 5, label: '5 Marks per Question' }
                               ]}
                             />
                           )}
@@ -1836,7 +1840,7 @@ export const CBTManager: React.FC = () => {
                         }}
                         options={[
                           { value: '', label: 'Select Programme...' },
-                          ...(setupData.mode === 'Essay' ? programmes.filter((p) => !MCQ_ONLY_EXAM_CATEGORIES.includes(p.category)) : programmes).map(p => ({ value: p.id, label: p.name }))
+                          ...(setupData.mode === 'Essay' ? programmes.filter((p) => programmeSupportsEssay(registryExams, p)) : programmes).map(p => ({ value: p.id, label: p.name }))
                         ]}
                       />
                     </div>

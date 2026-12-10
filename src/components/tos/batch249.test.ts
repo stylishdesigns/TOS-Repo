@@ -30,7 +30,7 @@ ok('client: fetches registry', cli.includes('/api/tos/exam-types'));
 // AssessmentTab (tutor composer)
 ok('at: client import', at.includes("from '../../../lib/examRegistryClient'"));
 ok('at: bank filter by programme', at.includes('bankQuestionMatchesExam(q.examType, examKeysForProgramme(programmeName))'));
-ok('at: row picker label once', (at.match(/Target Programme<\/label/g) || []).length === 1);
+ok('at: row picker label once', (at.match(/Exam Programme<\/label/g) || []).length === 1);
 ok('at: preview source-aware', at.includes("'Question Bank Preview'"));
 ok('at: registry subjects feed picker', at.includes('registrySubjectsForExam'));
 ok('at: loadExamRegistry', at.includes('loadExamRegistry'));
@@ -67,7 +67,7 @@ ok('set: archives dropped', set.includes("{ status: 'Archived' }"));
 ok('set: one save covers all', set.includes('accentError || policyError || progError'));
 
 // the user's live bug: no top-of-form programme picker left in either composer
-ok('at: no legacy top picker', !at.includes('Target Programme</label>\n                      </div>'));
+ok('at: no legacy top picker', !at.includes('Exam Programme</label>\n                      </div>'));
 ok('cbt: pickers in the subject row', /Exam Programme<\/label>/.test(cbt));
 
 // no batch 250 yet

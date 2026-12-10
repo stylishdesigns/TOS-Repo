@@ -104,11 +104,11 @@ export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, l
               Clear fetched questions
             </button>
           )}
-          <p className="text-[9px] text-slate-400 font-bold italic">
-            {lastDrawn.length > 0
-              ? 'A set is in the preview below. Fetching again draws a fresh random set over it; Clear removes it so the next draw starts clean.'
-              : 'Nothing shows until you fetch. Questions are drawn at random and land in the preview below.'}
-          </p>
+          {lastDrawn.length > 0 && (
+            <p className="text-[9px] text-slate-400 font-bold italic">
+              A set is in the preview below. Fetching again draws a fresh random set over it; Clear removes it so the next draw starts clean.
+            </p>
+          )}
         </>
       )}
     </div>

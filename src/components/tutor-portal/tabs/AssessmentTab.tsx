@@ -36,7 +36,7 @@ import {
 import { BankQuestionFetcher } from '../../common/BankQuestionPicker';
 import { bankTopicCounts, type BankSourceQuestion } from '../../../utils/bankPick';
 import { loadBankForSubject } from '../../../lib/bankLoader';
-import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme, programmeRegistryExamName } from '../../../lib/examRegistryClient';
+import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme, programmeRegistryExamName, programmeSupportsEssay } from '../../../lib/examRegistryClient';
 import { 
   collection, 
   onSnapshot, 
@@ -56,7 +56,6 @@ import { buildAssessmentAIPrompt } from '../../../utils/aiPromptBuilder';
 // Batch 238: exam programmes whose exam has no theory/essay section
 // (JAMB is MCQ-only) are not offered as a target while Assessment Mode is
 // Essay. Unknown categories stay listed.
-const MCQ_ONLY_EXAM_CATEGORIES: string[] = ['JAMB'];
 
 interface AssessmentTabProps {
   tutor: Tutor;
@@ -419,7 +418,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
       startTime: exam.startTime || '',
       endTime: exam.endTime || '',
       questionInputMode: 'Paste',
-      scorePerQuestion: exam.scorePerQuestion || 1,
+      scorePerQuestion: Number(exam.scorePerQuestion) || 1,
       essayMarksPerQuestion: exam.essayMarksPerQuestion || 5,
       questionCount: exam.questions?.length || exam.questionCount || 10,
     });
@@ -546,7 +545,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
       mode: setupData.mode,
       questionCount: setupData.questionCount || 10,
       totalEssayMarks: setupData.essayMarksPerQuestion || 20,
-      scorePerQuestion: setupData.scorePerQuestion || 1,
+      scorePerQuestion: Number(setupData.scorePerQuestion) || 1,
     });
 
     setAiPrompt(promptText);
@@ -721,7 +720,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     e.preventDefault();
     
     if (!setupData.programmeId) {
-      addToast({ type: 'error', title: 'Missing Info', description: 'Please select a target programme.' });
+      addToast({ type: 'error', title: 'Missing Info', description: 'Please select an exam programme.' });
       return;
     }
     
@@ -772,7 +771,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
       createdAt: editingExamId ? (exams.find(e => e.id === editingExamId)?.createdAt || new Date().toISOString()) : new Date().toISOString(),
       tutorId: tutor.id,
       tutorName: tutor.name,
-      scorePerQuestion: setupData.scorePerQuestion || 1,
+      scorePerQuestion: Number(setupData.scorePerQuestion) || 1,
       essayMarksPerQuestion: setupData.essayMarksPerQuestion,
       essayTotalMarks: (setupData.mode === 'Essay' || setupData.mode === 'Both') ? totalEssayMarks : 0,
     };
@@ -789,6 +788,9 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
           title: 'New CBT exam',
           body: `${(examData.subjects || []).length ? examData.subjects.join(', ') + ' - ' : ''}${examData.title} - ${examData.questionCount} questions, ${examData.durationMinutes} minutes`,
           subjects: examData.subjects || [],
+          // Batch 266: the assessment notification belongs to the tutor the
+          // exam is attached to; the staff feed shows it to that tutor only.
+          tutorUid: (tutor as any)?.uid || tutor.id,
         } }).catch(() => {});
       }
       addToast({ type: 'success', title: editingExamId ? 'Assessment Updated' : 'Assessment Published' });
@@ -1535,8 +1537,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                    </div>
                    <div>
                       <h3 className="text-xl font-black text-slate-900 uppercase tracking-tight">{editingExamId ? 'Edit' : 'New'} Assessment</h3>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Configure your professional CBT parameters</p>
-                   </div>
+                                         </div>
                 </div>
                 <button onClick={() => setShowSetupModal(false)} className="p-2 bg-slate-50 text-slate-400 hover:text-rose-500 rounded-xl transition-colors"><X className="w-6 h-6" /></button>
               </div>
@@ -1663,14 +1664,15 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                           {setupData.mode !== 'Essay' && setupData.frequency === 'General' && (
                             <ModernSelect
-                              label={setupData.mode === 'Both' ? "Points / MCQ" : "Points / Question"}
+                              label={setupData.mode === 'Both' ? "Marks / MCQ" : "Marks / Question"}
                               value={setupData.scorePerQuestion}
                               onChange={(val) => setSetupData({...setupData, scorePerQuestion: val})}
                               options={[
-                                { value: 1, label: '1 Point per Question' },
-                                { value: 2, label: '2 Points per Question' },
-                                { value: 3, label: '3 Points per Question' },
-                                { value: 5, label: '5 Points per Question' }
+                                { value: 1, label: '1 Mark per Question' },
+                                { value: 2, label: '2 Marks per Question' },
+                                { value: 3, label: '3 Marks per Question' },
+                                { value: 4, label: '4 Marks per Question' },
+                                { value: 5, label: '5 Marks per Question' }
                               ]}
                             />
                           )}
@@ -1720,7 +1722,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div className="space-y-1.5">
-                        <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Target Programme</label>
+                        <label className="block font-black text-slate-700 uppercase tracking-widest text-[10px]">Exam Programme</label>
                         <ModernSelect
                           value={setupData.programmeId}
                           onChange={(val) => {
@@ -1730,7 +1732,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                             const keep = Boolean(cur && allowed.includes(String(cur.name).toUpperCase()));
                             setSetupData({ ...setupData, programmeId: val, subjectIds: keep ? setupData.subjectIds : [] });
                           }}
-                          options={programmes.filter((p) => setupData.mode !== 'Essay' || !MCQ_ONLY_EXAM_CATEGORIES.includes(p.category)).map(p => ({ value: p.id, label: p.name }))}
+                          options={programmes.filter((p) => setupData.mode !== 'Essay' || programmeSupportsEssay(registryExams, p)).map(p => ({ value: p.id, label: p.name }))}
                         />
                       </div>
                       <div className="space-y-1.5">

@@ -62,6 +62,10 @@ export async function pushNotification(input: {
   /** Programme-scoped delivery (broadcasts): students of other programmes never see it. */
   programmes?: string[];
   audienceUid?: string;
+  /** Batch 266: the tutor the exam is attached to. An assessment (mock-type)
+   *  notification shows in the staff feed only to this tutor. */
+  tutorUid?: string;
+  tutorId?: string;
 }): Promise<void> {
   const doc: Record<string, unknown> = {
     centreId: cleanStr(input.centreId, 120),
@@ -75,6 +79,11 @@ export async function pushNotification(input: {
   const programmes = (input.programmes || []).map((x) => cleanStr(x, 120)).filter(Boolean);
   if (programmes.length) doc.programmes = programmes;
   if (input.audienceUid) doc.audienceUid = cleanStr(input.audienceUid, 128);
+  // Batch 266: carry the attached tutor so the staff feed can gate the copy.
+  const tutorUid = cleanStr(input.tutorUid, 128);
+  if (tutorUid) doc.tutorUid = tutorUid;
+  const tutorId = cleanStr(input.tutorId, 128);
+  if (tutorId) doc.tutorId = tutorId;
   await adminDb.collection('notifications').add(doc);
 }
 
@@ -113,6 +122,8 @@ export function registerNotificationRoutes(app: express.Express): void {
       await pushNotification({
         centreId, type, title, body,
         subjects: Array.isArray(req.body?.subjects) ? req.body.subjects : [],
+        tutorUid: req.body?.tutorUid,
+        tutorId: req.body?.tutorId,
       });
       return res.json({ ok: true });
     } catch (e) {
@@ -365,6 +376,14 @@ export function registerNotificationRoutes(app: express.Express): void {
       for (const d of snap.docs) {
         const v = d.data() as any;
         if (v.audienceUid && v.audienceUid !== caller.uid) continue;
+        // Batch 266: an assessment (mock-type) notification belongs to the
+        // tutor the exam is attached to, not the whole staff room. A mock
+        // item carrying no tutorUid/tutorId is a student-facing subject
+        // broadcast and stays out of every staff feed.
+        if (cleanStr(v.type, 20) === 'mock') {
+          const owner = cleanStr(v.tutorUid, 128) || cleanStr(v.tutorId, 128);
+          if (owner !== caller.uid) continue;
+        }
         const at = Number(v.createdAt) || 0;
         if (joinedAt && at < joinedAt) continue;
         if (at > lastReadAt) unread += 1;

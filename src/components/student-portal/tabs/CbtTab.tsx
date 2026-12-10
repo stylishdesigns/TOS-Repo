@@ -540,7 +540,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
   const getResults = async () => {
     if (!selectedExam) return { score: 0, total: 0, mcqScore: 0, mcqTotal: 0, essayScore: 0, essayTotal: 0, essayGrades: {} };
     
-    const perQ = selectedExam.scorePerQuestion || 1;
+    const perQ = Number(selectedExam.scorePerQuestion) || 1;
     let mcqScore = 0;
     let mcqTotal = 0;
     

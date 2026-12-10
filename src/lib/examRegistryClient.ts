@@ -105,3 +105,31 @@ export function loadExamRegistry(): Promise<any[]> {
     })
     .catch(authed);
 }
+
+// Batch 266: essay support reads the registry by the programme's NAME, not
+// its stored category. A programme named NECO that still carries category
+// JAMB was dropped from the Essay-mode programme dropdown by the old
+// category filter, which left the dropdown with no options at all (the
+// silent dropdown the facility reported). Resolve the programme's registry
+// exam first (the same name-first resolution the subject directory uses) and
+// read its question type: an exam whose type is mcq-only does not do essay;
+// theory, both, or an unset type does. With no registry entry matching at
+// all, fall back to the category list (JAMB is the known MCQ-only exam).
+const MCQ_ONLY_CATEGORY_FALLBACK = ['JAMB'];
+
+export function programmeSupportsEssay(list: any[], p: { name?: string; category?: string } | null | undefined): boolean {
+  if (!p) return false;
+  const name = programmeRegistryExamName(list, p);
+  const keys = examKeysForProgramme(name);
+  const entry = (list || []).find((doc: any) => {
+    const cands = [doc?.id, doc?.name]
+      .map((x) => String(x || '').trim().toLowerCase().replace(/^exam-/, ''));
+    return cands.some((c) => keys.includes(c));
+  });
+  if (entry) {
+    const qt = String((entry as any)?.questionType || '').trim().toLowerCase();
+    if (qt) return qt !== 'mcq';
+  }
+  const category = String(p.category || '').trim().toUpperCase();
+  return !MCQ_ONLY_CATEGORY_FALLBACK.includes(category);
+}
