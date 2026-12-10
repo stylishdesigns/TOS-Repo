@@ -294,10 +294,11 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   const clockOutLabel = clockedOutAt ? fmtClock(clockedOutAt) : '';
 
   const isClosingTime = currentMinutes >= closingMinutes;
-  // Once closing time has passed the day's attendance is settled: Check In
-  // closes, and Check Out closes with it even for a student still checked
-  // in. Both buttons go dead (batch 274).
-  const afterClosing = isClosingTime;
+  // Once closing time has passed, a student who never checked in can no
+  // longer check in (or check out): the day's attendance is settled.
+  // Batch 277: restored per the owner - Check Out does NOT close with
+  // closing time; it OPENS at closing time (batch 274 had both go dead).
+  const afterClosing = !clockedInAt && isClosingTime;
   // Check-in is locked until the facility's sign-in (resumption) time arrives:
   // the button reads closed, not open, before that moment.
   const beforeResumption = !clockedInAt && currentMinutes < resumptionMinutes;
@@ -471,9 +472,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
           <div className="flex flex-col items-center gap-1 shrink-0 w-[64px]">
             <button
               onClick={handleClockOutAction}
-              disabled={!clockedInAt || !!clockedOutAt || afterClosing}
+              disabled={!clockedInAt || !!clockedOutAt || !isClosingTime}
               aria-label="Check Out"
-              className={`w-14 h-14 rounded-full flex items-center justify-center text-white shadow-md transition-all ${!clockedInAt || !!clockedOutAt || afterClosing ? 'bg-rose-600 opacity-40 cursor-not-allowed' : 'bg-rose-600 hover:brightness-110 active:scale-95'}`}
+              className={`w-14 h-14 rounded-full flex items-center justify-center text-white shadow-md transition-all ${!clockedInAt || !!clockedOutAt || !isClosingTime ? 'bg-rose-600 opacity-40 cursor-not-allowed' : `bg-rose-600 hover:brightness-110 active:scale-95 ${isClosingTime ? 'animate-pulse' : ''}`}`}
             >
               <LogOut className="w-6 h-6" />
             </button>
@@ -489,9 +490,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
               : `Tap Check In when you arrive • Resumption ${attendanceSettings.resumptionTime} • Late after ${attendanceSettings.lateArrivalTime}`
             : clockedOutAt
             ? `Checked in ${clockInLabel} • Checked out ${clockOutLabel}`
-            : afterClosing
-            ? `Checked in ${clockInLabel} • Check-out is closed for today`
-            : `Checked in ${clockInLabel} • Tap Check Out when you leave`}
+            : isClosingTime
+            ? `Checked in ${clockInLabel} • Time complete — you can check out now`
+            : `Checked in ${clockInLabel} • Check out opens at ${attendanceSettings.closingTime}`}
         </p>
           </>
         ) : (

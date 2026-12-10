@@ -33,7 +33,7 @@ const splash = read('src/components/student-portal/LaunchSplash.tsx');
 check('React wordmark tile w-9 h-9', splash.includes('src="/tos-brand-icon.png" alt="Tutorial OS" className="w-9 h-9 rounded-xl"'));
 
 const home = read('src/components/student-portal/tabs/HomeTab.tsx');
-check('afterClosing defined', home.includes('const afterClosing = isClosingTime;'));
+check('afterClosing defined', home.includes('const afterClosing = !clockedInAt && isClosingTime;'));
 check('check-in disabled after closing', home.includes('disabled={!!clockedInAt || beforeResumption || afterClosing}'));
 check('after-closing hint line', home.includes('Check-in is closed for today'));
 

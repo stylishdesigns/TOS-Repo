@@ -2,11 +2,10 @@
 // (1) The amber "Running late" card is text only: it never checks the student
 //     in, whatever they tap. Check-in travels only through the Check In
 //     button, which stays open after the late gate until closing time.
-// (2) Once the facility's closing time has passed BOTH buttons go dead:
-//     Check In (already settled) and now Check Out, even for a student still
-//     checked in. Check Out is therefore open all day while the student is
-//     checked in - what the chip's "frozen at the check-out time" always
-//     implied - and the old check-out-opens-at-closing gate is gone.
+// (2) Check In stays dead after closing. NOTE: the owner's second Dec 10
+//     ruling (batch 277) reverted the check-out half - Check Out waits for
+//     closing time to open again - so this file only carries what still
+//     stands from batch 274: the text-only late card and the check-in guard.
 
 import { readFileSync } from 'fs';
 
@@ -25,19 +24,12 @@ ok(cardStart > 0 && !card.includes('<button'), 'the late card is not a button an
 ok(home.includes('Use the Check In button below.'), 'the card copy points to the Check In button');
 ok(!home.includes('Tap to check in.'), 'the old tap-to-check-in copy is gone');
 
-// 2. Both buttons dead after closing.
-ok(home.includes('const afterClosing = isClosingTime;'), 'afterClosing is closing time, whatever the check-in state');
-ok(!home.includes('const afterClosing = !clockedInAt && isClosingTime;'), 'the old check-in-only afterClosing is gone');
+// 2. What still stands from batch 274: the check-in side.
 ok(home.includes('if (afterClosing) return;'), 'handleClockInAction still refuses after closing');
-ok(home.includes('disabled={!!clockedInAt || beforeResumption || afterClosing}'), 'Check In stays disabled after closing');
-ok(home.includes('disabled={!clockedInAt || !!clockedOutAt || afterClosing}'), 'Check Out is disabled after closing too');
-ok(!home.includes('|| !isClosingTime}'), 'the check-out-opens-at-closing gate is gone');
+ok(home.includes('disabled={!!clockedInAt || beforeResumption || afterClosing}'), 'Check In stays disabled after closing for a student who never checked in');
 
-// 3. The hints say what the buttons now do.
-ok(home.includes('Check-out is closed for today'), 'the checked-in hint says check-out closed after closing');
-ok(home.includes('Tap Check Out when you leave'), 'the mid-day hint says checkout is open while checked in');
-ok(!home.includes('Time complete'), "the old 'time complete' hint is gone");
-ok(!home.includes('Check out opens at'), "the old 'check out opens at' hint is gone");
+// 3. The check-out side moved back to batch 277 (asserted there).
+ok(!home.includes('disabled={!clockedInAt || !!clockedOutAt || afterClosing}'), 'batch 274\'s dead-after-closing checkout gate is gone (reverted by batch 277)');
 
 // 4. The chip still freezes: at the student's check-out time, or at closing
 //    time for a student who never checks out.
