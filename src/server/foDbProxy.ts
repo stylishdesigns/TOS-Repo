@@ -4,6 +4,8 @@ import { adminDb, adminAuth } from "./firebaseAdmin";
 import { FieldValue } from "firebase-admin/firestore";
 import { buildCounters, examCandidateKeys, mapKey } from "./questionBankLibrary";
 import { BULK_MAX_ITEMS, bulkPairKey, dedupeBulkItems, planBulkPairs, validateBulkItems } from "../lib/qbBulk";
+import { planEssayTopics } from "../lib/qbEssay";
+import { seedEssaysForTopic } from "./questionBankRoutes";
 
 /**
  * Fo database proxy (read-only, phase 1).
@@ -784,6 +786,46 @@ export function registerFoDbProxy(app: express.Express): void {
   // list already carries, keeps the entry's position and department, stores
   // the new name uppercase like the rest of the list, and touches nothing
   // else in the document.
+  // Batch 281: Fo essay-seed door. Mirrors qb-bulk-insert's role for the
+  // essay pool: the owner's assistant triggers the same AI essay seeding the
+  // console's staff route runs, one topic per call, full write (no dry-run
+  // step), drafts land in the bank tagged practice AND assessments for the
+  // console review and the next publish. listTopics returns the WAEC/NECO
+  // subject/topic pairs with their essay and MCQ counts so a full run can be
+  // planned and paced.
+  app.post("/api/internal/fs/qb-essay-seed", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    try {
+      if (body.listTopics === true) {
+        const docs: Record<string, unknown>[] = [];
+        let cursor: any = undefined;
+        for (let page = 0; page < 20; page += 1) {
+          let q: any = adminDb.collection("qbQuestions").where("examType", "==", "waec_neco").orderBy("__name__").limit(500);
+          if (cursor) q = q.startAfter(cursor);
+          const snap = await q.get();
+          cursor = snap.size ? snap.docs[snap.docs.length - 1] : undefined;
+          for (const d of snap.docs) docs.push(d.data() as Record<string, unknown>);
+          if (snap.size < 500) break;
+        }
+        const topicPairs = planEssayTopics(docs);
+        console.log(`[fo-db-proxy] qb-essay-seed topics: ${topicPairs.length} pair(s), ${topicPairs.reduce((n, p) => n + p.essays, 0)} existing essay(s)`);
+        return res.json({ ok: true, topics: topicPairs });
+      }
+      const out = await seedEssaysForTopic({
+        subject: String(body.subject ?? ""),
+        topic: String(body.topic ?? ""),
+        askCount: Number(body.count) || 10,
+        skipExisting: body.skipExisting !== false,
+        actor: { uid: "fo-internal", email: "" },
+      });
+      console.log(`[fo-db-proxy] qb-essay-seed ${String(body.subject ?? "")} / ${String(body.topic ?? "")}: created ${out.created}, existing ${out.existing}${out.skipped ? " (skipped)" : ""}`);
+      return res.json(out);
+    } catch (error: any) {
+      console.error("[fo-db-proxy] qb-essay-seed failed:", error?.message || error);
+      return reject(res, error?.status || 500, error?.message || "Essay seeding failed.");
+    }
+  });
+
   app.post("/api/internal/fs/exam-rename-subject", async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const examId = typeof body.examId === "string" ? body.examId.trim() : "";
