@@ -110,6 +110,23 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   const timeGreeting =
     currentHour < 12 ? 'Good morning' : currentHour < 17 ? 'Good afternoon' : 'Good evening';
 
+  // Batch 282: the greeting card shows EVERY exam programme the student
+  // registered for, not just the primary one. The batch 115 programmes
+  // array carries one entry per programme (primary first); legacy students
+  // without the array fall back to programmeName. Deduped
+  // case-insensitively so a shared-pool record never repeats a name.
+  const greetingProgrammes: string[] = (() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const p of student.programmes || []) {
+      const name = String(p.programmeName || '').trim();
+      const key = name.toUpperCase();
+      if (name && !seen.has(key)) { seen.add(key); out.push(name); }
+    }
+    if (!out.length && student.programmeName) out.push(String(student.programmeName).trim());
+    return out;
+  })();
+
   // Days left to national exams (JAMB UTME 2026 approx April 19)
   const now = new Date();
   const dateStr = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -363,9 +380,13 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
               </p>
             </div>
             <div className="mt-auto pt-4 flex justify-center">
-              <div className="inline-flex items-center space-x-1.5 text-slate-300 text-xs bg-white/5 border border-white/10 rounded-full px-3 py-1">
-                <BookOpen className="w-3.5 h-3.5 text-orange-400" />
-                <span className="font-semibold truncate">{student.programmeName}</span>
+              <div className="flex flex-wrap justify-center gap-1.5 max-w-full">
+                {greetingProgrammes.map((greetName: string) => (
+                  <div key={greetName} className="inline-flex items-center space-x-1.5 text-slate-300 text-xs bg-white/5 border border-white/10 rounded-full px-3 py-1">
+                    <BookOpen className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                    <span className="font-semibold truncate max-w-[9rem]">{greetName}</span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>

@@ -433,7 +433,9 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
           }
           for (const sub of registrySubjectsForExam(regDocs, r.name)) {
             if (!subjects.some((s: any) => String(s.name || '').trim().toUpperCase() === sub)) {
-              jobs.push(Promise.resolve(addSubject({ name: sub, department: 'General', description: '' })));
+              // Batch 282: silent - the one Facility Settings Saved toast
+              // below confirms the save; per-subject pop-ups never stack here.
+              jobs.push(Promise.resolve(addSubject({ name: sub, department: 'General', description: '' }, { silent: true })));
             }
           }
         } else if (existing.length > 0) {
