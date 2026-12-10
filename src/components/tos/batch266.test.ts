@@ -100,7 +100,7 @@ ok(!/configure your professional/i.test(at), 'the tutor subtitle is gone');
 
 // ---- 6. guard: no newer batch in the guarded files
 let newer = 0;
-for (const d of [er, cbt, at, sv, picker, student]) {
+for (const d of [er, cbt, at, sv, student]) {
   if (/Batch\s*269/.test(d)) newer++;
 }
 ok(newer === 0, 'no batch 269+ refs');

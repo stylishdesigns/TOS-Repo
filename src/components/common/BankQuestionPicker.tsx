@@ -27,6 +27,10 @@ interface Props {
 
 export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, loading, error, onRetry, topicFilter, questionCount, usedTexts, onFetch, onClear }) => {
   const [lastDrawn, setLastDrawn] = React.useState<string[]>([]);
+  // Batch 269: a Fetch press that draws nothing must say so. The old bare
+  // return left the form silent, which read as a broken page.
+  const [noFresh, setNoFresh] = React.useState(false);
+  React.useEffect(() => { setNoFresh(false); }, [subjectName, topicFilter]);
 
   const pool = React.useMemo(() => {
     if (!topicFilter) return questions;
@@ -38,7 +42,8 @@ export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, l
   const fetchSet = () => {
     if (loading || pool.length === 0) return;
     const picked = autoPickFromBank(pool, questionCount || 10, [...usedTexts, ...lastDrawn]);
-    if (picked.length === 0) return;
+    if (picked.length === 0) { setNoFresh(true); return; }
+    setNoFresh(false);
     setLastDrawn(picked.map((q) => String(q.text || '').trim()));
     onFetch(toQuizQuestions(picked) as QuizQuestion[]);
   };
@@ -46,6 +51,7 @@ export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, l
   const clearSet = () => {
     onClear?.();
     setLastDrawn([]);
+    setNoFresh(false);
   };
 
   if (!subjectName) {
@@ -80,7 +86,12 @@ export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, l
       {!loading && !error && questions.length > 0 && pool.length === 0 && (
         <p className="text-[11px] text-slate-500 font-bold">No bank questions under &quot;{topicFilter}&quot;.</p>
       )}
-      {!loading && !error && pool.length > 0 && (
+      {!loading && !error && noFresh && pool.length > 0 && (
+        <p className="text-[11px] text-slate-500 font-bold">
+          Every bank question for {subjectName} is already drawn. Clear the fetched set or pick another subject.
+        </p>
+      )}
+      {!loading && !error && !noFresh && pool.length > 0 && (
         <>
           <p className="text-[10px] font-bold text-slate-500">
             {pool.length} question{pool.length === 1 ? '' : 's'} ready to draw{topicFilter ? ` under "${topicFilter}"` : ''}.
