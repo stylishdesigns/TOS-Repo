@@ -9,6 +9,7 @@ import { ENGLISH_STARTER_PACKS } from './data/englishStarterPack';
 import { CIVIC_STARTER_PACKS } from './data/civicStarterPack';
 import { canonicalVideoSubjectName, familyLabelOf, subjectKey } from '../lib/subjectFamilies';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
+import { checkMarkingRate, markEssays, validateMarkingBody } from './essayMarking';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
 import { runStaffPayReminderSweep } from './staffPayReminders';
@@ -4401,6 +4402,27 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
 
   registerTosRoutes2(app);
   registerChatRoutes(app);
+
+  // Batch 286: the AI essay marker. gradeAllEssays has POSTed
+  // /api/grade-essay since the essay flow landed; the route now exists and
+  // marks every essay attempt, assessment and practice alike, through the one
+  // Vertex AI client. Any failure answers 502 and the client falls back to its
+  // own local grader, so marking never blocks a submit.
+  app.post('/api/grade-essay', async (req, res) => {
+    const caller = (req as any).caller as Caller | undefined;
+    if (!caller) return res.status(401).json({ error: 'Unauthorized' });
+    try {
+      const { items } = validateMarkingBody(req.body);
+      if (!checkMarkingRate(caller.uid)) {
+        return res.status(429).json({ error: 'Too many marking requests. Try again shortly.' });
+      }
+      const grades = await markEssays(items);
+      res.json({ grades });
+    } catch (error: any) {
+      console.error('[grade-essay] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'Essay marking failed.' });
+    }
+  });
 
   // Platform question bank: authoring + the versioned Cloudinary publish
   // pipeline. Same /api/tos guard; nothing here writes without confirm.

@@ -1,5 +1,6 @@
 
 import { QuizQuestion, EssayPart, EssaySubPart, CBTExam } from '../types';
+import { auth } from '../firebase';
 import { getEssayStructure } from './essay';
 
 export interface LeafGrade {
@@ -349,10 +350,16 @@ export async function gradeAllEssays(
   });
 
   try {
+    // Batch 286: the marker route is signed-in-callers only, so the marking
+    // request carries the session token; without one the route answers 401 and
+    // the local grader below takes over, exactly as before the route existed.
+    let essayMarkToken: string | null = null;
+    try { essayMarkToken = (await auth?.currentUser?.getIdToken()) || null; } catch { essayMarkToken = null; }
     const response = await fetch('/api/grade-essay', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items, totalEssayMarks })
+      headers: { 'Content-Type': 'application/json', ...(essayMarkToken ? { Authorization: `Bearer ${essayMarkToken}` } : {}) },
+      body: JSON.stringify({ items, totalEssayMarks }),
+      signal: AbortSignal.timeout(95_000)
     });
 
     if (!response.ok) throw new Error('System Evaluation Failed');
