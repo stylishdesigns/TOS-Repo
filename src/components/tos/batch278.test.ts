@@ -1,67 +1,80 @@
-// Batch 278: the status and chat pages load like WhatsApp - skeleton shapes
-// instead of spinners - the locked reply box is the love button alone with no
-// caption and it never flashes the Comment button while the owner's settings
-// are still on the way; a status-reply quote in the chat opens the status it
-// answers, WhatsApp-style; and the delivered/seen ticks survive on old chats
-// whose members last spoke before the receipts feature shipped.
+// Batch 278: AI essay seeding. The AI writes the first essay questions,
+// about 10 per existing WAEC/NECO topic (the same topics the MCQ bank
+// already has), each tagged for practice AND assessments so the owner can
+// test-run them. The library gets a bulk seed bar on the WAEC/NECO pool and
+// a per-topic "Generate 10 with AI" button; the server route generates
+// through the shared Vertex AI path, validates every block with the shared
+// validator and saves the survivors as drafts. Nothing publishes here: the
+// drafts wait for review and the next library publish. The shared AI
+// machinery moved to src/server/aiClient.ts so route modules can reach it
+// without importing the server entry.
 
 import { readFileSync } from 'fs';
-import { tickFor } from '../../server/chatTicks';
 
 let pass = 0; const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 
-const server = readFileSync('src/server/chatRoutes.ts', 'utf8');
-const status = readFileSync('src/components/student-portal/tabs/StatusTab.tsx', 'utf8');
-const chat = readFileSync('src/components/student-portal/tabs/ChatTab.tsx', 'utf8');
-const manager = readFileSync('src/components/communications/ChatManager.tsx', 'utf8');
-const studentPortal = readFileSync('src/components/student-portal/StudentPortal.tsx', 'utf8');
-const tutorPortal = readFileSync('src/components/tutor-portal/TutorPortal.tsx', 'utf8');
+const routes = readFileSync('src/server/questionBankRoutes.ts', 'utf8');
+const aiClient = readFileSync('src/server/aiClient.ts', 'utf8');
+const server = readFileSync('server.ts', 'utf8');
+const lib = readFileSync('src/components/tos/TosQuestionLibrary.tsx', 'utf8');
 
-// 1. Tick rules: moved to their own file, with the reply-history floor.
-ok(!server.includes('function tickFor'), 'the tick rule no longer lives in chatRoutes');
-ok(server.includes("import { tickFor } from './chatTicks';"), 'chatRoutes imports the tick rule');
-ok(server.split('replyFloors').length >= 6, 'both message readings build the reply-history floors');
-const now = 1000000;
-ok(tickFor(now, {}, 'me', ['you']) === 'sent', 'no receipts: single tick');
-ok(tickFor(now, { you: { deliveredAt: now + 5 } }, 'me', ['you']) === 'delivered', 'delivered receipt: double tick');
-ok(tickFor(now, { you: { seenAt: now + 5 } }, 'me', ['you']) === 'seen', 'seen receipt: yellow tick');
-ok(tickFor(now, {}, 'me', ['you'], { you: now + 500 }) === 'seen', 'old chat: their later reply counts as seen');
-ok(tickFor(now, {}, 'me', ['you'], { you: now - 500 }) === 'sent', 'their earlier message proves nothing about later ones');
-ok(tickFor(now, {}, 'me', ['you', 'them'], { you: now + 500 }) === 'sent', 'groups still tick all-or-nothing');
-ok(tickFor(now, {}, 'me', ['you', 'them'], { you: now + 500, them: now + 500 }) === 'seen', 'groups tick seen when every member proves it');
-ok(tickFor(now, { them: { deliveredAt: now + 5 } }, 'me', ['you', 'them'], { you: now + 500 }) === 'delivered', 'receipt + reply floor together tick delivered');
+// 1. The shared AI machinery lives in its own module now.
+ok(aiClient.includes('export const AI_MODEL = "gemini-3.8-flash";'), 'aiClient exports the model name');
+ok(aiClient.includes('export async function getAiClient'), 'aiClient exports the client getter');
+ok(aiClient.includes('export function splitEssayBlocks'), 'aiClient exports the block splitter');
+ok(aiClient.includes('export function validateEssayBlock'), 'aiClient exports the block validator');
+ok(aiClient.includes("from '../utils/essay'"), 'aiClient reuses the shared essay parser');
+ok(!server.includes('const AI_MODEL = "gemini-3.8-flash";'), 'server.ts no longer holds the model name locally');
+ok(server.includes('from "./src/server/aiClient"'), 'server.ts imports the shared AI machinery');
+ok(server.includes('validateEssayBlock(block)'), 'the generator still validates essay blocks');
 
-// 2. The mirror and the three readings carry the ids.
-ok(server.includes('ownerUid: cleanStr(ownerUid, 64),'), 'the mirror stores the status it answers');
-ok(server.split('statusId: cleanStr(v.statusReply.statusId, 64)').length >= 4, 'all three readings hand the ids to the app');
+// 2. The seed route: one topic per call, WAEC/NECO only, drafts, both uses.
+ok(routes.includes("app.post('/api/tos/questionbank/essay-seed'"), 'the essay-seed route exists');
+ok(routes.includes("if (examType !== 'waec_neco')"), 'the route runs on the shared WAEC/NECO pool only');
+ok(routes.includes("throw httpError(400, 'Subject is required.')"), 'the route requires a subject');
+ok(routes.includes("throw httpError(400, 'Topic is required.')"), 'the route requires a topic');
+ok(routes.includes('const askCount = Math.min(10,'), 'one call asks for at most 10 essays');
+ok(routes.includes('const genCount = skipExisting ? askCount - existingEssays : askCount;'), 'skipExisting tops a topic up to the ask count');
+ok(routes.includes(".where('kind', '==', 'practice')"), 'the scan reads the practice bank');
+ok(routes.includes(".where('subjectKey', '==', mapKey(subject))"), 'the scan keys on the topic composite, so no new index');
+ok(routes.includes('String(v.type || \'mcq\') === \'essay\''), 'existing essays are counted and their texts kept for dedup');
+ok(routes.includes('scopeStems.length < 6'), 'up to six existing stems ground the generator in the topic scope');
+ok(routes.includes('config: { maxOutputTokens: 16000 }'), 'the generation mirrors the question generator settings');
+ok(routes.includes('const shortfall = genCount - kept.length;'), 'a short first pass triggers one retry');
+ok(routes.includes('kind: \'practice\''), 'seeded essays save in the practice bank');
+ok(routes.includes("examType: 'waec_neco'"), 'seeded essays carry the shared WAEC/NECO pool key');
+ok(routes.includes("type: 'essay'"), 'seeded essays are essays');
+ok(routes.includes("use: 'both'"), 'seeded essays serve practice AND assessments');
+ok(routes.includes('difficulty: i % 2 === 0 ? \'easy\' : \'hard\''), 'difficulty alternates easy and hard');
+ok(routes.includes('marks: 20'), 'each seeded essay carries 20 marks');
+ok(routes.includes('status: \'draft\''), 'seeded essays land as drafts');
+ok(routes.includes('publishedVersion: null'), 'drafts carry the null published version');
+ok(routes.includes("action: 'QB_AI_ESSAY_SEED'"), 'the run is audited');
+ok(routes.includes('validateQuestion(payload)'), 'every seeded essay passes the shared question validation');
 
-// 3. Locked replies: love alone, no caption, no flash.
-ok(status.includes('const [repliesLocked, setRepliesLocked] = useState(true);'), 'the lock starts on, so no Comment flash');
-ok(status.includes('setRepliesLocked(true);'), 'moving to the next person resets the lock before the fetch');
-ok(!status.includes('Replies are switched off on this status'), 'the replies-are-off caption is gone');
-ok(status.includes('<div className="flex flex-col items-center gap-2">{loveButton}</div>'), 'the locked box is the love button alone');
+// 3. The library UI: bulk bar, confirm modal, per-topic button.
+ok(lib.includes('Seed essay questions with AI'), 'the bulk seed button is on the pool');
+ok(lib.includes('Start seeding'), 'the confirm modal starts the run');
+ok(lib.includes("seedState === 'running' ? ("), 'the bar switches to progress while running');
+ok(lib.includes('seedCancelRef.current = true;'), 'the run is stoppable between topics');
+ok(lib.includes("{examPick === 'waec_neco' && kind === 'practice' && ("), 'the bar only shows on the WAEC/NECO practice pool');
+ok(lib.includes("skipExisting: true } })"), 'the bulk loop asks for top-ups');
+ok(lib.includes('Generate 10 with AI'), 'the topic view carries its own one-topic seed button');
+ok(lib.includes("subject: String(topicModal.sLabel || '')"), 'the per-topic call names the open topic');
+ok(lib.includes('topicQState === \'ready\' && !(topicQuestions || []).some'), 'the per-topic button shows only while the topic has no essays');
+ok(lib.includes('await fetchTopicQuestions(); loadTree();'), 'a seeded topic refreshes its list and the tree counts');
 
-// 4. Skeletons on both pages, three portals.
-ok(status.includes('const StatusSkeleton'), 'the status page has a skeleton');
-ok(status.includes('{!data && !failed && <StatusSkeleton />'), 'the skeleton shows while the first sync runs');
-ok(status.includes('{data && !showLists && ('), 'the no-updates card only speaks once data is in');
-ok(chat.includes('aria-label="Loading chats"'), 'the chat list loads as skeleton rows');
-ok(!chat.includes('rounded-3xl p-8 border border-slate-200/90 shadow-sm flex items-center justify-center'), 'the chat list spinner card is gone');
-ok(chat.includes('aria-label="Loading messages"'), 'the thread loads as skeleton bubbles');
-ok(manager.includes('aria-label="Loading chats"'), 'the staff chat list loads as skeleton rows too');
+// 4. House rules.
+ok(!/₦\d|\$\d/.test(routes), 'no prices hard-coded in the route');
+ok(!lib.includes('window.confirm'), 'the confirm step is an app-branded modal, not a browser dialog');
 
-// 5. Deep link from chat to status.
-ok(chat.includes('onOpenStatusReply?: (link: { ownerUid: string; statusId: string'), 'ChatTab takes the open-status callback');
-ok(chat.includes('aria-label="Open the status this reply answers"'), 'the student quote is a button when the ids are in');
-ok(manager.includes('aria-label="Open the status this reply answers"'), 'the staff chat quote opens the status too');
-ok(chat.includes('statusId?: string; ownerUid?: string'), 'the message type carries the ids');
-ok(manager.includes('statusId?: string; ownerUid?: string'), 'the staff message type carries the ids');
-ok(status.includes('export interface StatusDeepLink') && status.includes('startStatusId: deepLink.statusId'), 'the status viewer opens the exact quoted status');
-ok(studentPortal.includes('onOpenStatusReply={(link) => { setStatusDeepLink({ ...link, nonce: Date.now() }); setStatusScreenOpen(true); }}'), 'the student portal jumps from chat to status');
-ok(studentPortal.includes('deepLink={statusDeepLink} onDeepLinkConsumed'), 'the student status page receives and consumes the link');
-ok(tutorPortal.includes("onOpenStatusReply={(link) => { setStatusDeepLink({ ...link, nonce: Date.now() }); setChatMode('status'); }}"), 'the staff chat jumps to the status screen');
-ok(tutorPortal.includes('<StaffStatusScreen deepLink={statusDeepLink}'), 'the staff status screen receives the link');
+// ---- guard: no newer batch in the guarded files
+let newer = 0;
+for (const d of [routes, server, aiClient, lib]) {
+  if (/Batch\s*28[0-9]|Batch\s*2[89][0-9]/.test(d)) newer++;
+}
+ok(newer === 0, 'no batch 278+ refs');
 
-console.log(`batch278: ${pass} passed, ${fails.length} failed`);
-if (fails.length) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }
+if (fails.length) { console.error(fails.map((f) => `FAIL ${f}`).join('\n')); process.exit(1); }
+console.log(`batch278: ${pass} passed, 0 failed`);

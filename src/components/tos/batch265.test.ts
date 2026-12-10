@@ -53,7 +53,7 @@ ok((more.match(/text-\[11px\]/g) || []).length === 1, 'the version line is the o
 // ---- guard: no newer batch in the guarded files
 let newer = 0;
 for (const d of [tt, home, more]) {
-  if (/Batch\s*27[1-9]|Batch\s*2[89][0-9]/.test(d)) newer++;
+  if (/Batch\s*28[0-9]|Batch\s*2[89][0-9]/.test(d)) newer++;
 }
 ok(newer === 0, 'no batch 271+ refs');
 

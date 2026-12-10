@@ -4,6 +4,7 @@ import { postAutoTos } from './chatAutoPosts';
 import type { Query, QueryDocumentSnapshot, DocumentSnapshot, DocumentData, WriteBatch } from 'firebase-admin/firestore';
 import { Caller, httpError } from './tenantService';
 import { enrichFields, counterOpsForBatch, counterOpsForBatchMany, appendPublishCounterOps, mapKey, registerQuestionBankLibraryRoutes } from './questionBankLibrary';
+import { AI_MODEL, getAiClient, splitEssayBlocks, validateEssayBlock } from './aiClient';
 import { randomUUID } from 'crypto';
 import { MOCKS, MOCK_PAPERS } from './mockRoutes';
 
@@ -530,6 +531,149 @@ export function registerQuestionBankRoutes(app: express.Express): void {
     } catch (error: any) {
       console.error('[tos/questionbank/edit] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Failed to save the question.' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Batch 279: AI essay seeding. One topic per call: the route reads the
+  // topic's existing questions for scope context, generates structured essay
+  // blocks through the same Vertex AI path the question generator uses,
+  // validates each with the shared block validator, and saves the survivors
+  // as draft questions in the practice bank, tagged for practice AND
+  // assessments (essays serve both). Nothing publishes here; the drafts wait
+  // for review and the next library publish.
+  // ---------------------------------------------------------------------------
+  app.post('/api/tos/questionbank/essay-seed', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const examType = String(req.body?.examType ?? '').trim().toLowerCase();
+      if (examType !== 'waec_neco') {
+        throw httpError(400, 'Essay seeding runs on the shared WAEC/NECO pool only.');
+      }
+      const subject = String(req.body?.subject ?? '').trim();
+      const topic = String(req.body?.topic ?? '').trim();
+      if (!subject || subject.length > 120) throw httpError(400, 'Subject is required.');
+      if (!topic || topic.length > 160) throw httpError(400, 'Topic is required.');
+      const askCount = Math.min(10, Math.max(1, Math.floor(Number(req.body?.count) || 10)));
+      const skipExisting = Boolean(req.body?.skipExisting);
+
+      // One query on the composite the topic-questions read already uses
+      // (kind + subjectKey + topicKey), so no new Firestore index is needed;
+      // the pool exam filter runs in code.
+      const snap = await adminDb.collection(QB_QUESTIONS)
+        .where('kind', '==', 'practice')
+        .where('subjectKey', '==', mapKey(subject))
+        .where('topicKey', '==', mapKey(topic))
+        .orderBy('__name__')
+        .limit(300)
+        .get();
+      let existingEssays = 0;
+      const existingTexts = new Set<string>();
+      const scopeStems: string[] = [];
+      snap.forEach((d) => {
+        const v = (d.data() || {}) as any;
+        if (String(v.examType ?? '').toLowerCase() !== 'waec_neco') return;
+        if (String(v.type || 'mcq') === 'essay') {
+          existingEssays += 1;
+          existingTexts.add(String(v.text || '').trim().toLowerCase().replace(/\s+/g, ' '));
+        } else if (scopeStems.length < 6 && String(v.text || '').trim()) {
+          scopeStems.push(String(v.text).trim());
+        }
+      });
+      // Top-up semantics: with skipExisting the route tops the topic up to
+      // the ask count instead of skipping topics that already have some.
+      const genCount = skipExisting ? askCount - existingEssays : askCount;
+      if (genCount <= 0) {
+        return res.json({ ok: true, skipped: true, existing: existingEssays, created: 0 });
+      }
+
+      const stripAnswers = (block: string): string =>
+        block.split('\n').filter((l) => !/^\s*answer\s*:/i.test(l)).join('\n').trim();
+      const stripLeadingNumber = (t: string): string => t.replace(/^\s*\d+\s*[.:)]\s*/, '');
+      const textKey = (t: string): string => t.trim().toLowerCase().replace(/\s+/g, ' ');
+
+      const ai = await getAiClient();
+      const scopeLine = scopeStems.length
+        ? `These existing questions on this topic show its scope; keep every essay inside it:\n${scopeStems.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
+        : '';
+      const prompt = `You are a professional CBT essay question generator. Generate ${genCount} structured essay questions for ${subject} on the topic "${topic}" for the WAEC/NECO senior secondary curriculum. ${scopeLine}\n\nFormat every question EXACTLY like this, because the output is imported directly into a CBT engine:\n\n1. Discuss the causes and effects of inflation in an economy.\na. Define inflation.\nAnswer: Inflation is a persistent increase in the general price level of goods and services over a period of time.\nb. State:\ni. Two major causes of inflation.\nAnswer: Excessive money supply and increased production costs.\nii. One effect of inflation on consumers.\nAnswer: Reduced purchasing power.\n###\n\nRULES:\n- Number each main question 1., 2., 3. Use lowercase letters for parts (a., b., c.) and lowercase Roman numerals for sub-points (i., ii., iii.).\n- Each essay has 2 to 4 lettered parts. Use sub-points only where natural.\n- A question line contains only what the student sees. Never put solutions, hints, working or final answers in it.\n- Every part or sub-point that asks something has its own single-line 'Answer:' directly below it. Do not write an Answer line for the opening statement.\n- Write each Answer on ONE line. Chain calculation steps with semicolons. Never start a line inside an answer with a letter, Roman numeral or number followed by a period or bracket.\n- Answers are complete but concise, with key working and the final result with units.\n- Do not mention marks, mark allocation or totals anywhere. The system assigns marks.\n- Write all maths, equations, formulas, matrices and chemical formulas in LaTeX inside single $...$, for example $x^{2}$, $\\frac{3}{5}$, $\\begin{pmatrix} 5 & 2 \\\\ 7 & 3 \\end{pmatrix}$, $\\mathrm{CuSO_4}$. Ordinary words stay outside the dollar signs. No unicode superscripts.\n- Put a line containing only ### after each question.\n- Do not repeat any sentence or phrase. No introduction, no closing sentence, no commentary, no tables, no bullets, no headings. Output only the questions and answers.`;
+
+      const genBlocks = async (n: number): Promise<string[]> => {
+        const response = await ai.models.generateContent({
+          model: AI_MODEL,
+          contents: prompt.replace(`Generate ${genCount} structured`, `Generate ${n} structured`),
+          config: { maxOutputTokens: 16000 }
+        });
+        return splitEssayBlocks(response.text || '');
+      };
+
+      const kept: string[] = [];
+      const keepIfFresh = (block: string): void => {
+        if (kept.length >= genCount) return;
+        if (!validateEssayBlock(block).valid) return;
+        const key = textKey(stripAnswers(block));
+        if (existingTexts.has(key) || kept.some((b) => textKey(stripAnswers(b)) === key)) return;
+        kept.push(block);
+      };
+      for (const b of await genBlocks(genCount)) keepIfFresh(b);
+      const shortfall = genCount - kept.length;
+      if (shortfall >= 2) {
+        for (const b of await genBlocks(shortfall)) keepIfFresh(b);
+      }
+
+      if (kept.length === 0) {
+        return res.json({ ok: true, created: 0, existing: existingEssays, warnings: ['The generator returned no usable essays for this topic. Try again.'] });
+      }
+
+      const now = new Date().toISOString();
+      const batch = adminDb.batch();
+      let created = 0;
+      for (let i = 0; i < kept.length; i++) {
+        const block = kept[i];
+        const studentText = stripLeadingNumber(stripAnswers(block)).replace(/\n{3,}/g, '\n\n').trim();
+        const markingGuide = stripLeadingNumber(block).replace(/\n{3,}/g, '\n\n').trim();
+        const payload = {
+          kind: 'practice',
+          examType: 'waec_neco',
+          type: 'essay',
+          subject,
+          topic,
+          klass: '',
+          difficulty: i % 2 === 0 ? 'easy' : 'hard',
+          text: studentText,
+          markingGuide,
+          marks: 20,
+          use: 'both',
+          explanation: '',
+          imageLink: ''
+        };
+        const q = await validateQuestion(payload);
+        const docData = {
+          ...q,
+          ...enrichFields({ kind: q.kind, examType: q.examType, subject: q.subject, topic: q.topic, year: q.year, text: q.text, correct: q.correct }),
+          status: 'draft',
+          createdAt: now,
+          updatedAt: now,
+          publishedVersion: null,
+          createdByUid: caller.uid,
+          createdByEmail: caller.email || ''
+        };
+        const ref = adminDb.collection(QB_QUESTIONS).doc();
+        batch.create(ref, docData);
+        counterOpsForBatch(batch, q.kind, null, docData);
+        created += 1;
+      }
+      await batch.commit();
+      await audit({
+        actorUid: caller.uid,
+        action: 'QB_AI_ESSAY_SEED',
+        target: `${subject} / ${topic}`,
+        after: { created, existing: existingEssays }
+      });
+      return res.json({ ok: true, created, existing: existingEssays, skipped: false });
+    } catch (error: any) {
+      console.error('[tos/questionbank/essay-seed] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'Essay seeding failed.' });
     }
   });
 
