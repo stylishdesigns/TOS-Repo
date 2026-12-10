@@ -537,6 +537,10 @@ export interface AdminUser {
   bankAccountNumber?: string;
   temporaryPassword?: string;
   hasChangedPassword?: boolean;
+  // Batch 283: the admin's profile picture. avatar is the field the chat and
+  // status name resolvers read; photoUrl keeps the settings screen's own state.
+  avatar?: string;
+  photoUrl?: string;
 }
 
 export interface ActivityLog {

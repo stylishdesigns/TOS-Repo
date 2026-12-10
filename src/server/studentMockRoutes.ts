@@ -653,6 +653,32 @@ export function registerStudentMockRoutes(app: express.Express): void {
   });
 
   // -----------------------------------------------------------------------
+  // Batch 283: profile picture hosting for facility admins. The signed-in
+  // caller must be a real admin (the admins record found by uid first, then
+  // by email), and the media host details come from this deployment's own
+  // environment, never from the client.
+  // -----------------------------------------------------------------------
+  app.post('/api/admin/profile/upload-config', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const emailKey = String(caller.email || '').trim().toLowerCase();
+      let adm = await adminDb.collection('admins').where('uid', '==', caller.uid).limit(1).get();
+      if (adm.empty && emailKey) {
+        adm = await adminDb.collection('admins').where('email', '==', emailKey).limit(1).get();
+      }
+      if (adm.empty) throw httpError(403, 'You are not an admin of this deployment.');
+      const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
+      const preset = String(process.env.CLOUDINARY_UPLOAD_PRESET || '');
+      if (!cloud || !preset) throw httpError(500, 'Media hosting is not configured on this deployment.');
+      res.json({ ok: true, cloud, preset, folder: 'tos/avatar' });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[student-mock] admin profile upload config failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not start your picture upload.' });
+    }
+  });
+
+  // -----------------------------------------------------------------------
   // POST start: one attempt, idempotent, the clock set on the server.
   // -----------------------------------------------------------------------
   // ---------------------------------------------------------------------------

@@ -574,8 +574,12 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
             onClick={() => setShowUserMenu(!showUserMenu)}
             className="flex items-center space-x-2 p-1 pl-1.5 pr-2 rounded-full border border-slate-200/80 hover:border-slate-300 bg-white transition-all shadow-2xs cursor-pointer"
           >
-            <div className="w-7 h-7 rounded-full bg-orange-200 text-orange-700 flex items-center justify-center font-bold text-xs">
-              {activeUser?.name ? activeUser.name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase() : 'PA'}
+            <div className="w-7 h-7 rounded-full bg-orange-200 text-orange-700 flex items-center justify-center font-bold text-xs overflow-hidden">
+              {activeUser?.avatar ? (
+                <img src={activeUser.avatar} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+              ) : (
+                <span>{activeUser?.name ? activeUser.name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase() : 'PA'}</span>
+              )}
             </div>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
           </button>
@@ -587,8 +591,12 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
             >
               <div className="px-4 py-3 border-b border-slate-100">
                 <div className="flex items-center space-x-3">
-                  <div className="w-9 h-9 rounded-lg bg-orange-200 text-orange-700 flex items-center justify-center font-bold text-sm">
-                    {activeUser?.name ? activeUser.name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase() : 'PA'}
+                  <div className="w-9 h-9 rounded-lg bg-orange-200 text-orange-700 flex items-center justify-center font-bold text-sm overflow-hidden">
+                    {activeUser?.avatar ? (
+                      <img src={activeUser.avatar} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : (
+                      <span>{activeUser?.name ? activeUser.name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase() : 'PA'}</span>
+                    )}
                   </div>
                   <div className="overflow-hidden">
                     <p className="text-sm font-bold text-slate-900 truncate">

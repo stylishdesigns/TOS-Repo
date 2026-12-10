@@ -5,6 +5,7 @@ import { DEFAULT_FACILITY_POLICY } from '../../lib/facilityPolicy';
 import { WebsiteLanding } from '../dashboard/WebsiteLanding';
 import { ACCENTS } from '../../landing/landingContent';
 import { ModernSelect } from '../ui/ModernSelect';
+import { shrinkImage } from '../../lib/shrinkImage';
 // Batch 249: the shared map between facility exam programmes and the bank's examType values.
 import { loadExamRegistry, collapseWaecNecoChips, registrySubjectsForExam } from '../../lib/examRegistryClient';
 import {
@@ -262,6 +263,13 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
 
   // ---- Profile photo: uploaded to Cloudinary through the server, saved on the admin record.
   const [photoUrl, setPhotoUrl] = useState(activeUser?.photoUrl || '');
+  // Batch 283: the upload control's busy flag and hidden file input, and the
+  // picture staying in step with the admin record.
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    setPhotoUrl(activeUser?.photoUrl || activeUser?.avatar || '');
+  }, [activeUser?.id, activeUser?.photoUrl, activeUser?.avatar]);
 
   const readFileAsDataUrl = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -321,6 +329,41 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
     }
   };
 
+
+  // Batch 283: upload a new profile picture. The server hands over the media
+  // host details; the picture is shrunk on the device first, and the saved URL
+  // lands on the admin record as avatar and photoUrl, the two fields the chat
+  // and status routes read for staff.
+  const handleAvatarPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file || !activeUser) return;
+    if (!file.type.startsWith('image/')) {
+      addToast({ type: 'error', title: 'Unsupported Image', description: 'Choose a PNG, JPG or WebP picture.' });
+      return;
+    }
+    setAvatarBusy(true);
+    try {
+      const res = await fetch('/api/admin/profile/upload-config', { method: 'POST' });
+      const cfg = await res.json().catch(() => null);
+      if (!res.ok || !cfg?.ok || !cfg?.cloud || !cfg?.preset) throw new Error(String(cfg?.error || 'Picture hosting is not set up on this deployment yet.'));
+      const dataUrl = await shrinkImage(file, 640);
+      const form = new FormData();
+      form.append('file', dataUrl);
+      form.append('upload_preset', String(cfg.preset));
+      form.append('folder', String(cfg.folder || 'tos/avatar'));
+      const up = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(String(cfg.cloud))}/image/upload`, { method: 'POST', body: form });
+      const j: any = await up.json().catch(() => null);
+      if (!j?.secure_url) throw new Error(String(j?.error?.message || 'The picture could not be uploaded. Try again.'));
+      const url = String(j.secure_url);
+      setPhotoUrl(url);
+      updateAdmin(activeUser.id, { avatar: url, photoUrl: url });
+    } catch (err: any) {
+      addToast({ type: 'error', title: 'Upload Failed', description: err?.message || 'The picture could not be uploaded. Please try again.' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   const handleUpdateProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -625,6 +668,28 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
                   {firstName[0]}{lastName[0]}
                 </div>
               )}
+              {/* Batch 283: the camera chip uploads a new profile picture. */}
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                disabled={avatarBusy}
+                title="Change profile picture"
+                aria-label="Change profile picture"
+                className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-orange-600 text-white grid place-items-center border-2 border-white shadow-sm hover:bg-orange-700 active:scale-95 transition disabled:opacity-60"
+              >
+                {avatarBusy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ImagePlus className="w-3.5 h-3.5" />}
+              </button>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleAvatarPick}
+              />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-slate-700">Profile picture</p>
+              <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">Tap the camera chip to add or change your photo. It shows in chat, on statuses and across the portals.</p>
             </div>
           </div>
 
