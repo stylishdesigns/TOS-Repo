@@ -57,7 +57,7 @@ check('settings: toggle saves through the route', accessCode.includes('/api/cent
 check('server: video-classes routes exist', (server.match(/app\.(get|post)\('\/api\/centre\/video-classes'/g) || []).length >= 2);
 check('server: student video fetch honours the switch', server.includes('videoClassesOff'));
 check('server: student fetch gate returns an empty library when off', server.includes('const examScoped = videoClassesOff ? [] : all.filter((v) => {'));
-check('server: the switch-off empty list flows straight through the subject scope to the response', server.includes(': examScoped\n      ).slice(0, 300);'));
+check('server: the switch-off empty list flows straight through the subject scope to the response (batch 276 removed the 300-video cap)', server.includes(': examScoped\n      );'));
 
 if (failures > 0) {
   console.error(`batch 44: ${failures} failing`);

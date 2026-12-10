@@ -34,7 +34,7 @@ ok(route.includes('const examScoped = videoClassesOff ? [] : all.filter((v) => {
 ok(route.includes('? examScoped.filter((v) => {'), 'subject scoping sits after the exam filter');
 ok(route.includes('!!sv && subjectStrings.includes(sv);'), 'a video is kept only when its subject is one the student registered for');
 ok(route.includes('if (!hit) hidden += 1;'), 'videos the scope removes count as hidden, like the exam filter');
-ok(route.includes(': examScoped\n      ).slice(0, 300);'), 'a caller with no registered subjects keeps the whole library');
+ok(route.includes(': examScoped\n      );'), 'a caller with no registered subjects keeps the whole library (batch 276 removed the 300-video cap)');
 
 // ---- 3. the filter options come from the registration, alphabetical
 ok(tab.includes("(student?.programmes || []).forEach((p) => {"), 'the option list starts from every programme\u2019s subject picks');

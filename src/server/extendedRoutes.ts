@@ -1245,6 +1245,17 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // theirs (videos without a subject stay out too); a caller with no
       // registered subjects on their profile keeps the whole library, the
       // same convention the batch 42 exam filter set.
+      // Batch 276: the old 300-video cap is gone. It sat between the
+      // subject scope and the subject query filter, so when a student's
+      // scoped library outgrew it (the English/accounting packs pushed this
+      // centre's past 300), every video beyond the newest 300 fell off the
+      // list before the subject filter ever ran - the oldest subjects
+      // (Mathematics here) returned zero rows while their videos sat in the
+      // registry. The cap was never load-bearing: pagination is enforced
+      // below on 10-per-page rows, so the payload never grows with the
+      // library, and the route already reads the whole collection either
+      // way, so Firestore reads are unchanged. Unbounded now: no subject
+      // can be silently cut again.
       const videos = (subjectStrings.length
         ? examScoped.filter((v) => {
             const sv = subjectKey(v.subject);
@@ -1253,7 +1264,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
             return hit;
           })
         : examScoped
-      ).slice(0, 300);
+      );
       // Batch 45: pagination is enforced HERE, on the server, never by
       // slicing in the browser. 10 lessons per page by default; the student
       // app asks for the next page when it needs it. The subject filter is
@@ -1476,7 +1487,12 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         // A real subject: only students who registered it see the short.
         if (!foundStudent || !subjects.length) return false;
         return subjects.some((s) => s.toLowerCase() === subj.toLowerCase());
-      }).slice(0, 300);
+      });
+      // Batch 276: the shorts cap is gone with the lessons cap (same
+      // between-scope-and-filter shape). The feed shuffles client-side and
+      // carries no page slice, so the whole scoped feed rides one response;
+      // that stays small (shorts are few and slim) but re-check if the
+      // shorts library ever grows into the thousands.
       res.json({ ok: true, shorts });
     } catch (error: any) {
       const status = Number(error?.status || 500);
