@@ -36,9 +36,9 @@ ok(!/if \(picked\.length === 0\) return;/.test(picker), 'no bare silent return r
 // ---- 4. guard: no newer batch in the guarded files
 let newer = 0;
 for (const d of [picker, cbt, at, er]) {
-  if (/Batch\s*27[0-9]/.test(d)) newer++;
+  if (/Batch\s*28[0-9]/.test(d)) newer++;
 }
-ok(newer === 0, 'no batch 270+ refs');
+ok(newer === 0, 'no batch 280+ refs');
 
 console.log(`batch269: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

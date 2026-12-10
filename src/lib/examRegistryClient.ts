@@ -129,6 +129,16 @@ export function programmeSupportsEssay(list: any[], p: { name?: string; category
   if (entry) {
     const qt = String((entry as any)?.questionType || '').trim().toLowerCase();
     if (qt) return qt !== 'mcq';
+    // Batch 270: the public registry serves only id/name/subject counts and
+    // the subject list; it carries no questionType at all, so the qt check
+    // above can never decide and the old code fell through to the
+    // programme's STORED category, which for this facility's NECO cohort is
+    // still the stale "JAMB". The resolved registry NAME is the trustworthy
+    // read: a programme that resolved to NECO or WAEC does essay, one that
+    // resolved to JAMB does not. The stored category stays the fallback only
+    // for a programme that matched no registry entry at all.
+    const resolved = String((entry as any)?.name || '').trim().toUpperCase();
+    return !MCQ_ONLY_CATEGORY_FALLBACK.includes(resolved);
   }
   const category = String(p.category || '').trim().toUpperCase();
   return !MCQ_ONLY_CATEGORY_FALLBACK.includes(category);
