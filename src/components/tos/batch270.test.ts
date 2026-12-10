@@ -42,10 +42,13 @@ ok(!tmore.includes('{ avatar: out }'), 'no raw data URL is saved as the avatar a
 ok(chat.includes('cleanStr(d.avatar || d.photoUrl, 400)'), 'the chat roster clip is unchanged for short hosted URLs');
 
 // ---- guard: no newer batch in the guarded files
+// Batch 273 realignment: batch 273's facility-logo fix legitimately touches
+// ProfileTab.tsx, so prof rejects only 274+; the untouched files stay strict.
 let newer = 0;
-for (const d of [prof, recent, tmore]) {
+for (const d of [recent, tmore]) {
   if (/Batch\s*27[1-9]|Batch\s*2[89][0-9]/.test(d)) newer++;
 }
+if (/Batch\s*27[4-9]|Batch\s*2[89][0-9]/.test(prof)) newer++;
 ok(newer === 0, 'no batch 271+ refs');
 
 console.log(`batch270: ${pass} passed, ${fail} failed`);

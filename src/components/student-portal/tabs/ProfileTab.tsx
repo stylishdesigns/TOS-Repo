@@ -26,7 +26,12 @@ interface ProfileTabProps {
 }
 
 export const ProfileTab: React.FC<ProfileTabProps> = ({ student, onSelectStudent }) => {
-  const { students, settings, payments, recordPayment, addToast, centreName, programmes } = useApp();
+  const { students, settings, payments, recordPayment, addToast, centreName, programmes, activeCentre } = useApp();
+  // Batch 273: the ID card header shows the facility's own logo, not a
+  // hardcoded 'EX' tile; without a logo it falls back to the facility's
+  // own initials.
+  const centreLogo = String(activeCentre?.logoUrl || activeCentre?.branding?.logo || activeCentre?.branding?.logoUrl || '');
+  const centreInitials = (centreName || '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '')).join('').toUpperCase();
 
   // Fee read live from the student's programme, so an admin fee change lands here at once.
   // BATCH 116: the facility's fee packages price a multi-programme student.
@@ -108,8 +113,12 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({ student, onSelectStudent
         {/* Card Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3 relative z-10">
           <div className="flex items-center space-x-2">
-            <div className="w-7 h-7 rounded-lg bg-orange-600 text-white flex items-center justify-center font-black text-xs">
-              EX
+            <div className="w-7 h-7 rounded-lg bg-orange-600 text-white flex items-center justify-center font-black text-xs overflow-hidden">
+              {centreLogo ? (
+                <img src={centreLogo} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+              ) : (
+                centreInitials
+              )}
             </div>
             <div>
               <span className="text-xs font-black tracking-wider uppercase block leading-none">

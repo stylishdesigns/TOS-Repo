@@ -69,7 +69,12 @@ export const CbtTab: React.FC<CbtTabProps> = ({
   renderUnderHeader,
   onGoToProfile,
 }) => {
-  const { addToast, exams, results, addResult, centreName, bgTheme } = useApp();
+  const { addToast, exams, results, addResult, centreName, bgTheme, activeCentre } = useApp();
+  // Batch 273: the assessment slip header shows the facility's own logo,
+  // not a hardcoded 'EX' tile; without a logo it falls back to the
+  // facility's own initials.
+  const centreLogo = String(activeCentre?.logoUrl || activeCentre?.branding?.logo || activeCentre?.branding?.logoUrl || '');
+  const centreInitials = (centreName || '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '')).join('').toUpperCase();
   const dark = bgTheme === 'dark';
 
   const [examState, setExamState] = useState<ExamState>('select');
@@ -590,8 +595,12 @@ export const CbtTab: React.FC<CbtTabProps> = ({
             <div className="p-6 space-y-6 bg-white text-slate-900">
               {/* Slip Header */}
               <div className="text-center pb-5 border-b-2 border-slate-900 space-y-1.5">
-                <div className="w-12 h-12 rounded-2xl bg-orange-600 text-white flex items-center justify-center font-black text-xl mx-auto mb-2 shadow-lg shadow-orange-100">
-                  EX
+                <div className="w-12 h-12 rounded-2xl bg-orange-600 text-white flex items-center justify-center font-black text-xl mx-auto mb-2 shadow-lg shadow-orange-100 overflow-hidden">
+                  {centreLogo ? (
+                    <img src={centreLogo} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  ) : (
+                    centreInitials
+                  )}
                 </div>
                 <h2 className="text-lg font-black tracking-tight uppercase text-slate-900">
                   {centreName}
