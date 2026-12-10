@@ -101,9 +101,9 @@ ok(!/configure your professional/i.test(at), 'the tutor subtitle is gone');
 // ---- 6. guard: no newer batch in the guarded files
 let newer = 0;
 for (const d of [er, cbt, at, sv, picker, student]) {
-  if (/Batch\s*26[7-9]/.test(d)) newer++;
+  if (/Batch\s*269/.test(d)) newer++;
 }
-ok(newer === 0, 'no batch 267+ refs');
+ok(newer === 0, 'no batch 269+ refs');
 
 console.log(`batch266: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

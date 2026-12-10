@@ -157,6 +157,11 @@ export function registerNotificationRoutes(app: express.Express): void {
       for (const d of snap.docs) {
         const v = d.data() as any;
         if (v.audienceUid && v.audienceUid !== caller.uid) continue;
+        // Batch 268: a payment claim is an admin matter. The staff copy of
+        // a payment item carries no audienceUid (it is the facility-wide
+        // item); the student's own copy is the addressed one, so a payment
+        // item without an audience never shows in a student feed.
+        if (cleanStr(v.type, 20) === 'payment' && !v.audienceUid) continue;
         // The subject filter only bites when the student actually has
         // subjects saved: a student with none saved sees everything, never
         // just the welcome note (the Nov 19 bug where every class, material
@@ -376,6 +381,11 @@ export function registerNotificationRoutes(app: express.Express): void {
       for (const d of snap.docs) {
         const v = d.data() as any;
         if (v.audienceUid && v.audienceUid !== caller.uid) continue;
+        // Batch 268: a payment claim is an admin matter. Tutors stay out of
+        // the money feed: the facility-wide copy rides only to owner and
+        // admin roles; the student's own copy is audienceUid-addressed and
+        // already skipped above.
+        if (cleanStr(v.type, 20) === 'payment' && resolved.role === 'tutor') continue;
         // Batch 266: an assessment (mock-type) notification belongs to the
         // tutor the exam is attached to, not the whole staff room. A mock
         // item carrying no tutorUid/tutorId is a student-facing subject

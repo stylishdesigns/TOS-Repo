@@ -37,6 +37,7 @@ import { registerLandingLeadRoutes } from "./src/server/landingLeadRoutes";
 import { registerMockRoutes } from "./src/server/mockRoutes";
 import { PaymentError, feeState, parseAmount, parseConfirmAction, parseFee } from "./src/server/paymentLogic";
 import { loadPaymentActor, submitPayment, decidePayment, setStudentFee, syncProgrammeFee } from "./src/server/paymentService";
+import { alertAdminsOfStudentPayment, alertStudentOfPaymentDecision } from "./src/server/paymentAlerts";
 import { runFeeReminderSweep } from "./src/server/feeReminders";
 import { runPushSweep } from "./src/server/pushSender";
 import { registerStudentMockRoutes } from "./src/server/studentMockRoutes";
@@ -857,6 +858,12 @@ async function startServer() {
         expiresAt,
       });
       res.json({ success: true, ...result });
+      // Batch 268: a student-submitted claim wakes the admins (bell + push
+      // + mail). Fire and forget: the alert never holds back or fails the
+      // payment write.
+      if (result.pending === true && result.payment?.id) {
+        void alertAdminsOfStudentPayment(result.payment.id).catch(() => undefined);
+      }
     } catch (error: any) {
       sendPaymentError(res, error, "record-payment");
     }
@@ -874,6 +881,13 @@ async function startServer() {
       const actor = await loadPaymentActor(adminDb, caller);
       const result = await decidePayment(adminDb, caller, actor, { paymentId, action: act, reason, effectiveFrom, expiresAt });
       res.json({ success: true, ...result });
+      // Batch 268: the ruling reaches the student on the same rails (bell +
+      // push + mail), fire and forget like the claim alert. A decline rides
+      // with the reason the admin wrote; anything else is good news.
+      const decided = String((result as { status?: string }).status || "");
+      if (decided) {
+        void alertStudentOfPaymentDecision(paymentId, decided !== "Rejected", typeof reason === "string" ? reason : undefined).catch(() => undefined);
+      }
     } catch (error: any) {
       sendPaymentError(res, error, "confirm-payment");
     }
