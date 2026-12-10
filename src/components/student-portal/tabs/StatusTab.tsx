@@ -720,11 +720,14 @@ export const StatusViewer: React.FC<{
   const [avatarBroken, setAvatarBroken] = useState(false);
   React.useEffect(() => { setAvatarBroken(false); }, [person.uid, person.avatar]);
 
-  // While an owner sheet (who saw it / replies and loves) is open, the
-  // update holds still: the white progress line stops and a playing video
-  // pauses, and both resume when the sheet closes.
+  // While an owner sheet (who saw it / replies and loves) is open, or the
+  // reply box is open because the user is writing a reply, the update holds
+  // still: the white progress line stops and a playing video pauses, and
+  // both resume when the sheet closes. Batch 280: the reply box joins the
+  // pause, and the line only moves again once the reply has actually been
+  // sent (the box closes on send) or the user backs out of it.
   React.useEffect(() => {
-    if (ownerSheet) {
+    if (ownerSheet || replyOpen) {
       pausedRef.current = true;
       videoRef.current?.pause();
     } else {
@@ -732,7 +735,7 @@ export const StatusViewer: React.FC<{
       if (current?.kind === 'video') playVideo();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ownerSheet]);
+  }, [ownerSheet, replyOpen]);
 
   useEffect(() => {
     let alive = true;
@@ -846,6 +849,9 @@ export const StatusViewer: React.FC<{
         setReplyText('');
         setReplyNote('Reply sent');
         replyInputRef.current?.blur();
+        // Batch 280: the box closes the moment the reply is out, so the
+        // white line starts moving again exactly then.
+        setReplyOpen(false);
         window.setTimeout(() => setReplyNote(''), 2500);
       } else {
         throw new Error(String(d?.error || 'The reply could not be sent. Try again.'));
@@ -977,10 +983,13 @@ export const StatusViewer: React.FC<{
     if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
     setTick(Math.min(1000, Math.round((el.currentTime / el.duration) * 1000)));
   };
+  // Batch 280: the owner found the clock too quick, so every kind runs a
+  // step slower now: photos seven seconds, text at least five and a half
+  // scaled by its length, videos still on their own media clock.
   const displayMs = (st: ViewerStatus | null): number => {
-    if (!st) return 5000;
-    if (st.kind === 'text') return Math.min(9000, Math.max(4000, 2200 + (st.text || '').length * 45));
-    if (st.kind === 'photo') return 5000;
+    if (!st) return 7000;
+    if (st.kind === 'text') return Math.min(12000, Math.max(5500, 3000 + (st.text || '').length * 50));
+    if (st.kind === 'photo') return 7000;
     return 0;
   };
   // Restart the white line only when the update itself changes, never when
@@ -1092,16 +1101,22 @@ export const StatusViewer: React.FC<{
           if (current?.kind === 'video' && videoRef.current) videoRef.current.pause();
         }}
         onPointerUp={() => {
-          pausedRef.current = false;
-          if (current?.kind === 'video') playVideo();
+          if (!ownerSheet && !replyOpen) {
+            pausedRef.current = false;
+            if (current?.kind === 'video') playVideo();
+          }
         }}
         onPointerLeave={() => {
-          pausedRef.current = false;
-          if (current?.kind === 'video') playVideo();
+          if (!ownerSheet && !replyOpen) {
+            pausedRef.current = false;
+            if (current?.kind === 'video') playVideo();
+          }
         }}
         onPointerCancel={() => {
-          pausedRef.current = false;
-          if (current?.kind === 'video') playVideo();
+          if (!ownerSheet && !replyOpen) {
+            pausedRef.current = false;
+            if (current?.kind === 'video') playVideo();
+          }
         }}
         onTouchStart={(e) => {
           swipeStartY.current = e.touches[0]?.clientY || 0;
@@ -1293,8 +1308,6 @@ export const StatusViewer: React.FC<{
                 ref={replyInputRef}
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
-                onFocus={() => { pausedRef.current = true; }}
-                onBlur={() => { pausedRef.current = false; }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
@@ -1639,8 +1652,8 @@ export interface StatusDeepLink {
   nonce?: number;
 }
 
-export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Promise<any>; uid: string; cacheKey?: string; fallbackName?: string; variant?: 'student' | 'staff'; deepLink?: StatusDeepLink | null; onDeepLinkConsumed?: () => void }> =
-({ call, uid, cacheKey = 'chat:status', fallbackName = '', variant = 'student', deepLink, onDeepLinkConsumed }) => {
+export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Promise<any>; uid: string; cacheKey?: string; fallbackName?: string; variant?: 'student' | 'staff'; deepLink?: StatusDeepLink | null; onDeepLinkConsumed?: () => void; onDeepLinkExit?: () => void }> =
+({ call, uid, cacheKey = 'chat:status', fallbackName = '', variant = 'student', deepLink, onDeepLinkConsumed, onDeepLinkExit }) => {
   const [data, setData] = useState<StatusOverview | null>(() => loadLastGood<StatusOverview>(cacheKey));
   const [failed, setFailed] = useState(false);
   const [fanOpen, setFanOpen] = useState(false);
@@ -1663,9 +1676,13 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
   // anchors by id when it has no seed. The link is consumed once, so opening
   // the status page again later starts clean instead of replaying the link.
   const dlKey = deepLink ? `${deepLink.ownerUid}:${deepLink.statusId}:${deepLink.nonce || 0}:${data ? 'ready' : 'wait'}` : '';
+  // Batch 280: true while the viewer on screen was opened by a deep link,
+  // so closing it can hand control back to the caller (the chat thread).
+  const dlOpenedRef = React.useRef(false);
   React.useEffect(() => {
     if (!deepLink || !deepLink.ownerUid || !deepLink.statusId || !data?.settings) return;
     setFanOpen(false);
+    dlOpenedRef.current = true;
     setViewer({
       person: { uid: deepLink.ownerUid, name: deepLink.ownerName || 'Status', username: deepLink.ownerUsername || '' },
       mine: false,
@@ -1797,6 +1814,13 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
   };
   const closeViewer = () => {
     setViewer(null);
+    // Batch 280: a viewer opened straight from a chat reply hands control
+    // back when it closes, so the user lands back in the conversation they
+    // came from instead of the fan page.
+    if (dlOpenedRef.current) {
+      dlOpenedRef.current = false;
+      onDeepLinkExit?.();
+    }
     call('/overview')
       .then((d: StatusOverview) => {
         if (d && d.ok) {
@@ -2080,18 +2104,18 @@ export const StatusScreenCore: React.FC<{ call: (path: string, opts?: any) => Pr
 };
 
 // Student entry point: the student's own endpoints.
-export const StatusScreen: React.FC<{ student: Student; deepLink?: StatusDeepLink | null; onDeepLinkConsumed?: () => void }> = ({ student, deepLink, onDeepLinkConsumed }) => {
+export const StatusScreen: React.FC<{ student: Student; deepLink?: StatusDeepLink | null; onDeepLinkConsumed?: () => void; onDeepLinkExit?: () => void }> = ({ student, deepLink, onDeepLinkConsumed, onDeepLinkExit }) => {
   const call = React.useCallback(
     (path: string, opts?: any) => api('/api/student/chat/status' + path, opts),
     [],
   );
-  return <StatusScreenCore call={call} uid={student.uid || ''} fallbackName={student.name}  deepLink={deepLink} onDeepLinkConsumed={onDeepLinkConsumed} />;
+  return <StatusScreenCore call={call} uid={student.uid || ''} fallbackName={student.name}  deepLink={deepLink} onDeepLinkConsumed={onDeepLinkConsumed} onDeepLinkExit={onDeepLinkExit} />;
 };
 
 // Staff entry point (ST1): admins and tutors use the same screen against
 // their centre's status endpoints; centreId comes from the shared app
 // context, the same way ChatManager finds it.
-export const StaffStatusScreen: React.FC<{ deepLink?: StatusDeepLink | null; onDeepLinkConsumed?: () => void }> = ({ deepLink, onDeepLinkConsumed }) => {
+export const StaffStatusScreen: React.FC<{ deepLink?: StatusDeepLink | null; onDeepLinkConsumed?: () => void; onDeepLinkExit?: () => void }> = ({ deepLink, onDeepLinkConsumed, onDeepLinkExit }) => {
   const { activeCentreId } = useApp();
   const myUid = getAuth().currentUser?.uid || '';
   const call = React.useCallback(
@@ -2106,5 +2130,5 @@ export const StaffStatusScreen: React.FC<{ deepLink?: StatusDeepLink | null; onD
     },
     [activeCentreId],
   );
-  return <StatusScreenCore call={call} uid={myUid} cacheKey="chat:staff-status" variant="staff"  deepLink={deepLink} onDeepLinkConsumed={onDeepLinkConsumed} />;
+  return <StatusScreenCore call={call} uid={myUid} cacheKey="chat:staff-status" variant="staff"  deepLink={deepLink} onDeepLinkConsumed={onDeepLinkConsumed} onDeepLinkExit={onDeepLinkExit} />;
 };

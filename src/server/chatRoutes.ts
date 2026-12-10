@@ -2246,12 +2246,14 @@ export function registerChatRoutes(app: express.Express): void {
       await markReadState(ctx.group.id, caller.uid, 'seen');
       const readStates = await loadReadStates(ctx.group.id);
       const otherUids = (ctx.group.members || []).filter((u: string) => u !== caller.uid);
-      // Batch 278: a member's first message in the loaded window proves the
-      // room was open by then, so old conversations tick from the reply
-      // history instead of freezing at the lone grey tick.
-      const replyFloors: Record<string, number> = {};
-      messages.forEach((m) => { if (!m.mine && m.uid && m.at > 0) { const prev = replyFloors[m.uid]; if (prev === undefined || m.at < prev) replyFloors[m.uid] = m.at; } });
-      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids, replyFloors); });
+      // Batch 278: a member's messages in the loaded window prove the room
+      // was open by then, so old conversations tick from the reply history
+      // instead of freezing at the lone grey tick. Batch 280: every message
+      // of theirs counts, not just their first, so the later turns of a
+      // back-and-forth chat tick too.
+      const memberMsgAts: Record<string, number[]> = {};
+      messages.forEach((m) => { if (!m.mine && m.uid && m.at > 0) { const arr = memberMsgAts[m.uid]; if (arr) arr.push(m.at); else memberMsgAts[m.uid] = [m.at]; } });
+      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids, memberMsgAts); });
       // Channel posts show a Comments button with a live count, so count the
       // stored comments per post in one read.
       if (ctx.group.kind === 'tos_channel') {
@@ -3696,12 +3698,14 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       await markReadState(ctx.group.id, caller.uid, 'seen');
       const readStates = await loadReadStates(ctx.group.id);
       const otherUids = (ctx.group.members || []).filter((u: string) => u !== caller.uid);
-      // Batch 278: a member's first message in the loaded window proves the
-      // room was open by then, so old conversations tick from the reply
-      // history instead of freezing at the lone grey tick.
-      const replyFloors: Record<string, number> = {};
-      messages.forEach((m) => { if (!m.mine && m.uid && m.at > 0) { const prev = replyFloors[m.uid]; if (prev === undefined || m.at < prev) replyFloors[m.uid] = m.at; } });
-      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids, replyFloors); });
+      // Batch 278: a member's messages in the loaded window prove the room
+      // was open by then, so old conversations tick from the reply history
+      // instead of freezing at the lone grey tick. Batch 280: every message
+      // of theirs counts, not just their first, so the later turns of a
+      // back-and-forth chat tick too.
+      const memberMsgAts: Record<string, number[]> = {};
+      messages.forEach((m) => { if (!m.mine && m.uid && m.at > 0) { const arr = memberMsgAts[m.uid]; if (arr) arr.push(m.at); else memberMsgAts[m.uid] = [m.at]; } });
+      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids, memberMsgAts); });
       const isChannel = ctx.group.kind === 'tos_channel';
       const meta = await readMeta(ctx.group.id);
       res.json({

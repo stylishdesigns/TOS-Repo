@@ -380,6 +380,11 @@ export const StudentPortal: React.FC = () => {
   // Batch 278: a status-reply quote in the chat hands over the status it
   // answers; the status page opens it straight away in the viewer.
   const [statusDeepLink, setStatusDeepLink] = useState<{ ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; nonce: number } | null>(null);
+  // Batch 280: true while the status screen was opened straight from a chat
+  // reply quote; it then shows over the open thread even though the thread
+  // keeps the bottom nav hidden, and it hands the user back to the thread
+  // when the status closes.
+  const [statusOverChat, setStatusOverChat] = useState(false);
   const [titoOpen, setTitoOpen] = useState(false);
   const fanOpenedAtRef = React.useRef(0);
   const fanWing = (open: () => void) => () => {
@@ -829,7 +834,7 @@ export const StudentPortal: React.FC = () => {
                 onHideBottomNav={setHideBottomNav}
                 onUnreadTotal={setOrbUnread}
                 view={chatView}
-                onOpenStatusReply={(link) => { setStatusDeepLink({ ...link, nonce: Date.now() }); setStatusScreenOpen(true); }}
+                onOpenStatusReply={(link) => { setStatusDeepLink({ ...link, nonce: Date.now() }); setStatusScreenOpen(true); setStatusOverChat(true); }}
                               />
             )}
 
@@ -906,10 +911,10 @@ export const StudentPortal: React.FC = () => {
           {/* Phase 2 S1: the read-only Status screen, wired to the stored
               allow-status flag and status limits. No back control: the chat
               orb is the way back to the fan. */}
-          {statusScreenOpen && !hideBottomNav && (
+          {statusScreenOpen && (!hideBottomNav || statusOverChat) && (
             <div className={`fixed inset-0 z-40 ${bgTheme === 'dark' ? 'bg-[#0B1220]' : 'bg-slate-50'} overflow-y-auto animate-in fade-in duration-200`}>
               <div className="p-4 sm:p-5 max-w-lg mx-auto pt-6 pb-24">
-                <StatusScreen student={activeStudent} deepLink={statusDeepLink} onDeepLinkConsumed={() => setStatusDeepLink(null)} />
+                <StatusScreen student={activeStudent} deepLink={statusDeepLink} onDeepLinkConsumed={() => setStatusDeepLink(null)} onDeepLinkExit={() => { setStatusScreenOpen(false); setStatusOverChat(false); }} />
               </div>
             </div>
           )}
