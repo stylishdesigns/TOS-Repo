@@ -34,6 +34,7 @@
 [[redirects]]
   from = "/api/*"
   to = "https://tosapi-a5hewjbziq-uc.a.run.app/api/:splat"
+  force = true
   status = 200
 
 # Batch 38 + 190: the per-facility partnership-proposal page, now proxied to
@@ -43,6 +44,7 @@
 [[redirects]]
   from = "/proposal/*"
   to = "https://tosapi-a5hewjbziq-uc.a.run.app/proposal/:splat"
+  force = true
   status = 200
 
 # SPA fallback, always last.
