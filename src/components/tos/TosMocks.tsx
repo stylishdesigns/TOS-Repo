@@ -909,105 +909,59 @@ const BoardView: React.FC<{ mockId: string }> = ({ mockId }) => {
 // server-side register; the boards keep the snapshot they were built with,
 // so a reset never rewrites a past board.
 // ---------------------------------------------------------------------------
-const UsernamePanel: React.FC = () => {
-  const [q, setQ] = useState('');
-  const [entries, setEntries] = useState<Json[] | null>(null);
-  const [studentId, setStudentId] = useState('');
-  const [username, setUsername] = useState('');
+// Batch 403: the programme leaderboard. One live board for the picked exam
+// programme: the best released score per username across its released mocks.
+// Only released results feed it, so the console sees exactly what students
+// see. Scores come from first attempts only; practice retakes never appear.
+// ---------------------------------------------------------------------------
+const LeaderboardPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
+  const [rows, setRows] = useState<Json[] | null>(null);
+  const [meta, setMeta] = useState<Json | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [freeing, setFreeing] = useState('');
-
-  const search = useCallback(async (query: string) => {
-    setBusy(true); setError(''); setNotice('');
+  const load = useCallback(async () => {
+    setBusy(true); setError('');
     try {
-      const r = await api(`/api/tos/mock-usernames${query ? `?q=${encodeURIComponent(query)}` : ''}`);
-      setEntries(r.entries || []);
+      const r = await api(`/api/tos/mocks/leaderboard?exam=${encodeURIComponent(examKey)}`);
+      setRows(r.entries || []);
+      setMeta(r);
     } catch (e: any) { setError(e.message); }
     finally { setBusy(false); }
-  }, []);
-  useEffect(() => { search(''); }, [search]);
-
-  const lookupStudent = async () => {
-    if (!studentId.trim()) return;
-    setBusy(true); setError(''); setNotice('');
-    try {
-      const r = await api(`/api/tos/mock-usernames?studentId=${encodeURIComponent(studentId.trim())}`);
-      setEntries(r.entries || []);
-      if ((r.entries || []).length === 0) setNotice('That student has no username yet.');
-    } catch (e: any) { setError(e.message); }
-    finally { setBusy(false); }
-  };
-
-  const assign = async () => {
-    setBusy(true); setError(''); setNotice('');
-    try {
-      const r = await api('/api/tos/mock-usernames', { method: 'POST', body: { studentId: studentId.trim(), username: username.trim() } });
-      setNotice(r.freed && r.freed.length
-        ? `Saved. ${r.username} now belongs to that student; their old username ${r.freed.join(', ')} was freed.`
-        : `Saved. ${r.username} now belongs to that student.`);
-      setUsername('');
-      await search(q.trim());
-    } catch (e: any) { setError(e.message); }
-    finally { setBusy(false); }
-  };
-
-  const free = async (sid: string) => {
-    setBusy(true); setError(''); setNotice('');
-    try {
-      const r = await api(`/api/tos/mock-usernames/${encodeURIComponent(sid)}`, { method: 'DELETE' });
-      setNotice(`Freed ${(r.freed || []).join(', ')}.`);
-      setFreeing('');
-      await search(q.trim());
-    } catch (e: any) { setError(e.message); }
-    finally { setBusy(false); }
-  };
-
+  }, [examKey]);
+  useEffect(() => { load(); }, [load]);
+  const medal = (rank: number) => (rank === 1 ? 'text-amber-300' : rank === 2 ? 'text-slate-300' : rank === 3 ? 'text-orange-300' : 'text-slate-500');
   return (
-    <div className="space-y-4">
-      <p className="text-xs text-slate-400">
-        The leaderboard shows usernames only, one name per student, unique across every facility. Assign it here; a past board keeps the name it was built with.
-      </p>
-      <div className="flex gap-2">
-        <input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search usernames" maxLength={64} />
-        <button onClick={() => search(q.trim())} disabled={busy} className={btnGhost}>{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Search</button>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-slate-400 flex-1 min-w-[200px]">
+          Live board for {EXAM_LABELS[examKey] || examKey}, ranked by best score. Only each student's first attempt counts; practice retakes never appear, and results show as they release.
+        </p>
+        <button onClick={load} disabled={busy} className={btnGhost}>{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Refresh</button>
       </div>
-      <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-2">
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Assign or change</p>
-        <input className={inputCls} value={studentId} onChange={(e) => setStudentId(e.target.value)} placeholder="Student ID (copy it from the Students tab)" maxLength={128} />
-        <div className="flex gap-2">
-          <input className={inputCls} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="New username (3-24 letters, numbers, _)" maxLength={24} />
-          <button onClick={assign} disabled={busy || !studentId.trim() || !username.trim()} className={btnPrimary}>Save</button>
+      {error && <p className="text-rose-300 text-sm">{error}</p>}
+      {rows && rows.length === 0 && (
+        <p className="text-xs text-slate-500">No released results yet for this programme. Rows appear the moment a mock's results are released.</p>
+      )}
+      {rows && rows.length > 0 && (
+        <div className="divide-y divide-white/5">
+          {(rows as any[]).map((r) => (
+            <div key={String(r.username)} className="flex items-center gap-3 py-2.5">
+              <span className={`w-8 text-sm font-black text-right ${medal(Number(r.rank))}`}>{Number(r.rank)}</span>
+              <span className="flex-1 min-w-0 text-sm font-bold text-white truncate">{String(r.username)}</span>
+              <span className="text-sm font-black text-orange-300 whitespace-nowrap">{Number(r.score)}<span className="text-slate-500 font-bold">/{Number(r.scale)}</span></span>
+              <span className="hidden sm:block text-[11px] text-slate-500 whitespace-nowrap truncate max-w-[180px]">{String(r.mockTitle)} · {String(r.mockDate)}</span>
+            </div>
+          ))}
         </div>
-        <button onClick={lookupStudent} disabled={busy || !studentId.trim()} className={btnGhost}>Look up this student's username</button>
-      </div>
-      {entries && entries.length === 0 && <p className="text-sm text-slate-400">No usernames match yet. Assign the first one above.</p>}
-      <div className="space-y-1.5">
-        {(entries || []).map((e: Json, i: number) => (
-          <div key={i} className="flex items-center gap-3 bg-slate-950/40 border border-white/5 rounded-xl px-3 py-2">
-            <span className="text-sm font-black text-orange-300 flex-1 truncate">{e.username}</span>
-            <span className="text-xs text-slate-400 flex-1 truncate">{e.studentName || e.studentId}</span>
-            <span className="text-[11px] text-slate-500 shrink-0">{e.centreId || '—'}</span>
-            {freeing === e.studentId ? (
-              <button onClick={() => free(e.studentId)} disabled={busy} className="text-xs font-bold text-rose-300 hover:text-rose-200 px-2 min-h-[44px]">Tap again to free</button>
-            ) : (
-              <button onClick={() => setFreeing(e.studentId)} className="text-xs text-slate-400 hover:text-rose-300 px-2 min-h-[44px]">Free</button>
-            )}
-          </div>
-        ))}
-      </div>
-      {notice && <p className="text-sm text-orange-300">{notice}</p>}
-      {error && <p className="text-sm text-rose-300">{error}</p>}
+      )}
+      {meta && Number(meta.totalAttempts) > 0 && (
+        <p className="text-[11px] text-slate-500">{Number(meta.boards)} released mock{Number(meta.boards) === 1 ? '' : 's'} · {Number(meta.totalAttempts)} recorded attempt{Number(meta.totalAttempts) === 1 ? '' : 's'} across the programme.</p>
+      )}
     </div>
   );
 };
 
-// ---------------------------------------------------------------------------
-// M5b: the mock settings screen. Settings are defaults for future mocks; a
-// mock that is already scheduled keeps the values it was frozen with.
-// ---------------------------------------------------------------------------
-const SettingsPanel: React.FC = () => {
+const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
   const [s, setS] = useState<Json | null>(null);
   const [stored, setStored] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -1146,6 +1100,8 @@ const SettingsPanel: React.FC = () => {
   return (
     <div className="space-y-4">
       {!stored && <p className="text-xs text-amber-300">Nothing stored yet: these are the platform defaults. Saving makes them yours.</p>}
+      <p className="text-xs text-slate-500">Editing {EXAM_LABELS[examKey] || examKey} only. Switch the exam picker above to edit another programme's settings.</p>
+      {examKey === 'jamb' && (
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">JAMB mock</p>
         <div className="space-y-2">
@@ -1185,6 +1141,8 @@ const SettingsPanel: React.FC = () => {
           <p className="text-[11px] text-slate-500">Times are Lagos time. Students can start while a full attempt still fits before the window closes; the timer itself is Duration under Mock structure.</p>
         </div>
       </div>
+            )}
+      {examKey === 'waec_neco' && (
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">WAEC/NECO mock</p>
         <div className="space-y-2">
@@ -1208,6 +1166,7 @@ const SettingsPanel: React.FC = () => {
           <p className="text-[11px] text-slate-500">Times are Lagos time. WAEC and NECO share one backend pool today, so they share this block; splitting them apart comes with the multi-mock-day build.</p>
         </div>
       </div>
+            )}
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Series and results</p>
         <div className="space-y-1">
@@ -1504,7 +1463,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
   // N2: the Mocks screen carries three tabs; the last one is remembered on
   // this device. A refresh still never closes an open panel.
   const [subTab, setSubTabState] = useState<string>(() => {
-    try { const v = localStorage.getItem('TOS_mocks_subtab'); return v === 'series' || v === 'settings' || v === 'usernames' ? v : 'calendar'; } catch { return 'calendar'; }
+    try { const v = localStorage.getItem('TOS_mocks_subtab'); return v === 'series' || v === 'settings' || v === 'leaderboard' ? v : 'calendar'; } catch { return 'calendar'; }
   });
   const setSubTab = (s: string) => {
     setSubTabState(s);
@@ -1518,7 +1477,15 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
   // cannot be set up until a specific exam is picked. The registry also
   // feeds the create form's exam chips and the labels.
   const exams = useExamRegistry();
-  const [examPick, setExamPick] = useState('');
+  // Batch 403: the picked programme is remembered on this device and drives
+  // every sub-tab below; nothing on this tab opens until one is picked.
+  const [examPick, setExamPickState] = useState<string>(() => {
+    try { return String(localStorage.getItem('TOS_mocks_exam') || ''); } catch { return ''; }
+  });
+  const setExamPick = (k: string) => {
+    setExamPickState(k);
+    try { localStorage.setItem('TOS_mocks_exam', k); } catch { /* storage unavailable */ }
+  };
   const [examNotice, setExamNotice] = useState('');
   const examQTypeOf = (key: string) => exams.find((e) => examKeyOf(e.name) === key)?.questionType || '';
 
@@ -1571,6 +1538,15 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     return arr;
   }, [month, days, firstWeekday]);
   const today = todayStr();
+  // Batch 403: the calendar (and everything that reads it) lists only the
+  // picked programme's mocks.
+  const scopedByDate = useMemo(() => {
+    const out: Record<string, Json> = {};
+    for (const [d, mk] of Object.entries(byDate)) {
+      if (examKeyOf((mk as any)?.examType) === examPick) out[d] = mk;
+    }
+    return out;
+  }, [byDate, examPick]);
 
   const createOn = async (date: string) => {
     if (!examPick) {
@@ -1596,10 +1572,33 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
   // module-level marker, because the component mounts fresh when the tab
   // switches, after the signal has already been bumped.
 
+  // Batch 403: programme first. With no programme picked this tab shows the
+  // picker alone; every sub-tab below is scoped to the picked programme.
+  if (!examPick) {
+    return (
+      <div className="space-y-5">
+        <Card title="Choose an exam programme">
+          <p className="text-xs text-slate-400 mb-3">Everything on this tab follows the picked programme: its calendar, series builder, leaderboard and settings.</p>
+          <div className="grid sm:grid-cols-2 gap-3">
+            {exams.map((e) => (
+              <button key={e.id} type="button" onClick={() => setExamPick(examKeyOf(e.name))}
+                className="text-left p-4 rounded-xl border border-white/10 bg-slate-950/40 hover:border-orange-500/40 transition-colors">
+                <p className="text-sm font-black text-white">{e.name}</p>
+                <p className="text-xs text-slate-400 mt-0.5">{qTypeLabelOf(e.questionType)}</p>
+              </button>
+            ))}
+            {exams.length === 0 && <p className="text-xs text-slate-500">Loading exams…</p>}
+          </div>
+        </Card>
+        <MocksGuidePanel open={guideOpen} onClose={() => setGuideOpen(false)} />
+      </div>
+    );
+  }
+
   const MOCK_SUBS = [
     { id: 'calendar', label: 'Calendar' },
     { id: 'series', label: 'Series builder' },
-    { id: 'usernames', label: 'Usernames' },
+    { id: 'leaderboard', label: 'Leaderboard' },
     { id: 'settings', label: 'Settings' },
   ] as const;
 
@@ -1612,9 +1611,6 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
           and the form stays closed until that exam is chosen here. */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 mr-1">Exam</span>
-        <button type="button" onClick={() => { setExamPick(''); setExamNotice(''); }} className={examPick === '' ? chipActive : chipIdle}>
-          All exams
-        </button>
         {exams.map((e) => (
           <button key={e.id} type="button" onClick={() => { setExamPick(examKeyOf(e.name)); setExamNotice(''); }}
             title={`${e.name}: ${qTypeLabelOf(e.questionType)}`}
@@ -1629,7 +1625,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
           ? examNotice
           : examPick
             ? `${EXAM_LABELS[examPick] || examPick}: ${qTypeLabelOf(examQTypeOf(examPick))}. Pick the exam before setting a mock up; its subjects and question types follow it.`
-            : 'Pick an exam above to set a mock up. The calendar shows every exam’s mocks either way.'}
+            : 'Everything below follows the picked programme: its calendar, series builder, leaderboard and settings.'}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <button onClick={() => createOn(todayStr())} className={btnPrimary} disabled={!examPick} title={examPick ? 'New mock' : 'Choose an exam first'}>
@@ -1640,7 +1636,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
           <HelpCircle className="w-4 h-4" />
         </button>
       </div>
-      {!byDate[today] && (
+      {!scopedByDate[today] && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center gap-3">
           <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
           <p className="text-xs text-amber-100 flex-1 min-w-[200px]">No mock scheduled for today. Students will see &quot;no mock today&quot;.</p>
@@ -1674,7 +1670,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
           {cells.map((c, i) => (
             <div key={i} className="min-h-[64px]">
               {c.date && (() => {
-                const mk = byDate[c.date];
+                const mk = scopedByDate[c.date];
                 const day = Number(c.date.slice(8));
                 return (
                   <button
@@ -1693,7 +1689,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
         <p className="text-xs text-slate-500 mt-3">Tap a free day to create a mock for that date, or a filled day to open it. One mock per day.</p>
       </Card>
 
-      <UpcomingMocks byDate={byDate} onPick={(date, mk) => (mk ? setPanel({ mode: 'detail', id: mk.id }) : createOn(date))} />
+      <UpcomingMocks byDate={scopedByDate} onPick={(date, mk) => (mk ? setPanel({ mode: 'detail', id: mk.id }) : createOn(date))} />
     </div>
       )}
       {panel && (
@@ -1730,19 +1726,25 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
         </div>
       )}
       {subTab === 'series' && (
-        <Card title="WAEC/NECO series builder">
-          <p className="text-xs text-slate-400 mb-3">Creates a draft WAEC/NECO paper on a repeating pair of days each month. Preview the plan first; nothing is written until you confirm.</p>
-          <SeriesPanel onCreated={load} />
-        </Card>
+        examPick === 'waec_neco' ? (
+          <Card title="WAEC/NECO series builder">
+            <p className="text-xs text-slate-400 mb-3">Creates a draft WAEC/NECO paper on a repeating pair of days each month. Preview the plan first; nothing is written until you confirm.</p>
+            <SeriesPanel onCreated={load} />
+          </Card>
+        ) : (
+          <Card title="Series builder">
+            <p className="text-xs text-slate-400">The series builder plans WAEC/NECO papers. Switch the exam picker above to WAEC/NECO to use it.</p>
+          </Card>
+        )
       )}
-      {subTab === 'usernames' && (
-        <Card title="Leaderboard usernames">
-          <UsernamePanel />
+      {subTab === 'leaderboard' && (
+        <Card title="Leaderboard">
+          <LeaderboardPanel examKey={examPick} />
         </Card>
       )}
       {subTab === 'settings' && (
         <Card title="Mock settings">
-          <SettingsPanel />
+          <SettingsPanel examKey={examPick} />
         </Card>
       )}
       <MocksGuidePanel open={guideOpen} onClose={() => setGuideOpen(false)} />

@@ -733,6 +733,58 @@ export function registerMockRoutes(app: express.Express): void {
     }
   });
 
+  // Batch 403: the TOS console's programme leaderboard. One live board per
+  // exam programme: the best released score per username across the
+  // programme's released mocks. Only released boards feed it, so the console
+  // sees exactly what students can see. A GET never writes.
+  app.get('/api/tos/mocks/leaderboard', async (req, res) => {
+    try {
+      requireTos(req);
+      const exam = String(req.query.exam || '').trim().toLowerCase();
+      if (!/^[a-z0-9_]{1,32}$/.test(exam)) throw httpError(400, 'Name the exam programme.');
+      const mockSnap = await adminDb.collection(MOCKS).where('examType', '==', exam).limit(200).get();
+      const released = mockSnap.docs
+        .map((d) => ({ id: d.id, data: d.data() as any }))
+        .filter((m) => String(m.data.status) === 'released')
+        .sort((a, b) => String(b.data.date || '').localeCompare(String(a.data.date || '')))
+        .slice(0, 60);
+      if (released.length === 0) return res.json({ ok: true, exam, boards: 0, totalAttempts: 0, entries: [] });
+      const boardSnaps = await adminDb.getAll(...released.map((m) => adminDb.collection(MOCK_LEADERBOARDS).doc(m.id)));
+      const best = new Map<string, { username: string; score: number; scale: number; sortMs: number; mockTitle: string; mockDate: string }>();
+      let totalAttempts = 0;
+      released.forEach((m, i) => {
+        const b = (boardSnaps[i] && boardSnaps[i].data()) as any;
+        if (!b) return;
+        totalAttempts += Number(b.totalAttempts) || 0;
+        const scale = Number(m.data.scoreScale) || 100;
+        const entries = Array.isArray(b.entries) ? b.entries : [];
+        for (const e of entries as any[]) {
+          const username = String(e.username || '').trim();
+          const score = Number(e.score) || 0;
+          if (!username) continue;
+          const prev = best.get(username);
+          const pct = score / scale;
+          const better = !prev || pct > prev.score / prev.scale || (pct === prev.score / prev.scale && (Number(e.sortMs) || 0) < prev.sortMs);
+          if (better) best.set(username, { username, score, scale, sortMs: Number(e.sortMs) || 0, mockTitle: String(b.mockTitle || m.data.title || ''), mockDate: String(b.mockDate || m.data.date || '') });
+        }
+      });
+      const rows = [...best.values()]
+        .sort((a, b) => (b.score / b.scale) - (a.score / a.scale) || a.sortMs - b.sortMs || a.username.localeCompare(b.username))
+        .slice(0, 100);
+      const entries: Array<{ rank: number; username: string; score: number; scale: number; mockTitle: string; mockDate: string }> = [];
+      rows.forEach((r, i) => {
+        const prev = i > 0 ? rows[i - 1] : null;
+        const rank = prev && prev.score / prev.scale === r.score / r.scale ? entries[entries.length - 1].rank : i + 1;
+        entries.push({ rank, username: r.username, score: r.score, scale: r.scale, mockTitle: r.mockTitle, mockDate: r.mockDate });
+      });
+      res.json({ ok: true, exam, boards: released.length, totalAttempts, entries });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[mocks] programme board read failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not read the leaderboard.' });
+    }
+  });
+
   // Search the register: ?q= matches the start of a username (case folded),
   // ?studentId= finds one student's current claim. At most 100 rows.
   app.get('/api/tos/mock-usernames', async (req, res) => {

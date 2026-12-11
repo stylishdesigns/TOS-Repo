@@ -57,11 +57,11 @@ ok('the values still travel through to24h/to12h', att.includes('value={to24h(tim
 // 5. Guards realigned for this batch.
 const b401 = read('components/tos/batch401.test.ts');
 ok('batch401 follows the restructured card', b401.includes('both blocks run their times on the platform clock') && b401.includes("'Fallback results release at'"));
-ok('batch401 ceiling moved to the 403+ band', b401.includes('403 + i') && !b401.includes('402 + i'));
+ok('batch401 ceiling moved to the 404+ band', b401.includes('404 + i') && !b401.includes('402 + i'));
 ok('batch80 now guards the clock being back', read('components/tos/batch80.test.ts').includes('attendance timing runs on the branded dropdown clock'));
 ok('the ceiling scans moved to 403+', read('components/tos/batch262.test.ts').includes('40[3-9]') && read('components/tos/batch265.test.ts').includes('40[3-9]') && read('components/tos/batch275.test.ts').includes('40[3-9]'));
-ok('no batch number beyond 402 exists yet', !Array.from({ length: 24 }, (_, i) => 403 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))));
-ok('batch402 is the newest chain file', existsSync('src/components/tos/batch402.test.ts') && !existsSync('src/components/tos/batch403.test.ts'));
+ok('no batch number beyond 403 exists yet', !Array.from({ length: 24 }, (_, i) => 404 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))));
+ok('batch403 is the newest chain file', existsSync('src/components/tos/batch403.test.ts') && !existsSync('src/components/tos/batch404.test.ts'));
 
 if (fails.length) { console.error(`batch402: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch402: ${pass.length} passed`);
