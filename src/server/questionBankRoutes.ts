@@ -1,5 +1,6 @@
 import express from 'express';
 import { adminDb } from './firebaseAdmin';
+import { readCacheDrop } from './readCache';
 import { postAutoTos } from './chatAutoPosts';
 import type { Query, QueryDocumentSnapshot, DocumentSnapshot, DocumentData, WriteBatch } from 'firebase-admin/firestore';
 import { Caller, httpError } from './tenantService';
@@ -442,6 +443,7 @@ export async function seedEssaysForTopic(opts: {
         created += 1;
       }
       await batch.commit();
+      readCacheDrop('qb:');
       await audit({
         actorUid: opts.actor.uid,
         action: 'QB_AI_ESSAY_SEED',
@@ -636,6 +638,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         target: ref.id,
         after: { subject: q.subject, klass: q.klass, difficulty: q.difficulty },
       });
+      readCacheDrop('qb:');
       res.json({ id: ref.id, ok: true });
     } catch (error: any) {
       console.error('[tos/questionbank/create] failed:', error?.message || error);
@@ -668,6 +671,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         before: { subject: prev?.subject, status: prev?.status },
         after: { subject: q.subject, klass: q.klass, difficulty: q.difficulty },
       });
+      readCacheDrop('qb:');
       res.json({ id: ref.id, ok: true });
     } catch (error: any) {
       console.error('[tos/questionbank/edit] failed:', error?.message || error);
@@ -862,6 +866,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         action: 'QUESTIONBANK_IMPORTED',
         after: { kind, examType, subject, topic, year, count, batchId, duplicateSkipped: valid.length - count },
       });
+      readCacheDrop('qb:');
       res.json({ ok: true, imported: count, skipped: items.length - count, duplicateSkipped: valid.length - count, batchId });
     } catch (error: any) {
       console.error('[tos/questionbank/import] failed:', error?.message || error);
@@ -897,6 +902,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         target: ref.id,
         before: { subject: prev?.subject, status: prev?.status },
       });
+      readCacheDrop('qb:');
       res.json({ ok: true, hard: prev?.status === 'draft' });
     } catch (error: any) {
       console.error('[tos/questionbank/delete] failed:', error?.message || error);
@@ -1135,6 +1141,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
       // CH1 Step 6: announce the publish in the TOS channel. Fire-and-forget:
       // a chat failure never blocks or fails the publish itself.
       void postAutoTos('practicePublished');
+      readCacheDrop('qb:');
 
       res.json({
         ok: true,

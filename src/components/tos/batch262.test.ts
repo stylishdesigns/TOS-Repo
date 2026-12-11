@@ -48,7 +48,7 @@ let newer = 0;
 // Batch 298 adds skeleton-loader notes to ChatManager (the thread skeleton
 // and the quote hand-off), so the guard's horizon moves to 299.
 for (const d of files) {
-  if (/Batch\s*29[9-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*30[0-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
 }
 ok(newer === 0, 'no batch 299+ refs');
 

@@ -64,9 +64,9 @@ ok(ui.includes("type: String(it.type || 'mcq'), markingGuide: String(it.markingG
 const guarded = ['src/server/questionBankRoutes.ts', 'src/server/questionBankLibrary.ts', 'src/components/tos/TosQuestionLibrary.tsx'];
 let newer = 0;
 for (const f of guarded) {
-  if (/Batch\s*289|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(readFileSync(f, 'utf8'))) newer += 1;
+  if (/Batch\s*30[0-9]|Batch\s*3[0-9][0-9]/.test(readFileSync(f, 'utf8'))) newer += 1;
 }
-ok(newer === 0, 'no batch 289+ refs');
+ok(newer === 0, 'no batch 299+ refs');
 
 console.log(`batch275: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

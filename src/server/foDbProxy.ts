@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from "crypto";
 import { adminDb, adminAuth } from "./firebaseAdmin";
 import { FieldValue } from "firebase-admin/firestore";
 import { buildCounters, examCandidateKeys, mapKey } from "./questionBankLibrary";
+import { readCacheDrop } from "./readCache";
 import { BULK_MAX_ITEMS, bulkPairKey, dedupeBulkItems, planBulkPairs, validateBulkItems } from "../lib/qbBulk";
 import { planEssayTopics } from "../lib/qbEssay";
 import { seedEssaysForTopic } from "./questionBankRoutes";
@@ -740,6 +741,7 @@ export function registerFoDbProxy(app: express.Express): void {
         inserted += 1;
       }
       if (ops > 0) await flush();
+      readCacheDrop('qb:');
 
       // Recount the practice stream only; the mock stream is untouched.
       let recounted = false;

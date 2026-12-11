@@ -52,11 +52,11 @@ ok(src.includes("setMaterialsSubject('All')") && src.includes("setVideosSubject(
 // 4. Chain placement: batch 289 is the newest test in the chain.
 for (const gn of ['276', '277', '281', '282', '283', '284', '285', '288']) {
   const g = readFileSync(`src/components/tos/batch${gn}.test.ts`, 'utf8');
-  ok(g.includes('beyond 298 exists yet') && g.includes('299 + i'), `batch${gn} guard moved to 298`);
+  ok(g.includes('beyond 299 exists yet') && g.includes('300 + i'), `batch${gn} guard moved to 299`);
 }
-ok(!Array.from({ length: 24 }, (_, i) => 299 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 300 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 298 exists yet');
+}), 'no batch number beyond 299 exists yet');
 
 console.log(`batch289: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

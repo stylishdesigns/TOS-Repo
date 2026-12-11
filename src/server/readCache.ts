@@ -42,3 +42,27 @@ export function readCacheDrop(prefix: string): void {
     if (key.startsWith(prefix)) readCacheStore.delete(key);
   }
 }
+
+// Single-payload variants (batch 299): same store, same eviction, but the
+// cached value is one response object instead of a row array. The question
+// bank's library responses (the list page, the tree, a topic's questions)
+// are whole objects, so they store as a one-element array and come back
+// untouched on a hit.
+export function readCacheGetPayload(key: string, ttlMs: number): Record<string, any> | null {
+  const hit = readCacheStore.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > ttlMs) {
+    readCacheStore.delete(key);
+    return null;
+  }
+  return hit.value[0];
+}
+
+export function readCacheSetPayload(key: string, value: Record<string, any>): void {
+  readCacheStore.set(key, { at: Date.now(), value: [value] });
+  while (readCacheStore.size > READ_CACHE_MAX_ENTRIES) {
+    const oldest = readCacheStore.keys().next().value;
+    if (oldest === undefined) break;
+    readCacheStore.delete(oldest);
+  }
+}

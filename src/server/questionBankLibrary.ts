@@ -1,6 +1,7 @@
 import express from 'express';
 import { createHash } from 'crypto';
 import { adminDb } from './firebaseAdmin';
+import { MATERIALS_CACHE_TTL_MS, readCacheDrop, readCacheGetPayload, readCacheSetPayload } from './readCache';
 import {
   FieldValue,
   type WriteBatch,
@@ -495,6 +496,17 @@ export function registerQuestionBankLibraryRoutes(
         } catch { throw httpError(400, 'Bad cursor. Clear it and start from the first page.'); }
       }
 
+      // Batch 299: the library's first page is the open every admin visit
+      // pays for, so it caches per filter set for 60 seconds (the same TTL
+      // as the materials lists). Deeper cursor pages stay direct: a paging
+      // session is one caller's live walk, and a cached cursor page could
+      // disagree with a write that landed mid-walk.
+      const listCacheKey = !start
+        ? `qb:list:${kind}|${status}|${sort}|${q}|${difficulty}|${klass}|${examPick}|${scope.map((s) => s.join('=')).join('&')}|${limit}`
+        : null;
+      const cachedList = listCacheKey ? readCacheGetPayload(listCacheKey, MATERIALS_CACHE_TTL_MS) : null;
+      if (cachedList) { res.json(cachedList); return; }
+
       const matches = (d: any) => {
         if (examKeys && !examMatches(d.examType, examKeys)) return false;
         if (words.length) {
@@ -568,7 +580,7 @@ export function registerQuestionBankLibraryRoutes(
       const [summary, meta] = await Promise.all([readSummary(kind), readKindMeta(kind)]);
       const setupNeeded = !summary?.setup?.backfilled || !summary?.setup?.recounted;
       const repairNeeded = Boolean(summary) && Object.keys(summary).some((k) => k.includes('.'));
-      res.json({
+      const listPayload = {
         ok: true,
         kind,
         items,
@@ -589,7 +601,9 @@ export function registerQuestionBankLibraryRoutes(
           removed: Number(summary?.byStatus?.removed) || 0,
           changed: Number(summary?.changed) || 0,
         },
-      });
+      };
+      if (listCacheKey) readCacheSetPayload(listCacheKey, listPayload);
+      res.json(listPayload);
     } catch (error: any) {
       console.error('[tos/questionbank/list] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Failed to list questions.' });
@@ -624,6 +638,9 @@ export function registerQuestionBankLibraryRoutes(
       const kind = parseKind(req.query.kind);
       const examPick = String(req.query.exam || '').trim();
       const examKeys = examPick ? examCandidateKeys(examPick) : null;
+      const treeCacheKey = `qb:tree:${kind}|${examPick}`;
+      const cachedTree = readCacheGetPayload(treeCacheKey, MATERIALS_CACHE_TTL_MS);
+      if (cachedTree) { res.json(cachedTree); return; }
       const summary = await readSummary(kind);
       const setupNeeded = !summary?.setup?.backfilled || !summary?.setup?.recounted;
       // Counter repair check, free on the reads already in hand: a field name
@@ -633,7 +650,9 @@ export function registerQuestionBankLibraryRoutes(
       const hasDottedKeys = (d: unknown) =>
         Boolean(d) && Object.keys(d as Record<string, unknown>).some((k) => k.includes('.'));
       if (!summary) {
-        res.json({ ok: true, kind, setupNeeded, repairNeeded: false, setup: null, summary: null, subjects: [] });
+        const emptyTree = { ok: true, kind, setupNeeded, repairNeeded: false, setup: null, summary: null, subjects: [] };
+        readCacheSetPayload(treeCacheKey, emptyTree);
+        res.json(emptyTree);
         return;
       }
       const sKeys = Object.keys(summary.subjects || {}).slice(0, SUBJECT_DOC_CAP);
@@ -663,7 +682,7 @@ export function registerQuestionBankLibraryRoutes(
         .map((x) => ({ ...x, topics: (x.topics as any[]).sort((a: any, b: any) => a.label.localeCompare(b.label)) }))
         .sort((a, b) => a.label.localeCompare(b.label));
       const meta = await readKindMeta(kind);
-      res.json({
+      const treePayload = {
         ok: true,
         kind,
         setupNeeded,
@@ -678,7 +697,9 @@ export function registerQuestionBankLibraryRoutes(
           subjects: Object.keys(summary.subjects || {}).length,
         },
         subjects,
-      });
+      };
+      readCacheSetPayload(treeCacheKey, treePayload);
+      res.json(treePayload);
     } catch (error: any) {
       console.error('[tos/questionbank/tree] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Failed to build the tree.' });
@@ -766,6 +787,7 @@ export function registerQuestionBankLibraryRoutes(
       const done = reachedEnd && collected.length < maxDocs;
       if (done) await markSetup(kind, 'backfilled', true);
       await auditSafe(caller, 'QB_BACKFILL', { kind, updated: collected.length, done });
+      readCacheDrop('qb:');
       res.json({ ok: true, updated: collected.length, nextCursor: done ? null : cursorId, done });
     } catch (error: any) {
       console.error('[tos/questionbank/backfill] failed:', error?.message || error);
@@ -848,6 +870,7 @@ export function registerQuestionBankLibraryRoutes(
       }
       await batch.commit();
       await auditSafe(caller, 'QB_RECOUNT', { kind, subjects: computed.subjects.length, total: computed.total });
+      readCacheDrop('qb:');
       res.json({ ok: true, total: computed.total, subjects: computed.subjects.length });
     } catch (error: any) {
       console.error('[tos/questionbank/recount] failed:', error?.message || error);
@@ -901,6 +924,7 @@ export function registerQuestionBankLibraryRoutes(
       acc.flush(batch, kind);
       await batch.commit();
       await auditSafe(caller, 'QB_BULK_REMOVE', { kind, soft, hard, skipped });
+      readCacheDrop('qb:');
       res.json({ ok: true, softRemoved: soft, hardDeleted: hard, skipped });
     } catch (error: any) {
       console.error('[tos/questionbank/bulk-remove] failed:', error?.message || error);
@@ -941,6 +965,7 @@ export function registerQuestionBankLibraryRoutes(
       acc.flush(batch, kind);
       await batch.commit();
       await auditSafe(caller, 'QB_BULK_USE', { kind, use, changed, skipped });
+      readCacheDrop('qb:');
       res.json({ ok: true, changed, skipped });
     } catch (error: any) {
       console.error('[tos/questionbank/bulk-use] failed:', error?.message || error);
@@ -993,6 +1018,7 @@ export function registerQuestionBankLibraryRoutes(
       await batch.commit();
       const done = snap.size < BULK_CAP;
       await auditSafe(caller, 'QB_EMPTY_REMOVED', { kind, deleted: snap.size, done });
+      readCacheDrop('qb:');
       res.json({ ok: true, deleted: snap.size, done });
     } catch (error: any) {
       console.error('[tos/questionbank/empty-removed] failed:', error?.message || error);
@@ -1053,6 +1079,7 @@ export function registerQuestionBankLibraryRoutes(
           daysLeft: Math.max(0, TRASH_DAYS - ageDays),
         };
       });
+      if (purged) readCacheDrop('qb:');
       res.json({ ok: true, kind, purged, items });
     } catch (error: any) {
       console.error('[tos/questionbank/trash] failed:', error?.message || error);
@@ -1093,6 +1120,7 @@ export function registerQuestionBankLibraryRoutes(
       acc.flush(batch, kind);
       await batch.commit();
       await auditSafe(caller, 'QB_TRASH_RESTORE', { kind, restored, skipped });
+      readCacheDrop('qb:');
       res.json({ ok: true, restored, skipped });
     } catch (error: any) {
       console.error('[tos/questionbank/trash/restore] failed:', error?.message || error);
@@ -1208,6 +1236,7 @@ export function registerQuestionBankLibraryRoutes(
       await batch.commit();
       const done = snap.size < BULK_CAP;
       await auditSafe(caller, confirm === 'TOPIC-RENAME' ? 'QB_TOPIC_RENAMED' : 'QB_TOPIC_MERGED', { kind, subjectKey, from: topicKey, to: nextKey, updated: snap.size, done });
+      readCacheDrop('qb:');
       res.json({ ok: true, updated: snap.size, done });
     } catch (error: any) {
       console.error('[tos/questionbank/topic-change] failed:', error?.message || error);
@@ -1264,6 +1293,7 @@ export function registerQuestionBankLibraryRoutes(
       await batch.commit();
       const done = snap.size < BULK_CAP;
       await auditSafe(caller, 'QB_SUBJECT_RENAMED', { from: fromKey, to: toKey, updated: snap.size, done });
+      readCacheDrop('qb:');
       res.json({ ok: true, updated: snap.size, done });
     } catch (error: any) {
       console.error('[tos/questionbank/rename-subject] failed:', error?.message || error);
@@ -1288,6 +1318,9 @@ export function registerQuestionBankLibraryRoutes(
       const subjectKey = mapKey(req.query.subjectKey);
       const topicKey = mapKey(req.query.topicKey);
       if (!subjectKey || !topicKey) throw httpError(400, 'Pick a subject and a topic first.');
+      const topicCacheKey = `qb:topicq:${kind}|${subjectKey}|${topicKey}`;
+      const cachedTopic = readCacheGetPayload(topicCacheKey, MATERIALS_CACHE_TTL_MS);
+      if (cachedTopic) { res.json(cachedTopic); return; }
       const subjectDoc = await adminDb.collection(QB_COUNTS).doc(`${kind}__s__${subjectKey}`).get();
       const sd = (subjectDoc.exists ? subjectDoc.data() : {}) as any;
       const subjectLabel = String(sd.label || subjectKey);
@@ -1317,10 +1350,12 @@ export function registerQuestionBankLibraryRoutes(
         })
         .filter((q) => q.status !== 'removed')
         .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id));
-      res.json({
+      const topicPayload = {
         ok: true, kind, subjectKey, topicKey, subject: subjectLabel, topic: topicLabel,
         total: questions.length, capped: snap.size >= TOPIC_SCAN_CAP, questions,
-      });
+      };
+      readCacheSetPayload(topicCacheKey, topicPayload);
+      res.json(topicPayload);
     } catch (error: any) {
       console.error('[tos/questionbank/topic-questions] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Failed to load the topic.' });
@@ -1418,6 +1453,7 @@ export function registerQuestionBankLibraryRoutes(
         updated += chunk.length;
       }
       await auditSafe(caller, 'QB_TOPIC_BULK_EDITED', { kind, subjectKey, topicKey, updated });
+      readCacheDrop('qb:');
       res.json({ ok: true, updated, done: true });
     } catch (error: any) {
       console.error('[tos/questionbank/topic-bulk-edit] failed:', error?.message || error);
@@ -1472,6 +1508,7 @@ export function registerQuestionBankLibraryRoutes(
         if (snap.size < BULK_CAP) break;
       }
       await auditSafe(caller, 'QB_TOPIC_DELETED', { kind, subjectKey, topicKey, hard, soft, skipped });
+      readCacheDrop('qb:');
       res.json({ ok: true, hardDeleted: hard, softRemoved: soft, skipped, done: true });
     } catch (error: any) {
       console.error('[tos/questionbank/topic-bulk-delete] failed:', error?.message || error);
@@ -1594,6 +1631,7 @@ export function registerQuestionBankLibraryRoutes(
         });
         await auditSafe(caller, 'QB_IMPORT_UNDONE', { batchId, deleted: snap.size, done });
       }
+      readCacheDrop('qb:');
       res.json({ ok: true, deleted: snap.size, done });
     } catch (error: any) {
       console.error('[tos/questionbank/undo-batch] failed:', error?.message || error);
