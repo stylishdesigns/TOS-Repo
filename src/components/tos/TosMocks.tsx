@@ -4,7 +4,7 @@ import {
   AlertTriangle, CheckCircle2, FileText, RefreshCw, Rocket, Trophy, X,
 } from 'lucide-react';
 import { api, Card, Field, inputCls, btnPrimary, btnGhost, fmtDateTime } from './tosShared';
-import { BrandClockField } from '../ui/BrandClockField';
+import { BrandTimePopup } from '../ui/BrandTimePopup';
 import { BrandDatePicker } from '../ui/BrandDatePicker';
 
 /**
@@ -1025,14 +1025,12 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
         resultsHourLagos: Number(block?.schedule?.resultsHourLagos ?? 6),
         resultsMinuteLagos: Number(block?.schedule?.resultsMinuteLagos ?? 0),
         resultsNextDay: block?.schedule?.resultsNextDay !== false,
+        resultsMode: block?.schedule?.resultsMode === 'unfixed' ? 'unfixed' : 'fixed',
       });
       const body = {
         jamb: {
           durationMinutes: Number(s.jamb.durationMinutes),
           scoreScale: Number(s.jamb.scoreScale),
-          compulsorySubject: s.jamb.compulsorySubject,
-          compulsoryCount: Number(s.jamb.compulsoryCount),
-          otherCount: Number(s.jamb.otherCount),
           subjectCount: Number(s.jamb.subjectCount),
           schedule: scheduleBody(s.jamb),
         },
@@ -1065,10 +1063,11 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
     </label>
   );
 
-  // Batch 402: every time in the settings runs on the platform's own dropdown
-  // clock (hour, minute, AM/PM in the brand styling), never the browser's time
-  // picker. The value still travels as 24-hour HH:MM, so the saved settings and
-  // the release sweep keep their storage untouched.
+  // Batch 402: every time in the settings runs on the platform's own clock,
+  // never the browser's time picker. Batch 404: the clock opens as a popup -
+  // tap the field, pick hour, minute and AM/PM, tap Done. The value still
+  // travels as 24-hour HH:MM, so the saved settings and the release sweep keep
+  // their storage untouched.
   const clock = (label: string, hourPath: string, minutePath: string) => {
     const get = (p: string) => p.split('.').reduce((o: Json, k: string) => o?.[k], s);
     const h = Number(get(hourPath) ?? 0) || 0;
@@ -1076,15 +1075,45 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
     return (
       <div className="space-y-1">
         <span className="text-xs text-slate-400">{label}</span>
-        <BrandClockField
-          selectClassName={inputCls}
+        <BrandTimePopup
           ariaLabel={label}
+          buttonClassName={`${inputCls} text-left`}
           value={`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`}
           onChange={(v) => { const parts = v.split(':').map(Number); set(hourPath, parts[0]); set(minutePath, parts[1]); }}
         />
       </div>
     );
   };
+  const getv = (p: string) => p.split('.').reduce((o: Json, k: string) => o?.[k], s) as any;
+
+  // Batch 404: fixed choices are dropdowns, never free number boxes. A stored
+  // value the list does not carry joins the list so nothing ever jumps.
+  const pick = (label: string, path: string, values: number[], fmt: (v: number) => string) => {
+    const cur = Number(getv(path));
+    const list = Number.isFinite(cur) && cur > 0 && !values.includes(cur) ? [...values, cur].sort((a, b) => a - b) : values;
+    return (
+      <label className="block space-y-1">
+        <span className="text-xs text-slate-400">{label}</span>
+        <select className={inputCls} value={String(Number.isFinite(cur) && cur > 0 ? cur : values[0])} onChange={(e) => set(path, Number(e.target.value))}>
+          {list.map((v) => <option key={v} value={String(v)}>{fmt(v)}</option>)}
+        </select>
+      </label>
+    );
+  };
+  const fmtClock = (h: any, m: any) => {
+    const H = Number(h) || 0;
+    const M = Number(m) || 0;
+    return `${H % 12 === 0 ? 12 : H % 12}:${String(M).padStart(2, '0')} ${H < 12 ? 'AM' : 'PM'}`;
+  };
+  const releaseModeSel = (basePath: string) => (
+    <label className="block space-y-1">
+      <span className="text-xs text-slate-400">Results release</span>
+      <select className={inputCls} value={getv(`${basePath}.resultsMode`) === 'unfixed' ? 'unfixed' : 'fixed'} onChange={(e) => set(`${basePath}.resultsMode`, e.target.value)}>
+        <option value="unfixed">Unfixed: as soon as the mock ends</option>
+        <option value="fixed">Fixed time each day</option>
+      </select>
+    </label>
+  );
   const groupLabel = (text: string) => (
     <p className="text-[10px] font-black uppercase tracking-wider text-orange-300/80">{text}</p>
   );
@@ -1107,37 +1136,32 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
         <div className="space-y-2">
           {groupLabel('Mock structure \u2014 how the paper is built')}
           <div className="grid grid-cols-2 gap-3">
-            {num('Duration (minutes)', 'jamb.durationMinutes', 15, 360)}
+            {pick('Duration', 'jamb.durationMinutes', Array.from({ length: 24 }, (_, i) => (i + 1) * 15), (v) => `${v} minutes`)}
             {num('Score scale (total marks)', 'jamb.scoreScale', 20, 2000)}
-            {num('Subjects per mock', 'jamb.subjectCount', 1, 12)}
-            {num('Compulsory subject questions', 'jamb.compulsoryCount', 1, 500)}
-            {num('Other subject questions', 'jamb.otherCount', 1, 500)}
+            {pick('Subjects per mock', 'jamb.subjectCount', Array.from({ length: 12 }, (_, i) => i + 1), (v) => `${v} subject${v === 1 ? '' : 's'}`)}
           </div>
-          <label className="block space-y-1">
-            <span className="text-xs text-slate-400">Compulsory subject name</span>
-            {publishedSubjects.length > 0 ? (
-              <select className={inputCls} value={s.jamb.compulsorySubject} onChange={(e) => set('jamb.compulsorySubject', e.target.value)}>
-                {s.jamb.compulsorySubject && !publishedSubjects.includes(s.jamb.compulsorySubject) && (
-                  <option value={s.jamb.compulsorySubject}>{s.jamb.compulsorySubject} (current setting)</option>
-                )}
-                {publishedSubjects.map((x) => <option key={x} value={x}>{x}</option>)}
-              </select>
-            ) : (
-              <input className={inputCls} value={s.jamb.compulsorySubject} onChange={(e) => set('jamb.compulsorySubject', e.target.value)} maxLength={80} />
-            )}
-          </label>
+          <p className="text-[11px] text-slate-500">Every subject a mock takes is picked when the mock is created, with its own question count. Per-student compulsory subjects arrive with the student-records build.</p>
         </div>
         <div className="space-y-2">
           {groupLabel('Daily schedule \u2014 when the day runs')}
           <div className="grid grid-cols-2 gap-3">
-            {num('Mocks per day', 'jamb.schedule.mocksPerDay', 1, 10)}
-            {releaseDay('jamb.schedule.resultsNextDay')}
+            {pick('Attempts per day', 'jamb.schedule.mocksPerDay', Array.from({ length: 10 }, (_, i) => i + 1), (v) => `${v} attempt${v === 1 ? '' : 's'} a day`)}
+            {releaseModeSel('jamb.schedule')}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {clock('Attempts open at', 'jamb.schedule.windowStartHourLagos', 'jamb.schedule.windowStartMinuteLagos')}
-            {clock('Window closes at', 'jamb.schedule.windowEndHourLagos', 'jamb.schedule.windowEndMinuteLagos')}
-            {clock('Results release at', 'jamb.schedule.resultsHourLagos', 'jamb.schedule.resultsMinuteLagos')}
-          </div>
+          {getv('jamb.schedule.resultsMode') === 'unfixed' ? (
+            <p className="text-[11px] text-slate-500">Results go out the moment the attempt window closes that day, at {fmtClock(getv('jamb.schedule.windowEndHourLagos'), getv('jamb.schedule.windowEndMinuteLagos'))} Lagos time. No fixed results hour applies.</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                {releaseDay('jamb.schedule.resultsNextDay')}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {clock('Attempts open at', 'jamb.schedule.windowStartHourLagos', 'jamb.schedule.windowStartMinuteLagos')}
+                {clock('Window closes at', 'jamb.schedule.windowEndHourLagos', 'jamb.schedule.windowEndMinuteLagos')}
+                {clock('Results release at', 'jamb.schedule.resultsHourLagos', 'jamb.schedule.resultsMinuteLagos')}
+              </div>
+            </>
+          )}
           <p className="text-[11px] text-slate-500">Times are Lagos time. Students can start while a full attempt still fits before the window closes; the timer itself is Duration under Mock structure.</p>
         </div>
       </div>
@@ -1148,21 +1172,30 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
         <div className="space-y-2">
           {groupLabel('Mock structure \u2014 how the paper is built')}
           <div className="grid grid-cols-2 gap-3">
-            {num('Duration (minutes)', 'waecNeco.durationMinutes', 15, 360)}
+            {pick('Duration', 'waecNeco.durationMinutes', Array.from({ length: 24 }, (_, i) => (i + 1) * 15), (v) => `${v} minutes`)}
             {num('Score scale (%)', 'waecNeco.scoreScale', 10, 1000)}
           </div>
         </div>
         <div className="space-y-2">
           {groupLabel('Daily schedule \u2014 when the day runs')}
           <div className="grid grid-cols-2 gap-3">
-            {num('Mocks per day', 'waecNeco.schedule.mocksPerDay', 1, 10)}
-            {releaseDay('waecNeco.schedule.resultsNextDay')}
+            {pick('Attempts per day', 'waecNeco.schedule.mocksPerDay', Array.from({ length: 10 }, (_, i) => i + 1), (v) => `${v} attempt${v === 1 ? '' : 's'} a day`)}
+            {releaseModeSel('waecNeco.schedule')}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {clock('Attempts open at', 'waecNeco.schedule.windowStartHourLagos', 'waecNeco.schedule.windowStartMinuteLagos')}
-            {clock('Window closes at', 'waecNeco.schedule.windowEndHourLagos', 'waecNeco.schedule.windowEndMinuteLagos')}
-            {clock('Results release at', 'waecNeco.schedule.resultsHourLagos', 'waecNeco.schedule.resultsMinuteLagos')}
-          </div>
+          {getv('waecNeco.schedule.resultsMode') === 'unfixed' ? (
+            <p className="text-[11px] text-slate-500">Results go out the moment the attempt window closes that day, at {fmtClock(getv('waecNeco.schedule.windowEndHourLagos'), getv('waecNeco.schedule.windowEndMinuteLagos'))} Lagos time. No fixed results hour applies.</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                {releaseDay('waecNeco.schedule.resultsNextDay')}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {clock('Attempts open at', 'waecNeco.schedule.windowStartHourLagos', 'waecNeco.schedule.windowStartMinuteLagos')}
+                {clock('Window closes at', 'waecNeco.schedule.windowEndHourLagos', 'waecNeco.schedule.windowEndMinuteLagos')}
+                {clock('Results release at', 'waecNeco.schedule.resultsHourLagos', 'waecNeco.schedule.resultsMinuteLagos')}
+              </div>
+            </>
+          )}
           <p className="text-[11px] text-slate-500">Times are Lagos time. WAEC and NECO share one backend pool today, so they share this block; splitting them apart comes with the multi-mock-day build.</p>
         </div>
       </div>

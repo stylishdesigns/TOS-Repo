@@ -20,6 +20,7 @@ import {
   MockSettings,
   MockSchedule,
   scheduleFromStored,
+  mockReleaseDueMs,
   lagosInstantMs,
   formatLagosClock,
   lagosClockFromIso,
@@ -372,7 +373,7 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
     // Batch 401: the mock's own frozen schedule answers first.
     const sched = scheduleFromStored(m?.schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
     const releaseAt = new Date(
-      lagosInstantMs(dateAddDays(date, sched.resultsNextDay ? 1 : 0), sched.resultsHourLagos, sched.resultsMinuteLagos),
+      mockReleaseDueMs(date, sched),
     ).toISOString();
 
     const body = {
@@ -518,7 +519,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // same day or the next day, at the hour the programme set.
       const releaseAt = sched
         ? new Date(
-            lagosInstantMs(dateAddDays(today, sched.resultsNextDay ? 1 : 0), sched.resultsHourLagos, sched.resultsMinuteLagos)
+            mockReleaseDueMs(today, sched)
           ).toISOString()
         : null;
 
@@ -816,7 +817,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           username: String((usernameDoc!.data() as any).username || ''),
           mockTitle: String(mock.title || 'Mock'),
           releasesAt: new Date(
-            lagosInstantMs(dateAddDays(String(mock.date), sched.resultsNextDay ? 1 : 0), sched.resultsHourLagos, sched.resultsMinuteLagos)
+            mockReleaseDueMs(String(mock.date), sched)
           ).toISOString(),
           keyVersion: 1,
           questionCount: Number(mock.questionCount || 0),

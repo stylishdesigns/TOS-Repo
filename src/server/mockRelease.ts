@@ -22,16 +22,10 @@
  */
 import { adminDb } from './firebaseAdmin';
 import { httpError } from './tenantService';
-import { MOCKS, MOCK_ATTEMPTS, MOCK_TALLY, MOCK_LEADERBOARDS, MOCK_KEYS, KeyItem, audit, lagosToday, bumpMockTally, readSettings, scheduleFromStored, scheduleOf, lagosInstantMs, formatLagosClock, MockSchedule } from './mockRoutes';
+import { MOCKS, MOCK_ATTEMPTS, MOCK_TALLY, MOCK_LEADERBOARDS, MOCK_KEYS, KeyItem, audit, lagosToday, bumpMockTally, readSettings, scheduleFromStored, scheduleOf, formatLagosClock, mockReleaseDueMs, MockSchedule } from './mockRoutes';
 import { markWithKey } from './studentMockRoutes';
 import { postAutoTos } from './chatAutoPosts';
 import { pushNotification } from './notificationRoutes';
-
-function addDays(ymd: string, days: number): string {
-  const d = new Date(`${ymd}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 // Batch 401: each programme releases results at its own time. A mock's
 // frozen schedule answers first; the current settings back mocks frozen
@@ -224,11 +218,13 @@ export async function releaseMock(mockId: string, opts: { source: string; by?: s
     throw httpError(400, 'Results release after the mock has run, not before it.');
   }
   const sched = await scheduleForMock(mock);
-  const dueAt = lagosInstantMs(addDays(String(mock.date), sched.resultsNextDay ? 1 : 0), sched.resultsHourLagos, sched.resultsMinuteLagos);
+  const dueAt = mockReleaseDueMs(String(mock.date), sched);
   if (Date.now() < dueAt) {
-    const when = sched.resultsNextDay
-      ? `the morning after, at ${formatLagosClock(sched.resultsHourLagos, sched.resultsMinuteLagos)}`
-      : `today at ${formatLagosClock(sched.resultsHourLagos, sched.resultsMinuteLagos)}`;
+    const when = sched.resultsMode === 'unfixed'
+      ? `when the attempt window closes, at ${formatLagosClock(sched.windowEndHourLagos, sched.windowEndMinuteLagos)} today`
+      : sched.resultsNextDay
+        ? `the morning after, at ${formatLagosClock(sched.resultsHourLagos, sched.resultsMinuteLagos)}`
+        : `today at ${formatLagosClock(sched.resultsHourLagos, sched.resultsMinuteLagos)}`;
     throw httpError(400, `Results release ${when}. Nothing to release yet.`);
   }
   if (!['scheduled', 'live', 'closed'].includes(String(mock.status))) {
@@ -279,7 +275,7 @@ export async function runReleaseSweep(opts: { budgetMs?: number } = {}): Promise
   for (const r of past) {
     try {
       const sched = await scheduleForMock(r.mock);
-      const dueAt = lagosInstantMs(addDays(String(r.mock.date), sched.resultsNextDay ? 1 : 0), sched.resultsHourLagos, sched.resultsMinuteLagos);
+      const dueAt = mockReleaseDueMs(String(r.mock.date), sched);
       if (Date.now() >= dueAt) due.push(r);
     } catch {
       if (String(r.mock.date) < today) due.push(r);

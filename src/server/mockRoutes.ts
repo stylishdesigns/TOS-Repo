@@ -96,6 +96,7 @@ const DEFAULT_SCHEDULE = {
   resultsHourLagos: 6,
   resultsMinuteLagos: 0,
   resultsNextDay: true,
+  resultsMode: 'fixed' as const,
 };
 const DEFAULT_SETTINGS = {
   jamb: { durationMinutes: 120, compulsorySubject: 'English', compulsoryCount: 60, otherCount: 40, subjectCount: 4, scoreScale: 400, schedule: { ...DEFAULT_SCHEDULE } },
@@ -239,12 +240,9 @@ function parseSubjects(raw: unknown, settings: MockSettings, examType: ExamType,
     }
     out.push(spec);
   }
-  if (examType === 'jamb') {
-    const compulsory = settings.jamb.compulsorySubject;
-    if (!out.some((s) => sameSubject(s.subject, compulsory))) {
-      throw httpError(400, `A JAMB mock must include ${settings.jamb.compulsorySubject} (the compulsory subject can be changed in settings).`);
-    }
-  }
+  // Batch 404: the compulsory subject leaves the platform settings; the
+  // admin picks every subject a mock takes, and per-student compulsory
+  // subjects arrive with the student-records build.
   return out;
 }
 
@@ -289,6 +287,7 @@ export interface MockSchedule {
   resultsHourLagos: number;
   resultsMinuteLagos: number;
   resultsNextDay: boolean;
+  resultsMode: 'fixed' | 'unfixed';
 }
 
 export interface MockSettings {
@@ -345,6 +344,7 @@ export function scheduleFromStored(raw: unknown, legacyHour: number, legacyMinut
     resultsHourLagos: int(s.resultsHourLagos, legacyHour),
     resultsMinuteLagos: int(s.resultsMinuteLagos, legacyMinute),
     resultsNextDay: typeof s.resultsNextDay === 'boolean' ? s.resultsNextDay : true,
+    resultsMode: s.resultsMode === 'unfixed' ? 'unfixed' : 'fixed',
   };
 }
 
@@ -360,6 +360,22 @@ export function scheduleOf(settings: MockSettings, examType: string): MockSchedu
 // a date is UTC midnight of that date plus (hour - 1) hours.
 export function lagosInstantMs(ymd: string, hour: number, minute: number): number {
   return Date.parse(`${ymd}T00:00:00.000Z`) + (hour - 1) * 3600_000 + minute * 60_000;
+}
+
+function addDays(ymd: string, days: number): string {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// Batch 404: the moment a mock's results come out. 'fixed' keeps the old
+// model: the programme's results hour on the mock day or the morning after.
+// 'unfixed' releases the moment the attempt window closes, the same day. The
+// sweep, the manual release route and the student-side release times all read
+// this one helper, so the three can never disagree.
+export function mockReleaseDueMs(mockDate: string, sched: MockSchedule): number {
+  if (sched.resultsMode === 'unfixed') return lagosInstantMs(String(mockDate), sched.windowEndHourLagos, sched.windowEndMinuteLagos);
+  return lagosInstantMs(addDays(String(mockDate), sched.resultsNextDay ? 1 : 0), sched.resultsHourLagos, sched.resultsMinuteLagos);
 }
 
 export function formatLagosClock(hour: number, minute: number): string {
@@ -381,6 +397,9 @@ function intIn(v: unknown, lo: number, hi: number, label: string): number {
 function validateSchedule(raw: any, label: string): MockSchedule {
   const s = raw || {};
   if (typeof s.resultsNextDay !== 'boolean') throw httpError(400, `${label}: results next day must be yes or no.`);
+  // Batch 404: 'unfixed' releases as soon as the attempt window closes;
+  // anything else (and anything older) stays the fixed daily time.
+  const resultsMode = s.resultsMode === 'unfixed' ? 'unfixed' : 'fixed';
   const startMin = intIn(s.windowStartHourLagos, 0, 23, `${label} window start hour`) * 60 + intIn(s.windowStartMinuteLagos, 0, 59, `${label} window start minute`);
   const endMin = intIn(s.windowEndHourLagos, 0, 23, `${label} window end hour`) * 60 + intIn(s.windowEndMinuteLagos, 0, 59, `${label} window end minute`);
   if (endMin <= startMin) throw httpError(400, `${label}: the attempt window must end after it starts.`);
@@ -393,10 +412,11 @@ function validateSchedule(raw: any, label: string): MockSchedule {
     resultsHourLagos: intIn(s.resultsHourLagos, 0, 23, `${label} results hour`),
     resultsMinuteLagos: intIn(s.resultsMinuteLagos, 0, 59, `${label} results minute`),
     resultsNextDay: s.resultsNextDay as boolean,
+    resultsMode,
   };
 }
 
-function validateSettingsBody(body: any): MockSettings {
+function validateSettingsBody(body: any, prev?: MockSettings): MockSettings {
   const jamb = body?.jamb || {};
   const waecNeco = body?.waecNeco || {};
   const compulsory = body?.compulsorySubjects;
@@ -409,9 +429,18 @@ function validateSettingsBody(body: any): MockSettings {
   const settings: MockSettings = {
     jamb: {
       durationMinutes: intIn(jamb.durationMinutes, 15, 360, 'JAMB duration'),
-      compulsorySubject: String(jamb.compulsorySubject ?? '').trim().slice(0, SUBJECT_MAX) || DEFAULT_SETTINGS.jamb.compulsorySubject,
-      compulsoryCount: intIn(jamb.compulsoryCount, 1, COUNT_MAX, 'JAMB compulsory count'),
-      otherCount: intIn(jamb.otherCount, 1, COUNT_MAX, 'JAMB other-subject count'),
+      // Batch 404: the compulsory fields left the settings card. They ride
+      // along as legacy values (what the caller sends, else what is stored,
+      // else the defaults) so nothing reading the old shape breaks.
+      compulsorySubject: typeof jamb.compulsorySubject === 'string' && jamb.compulsorySubject.trim()
+        ? String(jamb.compulsorySubject).trim().slice(0, SUBJECT_MAX)
+        : String(prev?.jamb?.compulsorySubject || DEFAULT_SETTINGS.jamb.compulsorySubject),
+      compulsoryCount: Number.isInteger(jamb.compulsoryCount)
+        ? intIn(jamb.compulsoryCount, 1, COUNT_MAX, 'JAMB compulsory count')
+        : Number(prev?.jamb?.compulsoryCount ?? DEFAULT_SETTINGS.jamb.compulsoryCount),
+      otherCount: Number.isInteger(jamb.otherCount)
+        ? intIn(jamb.otherCount, 1, COUNT_MAX, 'JAMB other-subject count')
+        : Number(prev?.jamb?.otherCount ?? DEFAULT_SETTINGS.jamb.otherCount),
       subjectCount: intIn(jamb.subjectCount, 1, SUBJECTS_MAX, 'JAMB subject count'),
       scoreScale: intIn(jamb.scoreScale, 20, 2000, 'JAMB score scale'),
       schedule: validateSchedule(jamb.schedule, 'JAMB'),
@@ -682,7 +711,8 @@ export function registerMockRoutes(app: express.Express): void {
   app.post('/api/tos/mocks/settings', async (req, res) => {
     try {
       const caller = requireTos(req);
-      const settings = validateSettingsBody(req.body || {});
+      const prev = (await readSettings()).settings;
+      const settings = validateSettingsBody(req.body || {}, prev);
       settingsCache = null;
       await adminDb.collection(MOCK_SETTINGS).doc('global').set({
         ...settings,
@@ -1081,13 +1111,6 @@ export function registerMockRoutes(app: express.Express): void {
       if (mock.date < lagosToday()) {
         warnings.push({ level: 'error', code: 'past-date', message: 'The mock date is in the past and can no longer be scheduled.' });
       }
-      if (mock.examType === 'jamb') {
-        const compulsory = String(settings.jamb.compulsorySubject);
-        const subjects: Array<{ subject: string }> = mock.subjects || [];
-        if (!subjects.some((s) => sameSubject(s.subject, compulsory))) {
-          warnings.push({ level: 'error', code: 'compulsory-subject', message: `A JAMB mock must include ${settings.jamb.compulsorySubject}.` });
-        }
-      }
       const subjects: SubjectSpec[] = mock.subjects || [];
       const dupes = new Set<string>();
       for (const s of subjects) {
@@ -1217,12 +1240,6 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       if (mock.status !== 'draft') throw httpError(409, 'Only a Draft can be scheduled.');
       if (mock.date < lagosToday()) throw httpError(400, 'The mock date is in the past.');
       const subjects: SubjectSpec[] = mock.subjects || [];
-      if (mock.examType === 'jamb') {
-        const compulsory = String(settings.jamb.compulsorySubject);
-        if (!subjects.some((s) => sameSubject(s.subject, compulsory))) {
-          throw httpError(400, `A JAMB mock must include ${settings.jamb.compulsorySubject}.`);
-        }
-      }
       const paper: PaperQuestion[] = [];
       const key: KeyItem[] = [];
       const examKeys = examCandidateKeysOf(String(mock.examType || 'jamb'));
