@@ -17,8 +17,8 @@ const pkg = readFileSync('package.json', 'utf8');
 // classes sheet row
 ok('the timetable sheet row is renamed to Timetable and resources', portal.includes("title: 'Timetable and resources'"));
 ok('the Schedule badge is gone', !portal.includes("badge: 'Schedule'"));
-ok('the subtitle names videos and study materials', portal.includes('Your classes, videos and study materials'));
-ok('the assessment row keeps its Tests & Scores badge', portal.includes("badge: 'Tests & Scores'"));
+ok('the subtitle names videos and materials (batch 291 reword)', portal.includes('Classes, videos and materials'));
+ok('the Tests & Scores badge is gone (batch 291)', !portal.includes("badge: 'Tests & Scores'") && !portal.includes("badge: 'Self-Paced'") && !portal.includes("badge: 'Timed Exam'"));
 
 // fullscreen: full-bleed restored, bands step aside in full screen
 ok('no shell wrapper remains around the player box', !student.includes('shellRef') && !student.includes('video-fs-shell'));

@@ -468,7 +468,7 @@ export const StudentPortal: React.FC = () => {
     {
       id: 'timetable',
       title: 'Timetable and resources',
-      subtitle: 'Your classes, videos and study materials',
+      subtitle: 'Classes, videos and materials',
       icon: <Calendar className="w-5 h-5 text-orange-700" />,
       iconBg: 'bg-orange-50 border border-orange-100',
       onClick: () => {
@@ -482,8 +482,7 @@ export const StudentPortal: React.FC = () => {
     {
       id: 'assessment',
       title: 'Assessment',
-      subtitle: 'Tests set by your tutors & performance',
-      badge: 'Tests & Scores',
+      subtitle: 'Test and performance',
       icon: <FileText className="w-5 h-5 text-orange-700" />,
       iconBg: 'bg-orange-50 border border-orange-100',
       onClick: () => {
@@ -503,7 +502,6 @@ export const StudentPortal: React.FC = () => {
       id: 'practice',
       title: 'CBT Practice',
       subtitle: 'Untimed practice, no pressure',
-      badge: 'Self-Paced',
       icon: <Monitor className="w-5 h-5 text-orange-700" />,
       iconBg: 'bg-orange-50 border border-orange-100',
       onClick: () => {
@@ -517,8 +515,7 @@ export const StudentPortal: React.FC = () => {
     {
       id: 'mock',
       title: 'CBT Mock',
-      subtitle: 'Timed mock exams under real conditions',
-      badge: 'Timed Exam',
+      subtitle: 'Timed mock exams',
       icon: <Laptop className="w-5 h-5 text-orange-700" />,
       iconBg: 'bg-orange-50 border border-orange-100',
       onClick: () => {

@@ -433,7 +433,7 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
                       <button
                         type="button"
                         onClick={() => startTopic(r.subject, r.topic)}
-                        className="shrink-0 h-11 px-3.5 rounded-full bg-orange-600 text-white text-xs font-extrabold shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
+                        className="shrink-0 h-11 px-3.5 rounded-full bg-white border border-[#E2E8F0] text-[#0F172A] text-xs font-extrabold active:scale-[0.98] transition-transform cursor-pointer"
                       >
                         Practise this
                       </button>
@@ -458,7 +458,7 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
                         disabled={!rec}
                         title={rec ? 'Review what you did in this practice' : 'Reviews start from your next practice'}
                         onClick={() => { if (rec) onReviewPractice?.(rec); }}
-                        className="flex-1 h-10 rounded-full bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] text-xs font-extrabold shadow-sm active:scale-[0.98] transition-transform cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="flex-1 h-10 rounded-full bg-white border border-[#E2E8F0] text-[#0F172A] text-xs font-extrabold active:scale-[0.98] transition-transform cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         Review
                       </button>
