@@ -59,10 +59,13 @@ ok(console_.includes("const CIVIC_SUBJECTS = ['Civic Education'];"), 'console li
 ok(console_.includes('ENGLISH_SUBJECTS.map') && console_.includes('CIVIC_SUBJECTS.map'), 'console dropdown renders both');
 
 // --- 5. Batch 256 regression: the subject filter remembers the last pick ---
+// Realigned in batch 289: the shared pick became two independent picks, one
+// for Study materials and one for Video classes, each saved under its own
+// per-student device key (the old shared key still seeds both once).
 ok(timetable.includes("return uid ? `tos:learning-subject:${uid}` : 'tos:learning-subject';"), 'filter memory keys the pick per student');
-ok(timetable.includes('localStorage.getItem(learningSubjectStorageKey()) || \'All\''), 'filter memory restores the saved pick');
-ok(timetable.includes('localStorage.setItem(learningSubjectStorageKey(), next)'), 'filter memory saves on every pick');
-ok(timetable.includes('learningSubject, setLearningSubject'), 'the filter state stays in the component');
+ok(timetable.includes("readLearningSubject('materials')") && timetable.includes("readLearningSubject('videos')"), 'filter memory restores each pick on its own');
+ok(timetable.includes("learningSubjectStorageKey('materials'), next)") && timetable.includes("learningSubjectStorageKey('videos'), next)"), 'filter memory saves every pick under its own key');
+ok(timetable.includes('materialsSubject, setMaterialsSubject') && timetable.includes('videosSubject, setVideosSubject'), 'both filter states stay in the component');
 ok(timetable.includes("catch { return 'All'; }"), 'a stale pick falls back to All');
 
 // --- 6. No batch 259 markers in the guarded sources ---

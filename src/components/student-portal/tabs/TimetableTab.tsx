@@ -84,28 +84,53 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
     if (!videoClassesOn && activeSection === 'videos') setActiveSection('timetable');
   }, [videoClassesOn, activeSection]);
 
-  // Batch 43: ONE subject dropdown for the whole of Learning Resources. The
-  // value lives here so Study materials and Video classes always show the
-  // same subject: a pick in either is the pick in both. Options come from
-  // the subjects the student is registered for.
-  // Batch 255: the pick outlives the app. The last subject a student chose
-  // is saved on their device and restored the next time they open the
-  // portal, so coming back lands on e.g. Biology instead of All. Keyed by
-  // the signed-in student's uid so two students sharing one device do not
-  // hand each other a filter; a device without storage keeps the pick for
-  // the session only.
-  const learningSubjectStorageKey = () => {
+  // Batch 43: one subject dropdown for the whole of Learning Resources.
+  // Batch 289: that dropdown is now TWO independent picks. Study materials
+  // and Video classes each remember their own last subject, so picking
+  // Commerce in materials no longer moves Video classes, and switching
+  // sections leaves each pick where its own section last left it. Options
+  // come from the subjects the student is registered for.
+  // Batch 255: each pick outlives the app. It is saved on the student's
+  // device under its own key and restored the next time they open the
+  // portal, so coming back lands on e.g. Biology instead of All. Keys are
+  // per uid so two students sharing one device do not hand each other a
+  // filter. The pre-split shared key still seeds both picks once, so a
+  // subject chosen before this split carries over. A device without
+  // storage keeps the pick for the session only.
+  const learningSubjectStorageKey = (area: 'materials' | 'videos') => {
+    try {
+      const uid = getAuth().currentUser?.uid;
+      return uid ? `tos:${area}-subject:${uid}` : `tos:${area}-subject`;
+    } catch { return `tos:${area}-subject`; }
+  };
+  const legacyLearningSubjectKey = () => {
     try {
       const uid = getAuth().currentUser?.uid;
       return uid ? `tos:learning-subject:${uid}` : 'tos:learning-subject';
     } catch { return 'tos:learning-subject'; }
   };
-  const [learningSubject, setLearningSubjectState] = useState<string>(() => {
-    try { return window.localStorage.getItem(learningSubjectStorageKey()) || 'All'; } catch { return 'All'; }
-  });
-  const setLearningSubject = (next: string) => {
-    try { window.localStorage.setItem(learningSubjectStorageKey(), next); } catch { /* session-only pick */ }
-    setLearningSubjectState(next);
+  const readLearningSubject = (area: 'materials' | 'videos'): string => {
+    try {
+      const own = window.localStorage.getItem(learningSubjectStorageKey(area));
+      if (own !== null) return own;
+      // One-time carry-over: seed this pick from the old shared key.
+      const legacy = window.localStorage.getItem(legacyLearningSubjectKey());
+      if (legacy) {
+        try { window.localStorage.setItem(learningSubjectStorageKey(area), legacy); } catch { /* session-only */ }
+        return legacy;
+      }
+      return 'All';
+    } catch { return 'All'; }
+  };
+  const [materialsSubject, setMaterialsSubjectState] = useState<string>(() => readLearningSubject('materials'));
+  const [videosSubject, setVideosSubjectState] = useState<string>(() => readLearningSubject('videos'));
+  const setMaterialsSubject = (next: string) => {
+    try { window.localStorage.setItem(learningSubjectStorageKey('materials'), next); } catch { /* session-only pick */ }
+    setMaterialsSubjectState(next);
+  };
+  const setVideosSubject = (next: string) => {
+    try { window.localStorage.setItem(learningSubjectStorageKey('videos'), next); } catch { /* session-only pick */ }
+    setVideosSubjectState(next);
   };
 
   // Batch 241: the filter options come from the subjects the student
@@ -332,18 +357,27 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
     if (subjectFilter === 'All') return true;
     return slot.subject === subjectFilter;
   });
+  // Batch 289: the Next Class card already shows today's live or next
+  // class at the top, so that same class no longer repeats in the list
+  // below. The classes that come after it are what the list shows.
+  const listSlots = (selectedDay === todayName && nextClassToday)
+    ? filteredSlots.filter((s) => s.id !== nextClassToday.slot.id)
+    : filteredSlots;
   // Batch 255: a saved pick that is no longer on the student's profile
   // (subjects change between sessions) falls back to All instead of leaving
   // the student on a filter nothing matches. Family labels count: the saved
   // value and the registered rows come from the same dropdown, so the
   // comparison is case-blind on the raw names.
-  const learningSubjectRef = useRef<string>(learningSubject);
-  learningSubjectRef.current = learningSubject;
+  const materialsSubjectRef = useRef<string>(materialsSubject);
+  materialsSubjectRef.current = materialsSubject;
+  const videosSubjectRef = useRef<string>(videosSubject);
+  videosSubjectRef.current = videosSubject;
   useEffect(() => {
-    const pick = learningSubjectRef.current;
-    if (pick === 'All') return;
     if (!registeredSubjects.length) return;
-    if (!registeredSubjects.some((s: string) => subjectKey(s) === subjectKey(pick))) setLearningSubject('All');
+    const mPick = materialsSubjectRef.current;
+    if (mPick !== 'All' && !registeredSubjects.some((s: string) => subjectKey(s) === subjectKey(mPick))) setMaterialsSubject('All');
+    const vPick = videosSubjectRef.current;
+    if (vPick !== 'All' && !registeredSubjects.some((s: string) => subjectKey(s) === subjectKey(vPick))) setVideosSubject('All');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registeredSubjects]);
 
@@ -401,8 +435,8 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
         effectiveSection === 'videos' ? (
           <VideoClassesSection
             dark={dark}
-            subject={learningSubject}
-            onSubjectChange={setLearningSubject}
+            subject={videosSubject}
+            onSubjectChange={setVideosSubject}
             registeredSubjects={registeredSubjects}
             onHideBottomNav={onHideBottomNav}
             onHideToggles={setTogglesHidden}
@@ -411,8 +445,8 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
           <StudyMaterialsSection
             student={student}
             onSwitchToTimetable={() => setActiveSection('timetable')}
-            subject={learningSubject}
-            onSubjectChange={setLearningSubject}
+            subject={materialsSubject}
+            onSubjectChange={setMaterialsSubject}
             registeredSubjects={registeredSubjects}
           />
         )
@@ -521,7 +555,7 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
               {selectedDay === todayName ? 'TODAY' : selectedDay.toUpperCase()}
             </h3>
             <span className="text-[11px] font-extrabold text-orange-700 bg-orange-50 px-2.5 py-0.5 rounded-full border border-orange-200">
-              {filteredSlots.length} {filteredSlots.length === 1 ? 'Period' : 'Periods'}
+              {listSlots.length} {listSlots.length === 1 ? 'Period' : 'Periods'}
             </span>
           </div>
 
@@ -558,7 +592,16 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
 
           {/* 4. Timetable Session Cards (Bigger, refined & aesthetic) */}
           <div className="space-y-3.5">
-            {filteredSlots.length === 0 ? (
+            {listSlots.length === 0 ? (
+              filteredSlots.length > 0 ? (
+                <div className="text-center py-10 bg-white rounded-2xl border border-slate-200/80 p-6 space-y-2">
+                  <Calendar className="w-10 h-10 text-slate-300 mx-auto" />
+                  <h4 className="text-sm font-bold text-slate-800">All set for {selectedDay}</h4>
+                  <p className="text-xs text-slate-500">
+                    Your next class is the card above. Enjoy your study and revision session!
+                  </p>
+                </div>
+              ) : (
               <div className="text-center py-10 bg-white rounded-2xl border border-slate-200/80 p-6 space-y-2">
                 <Calendar className="w-10 h-10 text-slate-300 mx-auto" />
                 <h4 className="text-sm font-bold text-slate-800">No Lectures Scheduled</h4>
@@ -566,8 +609,9 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                   No classes scheduled for {selectedDay}. Enjoy your study and revision session!
                 </p>
               </div>
+              )
             ) : (
-              filteredSlots.map((slot) => {
+              listSlots.map((slot) => {
                 const finished = isFinished(slot.time, slot.date);
                 const nextUp = isNextUp(slot.time, slot.date);
                 // Batch 175: a class in session shows Live, not Later.
@@ -576,17 +620,23 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                 const parts = slot.time ? slot.time.split(' - ') : ['', ''];
                 const startTimeOnly = formatTimeAMPM(parseTo24H(parts[0])).replace(' ', '');
                 const endTimeOnly = parts[1] ? formatTimeAMPM(parseTo24H(parts[1])).replace(' ', '') : '';
+                // Batch 289: a finished class the student already rated no
+                // longer carries a Done pill beside the subject name; the
+                // pill drops to the card's bottom row carrying the stars
+                // the student gave, so the subject name shows in full.
+                const ratedDone = finished && typeof rating === 'number';
 
                 return (
                   <div
                     key={slot.id}
                     onClick={() => setViewingSession(slot)}
-                    className={`bg-white rounded-[22px] p-4.5 sm:p-5 min-h-[82px] transition-all relative overflow-hidden cursor-pointer active:scale-[0.99] flex items-center justify-between gap-4 ${
+                    className={`bg-white rounded-[22px] p-4.5 sm:p-5 min-h-[82px] transition-all relative overflow-hidden cursor-pointer active:scale-[0.99] flex flex-col justify-center gap-2.5 ${
                       nextUp
                         ? 'border-2 border-orange-700 shadow-md shadow-orange-500/5'
                         : 'border border-[#E2E8F0] shadow-2xs hover:border-slate-300 hover:shadow-xs'
                     }`}
                   >
+                    <div className="flex items-center justify-between gap-4">
                     {/* Time on left */}
                     <div className="w-16 shrink-0 flex flex-col justify-center">
                       <span
@@ -626,15 +676,11 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                       </div>
                     </div>
 
-                    {/* Status Tag on Right */}
+                    {/* Status Tag on Right (a rated class's pill sits on
+                        its own bottom row instead, carrying the stars) */}
+                    {!ratedDone && (
                     <div className="shrink-0">
                       {finished ? (
-                        typeof rating === 'number' ? (
-                          <span className="px-3 py-1.5 rounded-xl text-xs font-bold font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 shadow-2xs">
-                            <Star className="w-3.5 h-3.5 fill-emerald-600 text-emerald-600" />
-                            <span>Done</span>
-                          </span>
-                        ) : (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -646,7 +692,6 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                             <Star className="w-4 h-4 fill-orange-700 text-orange-700" />
                             <span>Rate class</span>
                           </button>
-                        )
                       ) : live ? (
                         <span className="px-3 py-1.5 rounded-xl text-xs font-black font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs flex items-center gap-1.5">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -662,6 +707,16 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                         </span>
                       )}
                     </div>
+                    )}
+                    </div>
+                    {ratedDone && (
+                      <div className="flex justify-end">
+                        <span className="px-3 py-1.5 rounded-xl text-xs font-bold font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 shadow-2xs">
+                          <Star className="w-3.5 h-3.5 fill-emerald-600 text-emerald-600" />
+                          <span>Done · {rating} {rating === 1 ? 'star' : 'stars'}</span>
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })

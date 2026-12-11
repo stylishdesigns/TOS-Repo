@@ -32,7 +32,9 @@ ok(SUBJECT_FAMILIES.every((f) => f.label === f.label.toUpperCase()), 'every fami
 // ---- 2. the dropdown never shows a lowercase profile string again
 ok(tt.includes("import { canonicalVideoSubjectName, subjectFamilyOf, subjectKey } from '../../../lib/subjectFamilies';"), 'the timetable pulls the family helpers');
 ok(tt.includes('collapsed.add(canonicalVideoSubjectName(raw));'), 'non-family subjects render uppercase canonical names');
-ok(tt.includes('subjectKey(s) === subjectKey(pick)'), 'the stale-pick check matches by subject key, not raw spelling');
+// Realigned in batch 289: the one stale-pick check became two, one per
+// independent pick (Study materials and Video classes each remember their own).
+ok(tt.includes('subjectKey(s) === subjectKey(mPick)') && tt.includes('subjectKey(s) === subjectKey(vPick)'), 'the stale-pick check matches by subject key, not raw spelling');
 ok(vcs.includes("qs.set('subject', nextSubject)"), 'video classes still send the picked subject to the server');
 ok(vcs.includes('subjectKey('), 'the client subject filter still keys through the family map');
 
@@ -51,11 +53,13 @@ ok(!more.includes('text-[10px]'), 'no 10px text is left in the More section');
 ok((more.match(/text-\[11px\]/g) || []).length === 1, 'the version line is the only 11px text left');
 
 // ---- guard: no newer batch in the guarded files
+// Realigned in batch 289: batch 289's own TimetableTab work is now part of
+// the chain, so the scan starts beyond it.
 let newer = 0;
 for (const d of [tt, home, more]) {
-  if (/Batch\s*289|Batch\s*29[0-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*290|Batch\s*29[1-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
 }
-ok(newer === 0, 'no batch 289+ refs');
+ok(newer === 0, 'no batch 290+ refs');
 
 console.log(`batch265: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }
