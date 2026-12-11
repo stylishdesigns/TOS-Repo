@@ -7,6 +7,7 @@ import { readCacheDrop } from "./readCache";
 import { BULK_MAX_ITEMS, bulkPairKey, dedupeBulkItems, planBulkPairs, validateBulkItems } from "../lib/qbBulk";
 import { planEssayTopics } from "../lib/qbEssay";
 import { seedEssaysForTopic } from "./questionBankRoutes";
+import { validateEssayBlock } from "./aiClient";
 
 /**
  * Fo database proxy (read-only, phase 1).
@@ -832,6 +833,79 @@ export function registerFoDbProxy(app: express.Express): void {
     } catch (error: any) {
       console.error("[fo-db-proxy] qb-essay-seed failed:", error?.message || error);
       return reject(res, error?.status || 500, error?.message || "Essay seeding failed.");
+    }
+  });
+
+  // Batch 289: the essay-bank rewrite. The owner ruled the essay block
+  // format stemless (no instruction line before part a) with sub-points
+  // randomized across parts and one total mark per question, so every stored
+  // block is re-authored and updated in place. qb-essay-list pages the
+  // WAEC/NECO essay pool back out with ids; qb-essay-rewrite takes up to 40
+  // {id, block} pairs, validates each block, and rewrites text +
+  // markingGuide on those exact docs (never creates).
+  app.post("/api/internal/fs/qb-essay-list", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    try {
+      const pageSize = Math.min(500, Math.max(1, Math.floor(Number(body.pageSize) || 500)));
+      let q: any = adminDb.collection("qbQuestions").where("examType", "==", "waec_neco").orderBy("__name__").limit(pageSize);
+      if (typeof body.pageToken === "string" && body.pageToken.trim()) q = q.startAfter(body.pageToken.trim());
+      const snap = await q.get();
+      const items: Record<string, unknown>[] = [];
+      snap.forEach((d: any) => {
+        const v = (d.data() || {}) as Record<string, unknown>;
+        if (String(v.type || "") !== "essay") return;
+        items.push({
+          id: d.id,
+          subject: String(v.subject || ""),
+          topic: String(v.topic || ""),
+          text: String(v.text || ""),
+          markingGuide: String(v.markingGuide || ""),
+          marks: v.marks ?? null,
+        });
+      });
+      const lastId = snap.size ? String(snap.docs[snap.docs.length - 1].id) : "";
+      console.log(`[fo-db-proxy] qb-essay-list: page ${items.length} essay(s), token ${snap.size === pageSize ? lastId : "(end)"}`);
+      return res.json({ ok: true, items, nextPageToken: snap.size === pageSize ? lastId : "" });
+    } catch (error: any) {
+      console.error("[fo-db-proxy] qb-essay-list failed:", error?.message || error);
+      return reject(res, error?.status || 500, error?.message || "Essay listing failed.");
+    }
+  });
+
+  app.post("/api/internal/fs/qb-essay-rewrite", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    try {
+      const raw = Array.isArray(body.rewrites) ? body.rewrites : null;
+      if (!raw || raw.length === 0) return reject(res, 400, "No rewrites were sent.");
+      if (raw.length > 40) return reject(res, 400, "A rewrite batch carries at most 40 essays.");
+      const stripAnswers = (block: string): string =>
+        block.split("\n").filter((l) => !/^\s*answer\s*:/i.test(l)).join("\n").trim();
+      const stripLeadingNumber = (t: string): string => t.replace(/^\s*\d+\s*[.:)]\s*/, "");
+      const batch = adminDb.batch();
+      let updated = 0;
+      const errors: string[] = [];
+      for (const item of raw) {
+        const it = (item || {}) as Record<string, unknown>;
+        const id = String(it.id || "").trim();
+        const block = String(it.block || "");
+        if (!id || !block.trim()) { errors.push(`${id || "(no id)"}: missing id or block`); continue; }
+        const check = validateEssayBlock(block);
+        if (!check.valid) { errors.push(`${id}: ${check.reason || "invalid block"}`); continue; }
+        const studentText = stripLeadingNumber(stripAnswers(block)).replace(/\n{3,}/g, "\n\n").trim();
+        const markingGuide = stripLeadingNumber(block).replace(/\n{3,}/g, "\n\n").trim();
+        batch.update(adminDb.collection("qbQuestions").doc(id), {
+          text: studentText,
+          markingGuide,
+          updatedAt: new Date().toISOString(),
+        });
+        updated += 1;
+      }
+      if (updated > 0) await batch.commit();
+      console.log(`[fo-db-proxy] qb-essay-rewrite: ${updated} updated, ${errors.length} rejected`);
+      return res.json({ ok: true, updated, errors });
+    } catch (error: any) {
+      console.error("[fo-db-proxy] qb-essay-rewrite failed:", error?.message || error);
+      return reject(res, error?.status || 500, error?.message || "Essay rewrite failed.");
     }
   });
 

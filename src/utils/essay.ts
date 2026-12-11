@@ -114,9 +114,13 @@ export function parseEssayBlock(lines: string[]): EssayStructure {
   let target: 'stem' | 'part' | 'subPart' = 'stem';
   let isCollectingAnswer = false;
 
-  structure.stem = isGenericStem(firstLine) ? '' : firstLine;
+  // Batch 289: a block may open directly at part (a) with no instruction
+  // statement above it (the owner's WAEC-style ruling). When the first line is
+  // itself a part marker, it parses as the first part, not as the stem.
+  const firstIsPart = level1Regex.test(firstLine);
+  structure.stem = (firstIsPart || isGenericStem(firstLine)) ? '' : firstLine;
 
-  for (let i = 1; i < cleanLines.length; i++) {
+  for (let i = firstIsPart ? 0 : 1; i < cleanLines.length; i++) {
     const line = cleanLines[i];
     
     // Ignore / safely swallow legacy Keywords or Keypoints lines if present
@@ -305,7 +309,9 @@ export function buildEssayQuestionFromBlock(blockText: string): QuizQuestion {
     parts: structure.parts,
     stemAnswer: structure.stemAnswer,
     stemPoints: structure.stemPoints,
-    explanation: lines.slice(1).join('\n'),
+    // Batch 289: with a stem the raw block minus the stem line stays as the
+    // legacy explanation carry; a stemless block keeps every line.
+    explanation: structure.stem ? lines.slice(1).join('\n') : lines.join('\n'),
     options: [],
     correctAnswer: -1,
     type: 'Essay'

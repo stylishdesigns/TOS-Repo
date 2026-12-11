@@ -26,6 +26,7 @@ const item = (over: Partial<MarkingItem> = {}): MarkingItem => ({
   topic: 'Money and Inflation',
   targetExam: 'WAEC/NECO',
   totalEssayMarks: 20,
+  essayMarks: 20,
   leaves: [{ key: 'a', question: 'Define inflation.', modelAnswer: 'A persistent rise in the general price level.', maxMarks: 10, studentAnswer: 'Rise in general price level over time.' }],
   ...over,
 });
@@ -37,7 +38,10 @@ ok(good.items[0].leaves[0].maxMarks === 10, 'leaf allocations ride through');
 throws(() => validateMarkingBody({ items: [], totalEssayMarks: 20 }), 'an empty items array is rejected');
 throws(() => validateMarkingBody({ items: Array.from({ length: 21 }, () => item()), totalEssayMarks: 20 }), 'more than 20 essays is rejected');
 throws(() => validateMarkingBody({ items: [item({ leaves: [] })], totalEssayMarks: 20 }), 'an essay with no parts is rejected');
-throws(() => validateMarkingBody({ items: [item({ leaves: [{ key: 'a', question: 'x', modelAnswer: 'y', maxMarks: 0, studentAnswer: '' }] })], totalEssayMarks: 20 }), 'a zero mark allocation is rejected');
+// Batch 289: a per-part allocation is no longer required - the marker
+// apportions the essay's own total across its parts, so a zero hint rides
+// through as "no hint".
+ok(validateMarkingBody({ items: [item({ leaves: [{ key: 'a', question: 'x', modelAnswer: 'y', maxMarks: 0, studentAnswer: '' }] })], totalEssayMarks: 20 }).items[0].leaves[0].maxMarks === 0, 'a zero mark allocation is accepted as no hint');
 throws(() => validateMarkingBody({ items: [item({ leaves: [{ key: '', question: 'x', modelAnswer: 'y', maxMarks: 5, studentAnswer: '' }] })], totalEssayMarks: 20 }), 'a part with no key is rejected');
 throws(() => validateMarkingBody({ items: [item({ questionIndex: -1 })], totalEssayMarks: 20 }), 'a negative question index is rejected');
 const long = 'x'.repeat(9000);
@@ -53,11 +57,14 @@ ok(prompt.includes('A persistent rise in the general price level.'), 'the expect
 ok(prompt.includes('"missedPoints"'), 'the prompt fixes the JSON shape the parser reads');
 ok(buildMarkingPrompt([item({ leaves: [{ key: 'a', question: 'Define inflation.', modelAnswer: 'A persistent rise in the general price level.', maxMarks: 10, studentAnswer: '' }] })]).includes('(nothing submitted)'), 'a blank answer is labelled, not guessed');
 
-// 3. Response parsing: every leaf must come back marked, marks clamp to the allocation.
-const valid = JSON.stringify({ grades: [{ questionIndex: 3, grades: [{ key: 'a', marksAwarded: 99, missedPoints: ['no units', 'no definition', 'extra', 'fourth'], feedback: 'Good work; state the units.' }] }] });
-const grades = parseMarkingResponse(valid, [item()]);
+// 3. Response parsing: every leaf must come back marked, marks clamp to the
+// marker's own apportionment of the essay total (batch 289 contract).
+const valid = JSON.stringify({ grades: [{ questionIndex: 3, grades: [{ key: 'a', maxMarks: 10, marksAwarded: 99, missedPoints: ['no units', 'no definition', 'extra', 'fourth'], feedback: 'Good work; state the units.' }] }] });
+// The marker's own apportionment is the allocation, so the fixture essays are
+// sized to match it: one part of a 10-mark essay apportioned all 10.
+const grades = parseMarkingResponse(valid, [item({ essayMarks: 10, totalEssayMarks: 10 })]);
 ok(grades.length === 1 && grades[0].key === 'a', 'grades map back onto the parts');
-ok(grades[0].marksAwarded === 10, 'marks clamp to the part allocation');
+ok(grades[0].marksAwarded === 10, 'marks clamp to the apportioned allocation');
 ok(grades[0].missedPoints.length === 3, 'missed points cap at three');
 throws(() => parseMarkingResponse('{"grades":[]}', [item()]), 'a response with no rows is rejected');
 throws(() => parseMarkingResponse('{"grades":[{"questionIndex":3,"grades":[]}]}', [item()]), 'an essay with no part grades is rejected');

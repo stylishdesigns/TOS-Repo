@@ -14,6 +14,9 @@ export interface BankSourceQuestion {
   // whole block in text and no options; the composer maps them through the
   // same block parser the paste flow uses.
   type?: 'mcq' | 'essay';
+  // Batch 289: essay rows carry their model-answer block here (the published
+  // bank row already holds it), so the composer can build the answers in.
+  markingGuide?: string;
 }
 
 export interface BankQuizQuestion {
@@ -114,8 +117,13 @@ export function toComposerQuestions(
       continue;
     }
     try {
-      const essay = buildEssay(q.text);
-      if (essay && essay.question) out.push(essay);
+      // Batch 289: build from the marking guide when the row carries one, so
+      // the composer's answer box shows the model answers; the student-facing
+      // text stays the answer-free version. Stemless essays (no instruction
+      // line before part a, per the batch-289 ruling) carry no question stem,
+      // so the guard also accepts part-only questions.
+      const essay = buildEssay(String(q.markingGuide || '').trim() || q.text);
+      if (essay && (essay.question || (essay.parts && essay.parts.length > 0))) out.push(essay);
     } catch { /* a block that cannot parse is skipped */ }
   }
   return out;

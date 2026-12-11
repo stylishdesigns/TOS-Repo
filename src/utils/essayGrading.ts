@@ -301,16 +301,16 @@ export async function gradeAllEssays(
       const maxMarks = questionAllocations[essayIdx] || Math.round((totalEssayMarks / essayQuestions.length) * 2) / 2;
       essayIdx++;
       
+      // Batch 289: the essay carries ONE total (its own marks); the AI marker
+      // decides how that total splits across the parts when it marks. The
+      // caller no longer pre-allocates marks per part.
       const leaves: any[] = [];
-      const totalLeaves = Math.max(1, structure.parts.reduce((sum, p) => sum + (p.subParts.length || 1), 0));
-      const leafBaseMax = maxMarks / totalLeaves;
 
       if (structure.parts.length === 0) {
         leaves.push({
           key: 'root',
           question: q.question,
           modelAnswer: structure.stemAnswer || q.explanation,
-          maxMarks: maxMarks,
           studentAnswer: essayPartAnswers[idx]?.['root'] || (!Object.keys(essayPartAnswers[idx] || {}).length ? (legacyEssayAnswers[idx] || '') : '')
         });
       } else {
@@ -321,7 +321,6 @@ export async function gradeAllEssays(
                 key: sub.key,
                 question: sub.text || (sub as any).question || '',
                 modelAnswer: sub.answer,
-                maxMarks: Math.round(leafBaseMax * 2) / 2 || leafBaseMax,
                 studentAnswer: essayPartAnswers[idx]?.[sub.key] || (!Object.keys(essayPartAnswers[idx] || {}).length ? (legacyEssayAnswers[idx] || '') : '')
               });
             });
@@ -330,7 +329,6 @@ export async function gradeAllEssays(
               key: part.key,
               question: part.text || (part as any).question || '',
               modelAnswer: part.answer,
-              maxMarks: Math.round(leafBaseMax * 2) / 2 || leafBaseMax,
               studentAnswer: essayPartAnswers[idx]?.[part.key] || (!Object.keys(essayPartAnswers[idx] || {}).length ? (legacyEssayAnswers[idx] || '') : '')
             });
           }
@@ -344,6 +342,7 @@ export async function gradeAllEssays(
         topic: exam.topic || '',
         targetExam: exam.targetExam || 'Standard',
         totalEssayMarks,
+        essayMarks: maxMarks,
         leaves
       });
     }
@@ -373,14 +372,20 @@ export async function gradeAllEssays(
       const qIdx = item.questionIndex;
       const itemGrades = data.grades.filter((g: any) => g.questionIndex === qIdx);
       
+      // Batch 289: each leaf's max comes back from the marking service (the
+      // AI's own apportionment of the essay total); a missing allocation falls
+      // back to an even split of the essay total.
       const leafGrades: LeafGrade[] = item.leaves.map((leaf: any) => {
         const grade = itemGrades.find((g: any) => g.key === leaf.key);
-        const got = grade ? Math.min(leaf.maxMarks, Math.max(0, grade.marksAwarded)) : 0;
+        const leafMax = Number(grade?.maxMarks) > 0
+          ? Number(grade.maxMarks)
+          : (Math.round((item.essayMarks / Math.max(1, item.leaves.length)) * 2) / 2 || item.essayMarks);
+        const got = grade ? Math.min(leafMax, Math.max(0, grade.marksAwarded)) : 0;
         return {
           key: leaf.key,
           got,
-          max: leaf.maxMarks,
-          quality: leaf.maxMarks > 0 ? got / leaf.maxMarks : 0,
+          max: leafMax,
+          quality: leafMax > 0 ? got / leafMax : 0,
           missed: grade?.missedPoints || [],
           feedback: grade?.feedback || ''
         };

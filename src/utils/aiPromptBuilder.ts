@@ -68,7 +68,6 @@ Marks per Question: ${scorePerQuestion}`;
 
 IMPORTANT: Format every question EXACTLY like this because the output will be imported directly into a CBT question engine:
 
-1. Discuss the causes and effects of inflation in an economy.
 a. Define inflation.
 Answer: Inflation is a persistent increase in the general price level of goods and services over a period of time.
 b. State:
@@ -79,10 +78,10 @@ Answer: Reduced purchasing power.
 ###
 
 RULES:
-- Number each main question sequentially: 1., 2., 3., etc.
-- Use lowercase letters for sub-questions: a., b., c., etc.
+- Start every essay directly at its first part line (a. ...). Never write an opening statement, instruction line or numbered heading before the first part. Any directive wording belongs inside the part that needs it.
+- Use lowercase letters for parts: a., b., c., etc.
 - Use lowercase Roman numerals for sub-points: i., ii., iii., etc.
-- Each essay has 2 to 4 lettered parts. Use sub-points only where natural.
+- Each essay has 2 to 4 lettered parts. Sub-points are optional: place them under whichever part suits the question, and VARY the placement across your questions. Some essays carry sub-points under part a, some under b, some under c, some under more than one part, and some carry none at all. Never put sub-points under the same part letter in every essay.
 - A question line contains only what the student sees. Never put solutions, hints, working or final answers in it.
 - Put each answer directly below the corresponding question or sub-question using exactly \`Answer:\`.
 - Write each Answer on ONE line. Chain calculation steps with semicolons.
@@ -124,7 +123,6 @@ RULES FOR MCQs:
 
 PART 2: STRUCTURED ESSAY QUESTIONS (${essayCount} Questions)
 Format each essay question exactly like this:
-1. Discuss the causes and effects of inflation in an economy.
 a. Define inflation.
 Answer: Inflation is a persistent increase in the general price level of goods and services over a period of time.
 b. State:
@@ -135,8 +133,9 @@ Answer: Reduced purchasing power.
 ###
 
 RULES FOR ESSAYS:
-- Number each essay sequentially.
-- Lowercase letters for sub-questions (a., b., c.) and lowercase Roman numerals for sub-points (i., ii., iii.).
+- Start every essay directly at its first part line (a. ...). Never write an opening statement, instruction line or numbered heading before the first part. Any directive wording belongs inside the part that needs it.
+- Lowercase letters for parts (a., b., c.) and lowercase Roman numerals for sub-points (i., ii., iii.).
+- Sub-points are optional: place them under whichever part suits the question, and VARY the placement across your essays — some under part a, some under b, some under c, some under more than one part, some with none at all. Never put sub-points under the same part letter in every essay.
 - Each answer directly below using \`Answer:\`.
 - Put a line containing only ### after each question.
 

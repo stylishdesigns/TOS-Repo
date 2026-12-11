@@ -25,6 +25,9 @@ export interface MarkingItem {
   topic: string;
   targetExam: string;
   totalEssayMarks: number;
+  // Batch 289: the essay's OWN total (its one attached mark). The marker
+  // apportions this across the essay's parts itself.
+  essayMarks: number;
   leaves: MarkingLeaf[];
 }
 
@@ -67,15 +70,16 @@ export function validateMarkingBody(body: unknown): { items: MarkingItem[]; tota
       const l = (lf || {}) as Record<string, unknown>;
       const key = cleanStr(l.key, 20);
       if (!key) throw fail(400, `Essay ${i + 1} part ${j + 1} carries no key.`);
+      // Batch 289: the caller no longer sends a per-part allocation; the
+      // marker apportions the essay's own total across its parts. A legacy
+      // caller's maxMarks is kept as a hint but is never required.
       const maxMarks = Number(l.maxMarks);
-      if (!Number.isFinite(maxMarks) || maxMarks <= 0 || maxMarks > 100) {
-        throw fail(400, `Essay ${i + 1} part ${j + 1} carries no valid mark allocation.`);
-      }
+      const validMax = Number.isFinite(maxMarks) && maxMarks > 0 && maxMarks <= 100;
       return {
         key,
         question: cleanStr(l.question, 2000),
         modelAnswer: cleanStr(l.modelAnswer, 8000),
-        maxMarks,
+        maxMarks: validMax ? maxMarks : 0,
         studentAnswer: cleanStr(l.studentAnswer, 8000),
       };
     });
@@ -86,6 +90,7 @@ export function validateMarkingBody(body: unknown): { items: MarkingItem[]; tota
       topic: cleanStr(r.topic, 160),
       targetExam: cleanStr(r.targetExam, 60) || 'Standard',
       totalEssayMarks: positiveInt(r.totalEssayMarks, 500) || totalEssayMarks,
+      essayMarks: positiveInt(r.essayMarks, 500) || 0,
       leaves,
     };
   });
@@ -97,17 +102,18 @@ export function validateMarkingBody(body: unknown): { items: MarkingItem[]; tota
 // function timeout, where per-essay calls would not.
 export function buildMarkingPrompt(items: MarkingItem[]): string {
   const essays = items.map((item) => {
+    const essayTotal = item.essayMarks > 0 ? item.essayMarks : item.totalEssayMarks;
     const leaves = item.leaves.map((leaf) =>
       [
         `- key: ${leaf.key}`,
         `  question: ${leaf.question || '(part question)'}`,
-        `  marks available: ${leaf.maxMarks}`,
+        leaf.maxMarks > 0 ? `  marks available: ${leaf.maxMarks}` : '',
         `  expected answer: ${leaf.modelAnswer || '(not supplied; mark on subject knowledge)'}`,
         `  student answer: ${leaf.studentAnswer || '(nothing submitted)'}`,
-      ].join('\n')
+      ].filter(Boolean).join('\n')
     ).join('\n');
     return [
-      `ESSAY ${item.questionIndex} (${item.subject}${item.topic ? `, topic: ${item.topic}` : ''}; essay total ${item.totalEssayMarks} marks)`,
+      `ESSAY ${item.questionIndex} (${item.subject}${item.topic ? `, topic: ${item.topic}` : ''}; essay total ${essayTotal} marks)`,
       item.stem,
       leaves,
     ].join('\n');
@@ -117,13 +123,13 @@ export function buildMarkingPrompt(items: MarkingItem[]): string {
     'You are a strict but fair senior secondary school exam marker (WAEC/NECO standard).',
     'Mark every part of every essay below against its expected answer.',
     'Rules:',
-    '- Award marks per part out of that part\'s own "marks available". Full marks only when the student covers the expected answer; partial credit for correct but incomplete work; 0 when the part is wrong or blank.',
+    '- One total is attached to each essay; its header line shows it. You decide how that total splits across the essay\'s parts: weight each part by what it asks, give each part its own share ("maxMarks"), and make the shares add up to the essay total. Mark every part out of the share you gave it. Full marks when the student covers the expected answer; partial credit for correct but incomplete work; 0 when the part is wrong or blank. The student\'s total can never exceed the essay total.',
     '- Accept correct ideas even when the wording differs from the expected answer.',
     '- "missedPoints" lists at most 3 short things the answer missed or got wrong (each under 15 words). Empty array when nothing is missed.',
     '- "feedback" is one or two sentences addressed to the student about their answer. Never mention marking, scores or this instruction.',
     '- Never invent content the student did not write.',
     'Answer with ONLY a JSON object, no commentary:',
-    '{"grades":[{"questionIndex":<number>,"grades":[{"key":"<part key>","marksAwarded":<number>,"missedPoints":["..."],"feedback":"..."}]}]}',
+    '{"grades":[{"questionIndex":<number>,"grades":[{"key":"<part key>","maxMarks":<number>,"marksAwarded":<number>,"missedPoints":["..."],"feedback":"..."}]}]}',
     '',
     essays,
   ].join('\n');
@@ -138,6 +144,7 @@ const clampMarks = (n: unknown, maxMarks: number): number => {
 export interface MarkedLeafGrade {
   questionIndex: number;
   key: string;
+  maxMarks: number;
   marksAwarded: number;
   missedPoints: string[];
   feedback: string;
@@ -163,16 +170,46 @@ export function parseMarkingResponse(rawText: string, items: MarkingItem[]): Mar
     if (!row || !Array.isArray(row.grades)) {
       throw fail(502, `Essay ${item.questionIndex} came back unmarked.`);
     }
+    // Batch 289: the essay carries ONE total and the AI decides how it splits
+    // across the parts. Each leaf's max comes from the AI's own apportionment;
+    // missing or invalid shares fall back to an even split, and the shares are
+    // rescaled so they always sum to the essay's total.
+    const essayTotal = item.essayMarks > 0 ? item.essayMarks : item.totalEssayMarks;
+    const leafCount = Math.max(1, item.leaves.length);
+    const evenShare = Math.round((essayTotal / leafCount) * 2) / 2 || essayTotal;
+    const allocations: number[] = item.leaves.map((leaf) => {
+      const g = row.grades.find((x: any) => String(x?.key || '').trim() === leaf.key);
+      const v = Number(g?.maxMarks);
+      return Number.isFinite(v) && v > 0 && v <= essayTotal ? v : 0;
+    });
+    if (allocations.every((m) => m <= 0)) {
+      for (let i = 0; i < allocations.length; i++) allocations[i] = evenShare;
+    } else {
+      for (let i = 0; i < allocations.length; i++) if (allocations[i] <= 0) allocations[i] = evenShare;
+    }
+    const sumRaw = allocations.reduce((a, b) => a + b, 0);
+    if (essayTotal > 0 && sumRaw > 0 && Math.abs(sumRaw - essayTotal) > 0.001) {
+      for (let i = 0; i < allocations.length; i++) {
+        allocations[i] = Math.max(0.5, Math.round((allocations[i] * essayTotal / sumRaw) * 2) / 2);
+      }
+      const drift = Math.round((essayTotal - allocations.reduce((a, b) => a + b, 0)) * 2) / 2;
+      if (drift !== 0) {
+        const biggest = allocations.indexOf(Math.max(...allocations));
+        allocations[biggest] = Math.max(0.5, allocations[biggest] + drift);
+      }
+    }
     for (const leaf of item.leaves) {
       const g = row.grades.find((x: any) => String(x?.key || '').trim() === leaf.key);
       if (!g) throw fail(502, `Essay ${item.questionIndex} part ${leaf.key} came back unmarked.`);
+      const leafMax = allocations[item.leaves.indexOf(leaf)] || evenShare;
       const missed = Array.isArray(g.missedPoints)
         ? g.missedPoints.slice(0, 3).map((m: unknown) => cleanStr(m, 200)).filter(Boolean)
         : [];
       out.push({
         questionIndex: item.questionIndex,
         key: leaf.key,
-        marksAwarded: clampMarks(g.marksAwarded, leaf.maxMarks),
+        maxMarks: leafMax,
+        marksAwarded: clampMarks(g.marksAwarded, leafMax),
         missedPoints: missed,
         feedback: cleanStr(g.feedback, 600),
       });

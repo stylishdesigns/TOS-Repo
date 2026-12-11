@@ -15,6 +15,7 @@ interface PublicBankQuestion {
   topic?: string;
   text?: string;
   type?: string; // Batch 287: essay rows ride the published file with their type stamp.
+  markingGuide?: string; // Batch 289: essay rows carry their model-answer block.
   options?: Record<string, string> | Array<{ key?: string; text?: string }>;
   correct?: string;
   explanation?: string;
@@ -50,6 +51,7 @@ export function mapPublicBankQuestion(q: PublicBankQuestion, index: number): Ban
     use: String(q.use || 'both'),
     examType: String(q.examType || '').trim(),
     type: (String(q.type || 'mcq').trim().toLowerCase() === 'essay' ? 'essay' : 'mcq') as 'mcq' | 'essay',
+    markingGuide: String(q.markingGuide || ''),
   };
 }
 
