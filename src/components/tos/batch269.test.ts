@@ -25,7 +25,7 @@ ok(picker.includes('Every bank question for {subjectName} is already drawn.'), '
 ok(picker.includes('Clear the fetched set or pick another subject.'), 'the note offers the two ways out');
 
 // ---- 2. the note does not outlive its subject
-ok(/React\.useEffect\(\(\) => \{ setNoFresh\(false\); setKindFilter\('all'\); \}, \[subjectName, topicFilter\]\)/.test(picker), 'switching subject or topic resets the note');
+ok(/React\.useEffect\(\(\) => \{ setNoFresh\(false\); \}, \[subjectName, topicFilter, kind\]\)/.test(picker), 'switching subject, topic or mode resets the note');
 ok(/const clearSet = \(\) => \{[\s\S]*?setNoFresh\(false\);/.test(picker), 'clearing the set resets the note');
 ok(/setNoFresh\(false\);\s*\n\s*setLastDrawn\(picked\.map/.test(picker), 'a successful draw clears the note');
 

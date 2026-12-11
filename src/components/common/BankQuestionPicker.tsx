@@ -2,12 +2,14 @@
 // only assessment-or-both bank questions the composer already fetched; the
 // question list is never shown. The tutor picks subject, topic and question
 // count, then taps Fetch: a random draw from the bank lands straight in the
-// preview section. Batch 287: the bank holds essay questions too, so the
-// fetcher gains All / Objective / Essay filter pills; a draw mixes both unless
-// one kind is picked, and essay rows rebuild through the same block parser the
-// paste flow uses. Fetch Another Set redraws, avoiding the set just fetched
-// while the fresh pool lasts (the centre's already-used texts stay avoided
-// first, same as before).
+// preview section. Batch 287: the bank holds essay questions too, and essay
+// rows rebuild through the same block parser the paste flow uses. Batch 901:
+// the All / Objective / Essay pills and the combined count line are gone -
+// the assessment mode toggle above (MCQ / Essay / Both) is the only kind
+// control: MCQ draws objective questions only, Essay draws essays only, Both
+// mixes. Fetch Another Set redraws, avoiding the set just fetched while the
+// fresh pool lasts (the centre's already-used texts stay avoided first, same
+// as before).
 import React from 'react';
 import { Library, Loader2, RefreshCw, X } from 'lucide-react';
 import { autoPickFromBank, toComposerQuestions, type BankSourceQuestion } from '../../utils/bankPick';
@@ -27,29 +29,27 @@ interface Props {
   // Batch 243: clearing a fetched set empties the composer's preview, so a new
   // draw starts clean.
   onClear?: () => void;
+  // Batch 901: the kind the assessment mode toggle above selected. 'mcq'
+  // draws objective questions only, 'essay' draws essays only, 'both' mixes.
+  kind: 'mcq' | 'essay' | 'both';
 }
 
-export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, loading, error, onRetry, topicFilter, questionCount, usedTexts, onFetch, onClear }) => {
+export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, loading, error, onRetry, topicFilter, questionCount, usedTexts, onFetch, onClear, kind }) => {
   const [lastDrawn, setLastDrawn] = React.useState<string[]>([]);
   // Batch 269: a Fetch press that draws nothing must say so. The old bare
   // return left the form silent, which read as a broken page.
   const [noFresh, setNoFresh] = React.useState(false);
-  // Batch 287: which kind of question the next draw pulls. 'all' mixes both;
-  // the pills only appear when the bank actually holds essays.
-  const [kindFilter, setKindFilter] = React.useState<'all' | 'mcq' | 'essay'>('all');
-  React.useEffect(() => { setNoFresh(false); setKindFilter('all'); }, [subjectName, topicFilter]);
+  React.useEffect(() => { setNoFresh(false); }, [subjectName, topicFilter, kind]);
 
   const isEssayRow = (q: BankSourceQuestion) => String(q.type || 'mcq').trim().toLowerCase() === 'essay';
-  const bankHasEssays = React.useMemo(() => questions.some(isEssayRow), [questions]);
 
   const pool = React.useMemo(() => {
     let rows = questions;
     if (topicFilter) rows = rows.filter((q) => (q.topic || 'General') === topicFilter);
-    if (kindFilter !== 'all') rows = rows.filter((q) => isEssayRow(q) === (kindFilter === 'essay'));
+    if (kind === 'essay') rows = rows.filter(isEssayRow);
+    else if (kind === 'mcq') rows = rows.filter((q) => !isEssayRow(q));
     return rows;
-  }, [questions, topicFilter, kindFilter]);
-
-  const poolEssays = React.useMemo(() => pool.filter(isEssayRow).length, [pool]);
+  }, [questions, topicFilter, kind]);
 
   const drawCount = Math.max(1, Math.min(questionCount || 10, pool.length));
 
@@ -98,7 +98,9 @@ export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, l
         <p className="text-[11px] text-slate-500 font-bold">No questions in the bank for {subjectName} yet.</p>
       )}
       {!loading && !error && questions.length > 0 && pool.length === 0 && (
-        <p className="text-[11px] text-slate-500 font-bold">No bank questions under &quot;{topicFilter}&quot;.</p>
+        <p className="text-[11px] text-slate-500 font-bold">
+          No {kind === 'essay' ? 'essay' : kind === 'mcq' ? 'objective' : ''} questions in the bank{topicFilter ? ` under "${topicFilter}"` : ` for ${subjectName}`} yet.
+        </p>
       )}
       {!loading && !error && noFresh && pool.length > 0 && (
         <p className="text-[11px] text-slate-500 font-bold">
@@ -107,26 +109,6 @@ export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, l
       )}
       {!loading && !error && !noFresh && pool.length > 0 && (
         <>
-          <p className="text-[10px] font-bold text-slate-500">
-            {pool.length} question{pool.length === 1 ? '' : 's'} ready to draw{topicFilter ? ` under "${topicFilter}"` : ''}{kindFilter === 'essay' ? ' · essays only' : ''}.
-          </p>
-          {bankHasEssays && (
-            <div className="flex items-center gap-1.5">
-              {([['all', 'All'], ['mcq', 'Objective'], ['essay', 'Essay']] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setKindFilter(value)}
-                  className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border transition-all ${kindFilter === value ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-100'}`}
-                >
-                  {label}
-                </button>
-              ))}
-              <span className="text-[9px] text-slate-400 font-bold ml-1">
-                {kindFilter === 'essay' ? `${poolEssays} essay${poolEssays === 1 ? '' : 's'}` : `${pool.length - poolEssays} objective · ${poolEssays} essay${poolEssays === 1 ? '' : 's'}`}
-              </span>
-            </div>
-          )}
           <button
             type="button"
             onClick={fetchSet}
@@ -145,11 +127,6 @@ export const BankQuestionFetcher: React.FC<Props> = ({ subjectName, questions, l
               <X className="w-3.5 h-3.5" />
               Clear fetched questions
             </button>
-          )}
-          {lastDrawn.length > 0 && (
-            <p className="text-[9px] text-slate-400 font-bold italic">
-              A set is in the preview below. Fetching again draws a fresh random set over it; Clear removes it so the next draw starts clean.
-            </p>
           )}
         </>
       )}

@@ -67,16 +67,16 @@ ok(essaysOnly.length === 2 && essaysOnly.every((q) => q.type === 'Essay'), 'an e
 const bad = toComposerQuestions([mcqRow({ id: 'm3' }), essayRow({ id: 'e9', text: 'NOT A PARSEABLE BLOCK' })], () => { throw new Error('parse failed'); });
 ok(bad.length === 1 && bad[0].type === 'MCQ', 'a block that cannot parse is skipped, not fatal');
 
-// 4. The picker: pills, kind-filtered pool, mixed conversion on fetch.
+// 4. The picker: batch 901 removed the kind pills; the assessment mode toggle drives the draw.
 const pickerSrc = readFileSync('src/components/common/BankQuestionPicker.tsx', 'utf8');
-ok(pickerSrc.includes("['all', 'All'], ['mcq', 'Objective'], ['essay', 'Essay']"), 'All / Objective / Essay pills render');
-ok(pickerSrc.includes("setKindFilter('all')") && pickerSrc.includes('[subjectName, topicFilter]'), 'the kind filter resets with the subject or topic');
-ok(pickerSrc.includes("isEssayRow(q) === (kindFilter === 'essay')"), 'the pool filters to the chosen kind');
-ok(pickerSrc.includes("kindFilter === 'essay' ? `${poolEssays} essay"), 'the count line names essays when essays are drawn');
+ok(!pickerSrc.includes("['all', 'All'], ['mcq', 'Objective'], ['essay', 'Essay']"), 'the All / Objective / Essay pills are gone (batch 901)');
+ok(!pickerSrc.includes('kindFilter') && !pickerSrc.includes('ready to draw'), 'the kind filter state and the combined count line are gone');
+ok(pickerSrc.includes("kind: 'mcq' | 'essay' | 'both'") && pickerSrc.includes('[subjectName, topicFilter, kind]'), 'the fetcher takes its kind from the assessment mode and resets with it');
+ok(pickerSrc.includes('rows.filter(isEssayRow)') && pickerSrc.includes('!isEssayRow(q)'), 'the pool filters to the mode kind');
 ok(pickerSrc.includes('toComposerQuestions(picked, buildEssayQuestionFromBlock)'), 'a draw maps each row through its own path');
 ok(pickerSrc.includes('onFetch(toComposerQuestions'), 'fetched questions carry essays intact');
 ok(!pickerSrc.includes('toQuizQuestions(picked)'), 'the old MCQ-only mapping is gone');
-ok(pickerSrc.includes('bg-slate-900 text-white border-slate-900'), 'the selected pill follows the existing neutral picker style');
+ok(!pickerSrc.includes('poolEssays'), 'the per-kind count breakdown is gone');
 
 // 5. The composers still own essay handling; the fetcher is the only seam touched.
 for (const f of ['src/components/academics/CBTManager.tsx', 'src/components/tutor-portal/tabs/AssessmentTab.tsx']) {

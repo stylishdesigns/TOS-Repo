@@ -160,6 +160,11 @@ export function parseEssayBlock(lines: string[]): EssayStructure {
     const isActuallyL1 = l1Match && !(l1Match[1].toLowerCase() === 'i' && currentPart);
 
     if (isActuallyL1) {
+      // Batch 901: flush the pending sub-part into the closing part first.
+      // The old code pushed the part without its last sub, so every part
+      // silently lost its final (ii)/(iii) the moment the next letter
+      // started - bank questions showed one sub short once fetched.
+      if (currentSubPart && currentPart) currentPart.subParts.push(currentSubPart);
       if (currentPart) structure.parts.push(currentPart);
       
       const label = cleanPartLabel(l1Match![1], structure.parts.length);

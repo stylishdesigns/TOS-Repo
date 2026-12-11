@@ -1824,6 +1824,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       onRetry={() => setBankFetchedSubject('')}
                       topicFilter={bankTopicValue}
                       questionCount={setupData.questionCount ?? 10}
+                      kind={setupData.mode === 'Essay' ? 'essay' : setupData.mode === 'MCQ' ? 'mcq' : 'both'}
                       usedTexts={bankUsedTexts}
                       onFetch={(qs) => {
                         setBankQ(qs);

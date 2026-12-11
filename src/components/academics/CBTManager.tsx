@@ -1948,6 +1948,7 @@ export const CBTManager: React.FC = () => {
                       onRetry={() => setBankFetchedSubject('')}
                       topicFilter={bankTopicValue}
                       questionCount={setupData.questionCount ?? 10}
+                      kind={setupData.mode === 'Essay' ? 'essay' : setupData.mode === 'MCQ' ? 'mcq' : 'both'}
                       usedTexts={bankUsedTexts}
                       onFetch={(qs) => {
                         setBankQ(qs);
