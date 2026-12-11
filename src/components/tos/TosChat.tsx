@@ -634,7 +634,30 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   );
 
   if (loading && !state) {
-    return <div className="py-14 flex items-center justify-center text-slate-400"><Loader2 className="w-5 h-5 animate-spin" /></div>;
+    // Batch 298: skeleton panel while the channels' first sync runs, the
+    // same stand-in the portals' chat list uses - quiet rows instead of a
+    // spinner, so the section holds its shape until the channels land.
+    return (
+      <Card>
+        <div className="space-y-3" role="status" aria-label="Loading channels">
+          <span className="block h-4 w-24 rounded bg-white/10 animate-pulse" />
+          <span className="block h-9 w-full rounded-xl bg-white/5 animate-pulse" />
+          <div className="flex gap-2">
+            <span className="h-9 flex-1 rounded-xl bg-white/5 animate-pulse" />
+            <span className="h-9 flex-1 rounded-xl bg-white/5 animate-pulse" />
+          </div>
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="flex items-center gap-3 px-3 py-2 rounded-xl border border-white/10">
+              <span className="w-9 h-9 rounded-xl bg-white/10 shrink-0 animate-pulse" />
+              <span className="min-w-0 flex-1 space-y-2">
+                <span className="block h-3 w-1/3 rounded bg-white/10 animate-pulse" />
+                <span className="block h-2.5 w-2/3 rounded bg-white/5 animate-pulse" />
+              </span>
+            </div>
+          ))}
+        </div>
+      </Card>
+    );
   }
 
   if (!state || !state.channel) {
@@ -884,7 +907,24 @@ const SettingsTab: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
   if (!s) {
     return error
       ? <Card><p className="text-xs text-red-300">{error}</p></Card>
-      : <div className="py-14 flex items-center justify-center text-slate-400"><Loader2 className="w-5 h-5 animate-spin" /></div>;
+      : (
+        <Card>
+          {/* Batch 298: quiet form skeleton while the settings' first read
+              runs, the same stand-in the other chat surfaces use. */}
+          <div className="space-y-3" role="status" aria-label="Loading settings">
+            <span className="block h-4 w-32 rounded bg-white/10 animate-pulse" />
+            <span className="block h-3 w-2/3 rounded bg-white/5 animate-pulse" />
+            <div className="grid grid-cols-2 gap-3">
+              {[0, 1, 2, 3].map((i: number) => (
+                <div key={i} className="space-y-2">
+                  <span className="block h-2.5 w-1/2 rounded bg-white/10 animate-pulse" />
+                  <span className="block h-9 w-full rounded-xl bg-white/5 animate-pulse" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </Card>
+      );
   }
 
   const changed = true; // A plain Save button; nothing to confirm.
@@ -1084,7 +1124,23 @@ const EscalationsTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   if (reports === null) {
     return error
       ? <Card><p className="text-xs text-red-300">{error}</p></Card>
-      : <div className="py-14 flex items-center justify-center text-slate-400"><Loader2 className="w-5 h-5 animate-spin" /></div>;
+      : (
+        <Card>
+          {/* Batch 298: quiet report rows while the escalation list's first
+              read runs, the same stand-in the channel list uses. */}
+          <div className="space-y-3" role="status" aria-label="Loading reports">
+            {[0, 1, 2, 3].map((i: number) => (
+              <div key={i} className="flex items-center gap-3 px-3 py-2 rounded-xl border border-white/10">
+                <span className="w-9 h-9 rounded-xl bg-white/10 shrink-0 animate-pulse" />
+                <span className="min-w-0 flex-1 space-y-2">
+                  <span className="block h-3 w-1/3 rounded bg-white/10 animate-pulse" />
+                  <span className="block h-2.5 w-2/3 rounded bg-white/5 animate-pulse" />
+                </span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      );
   }
 
   return (
@@ -1248,7 +1304,19 @@ const TosStatusTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     <div className="space-y-4">
       <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4 space-y-2">
         <p className="text-sm font-black text-orange-300">TOS status</p>
-        {latest ? (
+        {!data && !err ? (
+          /* Batch 298: skeleton rows while the TOS status overview's first
+             sync runs, instead of the nothing-up line the empty state owns. */
+          <div className="space-y-2" role="status" aria-label="Loading status">
+            <div className="flex items-center gap-3">
+              <span className="w-12 h-12 rounded-full bg-white/10 shrink-0 animate-pulse" />
+              <span className="min-w-0 flex-1 space-y-2">
+                <span className="block h-3 w-2/3 rounded bg-white/10 animate-pulse" />
+                <span className="block h-2.5 w-1/2 rounded bg-white/5 animate-pulse" />
+              </span>
+            </div>
+          </div>
+        ) : latest ? (
           <div
             className="space-y-1 cursor-pointer"
             role="button"

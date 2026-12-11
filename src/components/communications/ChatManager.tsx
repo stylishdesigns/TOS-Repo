@@ -323,7 +323,7 @@ export const ChatManager: React.FC<{
         </div>
         )}
 
-        {(view === 'personal' || view === 'groups' || view === 'channels') && data && <GroupsSection data={data} setData={setData} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} onThreadOpenChange={onThreadOpenChange} staffFilter={view} />}
+        {(view === 'personal' || view === 'groups' || view === 'channels') && data && <GroupsSection data={data} setData={setData} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} onThreadOpenChange={onThreadOpenChange} onOpenStatusReply={onOpenStatusReply} staffFilter={view} />}
         {view === 'settings' && data && <SettingsSection data={data} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} />}
         {view === 'reports' && data && <ReportsSection data={data} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} />}
         {privacyOpen && activeCentreId && activeCentreId !== 'none' && (
@@ -1495,7 +1495,19 @@ const ThreadPanel: React.FC<{
 
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
         {messages === null && (
-          <div className="flex items-center justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-orange-600" /></div>
+          /* Batch 298: skeleton bubbles while the thread's first read runs,
+             the same stand-in the student thread uses - the header and the
+             composer are already real, the messages fade in over them. */
+          <div className="flex-1 overflow-y-auto p-4 space-y-3" role="status" aria-label="Loading messages">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className={`flex ${i % 2 ? 'justify-end' : 'justify-start'}`}>
+                <div className={`max-w-[70%] rounded-2xl px-3 py-2.5 space-y-1.5 animate-pulse ${i % 2 ? 'bg-orange-300/50' : 'bg-white'}`}>
+                  <span className={`block h-2.5 w-36 rounded ${i % 2 ? 'bg-orange-100/70' : 'bg-slate-200/80'}`} />
+                  <span className={`block h-2.5 w-24 rounded ${i % 2 ? 'bg-orange-100/70' : 'bg-slate-100'}`} />
+                </div>
+              </div>
+            ))}
+          </div>
         )}
         {messages !== null && messages.length === 0 && (
           <p className="text-center text-xs text-slate-400 font-medium py-8">No messages yet. Send the first one.</p>
