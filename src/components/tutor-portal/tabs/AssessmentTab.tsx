@@ -214,6 +214,7 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
   const [bankQ, setBankQ] = useState<QuizQuestion[]>([]);
   const parsedQuestions = useMemo<QuizQuestion[]>(() => [...pasteQ, ...bankQ], [pasteQ, bankQ]);
   const activeModeQ = setupData.questionInputMode === 'Bank' ? bankQ : setupData.questionInputMode === 'AI' ? generatedQuestions : pasteQ;
+const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.length > 0;
   // Batch 235: the TOS question bank for the selected subject. Only
   // assessment-or-both questions surface here; practice-only ones never do.
   const [bankQuestions, setBankQuestions] = useState<BankSourceQuestion[]>([]);
@@ -1791,19 +1792,21 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'Paste'})}
-                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Paste' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
+                        disabled={bankPreviewWaiting}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Paste' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}${bankPreviewWaiting ? ' opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <FileText className="w-6 h-6" />
-                        <span className="text-[10px] font-black uppercase tracking-widest">Paste Copied Text</span>
+                        <span className="text-[10px] font-black uppercase tracking-widest">Paste copied questions</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'AI'})}
-                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'AI' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
+                        disabled={bankPreviewWaiting}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'AI' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}${bankPreviewWaiting ? ' opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <Cpu className="w-6 h-6" />
-                        <span className="text-[10px] font-black uppercase tracking-widest">AI Generation</span>
+                        <span className="text-[10px] font-black uppercase tracking-widest">AI question generation</span>
                       </button>
                     </div>
                       {setupData.questionInputMode === 'AI' && qgenCredits && (
@@ -1812,6 +1815,9 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
                             ? `${qgenCredits.remaining} question credits left · resets ${new Date(qgenCredits.resetAt).toLocaleDateString('en-GB', { month: 'short', day: 'numeric' })}`
                             : 'AI question generation is not available on the Free plan. Upgrade to Standard or Premium.'}
                         </p>
+                      )}
+                      {bankPreviewWaiting && (
+                        <p className="text-[10px] font-bold tracking-wide text-slate-500">Clear the question bank preview before switching to another acquisition mode.</p>
                       )}
                   </div>
 
