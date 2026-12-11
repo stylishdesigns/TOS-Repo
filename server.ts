@@ -89,21 +89,37 @@ async function startServer() {
       const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
       const bearer = (req.headers.authorization || "").startsWith("Bearer ");
       if (origin && !bearer) {
-        // batch 303: behind the cutover proxy chain the original host arrives in
-        // x-forwarded-host as a comma list (the Netlify proxy forwards the site
-        // host and the Cloud Run front end appends its own), so compare the
-        // Origin host against EVERY listed host instead of the whole string.
-        // proposalPage.ts already reads this header with the same split.
-        const forwardedRaw = String(req.headers["x-forwarded-host"] || "");
-        const hostCandidates = forwardedRaw
-          .split(",")
-          .map((h) => h.trim())
-          .filter(Boolean);
-        hostCandidates.push(String(req.headers.host || ""));
-        let originHost = "";
-        try { originHost = new URL(origin).host; } catch { originHost = ""; }
-        if (!originHost || !hostCandidates.includes(originHost)) {
+        // batch 304: through the cutover proxy chain the browser's own site
+        // host never reaches this guard (the Netlify proxy re-hosts the
+        // request and the Cloud Run front end rebuilds x-forwarded-host from
+        // the re-hosted Host), so a host match cannot vouch for a real
+        // same-site browser post. Browsers send sec-fetch-site with every
+        // request and web pages cannot fake it, so that is the signal: a
+        // same-origin, none or same-site post passes, a cross-site one is
+        // refused, and only when the header is absent (a non-browser
+        // client) does the guard fall back to the batch 303 host-candidate
+        // match.
+        const siteHint = String(req.headers["sec-fetch-site"] || "").toLowerCase();
+        if (siteHint === "cross-site") {
           return res.status(403).json({ error: "Cross-origin requests are not allowed on the API." });
+        }
+        if (!siteHint) {
+          // batch 303: behind the cutover proxy chain the original host arrives in
+          // x-forwarded-host as a comma list (the Netlify proxy forwards the site
+          // host and the Cloud Run front end appends its own), so compare the
+          // Origin host against EVERY listed host instead of the whole string.
+          // proposalPage.ts already reads this header with the same split.
+          const forwardedRaw = String(req.headers["x-forwarded-host"] || "");
+          const hostCandidates = forwardedRaw
+            .split(",")
+            .map((h) => h.trim())
+            .filter(Boolean);
+          hostCandidates.push(String(req.headers.host || ""));
+          let originHost = "";
+          try { originHost = new URL(origin).host; } catch { originHost = ""; }
+          if (!originHost || !hostCandidates.includes(originHost)) {
+            return res.status(403).json({ error: "Cross-origin requests are not allowed on the API." });
+          }
         }
       }
     }

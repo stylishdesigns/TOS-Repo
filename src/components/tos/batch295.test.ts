@@ -26,8 +26,8 @@ const pkg = readFileSync('package.json', 'utf8');
 ok(pkg.includes('"test": "node scripts/tos-tests.mjs"'), 'npm test still runs the discovery runner');
 
 // 4. Chain placement: batch 295 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 304 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 305 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 303 exists yet');
+}), 'no batch number beyond 304 exists yet');
 
 console.log('batch295: ok');
