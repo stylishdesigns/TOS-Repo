@@ -3,12 +3,13 @@ import { familyLabelOf, subjectKey } from '../../../../lib/subjectFamilies';
 import { getAuth } from 'firebase/auth';
 import {
   Search, Play, X, MonitorPlay, RefreshCw, BookOpen, WifiOff,
-  ChevronUp, ChevronDown, RotateCcw, Maximize, Minimize,
+  ChevronUp, ChevronDown, RotateCcw, Maximize, Minimize, Star,
 } from 'lucide-react';
 import { tiktokPlayerUrl } from '../../../../lib/videoLinks';
 import type { VideoResource } from '../../../../types';
 import { SubjectDropdown } from './SubjectDropdown';
 import { ShortsFeed } from './ShortsFeed';
+import { useApp } from '../../../../context/AppContext';
 
 /**
  * Video classes (batch 42): the student side of the platform video library.
@@ -322,6 +323,7 @@ interface VideoClassesSectionProps {
 }
 
 export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects, onHideBottomNav, onHideToggles }) => {
+  const { addToast } = useApp();
   const [query, setQuery] = useState('');
   const [internalSubject, setInternalSubject] = useState('All');
   const subjectFilter = subject !== undefined ? subject : internalSubject;
@@ -347,6 +349,10 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   };
   const [watching, setWatching] = useState<VideoResource | null>(null);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  // Batch 290: the student's own favourite videos, loaded once and toggled
+  // optimistically with a toast on both directions.
+  const [favVideos, setFavVideos] = useState<Set<string>>(new Set());
+  const [favsOpen, setFavsOpen] = useState(false);
   // Batch 173: Lessons (the lesson videos already here) or Shorts (the
   // vertical swipe feed of the platform's shorts).
   const [mode, setMode] = useState<LessonMode>('lessons');
@@ -360,6 +366,58 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
     onHideBottomNav?.(mode === 'shorts');
     onHideToggles?.(mode === 'shorts');
   }, [mode, onHideBottomNav, onHideToggles]);
+
+  const loadFavourites = useCallback(async () => {
+    const user = getAuth().currentUser;
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const r = await fetch('/api/student/favourites', { headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) return;
+      const d: any = await r.json().catch(() => null);
+      setFavVideos(new Set((Array.isArray(d?.videos) ? d.videos : []).map(String)));
+    } catch { /* the list still works without favourites */ }
+  }, []);
+
+  useEffect(() => { void loadFavourites(); }, [loadFavourites]);
+
+  const toggleVideoFavourite = async (video: VideoResource) => {
+    const id = String(video.id || '');
+    if (!id) return;
+    const saved = !favVideos.has(id);
+    setFavVideos((prev) => {
+      const next = new Set(prev);
+      if (saved) next.add(id); else next.delete(id);
+      return next;
+    });
+    addToast({
+      type: 'success',
+      title: saved ? 'Saved to favourites' : 'Removed from favourites',
+      description: video.topic || 'Video class',
+    });
+    try {
+      const user = getAuth().currentUser;
+      if (!user) throw new Error('You are signed out.');
+      const token = await user.getIdToken();
+      const r = await fetch('/api/student/favourites', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'video', id, saved }),
+      });
+      if (!r.ok) throw new Error('save failed');
+    } catch {
+      setFavVideos((prev) => {
+        const next = new Set(prev);
+        if (saved) next.delete(id); else next.add(id);
+        return next;
+      });
+      addToast({
+        type: 'error',
+        title: 'Could not update favourites',
+        description: 'Check your connection and try again.',
+      });
+    }
+  };
 
   const fetchPage = useCallback(async (nextPage: number, nextSubject: string, nextTopic: string, nextDuration: string, mode: 'full' | 'silent' | 'page') => {
     const user = getAuth().currentUser;
@@ -447,6 +505,12 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
     });
   }, [videos, query, subjectFilter, topicFilter]);
 
+  // Batch 290: the saved list, drawn from the loaded page.
+  const favouriteVideos = useMemo(
+    () => videos.filter((v) => favVideos.has(String(v.id || ''))),
+    [videos, favVideos],
+  );
+
   const toggleDetails = (id: string) => {
     setOpenIds((prev) => {
       const next = new Set(prev);
@@ -521,8 +585,9 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
           ariaLabel="Choose a duration"
         />
       </div>
-      <div className="relative">
-        <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textSub}`} />
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1 min-w-0">
+          <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textSub}`} />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -534,6 +599,19 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
           }`}
           aria-label="Search video classes"
         />
+        </div>
+        <button
+          type="button"
+          onClick={() => setFavsOpen(true)}
+          aria-label="Open saved videos"
+          className={`w-11 h-11 shrink-0 rounded-[14px] border flex items-center justify-center cursor-pointer transition-colors ${
+            dark
+              ? 'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500'
+              : 'bg-white border-[#E2E8F0] text-slate-500 hover:border-slate-300'
+          }`}
+        >
+          <Star className="w-4.5 h-4.5" />
+        </button>
       </div>
 
       {err && (
@@ -616,6 +694,16 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
                 {open && v.description && (
                   <p className={`px-1 pb-1 text-[11px] leading-relaxed ${textSub}`}>{v.description}</p>
                 )}
+                {open && (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); toggleVideoFavourite(v); }}
+                    className={`w-full flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-extrabold ${favVideos.has(v.id) ? 'text-amber-600' : textSub}`}
+                  >
+                    <Star className={`w-4 h-4 ${favVideos.has(v.id) ? 'fill-amber-400 text-amber-500' : ''}`} />
+                    {favVideos.has(v.id) ? 'Saved to favourites' : 'Add to favourites'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => toggleDetails(v.id)}
@@ -664,6 +752,78 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
         </div>
       )}
 
+      {/* Favourites modal (batch 290): the star beside the search bar lists
+          the video classes the student saved. */}
+      {favsOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Saved video classes"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-200"
+          onClick={() => setFavsOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-md rounded-3xl p-5 shadow-2xl animate-in zoom-in-95 duration-200 max-h-[85vh] flex flex-col border ${dark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-100'}`}
+          >
+            <div className={`flex items-center justify-between gap-3 pb-3 border-b ${dark ? 'border-slate-700' : 'border-slate-100'}`}>
+              <div className="flex items-center gap-2">
+                <Star className="w-4.5 h-4.5 fill-amber-400 text-amber-400" />
+                <h3 className={`text-base font-black tracking-tight ${textMain}`}>Favourites</h3>
+                <span className={`text-xs font-extrabold ${textSub}`}>({favouriteVideos.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFavsOpen(false)}
+                aria-label="Close"
+                className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer shrink-0 transition-colors ${dark ? 'bg-slate-800 text-slate-400 hover:bg-slate-700' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto py-4 space-y-3">
+              {favouriteVideos.length === 0 ? (
+                <div className="text-center py-10 space-y-3">
+                  <div className="w-12 h-12 mx-auto rounded-2xl grid place-items-center" style={{ background: 'var(--brand-soft, rgba(100,116,139,0.12))' }}>
+                    <Star className="w-6 h-6" style={{ color: 'var(--brand,#0F172A)' }} />
+                  </div>
+                  <h4 className={`text-xs font-extrabold ${textMain}`}>No favourites yet</h4>
+                  <p className={`text-[11px] mt-1 max-w-[260px] mx-auto ${textSub}`}>
+                    Open a video's details and tap the star to save it here for next time.
+                  </p>
+                </div>
+              ) : favouriteVideos.map((v) => {
+                const vid = v.videoId || parseVideoId(v.youtubeUrl) || '';
+                return (
+                  <div
+                    key={v.id}
+                    onClick={() => { setFavsOpen(false); setWatching(v); }}
+                    className={`rounded-[16px] border p-3 flex items-center gap-3 cursor-pointer transition-all active:scale-[0.99] ${dark ? 'border-slate-700 bg-slate-800/50' : 'border-[#E2E8F0] bg-white'}`}
+                  >
+                    <div className="relative w-24 h-[54px] rounded-[10px] overflow-hidden bg-slate-900 shrink-0">
+                      {vid && (
+                        <img src={thumbUrl(vid)} alt="" loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className={`text-xs font-extrabold leading-snug ${textMain}`}>{v.topic}</h4>
+                      <p className={`text-[10px] font-bold mt-1 ${textSub}`}>{v.subject}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); toggleVideoFavourite(v); }}
+                      aria-label="Remove from favourites"
+                      className="p-1 cursor-pointer"
+                    >
+                      <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
       {watching && (
         <VideoPlayerModal video={watching} dark={dark} onClose={() => setWatching(null)} />
       )}

@@ -819,6 +819,55 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // Batch 290: a student's own favourites. Two arrays ride the student's
+  // own record (favouriteMaterials, favouriteVideos), so the same list
+  // follows the student on any device they sign in on; the toggle route is
+  // students-only and writes through the Admin SDK, so no rules publish is
+  // needed.
+  app.get('/api/student/favourites', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const snap = await adminDb.collection('students').where('uid', '==', caller.uid).limit(20).get();
+      const materials = new Set<string>();
+      const videos = new Set<string>();
+      for (const d of snap.docs) {
+        const row = d.data() as Record<string, any>;
+        for (const id of Array.isArray(row.favouriteMaterials) ? row.favouriteMaterials : []) materials.add(String(id));
+        for (const id of Array.isArray(row.favouriteVideos) ? row.favouriteVideos : []) videos.add(String(id));
+      }
+      res.json({ ok: true, materials: Array.from(materials), videos: Array.from(videos) });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Favourites read failed.' });
+    }
+  });
+
+  app.post('/api/student/favourites', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const kind = String(req.body?.kind || '').trim();
+      const id = String(req.body?.id || '').trim().slice(0, 128);
+      const saved = !!req.body?.saved;
+      if (kind !== 'material' && kind !== 'video') throw httpError(400, 'kind must be material or video.');
+      if (!id || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw httpError(400, 'A valid id is required.');
+      const snap = await adminDb.collection('students').where('uid', '==', caller.uid).limit(20).get();
+      if (snap.empty) throw httpError(403, 'No student record is linked to this sign-in.');
+      const field = kind === 'material' ? 'favouriteMaterials' : 'favouriteVideos';
+      const batch = adminDb.batch();
+      for (const d of snap.docs) {
+        const row = d.data() as Record<string, any>;
+        const current = new Set<string>(Array.isArray(row[field]) ? row[field].map(String) : []);
+        if (saved) current.add(id); else current.delete(id);
+        batch.update(d.ref, { [field]: Array.from(current) });
+      }
+      await batch.commit();
+      res.json({ ok: true });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Favourites update failed.' });
+    }
+  });
+
   // Study-material list read for staff portals (batch 178): the same
   // Admin-SDK read the student route does, scoped to one centre, so the tutor
   // and admin lists can heal themselves from the server whenever the browser's

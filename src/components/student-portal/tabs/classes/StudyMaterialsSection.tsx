@@ -7,6 +7,7 @@ import {
   X,
   WifiOff,
   PlayCircle,
+  Star,
 } from 'lucide-react';
 import { Student, StudyMaterial } from '../../../../types';
 import { SubjectDropdown } from './SubjectDropdown';
@@ -116,6 +117,10 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [readingMaterial, setReadingMaterial] = useState<StudyMaterial | null>(null);
   const [viewing, setViewing] = useState<StudyMaterial | null>(null);
+  // Batch 290: a student's own favourites for study materials, loaded once
+  // from the server and toggled optimistically with a toast both ways.
+  const [favMaterials, setFavMaterials] = useState<Set<string>>(new Set());
+  const [favsOpen, setFavsOpen] = useState(false);
 
   const centreId = String(student.centreId || activeCentreId || '');
 
@@ -207,6 +212,64 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
     });
   }, [mergedMaterials, searchQuery]);
 
+  // Batch 290: the saved list, drawn from what the section has loaded.
+  const favouriteMaterials = useMemo(
+    () => mergedMaterials.filter((m) => favMaterials.has(String(m.id || ''))),
+    [mergedMaterials, favMaterials],
+  );
+
+  const loadFavourites = useCallback(async () => {
+    const user = getAuth().currentUser;
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const r = await fetch('/api/student/favourites', { headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) return;
+      const d: any = await r.json().catch(() => null);
+      setFavMaterials(new Set((Array.isArray(d?.materials) ? d.materials : []).map(String)));
+    } catch { /* the list still works without favourites */ }
+  }, []);
+
+  useEffect(() => { void loadFavourites(); }, [loadFavourites]);
+
+  const toggleMaterialFavourite = async (material: StudyMaterial) => {
+    const id = String(material.id || '');
+    if (!id) return;
+    const saved = !favMaterials.has(id);
+    setFavMaterials((prev) => {
+      const next = new Set(prev);
+      if (saved) next.add(id); else next.delete(id);
+      return next;
+    });
+    addToast({
+      type: 'success',
+      title: saved ? 'Saved to favourites' : 'Removed from favourites',
+      description: material.title || 'Study material',
+    });
+    try {
+      const user = getAuth().currentUser;
+      if (!user) throw new Error('You are signed out.');
+      const token = await user.getIdToken();
+      const r = await fetch('/api/student/favourites', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'material', id, saved }),
+      });
+      if (!r.ok) throw new Error('save failed');
+    } catch {
+      setFavMaterials((prev) => {
+        const next = new Set(prev);
+        if (saved) next.delete(id); else next.add(id);
+        return next;
+      });
+      addToast({
+        type: 'error',
+        title: 'Could not update favourites',
+        description: 'Check your connection and try again.',
+      });
+    }
+  };
+
   const handleDownload = (material: StudyMaterial, e?: React.MouseEvent) => {
     e?.stopPropagation();
     const target = material.type === 'video' ? material.videoUrl : material.downloadUrl;
@@ -268,9 +331,11 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
         </div>
       )}
 
-      {/* Search Bar */}
+      {/* Search Bar + Favourites (batch 290): the search field gives a
+          little width to a star button that opens the saved materials. */}
       {!err && (
-        <div className="relative">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -288,6 +353,15 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
               <X className="w-3.5 h-3.5" />
             </button>
           )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setFavsOpen(true)}
+            aria-label="Open saved materials"
+            className="w-11 h-11 shrink-0 rounded-xl bg-white border border-[#E2E8F0] text-slate-500 flex items-center justify-center cursor-pointer hover:border-slate-300 hover:text-slate-700 transition-colors"
+          >
+            <Star className="w-4.5 h-4.5" />
+          </button>
         </div>
       )}
 
@@ -450,14 +524,24 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setReadingMaterial(null)}
-                aria-label="Close"
-                className="w-9 h-9 rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex flex-col gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setReadingMaterial(null)}
+                  aria-label="Close"
+                  className="w-9 h-9 rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleMaterialFavourite(readingMaterial)}
+                  aria-label={favMaterials.has(String(readingMaterial.id || '')) ? 'Remove from favourites' : 'Save to favourites'}
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${favMaterials.has(String(readingMaterial.id || '')) ? 'bg-amber-50 border border-amber-200 text-amber-500' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+                >
+                  <Star className={`w-4 h-4 ${favMaterials.has(String(readingMaterial.id || '')) ? 'fill-amber-400 text-amber-500' : ''}`} />
+                </button>
+              </div>
             </div>
 
             {/* Modal Content Scroll */}
@@ -498,7 +582,98 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
           </div>
         </div>
       )}
-      <MaterialViewer material={viewing} onClose={() => setViewing(null)} />
+      {/* Favourites modal (batch 290): the star beside the search bar opens
+          the materials the student saved, reusing the same cards. */}
+      {favsOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Saved materials"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-200"
+          onClick={() => setFavsOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-white rounded-3xl p-6 shadow-2xl border border-slate-100 animate-in zoom-in-95 duration-200 max-h-[85vh] flex flex-col"
+          >
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <Star className="w-4.5 h-4.5 fill-amber-400 text-amber-400" />
+                <h3 className="text-base font-black text-slate-900 tracking-tight">Favourites</h3>
+                <span className="text-xs font-extrabold text-slate-500">({favouriteMaterials.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFavsOpen(false)}
+                aria-label="Close"
+                className="w-9 h-9 rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto py-4 space-y-3">
+              {favouriteMaterials.length === 0 ? (
+                <div className="text-center py-10 space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-100 text-orange-500 flex items-center justify-center mx-auto">
+                    <Star className="w-6 h-6" />
+                  </div>
+                  <h4 className="text-sm font-black text-slate-900">No favourites yet</h4>
+                  <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed font-medium">
+                    Tap the star on any study material to save it here for next time.
+                  </p>
+                </div>
+              ) : favouriteMaterials.map((material) => {
+                const style = SUBJECT_COLORS[material.subject] || {
+                  bg: 'bg-slate-50',
+                  text: 'text-slate-700',
+                  border: 'border-slate-200',
+                };
+                return (
+                  <div
+                    key={material.id}
+                    onClick={() => { setFavsOpen(false); setReadingMaterial(material); }}
+                    className="bg-white rounded-[20px] p-4 border border-[#E2E8F0] shadow-2xs hover:border-slate-300 transition-all cursor-pointer space-y-2.5 active:scale-[0.99]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${style.bg} ${style.text} ${style.border}`}>
+                        {material.subject}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); toggleMaterialFavourite(material); }}
+                        aria-label="Remove from favourites"
+                        className="p-1 text-amber-500 cursor-pointer"
+                      >
+                        <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                      </button>
+                    </div>
+                    <h3 className="text-[15px] font-black text-[#0F172A] tracking-tight leading-snug">{material.title}</h3>
+                    <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-3 text-xs">
+                      <div className="flex items-center space-x-1.5 text-slate-500 font-medium truncate">
+                        <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="truncate">{material.tutorName || 'Course Tutor'}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setFavsOpen(false); setReadingMaterial(material); }}
+                        className="px-3 py-1.5 rounded-lg bg-orange-700 hover:bg-orange-600 text-white font-extrabold text-[11px] shadow-2xs cursor-pointer transition-all active:scale-95"
+                      >
+                        Open
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+      <MaterialViewer
+        material={viewing}
+        onClose={() => setViewing(null)}
+        isFavourite={viewing ? favMaterials.has(String(viewing.id || '')) : false}
+        onToggleFavourite={viewing ? () => toggleMaterialFavourite(viewing) : undefined}
+      />
     </div>
   );
 };

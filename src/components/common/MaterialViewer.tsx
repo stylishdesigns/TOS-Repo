@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ChevronLeft, ChevronRight, FileText, PlayCircle, ExternalLink, Minus, Plus, ImageOff } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, FileText, PlayCircle, ExternalLink, Minus, Plus, ImageOff, Star } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { StudyMaterial } from '../../types';
@@ -148,7 +148,11 @@ export const PdfDocumentView: React.FC<{ url: string; name: string; zoom?: numbe
 export const MaterialViewer: React.FC<{
   material: StudyMaterial | null;
   onClose: () => void;
-}> = ({ material, onClose }) => {
+  /** Batch 290: the saved state and its toggle, so the star can live where
+   *  the zoom pill used to sit. */
+  isFavourite?: boolean;
+  onToggleFavourite?: () => void;
+}> = ({ material, onClose, isFavourite, onToggleFavourite }) => {
   const [idx, setIdx] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [imgBroken, setImgBroken] = useState(false);
@@ -226,7 +230,7 @@ export const MaterialViewer: React.FC<{
       {/* Body */}
       <div className="flex-1 min-h-0 relative flex items-center justify-center p-3 sm:p-6">
         {current.kind !== 'video' && (
-          <div className="absolute top-2 right-2 sm:top-3 sm:right-3 z-20 flex items-center gap-0.5 rounded-full bg-slate-900/90 border border-white/10 px-1.5 py-1 shadow-lg backdrop-blur-sm">
+          <div className="absolute top-2 left-2 sm:top-3 sm:left-3 z-20 flex items-center gap-0.5 rounded-full bg-slate-900/90 border border-white/10 px-1.5 py-1 shadow-lg backdrop-blur-sm">
             <button
               type="button"
               onClick={() => setZoom((z) => Math.max(1, Math.round((z - 0.5) * 10) / 10))}
@@ -254,6 +258,16 @@ export const MaterialViewer: React.FC<{
               <Plus className="w-4 h-4" />
             </button>
           </div>
+        )}
+        {onToggleFavourite && (
+          <button
+            type="button"
+            onClick={onToggleFavourite}
+            aria-label={isFavourite ? 'Remove from favourites' : 'Save to favourites'}
+            className="absolute top-2 right-2 sm:top-3 sm:right-3 z-20 w-10 h-10 rounded-full bg-slate-900/90 border border-white/10 text-white flex items-center justify-center shadow-lg backdrop-blur-sm cursor-pointer hover:bg-white/10 transition-colors"
+          >
+            <Star className={`w-[18px] h-[18px] ${isFavourite ? 'fill-amber-400 text-amber-400' : ''}`} />
+          </button>
         )}
         {current.kind === 'image' && (
           imgBroken ? (
