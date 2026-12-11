@@ -215,6 +215,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
   const parsedQuestions = useMemo<QuizQuestion[]>(() => [...pasteQ, ...bankQ], [pasteQ, bankQ]);
   const activeModeQ = setupData.questionInputMode === 'Bank' ? bankQ : setupData.questionInputMode === 'AI' ? generatedQuestions : pasteQ;
 const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.length > 0;
+  const pastePreviewWaiting = setupData.questionInputMode === 'Paste' && pasteQ.length > 0;
+  const aiPreviewWaiting = setupData.questionInputMode === 'AI' && generatedQuestions.length > 0;
   // Batch 235: the TOS question bank for the selected subject. Only
   // assessment-or-both questions surface here; practice-only ones never do.
   const [bankQuestions, setBankQuestions] = useState<BankSourceQuestion[]>([]);
@@ -1783,7 +1785,8 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'Bank'})}
-                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Bank' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
+                        disabled={pastePreviewWaiting || aiPreviewWaiting}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Bank' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}${(pastePreviewWaiting || aiPreviewWaiting) ? ' opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <Library className="w-6 h-6" />
                         <span className="text-[10px] font-black uppercase tracking-widest">Question Bank</span>
@@ -1792,8 +1795,8 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'Paste'})}
-                        disabled={bankPreviewWaiting}
-                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Paste' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}${bankPreviewWaiting ? ' opacity-50 cursor-not-allowed' : ''}`}
+                        disabled={bankPreviewWaiting || aiPreviewWaiting}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Paste' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}${(bankPreviewWaiting || aiPreviewWaiting) ? ' opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <FileText className="w-6 h-6" />
                         <span className="text-[10px] font-black uppercase tracking-widest">Paste copied questions</span>
@@ -1802,8 +1805,8 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'AI'})}
-                        disabled={bankPreviewWaiting}
-                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'AI' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}${bankPreviewWaiting ? ' opacity-50 cursor-not-allowed' : ''}`}
+                        disabled={bankPreviewWaiting || pastePreviewWaiting}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'AI' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}${(bankPreviewWaiting || pastePreviewWaiting) ? ' opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <Cpu className="w-6 h-6" />
                         <span className="text-[10px] font-black uppercase tracking-widest">AI question generation</span>
@@ -1816,8 +1819,8 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                             : 'AI question generation is not available on the Free plan. Upgrade to Standard or Premium.'}
                         </p>
                       )}
-                      {bankPreviewWaiting && (
-                        <p className="text-[10px] font-bold tracking-wide text-slate-500">Clear the question bank preview before switching to another acquisition mode.</p>
+                      {(bankPreviewWaiting || pastePreviewWaiting || aiPreviewWaiting) && (
+                        <p className="text-[10px] font-bold tracking-wide text-slate-500">Clear the question preview before switching to another acquisition mode.</p>
                       )}
                   </div>
 

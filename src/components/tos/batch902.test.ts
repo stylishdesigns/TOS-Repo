@@ -4,6 +4,8 @@
 // cleared, so a composer can never carry two sources' questions pending at
 // publish time. The two mode labels now read the way the owner words them:
 // Paste copied questions, AI question generation.
+// Batch 903 widened the lock to all three acquisition modes and dropped the
+// admin Assessment Type selector; the expectations below track that state.
 
 import { readFileSync, existsSync } from 'fs';
 
@@ -27,19 +29,19 @@ for (const [name, path] of FILES) {
   // 2. The lock: a waiting bank preview disables the other two modes.
   ok(src.includes("const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.length > 0;"),
     `${name}: lock flag is bank mode with a waiting preview`);
-  ok((src.match(/disabled=\{bankPreviewWaiting\}/g) || []).length === 2,
-    `${name}: exactly the Paste and AI buttons carry the lock`);
-  ok((src.match(/bankPreviewWaiting \? ' opacity-50 cursor-not-allowed' : ''/g) || []).length === 2,
+  ok(src.includes('disabled={bankPreviewWaiting || aiPreviewWaiting}') && src.includes('disabled={bankPreviewWaiting || pastePreviewWaiting}'),
+    `${name}: Paste and AI still carry the bank lock`);
+  ok((src.match(/\(bankPreviewWaiting \|\| (ai|paste)PreviewWaiting\) \? ' opacity-50 cursor-not-allowed' : ''/g) || []).length === 2,
     `${name}: locked buttons dim and show the blocked cursor`);
-  ok((src.match(/Clear the question bank preview before switching to another acquisition mode\./g) || []).length === 1,
+  ok((src.match(/Clear the question preview before switching to another acquisition mode\./g) || []).length === 1,
     `${name}: the lock hint tells the user how to unlock`);
 }
 
 // 3. The band guards stay aligned.
 const b901 = readFileSync('src/components/tos/batch901.test.ts', 'utf8');
-ok(b901.includes("'no batch 903 yet'"), 'batch901 ahead-guard moved to 903');
+ok(b901.includes("'no batch 904 yet'"), 'batch901 ahead-guard moved to 904');
 ok(!b901.includes("'no batch 902 yet'"), 'batch901 no longer guards 902');
-ok(!existsSync('src/components/tos/batch903.test.ts'), 'no batch 903 yet');
+ok(!existsSync('src/components/tos/batch904.test.ts'), 'no batch 904 yet');
 
 console.log(`batch902: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL: ' + f)); process.exit(1); }
