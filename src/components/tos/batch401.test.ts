@@ -40,7 +40,7 @@ ok('stored docs fall back to the legacy global times', mr.includes('legacyHour')
 ok('readSettings sanitises stored schedules', mr.includes('scheduleFromStored(rawJamb.schedule, legacyHour, legacyMinute)') && mr.includes('scheduleFromStored(rawWaecNeco.schedule, legacyHour, legacyMinute)'));
 ok('the validator bounds mocks per day', mr.includes('`${label} mocks per day`'));
 ok('the validator rejects a window that closes before it opens', mr.includes('the attempt window must end after it starts'));
-ok('the validator demands a real yes-or-no on the results day', mr.includes('results next day must be yes or no'));
+ok('the release day is forced to the morning after (batch 405)', mr.includes('resultsNextDay: true,') && !mr.includes('results next day must be yes or no'));
 ok('the JAMB settings body carries a schedule', mr.includes("validateSchedule(jamb.schedule, 'JAMB')"));
 ok('the WAEC/NECO settings body carries a schedule', mr.includes("validateSchedule(waecNeco.schedule, 'WAEC/NECO')"));
 ok('single-paper exams run the WAEC/NECO block', /programmeScheduleKey[\s\S]{0,200}isSinglePaperExam[\s\S]{0,120}waecNeco/.test(mr));
@@ -78,10 +78,9 @@ ok('the cloud sweep runs hourly', fn.includes("schedule: '0 * * * *'"));
 ok('the hourly comment explains why', fn.includes('hourly, not once at 06:00 Lagos'));
 
 // 7. The TOS settings screen carries the fields.
-ok('the JAMB block shows attempts per day', tm.includes("'Attempts per day', 'jamb.schedule.mocksPerDay'"));
-ok('the WAEC/NECO block shows attempts per day', tm.includes("'Attempts per day', 'waecNeco.schedule.mocksPerDay'"));
-ok('both blocks run their times on the platform clock', ["'jamb.schedule.windowStartHourLagos'", "'jamb.schedule.windowEndHourLagos'", "'jamb.schedule.resultsHourLagos'", "'waecNeco.schedule.windowStartHourLagos'", "'waecNeco.schedule.windowEndHourLagos'", "'waecNeco.schedule.resultsHourLagos'"].every((k) => tm.includes(k)) && tm.includes('BrandTimePopup') && !tm.includes('Attempts open at (hour)'));
-ok('the results day is a dropdown, not a free box', tm.includes('<option value="next">The morning after</option>') && tm.includes('<option value="same">Same day</option>'));
+ok('attempts per day is a dropdown in the uniform block', tm.includes("pick('Attempts per day', `${blockKey}.schedule.mocksPerDay`") && !tm.includes("'Mocks per day'"));
+ok('the uniform block runs its times on the platform clock', ['`${blockKey}.schedule.windowStartHourLagos`', '`${blockKey}.schedule.windowEndHourLagos`', '`${blockKey}.schedule.resultsHourLagos`'].every((k) => tm.includes(k)) && tm.includes('BrandTimePopup') && !tm.includes('Attempts open at (hour)'));
+ok('the release day left the settings; the morning after is forced', !tm.includes('The morning after') && !tm.includes('releaseDay('));
 ok('the setter reaches three-level paths', tm.includes('schedule paths go three deep'));
 ok('the save body carries both schedules', tm.includes('scheduleBody(s.jamb)') && tm.includes('scheduleBody(s.waecNeco)'));
 ok('the legacy fields are labelled as the fallback', tm.includes("'Fallback results release at'"));
@@ -93,11 +92,11 @@ ok('the phone no longer promises tomorrow', !st.includes('Results drop tomorrow 
 ok('the closed copy names the window, not midnight', st.includes('The window closes at {fmtClock(status.windowEndsAt)}'));
 
 // 9. Chain guards: the 400s belong here, the sequential chain stays below.
-ok('no batch number beyond 404 exists yet', !Array.from({ length: 24 }, (_, i) => 405 + i).some((n) => {
+ok('no batch number beyond 405 exists yet', !Array.from({ length: 24 }, (_, i) => 406 + i).some((n) => {
   const f = join('src/components/tos', `batch${n}.test.ts`);
   return existsSync(f) && readFileSync(f, 'utf8').includes(`batch${n}`);
 }));
-ok('batch404 is the newest chain file', existsSync('src/components/tos/batch404.test.ts') && !existsSync('src/components/tos/batch405.test.ts'));
+ok('batch405 is the newest chain file', existsSync('src/components/tos/batch405.test.ts'));
 ok('the sequential ceiling scans cover the 403+ band too', readFileSync('src/components/tos/batch262.test.ts', 'utf8').includes('Batch\\s*40[3-9]') && readFileSync('src/components/tos/batch265.test.ts', 'utf8').includes('Batch\\s*40[3-9]') && readFileSync('src/components/tos/batch275.test.ts', 'utf8').includes('Batch\\s*40[3-9]'));
 
 if (fails.length) { console.error(`batch401: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }

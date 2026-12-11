@@ -407,6 +407,68 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
   }
 }
 
+// ---------------------------------------------------------------------------
+// Batch 405: immediate results. A programme whose results mode is "unfixed"
+// (Immediate) shows each student their result the moment they finish. The
+// submit path has already marked the attempt and bumped the tally shards,
+// so this takes the new score into the day's leaderboard in one transaction
+// and stamps the attempt as released. The mock's own status stays open
+// until the normal release sweep closes the day; the sweep re-sums the
+// tally and rebuilds the board, so it also corrects any drift from these
+// live updates. Fixed programmes never call this.
+// ---------------------------------------------------------------------------
+const LIVE_TOP_ENTRIES = 100;
+
+async function releaseAttemptLive(mockId: string, a: {
+  ref: any;
+  username: string;
+  scoreCorrect: number;
+  sortMs: number;
+  examType: string | null;
+  mockTitle: string;
+  mockDate: string;
+}): Promise<void> {
+  await adminDb.runTransaction(async (tx) => {
+    const boardRef = adminDb.collection(MOCK_LEADERBOARDS).doc(mockId);
+    const boardSnap = await tx.get(boardRef);
+    const prev = boardSnap.exists ? (boardSnap.data() as any) : null;
+    const scoreCounts: Record<string, number> = { ...(prev?.scoreCounts || {}) };
+    const key = String(a.scoreCorrect);
+    scoreCounts[key] = (scoreCounts[key] || 0) + 1;
+    const totalAttempts = Object.values(scoreCounts).reduce((x: number, y: number) => x + y, 0);
+    const rows = ((prev?.entries || []) as any[]).map((e) => ({
+      username: String(e.username || ''),
+      score: Number(e.score) || 0,
+      sortMs: Number(e.sortMs) || 0,
+    }));
+    rows.push({ username: a.username, score: a.scoreCorrect, sortMs: a.sortMs });
+    rows.sort((x, y) => (y.score - x.score) || (x.sortMs - y.sortMs));
+    const entries: Array<{ rank: number; username: string; score: number; sortMs: number }> = [];
+    rows.slice(0, LIVE_TOP_ENTRIES).forEach((e, i) => {
+      const rank = i > 0 && rows[i - 1].score === e.score ? entries[i - 1].rank : i + 1;
+      entries.push({ rank, username: e.username, score: e.score, sortMs: e.sortMs });
+    });
+    tx.set(boardRef, {
+      id: mockId,
+      mockId,
+      examType: a.examType,
+      mockDate: a.mockDate,
+      mockTitle: a.mockTitle,
+      releasedAt: prev?.releasedAt || new Date().toISOString(),
+      totalAttempts,
+      entries,
+      scoreCounts,
+      lastEntryScore: entries.length ? entries[entries.length - 1].score : null,
+    });
+    let higher = 0;
+    for (const k of Object.keys(scoreCounts)) {
+      const v = Number(k);
+      if (v > a.scoreCorrect) higher += Number(scoreCounts[k] || 0);
+    }
+    tx.update(a.ref, { releasesAt: new Date().toISOString(), rankCorrect: higher + 1 });
+  });
+}
+
 export function registerStudentMockRoutes(app: express.Express): void {
   // -----------------------------------------------------------------------
   // GET status: everything the Today tab needs, in one call.
@@ -461,8 +523,11 @@ export function registerStudentMockRoutes(app: express.Express): void {
       if (ySnap.exists) {
         const y = ySnap.data() as any;
         if (String(y.status) === 'submitted' && !y.resultSeenAt) {
+          // Batch 405: an Immediate-programme attempt is released the moment
+          // it is marked (rankCorrect written at submit), even before the
+          // mock's own status flips at the window close.
           const yMockSnap = await adminDb.collection(MOCKS).doc(`mock-${yesterday}`).get();
-          if (yMockSnap.exists && String((yMockSnap.data() as any)?.status) === 'released') {
+          if (y.rankCorrect != null || (yMockSnap.exists && String((yMockSnap.data() as any)?.status) === 'released')) {
             unseen = { mockId: `mock-${yesterday}`, date: yesterday };
           }
         }
@@ -991,6 +1056,11 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${mockId}__${ctx.caller.uid}`);
       const nowMs = Date.now();
 
+      // Batch 405: an Immediate programme needs the mock's frozen schedule
+      // to know it should release at once, so the mock rides along (one read).
+      const mockSnap = await adminDb.collection(MOCKS).doc(mockId).get();
+      const mock = mockSnap.exists ? (mockSnap.data() as any) : null;
+
       const keySnap = await adminDb.collection(MOCK_KEYS).doc(mockId).get();
       if (!keySnap.exists) throw httpError(500, 'The marking key is missing. Contact your facility.');
       const keyItems = ((keySnap.data() as any)?.items || []) as KeyItem[];
@@ -1021,11 +1091,37 @@ export function registerStudentMockRoutes(app: express.Express): void {
           // more time spent than the student actually had.
           sortMs: Math.max(0, Math.min(nowMs - started, Number.isFinite(deadline) ? deadline - started : nowMs - started)),
         });
-        return { already: false, submittedAt, autoSubmitted, scoreCorrect: mark.correct, tallyShards: Number(attempt.tallyShards || 1), mockId };
+        return {
+          already: false, submittedAt, autoSubmitted,
+          scoreCorrect: mark.correct, sortMs: Math.max(0, Math.min(nowMs - started, Number.isFinite(deadline) ? deadline - started : nowMs - started)),
+          tallyShards: Number(attempt.tallyShards || 1), mockId,
+          username: String(attempt.username || ''), mockTitle: String(attempt.mockTitle || 'Mock'),
+        };
       });
       cacheClearFor(ctx.caller.uid);
       if (!receipt.already) {
         await bumpMockTally(mockId, receipt.scoreCorrect, receipt.tallyShards);
+        // Batch 405: an Immediate programme releases each student's own
+        // result the moment they finish; the day's board takes the new score
+        // right here. A fixed programme waits for its results time as
+        // before. A failure here never fails the submit: the release sweep
+        // rebuilds the board at the window close anyway.
+        const sched = scheduleFromStored(mock?.schedule, 6, 0);
+        if (sched.resultsMode === 'unfixed') {
+          try {
+            await releaseAttemptLive(mockId, {
+              ref: attemptRef,
+              username: receipt.username,
+              scoreCorrect: receipt.scoreCorrect,
+              sortMs: receipt.sortMs,
+              examType: String(mock?.examType || '') || null,
+              mockTitle: receipt.mockTitle,
+              mockDate: today,
+            });
+          } catch (e: any) {
+            console.error('[student-mock] immediate release failed:', e?.message || e);
+          }
+        }
         void audit({ area: 'student-mock', action: 'submit', mockId, studentId: ctx.studentId, autoSubmitted: receipt.autoSubmitted, correct: receipt.scoreCorrect, by: ctx.caller.uid });
       }
       // Deliberately no score in the response: results stay hidden until release.

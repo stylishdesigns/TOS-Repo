@@ -6,6 +6,7 @@ import {
 import { api, Card, Field, inputCls, btnPrimary, btnGhost, fmtDateTime } from './tosShared';
 import { BrandTimePopup } from '../ui/BrandTimePopup';
 import { BrandDatePicker } from '../ui/BrandDatePicker';
+import { BrandMultiDatePicker } from '../ui/BrandMultiDatePicker';
 
 /**
  * TOS Mocks tab (Prompt M, piece M3): the mock calendar plus create and edit
@@ -104,11 +105,23 @@ const sameSubject = (a: unknown, b: unknown): boolean => {
   return x === y || x.includes(y) || y.includes(x);
 };
 
-interface SubjectRow { subject: string; count: string; ids: string; }
+interface SubjectRow { subject: string; questions: string; date: string; }
 
-const emptyForm = (examType: string): { title: string; examType: string; rows: SubjectRow[]; source: 'random' | 'picked' } => ({
-  title: '', examType, rows: [{ subject: '', count: '', ids: '' }], source: 'random',
+const emptyForm = (examType: string): { title: string; examType: string; rows: SubjectRow[] } => ({
+  title: '', examType, rows: [{ subject: '', questions: '', date: '' }],
 });
+
+// Batch 405: one exam, its subjects spread across days. The question count
+// is a dropdown of whole numbers 1 to 100; the exam day names one of the
+// mock's dates.
+const QUESTIONS_MAX = 100;
+const dateLabel = (d: string) => {
+  const dt = new Date(`${d}T12:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return d;
+  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dt.getUTCDay()];
+  const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][dt.getUTCMonth()];
+  return `${wd}, ${mo} ${dt.getUTCDate()}`;
+};
 
 // ---------------------------------------------------------------------------
 // Editor: the create and edit form. Subjects are picked from what the mock
@@ -116,7 +129,7 @@ const emptyForm = (examType: string): { title: string; examType: string; rows: S
 // question ids per subject.
 // ---------------------------------------------------------------------------
 const MockForm: React.FC<{
-  initial: { title: string; examType: string; rows: SubjectRow[]; source: 'random' | 'picked'; date?: string };
+  initial: { title: string; examType: string; rows: SubjectRow[]; dates?: string[]; date?: string };
   busy: boolean;
   showDate?: boolean;
   exams?: RegistryExam[];
@@ -125,8 +138,11 @@ const MockForm: React.FC<{
   const [title, setTitle] = useState(initial.title);
   const [examType, setExamType] = useState(initial.examType);
   const [rows, setRows] = useState<SubjectRow[]>(initial.rows);
-  const [source, setSource] = useState<'random' | 'picked'>(initial.source);
-  const [date, setDate] = useState(initial.date || todayStr());
+  // Batch 405: the mock's dates. One date keeps the single-day behaviour;
+  // several dates make it a multi-day mock (its subjects spread across them).
+  const [dates, setDates] = useState<string[]>(
+    Array.isArray(initial.dates) && initial.dates.length ? initial.dates : (initial.date ? [initial.date] : []),
+  );
   const [localError, setLocalError] = useState('');
 
   // The subjects offered here come from the mock bank itself: anything with
@@ -176,7 +192,6 @@ const MockForm: React.FC<{
     return `${x.published} published question${x.published === 1 ? '' : 's'} in the bank${x.topics.length ? ` · topics: ${x.topics.join(', ')}` : ''}`;
   };
 
-  const isJamb = examType === 'jamb';
   const examQType = exams.find((e) => examKeyOf(e.name) === examType)?.questionType || '';
   const setRow = (i: number, patch: Partial<SubjectRow>) =>
     setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -185,32 +200,35 @@ const MockForm: React.FC<{
     setLocalError('');
     const cleaned = rows.map((r) => ({
       subject: r.subject.trim(),
-      count: Number(r.count),
-      ids: source === 'picked' ? r.ids.split(/[\s,;]+/).filter(Boolean) : undefined,
+      count: Number(r.questions),
+      date: r.date,
     }));
     if (!title.trim()) { setLocalError('Give the mock a title.'); return; }
+    if (showDate && dates.length < 1) { setLocalError('Pick at least one date for the mock.'); return; }
     if (cleaned.some((r) => !r.subject)) { setLocalError('Every subject row needs a subject name.'); return; }
-    if (cleaned.some((r) => !Number.isInteger(r.count) || r.count < 1)) { setLocalError('Every subject needs a question count of 1 or more.'); return; }
-    if (source === 'picked' && cleaned.some((r) => (r.ids as string[]).length !== r.count)) {
-      setLocalError('Hand-picked mocks need exactly as many question ids as the count, for every subject.');
-      return;
+    if (cleaned.some((r) => !Number.isInteger(r.count) || r.count < 1 || r.count > QUESTIONS_MAX)) {
+      setLocalError(`Every subject needs a number of questions from 1 to ${QUESTIONS_MAX}.`); return;
+    }
+    if (showDate && cleaned.some((r) => !dates.includes(r.date))) {
+      setLocalError('Every subject needs an exam day from the mock\u2019s dates.'); return;
+    }
+    if (showDate && dates.some((d) => !cleaned.some((r) => r.date === d))) {
+      setLocalError('Every day the mock runs needs at least one subject.'); return;
     }
     onSubmit({
       title: title.trim(),
       examType,
-      questionSource: source,
-      subjects: cleaned.map((r) => (source === 'picked'
-        ? { subject: r.subject, count: r.count, questionIds: r.ids }
-        : { subject: r.subject, count: r.count })),
-      ...(showDate ? { date } : {}),
+      dates: showDate ? dates : undefined,
+      subjects: cleaned.map((r) => ({ subject: r.subject, count: r.count, date: r.date })),
+      ...(showDate ? { date: dates[0] } : {}),
     });
   };
 
   return (
     <div className="space-y-4">
       {showDate && (
-        <Field label="Mock date">
-          <BrandDatePicker value={date} onChange={setDate} minDate={todayStr()} dark ariaLabel="Mock date" />
+        <Field label="Mock dates">
+          <BrandMultiDatePicker values={dates} onChange={setDates} minDate={todayStr()} buttonClassName={`${inputCls} text-left`} ariaLabel="Mock dates" />
         </Field>
       )}
       <Field label="Title">
@@ -223,7 +241,7 @@ const MockForm: React.FC<{
             ? exams.map((e) => ({ t: examKeyOf(e.name), label: e.name, qt: e.questionType }))
             : ['jamb', 'waec_neco'].map((t) => ({ t, label: EXAM_LABELS[t], qt: 'both' }))
           ).map(({ t, label, qt }) => (
-            <button key={t} type="button" onClick={() => { setExamType(t); if (['waec', 'neco', 'waec_neco'].includes(t)) setRows(rows.slice(0, 1)); }}
+            <button key={t} type="button" onClick={() => setExamType(t)}
               className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors ${examType === t ? 'bg-orange-500/15 text-orange-300 border-orange-500/40' : 'text-slate-300 border-white/10 hover:border-white/25 bg-slate-950/40'}`}>
               {label}
               <span className="block text-[10px] font-semibold opacity-75">{qTypeLabelOf(qt)}</span>
@@ -234,65 +252,41 @@ const MockForm: React.FC<{
           <p className="text-[11px] text-amber-300 mt-1.5">This exam takes theory questions only. The theory pipeline is still being built, so its mock bank is empty until then.</p>
         )}
       </Field>
-      <Field label="Question source">
-        <div className="flex gap-2">
-          {(['random', 'picked'] as const).map((s) => (
-            <button key={s} type="button" onClick={() => setSource(s)}
-              className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors ${source === s ? 'bg-orange-500/15 text-orange-300 border-orange-500/40' : 'text-slate-300 border-white/10 hover:border-white/25 bg-slate-950/40'}`}>
-              {s === 'random' ? 'Pick at random' : 'Hand-pick from the Library'}
-            </button>
-          ))}
-        </div>
-      </Field>
       <div>
         <div className="flex items-center justify-between mb-1.5">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Subjects</span>
-          {isJamb && (
-            <button type="button" onClick={() => setRows([...rows, { subject: '', count: '', ids: '' }])} className="text-xs font-bold text-orange-300 hover:text-orange-200 inline-flex items-center gap-1">
-              <Plus className="w-3.5 h-3.5" /> Add subject
-            </button>
-          )}
+          <button type="button" onClick={() => setRows([...rows, { subject: '', questions: '', date: '' }])} className="text-xs font-bold text-orange-300 hover:text-orange-200 inline-flex items-center gap-1">
+            <Plus className="w-3.5 h-3.5" /> Add subject
+          </button>
         </div>
-        {source === 'random' ? (
-          <div className="space-y-2">
-            {rows.map((r, i) => (
-              <div key={i} className="space-y-1">
-                <div className="flex gap-2">
-                  {subjectField(i, r)}
-                  <input className={`${inputCls} w-20 shrink-0`} style={{ width: '5rem' }} value={r.count} inputMode="numeric"
-                    onChange={(e) => setRow(i, { count: e.target.value.replace(/[^0-9]/g, '') })} placeholder="Count" />
-                  {isJamb && rows.length > 1 && (
-                    <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} className="shrink-0 px-2 text-slate-500 hover:text-rose-300" aria-label="Remove subject">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-                {subjectHint(r.subject) && <p className="text-[11px] text-slate-500">{subjectHint(r.subject)}</p>}
+        <div className="space-y-2">
+          {rows.map((r, i) => (
+            <div key={i} className="space-y-1">
+              <div className="flex gap-2">
+                {subjectField(i, r)}
+                <select className={`${inputCls} shrink-0`} style={{ width: '7.5rem' }} value={r.questions}
+                  onChange={(e) => setRow(i, { questions: e.target.value })} aria-label="Number of questions">
+                  <option value="">Questions</option>
+                  {Array.from({ length: QUESTIONS_MAX }, (_, n) => n + 1).map((n) => (
+                    <option key={n} value={String(n)}>{n}</option>
+                  ))}
+                </select>
+                <select className={`${inputCls} shrink-0`} style={{ width: '9.5rem' }} value={r.date}
+                  onChange={(e) => setRow(i, { date: e.target.value })} aria-label="Exam day" disabled={dates.length === 0}>
+                  <option value="">Exam day</option>
+                  {dates.map((d) => <option key={d} value={d}>{dateLabel(d)}</option>)}
+                </select>
+                {rows.length > 1 && (
+                  <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} className="shrink-0 px-2 text-slate-500 hover:text-rose-300" aria-label="Remove subject">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
-            ))}
-            {!isJamb && <p className="text-xs text-slate-500">A WAEC/NECO mock is one paper: one subject for that day.</p>}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {rows.map((r, i) => (
-              <div key={i} className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-2">
-                <div className="flex gap-2">
-                  {subjectField(i, r)}
-                  <input className={`${inputCls} w-20 shrink-0`} style={{ width: '5rem' }} value={r.count} inputMode="numeric"
-                    onChange={(e) => setRow(i, { count: e.target.value.replace(/[^0-9]/g, '') })} placeholder="Count" />
-                  {isJamb && rows.length > 1 && (
-                    <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} className="shrink-0 px-2 text-slate-500 hover:text-rose-300" aria-label="Remove subject">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-                {subjectHint(r.subject) && <p className="text-[11px] text-slate-500">{subjectHint(r.subject)}</p>}
-                <textarea className={`${inputCls} h-20`} value={r.ids} onChange={(e) => setRow(i, { ids: e.target.value })}
-                  placeholder="Paste the question ids, separated by spaces or commas" />
-              </div>
-            ))}
-          </div>
-        )}
+              {subjectHint(r.subject) && <p className="text-[11px] text-slate-500">{subjectHint(r.subject)}</p>}
+            </div>
+          ))}
+          <p className="text-xs text-slate-500">Pick every day the mock runs first; each subject then attaches to one of those days.</p>
+        </div>
       </div>
       {localError && <p className="text-rose-300 text-sm">{localError}</p>}
       <div className="flex gap-2">
@@ -514,7 +508,7 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
         <div>
           <p className="text-lg font-black text-white">{mock.title}</p>
           <p className="text-xs text-slate-400 mt-0.5">
-            {EXAM_LABELS[mock.examType] || mock.examType} · {mock.date} ·{' '}
+            {EXAM_LABELS[mock.examType] || mock.examType} · {Array.isArray(mock.dates) && mock.dates.length > 1 ? `${dateLabel(mock.date)} + ${(mock.dates as string[]).length - 1} more day${(mock.dates as string[]).length - 1 === 1 ? '' : 's'}` : mock.date} ·{' '}
             <span className={`inline-block px-2 py-0.5 rounded-lg border text-[10px] font-bold uppercase tracking-wider ${STATUS_STYLES[mock.status] || ''}`}>{STATUS_LABELS[mock.status] || mock.status}</span>
           </p>
         </div>
@@ -522,14 +516,19 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
       </div>
 
       <WorkflowStrip active={stripActive} />
+      {mock.groupId && (
+        <p className="text-[11px] text-slate-500">
+          One day of the multi-day mock &quot;{mock.title}&quot; ({(mock.dates || []).length} days). Its results release on this day's own time.
+        </p>
+      )}
 
       {editing ? (
         <MockForm
           initial={{
             title: mock.title,
             examType: mock.examType,
-            source: mock.questionSource,
-            rows: (mock.subjects || []).map((s: Json) => ({ subject: s.subject, count: String(s.count), ids: (s.questionIds || []).join(', ') })),
+            rows: (mock.subjects || []).map((s: Json) => ({ subject: s.subject, questions: String(s.count), date: String(s.date || mock.date || '') })),
+            dates: Array.isArray(mock.dates) && mock.dates.length ? mock.dates : [mock.date],
           }}
           busy={busy}
           onSubmit={async (payload) => {
@@ -545,8 +544,8 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
         <>
           <div className="bg-slate-950/40 border border-white/5 rounded-xl p-4 space-y-1.5">
             <p className="text-xs text-slate-400">
-              {(mock.subjects || []).map((s: Json) => `${s.subject}: ${s.count}`).join(' · ') || 'No subjects set'}
-              {' '}· {mock.questionSource === 'picked' ? 'hand-picked questions' : 'picked at random when scheduled'}
+              {(mock.subjects || []).map((s: Json) => `${s.subject}: ${s.count}${Array.isArray(mock.dates) && mock.dates.length > 1 ? ` (${dateLabel(String(s.date || mock.date))})` : ''}`).join(' · ') || 'No subjects set'}
+              {' '}· picked at random when scheduled
             </p>
             {mock.questionCount != null && <p className="text-xs text-slate-400">{mock.questionCount} questions · {mock.durationMinutes} minutes · frozen {fmtDateTime(mock.frozenAt)}</p>}
           </div>
@@ -1109,126 +1108,59 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
     <label className="block space-y-1">
       <span className="text-xs text-slate-400">Results release</span>
       <select className={inputCls} value={getv(`${basePath}.resultsMode`) === 'unfixed' ? 'unfixed' : 'fixed'} onChange={(e) => set(`${basePath}.resultsMode`, e.target.value)}>
-        <option value="unfixed">Unfixed: as soon as the mock ends</option>
-        <option value="fixed">Fixed time each day</option>
+        <option value="unfixed">Immediate: results the moment each student finishes</option>
+        <option value="fixed">Fixed time: results at a set time</option>
       </select>
     </label>
   );
   const groupLabel = (text: string) => (
     <p className="text-[10px] font-black uppercase tracking-wider text-orange-300/80">{text}</p>
   );
-  const releaseDay = (path: string) => (
-    <label className="block space-y-1">
-      <span className="text-xs text-slate-400">Results release day</span>
-      <select className={inputCls} value={path.split('.').reduce((o: Json, k: string) => o?.[k], s) === false ? 'same' : 'next'} onChange={(e) => set(path, e.target.value === 'next')}>
-        <option value="next">The morning after</option>
-        <option value="same">Same day</option>
-      </select>
-    </label>
-  );
   return (
     <div className="space-y-4">
       {!stored && <p className="text-xs text-amber-300">Nothing stored yet: these are the platform defaults. Saving makes them yours.</p>}
       <p className="text-xs text-slate-500">Editing {EXAM_LABELS[examKey] || examKey} only. Switch the exam picker above to edit another programme's settings.</p>
-      {examKey === 'jamb' && (
+      {(() => {
+        const blockKey = examKey === 'jamb' ? 'jamb' : 'waecNeco';
+        const blk = getv(blockKey) || {};
+        const blkLabel = `${EXAM_LABELS[examKey] || examKey} mock`;
+        return (
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">JAMB mock</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{blkLabel}</p>
         <div className="space-y-2">
           {groupLabel('Mock structure \u2014 how the paper is built')}
           <div className="grid grid-cols-2 gap-3">
-            {pick('Duration', 'jamb.durationMinutes', Array.from({ length: 24 }, (_, i) => (i + 1) * 15), (v) => `${v} minutes`)}
-            {num('Score scale (total marks)', 'jamb.scoreScale', 20, 2000)}
-            {pick('Subjects per mock', 'jamb.subjectCount', Array.from({ length: 12 }, (_, i) => i + 1), (v) => `${v} subject${v === 1 ? '' : 's'}`)}
+            {pick('Duration', `${blockKey}.durationMinutes`, Array.from({ length: 24 }, (_, i) => (i + 1) * 15), (v) => `${v} minutes`)}
+            {blockKey === 'jamb' ? num('Score scale (total marks)', 'jamb.scoreScale', 20, 2000) : num('Score scale (%)', 'waecNeco.scoreScale', 10, 1000)}
+            {pick('Subjects per mock', `${blockKey}.subjectCount`, Array.from({ length: 12 }, (_, i) => i + 1), (v) => `${v} subject${v === 1 ? '' : 's'}`)}
           </div>
-          <p className="text-[11px] text-slate-500">Every subject a mock takes is picked when the mock is created, with its own question count. Per-student compulsory subjects arrive with the student-records build.</p>
+          <p className="text-[11px] text-slate-500">Every subject a mock takes is picked when the mock is created, with its own question count and exam day. Per-student compulsory subjects arrive with the student-records build.</p>
         </div>
         <div className="space-y-2">
           {groupLabel('Daily schedule \u2014 when the day runs')}
           <div className="grid grid-cols-2 gap-3">
-            {pick('Attempts per day', 'jamb.schedule.mocksPerDay', Array.from({ length: 10 }, (_, i) => i + 1), (v) => `${v} attempt${v === 1 ? '' : 's'} a day`)}
-            {releaseModeSel('jamb.schedule')}
+            {pick('Attempts per day', `${blockKey}.schedule.mocksPerDay`, Array.from({ length: 10 }, (_, i) => i + 1), (v) => `${v} attempt${v === 1 ? '' : 's'} a day`)}
+            {releaseModeSel(`${blockKey}.schedule`)}
           </div>
-          {getv('jamb.schedule.resultsMode') === 'unfixed' ? (
-            <p className="text-[11px] text-slate-500">Results go out the moment the attempt window closes that day, at {fmtClock(getv('jamb.schedule.windowEndHourLagos'), getv('jamb.schedule.windowEndMinuteLagos'))} Lagos time. No fixed results hour applies.</p>
+          {getv(`${blockKey}.schedule.resultsMode`) === 'unfixed' ? (
+            <p className="text-[11px] text-slate-500">Immediate: each student's own result is ready the moment they finish, and it joins the leaderboard right away. A full release (status flip and leaderboard rebuild) still closes the day after the attempt window ends.</p>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-3">
-                {releaseDay('jamb.schedule.resultsNextDay')}
-              </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {clock('Attempts open at', 'jamb.schedule.windowStartHourLagos', 'jamb.schedule.windowStartMinuteLagos')}
-                {clock('Window closes at', 'jamb.schedule.windowEndHourLagos', 'jamb.schedule.windowEndMinuteLagos')}
-                {clock('Results release at', 'jamb.schedule.resultsHourLagos', 'jamb.schedule.resultsMinuteLagos')}
+                {clock('Attempts open at', `${blockKey}.schedule.windowStartHourLagos`, `${blockKey}.schedule.windowStartMinuteLagos`)}
+                {clock('Window closes at', `${blockKey}.schedule.windowEndHourLagos`, `${blockKey}.schedule.windowEndMinuteLagos`)}
+                {clock('Results release at', `${blockKey}.schedule.resultsHourLagos`, `${blockKey}.schedule.resultsMinuteLagos`)}
               </div>
             </>
           )}
           <p className="text-[11px] text-slate-500">Times are Lagos time. Students can start while a full attempt still fits before the window closes; the timer itself is Duration under Mock structure.</p>
         </div>
       </div>
-            )}
-      {examKey === 'waec_neco' && (
+        );
+      })()}
+
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">WAEC/NECO mock</p>
-        <div className="space-y-2">
-          {groupLabel('Mock structure \u2014 how the paper is built')}
-          <div className="grid grid-cols-2 gap-3">
-            {pick('Duration', 'waecNeco.durationMinutes', Array.from({ length: 24 }, (_, i) => (i + 1) * 15), (v) => `${v} minutes`)}
-            {num('Score scale (%)', 'waecNeco.scoreScale', 10, 1000)}
-          </div>
-        </div>
-        <div className="space-y-2">
-          {groupLabel('Daily schedule \u2014 when the day runs')}
-          <div className="grid grid-cols-2 gap-3">
-            {pick('Attempts per day', 'waecNeco.schedule.mocksPerDay', Array.from({ length: 10 }, (_, i) => i + 1), (v) => `${v} attempt${v === 1 ? '' : 's'} a day`)}
-            {releaseModeSel('waecNeco.schedule')}
-          </div>
-          {getv('waecNeco.schedule.resultsMode') === 'unfixed' ? (
-            <p className="text-[11px] text-slate-500">Results go out the moment the attempt window closes that day, at {fmtClock(getv('waecNeco.schedule.windowEndHourLagos'), getv('waecNeco.schedule.windowEndMinuteLagos'))} Lagos time. No fixed results hour applies.</p>
-          ) : (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                {releaseDay('waecNeco.schedule.resultsNextDay')}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {clock('Attempts open at', 'waecNeco.schedule.windowStartHourLagos', 'waecNeco.schedule.windowStartMinuteLagos')}
-                {clock('Window closes at', 'waecNeco.schedule.windowEndHourLagos', 'waecNeco.schedule.windowEndMinuteLagos')}
-                {clock('Results release at', 'waecNeco.schedule.resultsHourLagos', 'waecNeco.schedule.resultsMinuteLagos')}
-              </div>
-            </>
-          )}
-          <p className="text-[11px] text-slate-500">Times are Lagos time. WAEC and NECO share one backend pool today, so they share this block; splitting them apart comes with the multi-mock-day build.</p>
-        </div>
-      </div>
-            )}
-      <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Series and results</p>
-        <div className="space-y-1">
-          <span className="text-xs text-slate-400">Compulsory subjects for the series builder (comma-separated)</span>
-          {(() => {
-            const chosen = String(s.compulsorySubjectsText || '').split(',').map((x: string) => x.trim()).filter(Boolean);
-            const names: string[] = [];
-            for (const x of publishedSubjects) if (!names.some((n) => sameSubject(n, x))) names.push(x);
-            for (const c of chosen) if (!names.some((n) => sameSubject(n, c))) names.push(c);
-            if (names.length === 0) return null;
-            return (
-              <div className="flex flex-wrap gap-1.5">
-                {names.map((n) => {
-                  const on = chosen.some((c) => sameSubject(c, n));
-                  return (
-                    <button key={n} type="button" onClick={() => {
-                      const next = on ? chosen.filter((c) => !sameSubject(c, n)) : [...chosen, n];
-                      set('compulsorySubjectsText', next.join(', '));
-                    }} className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${on ? 'bg-orange-500/15 text-orange-300 border-orange-500/40' : 'text-slate-300 border-white/10 hover:border-white/25 bg-slate-950/40'}`}>
-                      {n}
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })()}
-          <input className={inputCls} value={s.compulsorySubjectsText} onChange={(e) => set('compulsorySubjectsText', e.target.value)} />
-          <p className="text-[11px] text-slate-500">Tap a subject above to add or remove it; the box lists the final set. Type here only for names the bank does not have yet.</p>
-        </div>
+        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Tally storage</p>
         <div className="space-y-2">
           {groupLabel('Fallback results \u2014 used where a programme has no schedule of its own yet')}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1719,7 +1651,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
             </div>
           ))}
         </div>
-        <p className="text-xs text-slate-500 mt-3">Tap a free day to create a mock for that date, or a filled day to open it. One mock per day.</p>
+        <p className="text-xs text-slate-500 mt-3">Tap a free day to create a mock that starts on that date (it can run across several days), or a filled day to open it. Two mocks may never overlap on a day.</p>
       </Card>
 
       <UpcomingMocks byDate={scopedByDate} onPick={(date, mk) => (mk ? setPanel({ mode: 'detail', id: mk.id }) : createOn(date))} />

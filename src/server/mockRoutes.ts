@@ -204,17 +204,24 @@ function parseTitle(v: unknown): string {
 interface SubjectSpec {
   subject: string;
   count: number;
+  // Batch 405: the day this subject's questions run on (one of the mock's
+  // dates). Legacy single-date subjects carry none and fall back to the
+  // mock's own date.
+  date?: string;
   questionIds?: string[];
 }
 
-function parseSubjects(raw: unknown, settings: MockSettings, examType: ExamType, questionSource: 'random' | 'picked'): SubjectSpec[] {
+function parseSubjects(raw: unknown, settings: MockSettings, examType: ExamType, questionSource: 'random' | 'picked', dates?: string[]): SubjectSpec[] {
   if (!Array.isArray(raw) || raw.length < 1) throw httpError(400, 'At least one subject is required.');
   if (raw.length > SUBJECTS_MAX) throw httpError(400, `At most ${SUBJECTS_MAX} subjects.`);
-  if (isSinglePaperExam(examType) && raw.length !== 1) {
-    throw httpError(400, 'This exam runs one paper on one date: exactly one subject per mock.');
-  }
-  if (examType === 'jamb' && raw.length > settings.jamb.subjectCount) {
-    throw httpError(400, `A JAMB mock takes at most ${settings.jamb.subjectCount} subjects (the setting can be changed).`);
+  // Batch 405: every programme builds its mock the same way now - subjects
+  // picked freely (up to the JAMB subject cap, which applies to JAMB; other
+  // programmes take the platform cap), each attached to one of the mock's
+  // dates. The old one-paper rule for single-paper exams is gone: a date can
+  // carry one subject or several, per date.
+  const maxSubjects = examType === 'jamb' ? settings.jamb.subjectCount : SUBJECTS_MAX;
+  if (raw.length > maxSubjects) {
+    throw httpError(400, `A mock takes at most ${maxSubjects} subjects (the setting can be changed).`);
   }
   const seen = new Set<string>();
   let total = 0;
@@ -230,6 +237,16 @@ function parseSubjects(raw: unknown, settings: MockSettings, examType: ExamType,
     total += count;
     if (total > TOTAL_MAX) throw httpError(400, `A mock holds at most ${TOTAL_MAX} questions in total.`);
     const spec: SubjectSpec = { subject, count };
+    // Batch 405: the subject's own day. When the caller passes the mock's
+    // dates the subject must name one of them, so every question lands on a
+    // day the mock actually runs.
+    if (dates) {
+      const d = String((item as any)?.date ?? '').trim();
+      if (!dates.includes(d)) {
+        throw httpError(400, `Each subject needs one of the mock's dates ("${subject}" ${d ? `named ${d}` : 'named none'}).`);
+      }
+      spec.date = d;
+    }
     if (questionSource === 'picked') {
       const ids = (item as any)?.questionIds;
       if (!Array.isArray(ids) || ids.length !== count) {
@@ -243,7 +260,55 @@ function parseSubjects(raw: unknown, settings: MockSettings, examType: ExamType,
   // Batch 404: the compulsory subject leaves the platform settings; the
   // admin picks every subject a mock takes, and per-student compulsory
   // subjects arrive with the student-records build.
+  // Batch 405: when the mock's dates are known, every day must carry at
+  // least one subject - a date with nothing on it would open an empty exam.
+  if (dates) {
+    const covered = new Set(out.map((x) => x.date || ''));
+    for (const d of dates) {
+      if (!covered.has(d)) throw httpError(400, `No subject is set for ${d}. Every day the mock runs needs at least one subject.`);
+    }
+  }
   return out;
+}
+
+// Batch 405: a mock can span several dates (one exam, its subjects spread
+// across days). Dates arrive as YYYY-MM-DD strings, 1 to MOCK_DATES_MAX of
+// them, deduplicated and sorted ascending. One date keeps the old shape.
+export const MOCK_DATES_MAX = 31;
+export function parseMockDates(raw: unknown, fallback?: string): string[] {
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : (fallback ? [fallback] : []);
+  if (list.length < 1) throw httpError(400, 'Pick at least one date for the mock.');
+  if (list.length > MOCK_DATES_MAX) throw httpError(400, `A mock can span at most ${MOCK_DATES_MAX} days.`);
+  const seen = new Set<string>();
+  for (const item of list) {
+    const d = parseDate(item);
+    if (!seen.has(d)) seen.add(d);
+  }
+  return Array.from(seen).sort((a, b) => a.localeCompare(b));
+}
+
+// One mock (single or multi-day) owns every date it covers. A new or edited
+// draft may not overlap any live mock's dates; cancelled and void mocks
+// release theirs. Multi-date mocks advertise every day they cover in their
+// `dates` array, so one array query answers for them; legacy mocks carry
+// only `date`, and direct gets answer for those.
+export async function assertMockDatesFree(dates: string[], excludeId: string, mockTitle: string): Promise<void> {
+  const live = (m: any) => !['cancelled', 'void'].includes(String(m?.status || ''));
+  const q = await adminDb.collection(MOCKS).where('dates', 'array-contains-any', dates.slice(0, 30)).get();
+  for (const doc of q.docs) {
+    if (doc.id === excludeId) continue;
+    const m = doc.data() as any;
+    if (!live(m)) continue;
+    const hit = (Array.isArray(m.dates) ? m.dates : []).find((d: string) => dates.includes(d));
+    if (hit) throw httpError(409, `${hit} already has a mock ("${m?.title || mockTitle}").`);
+  }
+  for (const d of dates) {
+    const snap = await adminDb.collection(MOCKS).doc(`mock-${d}`).get();
+    if (!snap.exists || snap.id === excludeId) continue;
+    const m = snap.data() as any;
+    if (Array.isArray(m.dates)) continue;
+    if (live(m)) throw httpError(409, `${d} already has a mock ("${m?.title || mockTitle}").`);
+  }
 }
 
 // Subject names can differ in wording ("English" in settings vs "English
@@ -396,7 +461,6 @@ function intIn(v: unknown, lo: number, hi: number, label: string): number {
 
 function validateSchedule(raw: any, label: string): MockSchedule {
   const s = raw || {};
-  if (typeof s.resultsNextDay !== 'boolean') throw httpError(400, `${label}: results next day must be yes or no.`);
   // Batch 404: 'unfixed' releases as soon as the attempt window closes;
   // anything else (and anything older) stays the fixed daily time.
   const resultsMode = s.resultsMode === 'unfixed' ? 'unfixed' : 'fixed';
@@ -411,7 +475,9 @@ function validateSchedule(raw: any, label: string): MockSchedule {
     windowEndMinuteLagos: intIn(s.windowEndMinuteLagos, 0, 59, `${label} window end minute`),
     resultsHourLagos: intIn(s.resultsHourLagos, 0, 23, `${label} results hour`),
     resultsMinuteLagos: intIn(s.resultsMinuteLagos, 0, 59, `${label} results minute`),
-    resultsNextDay: s.resultsNextDay as boolean,
+    // Batch 405: the release-day choice left the settings; results release
+    // the morning after the mock's own day, at the fixed time.
+    resultsNextDay: true,
     resultsMode,
   };
 }
@@ -919,22 +985,31 @@ export function registerMockRoutes(app: express.Express): void {
       const { settings } = await readSettings();
       const exam = await parseExamType(body.examType);
       const examType = exam.key;
-      const date = parseDate(body.date);
+      // Batch 405: the mock's dates (one exam, subjects spread across days).
+      // A single date keeps the old shape and behaviour exactly.
+      const dates = parseMockDates(body.dates, body.date);
+      const date = dates[0];
       const title = parseTitle(body.title);
-      const questionSource = parseQuestionSource(body.questionSource);
-      const subjects = parseSubjects(body.subjects, settings, examType, questionSource);
+      // Batch 405: the question source left the form; new mocks always draw
+      // at random when scheduled. A caller still naming 'picked' keeps the
+      // legacy path.
+      const questionSource = body.questionSource === undefined ? 'random' as const : parseQuestionSource(body.questionSource);
+      const subjects = parseSubjects(body.subjects, settings, examType, questionSource, dates);
       if (exam.questionType === 'theory') {
         throw httpError(400, `${exam.name} takes theory questions only. The theory pipeline is still being built, so its mock paper cannot be built yet; switch the exam to MCQ or Both in Question types first.`);
       }
       if (questionSource === 'picked') rejectDuplicateIds(subjects);
       const id = `mock-${date}`;
       const now = new Date().toISOString();
+      // Batch 405: every date the mock covers must be free before the draft
+      // lands.
+      await assertMockDatesFree(dates, '', title);
       await adminDb.runTransaction(async (tx) => {
         const ref = adminDb.collection(MOCKS).doc(id);
         const snap = await tx.get(ref);
         if (snap.exists) {
           const st = String((snap.data() as any)?.status || '');
-          if (st !== 'cancelled' && st !== 'void') throw httpError(409, 'A mock already exists for this date.');
+          if (st !== 'cancelled' && st !== 'void') throw httpError(409, `A mock already exists for ${date}.`);
         }
         tx.set(ref, {
           id,
@@ -942,6 +1017,7 @@ export function registerMockRoutes(app: express.Express): void {
           examQuestionType: exam.questionType,
           title,
           date,
+          dates,
           status: 'draft' as MockStatus,
           questionSource,
           subjects,
@@ -976,18 +1052,22 @@ export function registerMockRoutes(app: express.Express): void {
         if (!snap.exists) throw httpError(404, 'Mock not found.');
         const mock = snap.data() as any;
         if (mock.status !== 'draft') throw httpError(409, 'Only Draft mocks can be edited. Scheduled mocks are frozen.');
-        if (body.date && String(body.date) !== mock.date) {
-          throw httpError(400, 'A mock keeps its date. To move it, cancel this one and create a new mock on the other date.');
-        }
         // Tolerant read: the stored exam key was validated at creation.
         const examType = examKeyOf(mock.examType) || 'jamb';
-        const questionSource = body.questionSource ? parseQuestionSource(body.questionSource) : mock.questionSource;
-        const subjects = parseSubjects(body.subjects ?? mock.subjects, settings, examType, questionSource);
+        // Batch 405: a draft's dates can change (the doc keeps its id;
+        // `date` stays the first date). The question source left the form,
+        // so editing a legacy hand-picked draft turns it into a random one.
+        const dates = parseMockDates(body.dates !== undefined ? body.dates : (mock.dates ?? mock.date));
+        const questionSource = body.questionSource === undefined ? 'random' as const : parseQuestionSource(body.questionSource);
+        const subjects = parseSubjects(body.subjects ?? mock.subjects, settings, examType, questionSource, dates);
         if (questionSource === 'picked') rejectDuplicateIds(subjects);
+        await assertMockDatesFree(dates, id, mock.title);
         tx.update(ref, {
           title: body.title !== undefined ? parseTitle(body.title) : mock.title,
           subjects,
           questionSource,
+          date: dates[0],
+          dates,
           updatedAt: now,
           updatedBy: caller.uid,
         });
@@ -1239,22 +1319,15 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       const mock = mockSnap.data() as any;
       if (mock.status !== 'draft') throw httpError(409, 'Only a Draft can be scheduled.');
       if (mock.date < lagosToday()) throw httpError(400, 'The mock date is in the past.');
-      const subjects: SubjectSpec[] = mock.subjects || [];
-      const paper: PaperQuestion[] = [];
-      const key: KeyItem[] = [];
-      const examKeys = examCandidateKeysOf(String(mock.examType || 'jamb'));
-      for (const s of subjects) {
-        const picked =
-          mock.questionSource === 'picked'
-            ? await pickPicked(s.subject, (s.questionIds || []).slice(0, QUESTION_IDS_MAX), examKeys)
-            : await pickRandom(s.subject, s.count, examKeys);
-        paper.push(...picked.paper);
-        key.push(...picked.key);
-      }
-      const expected = subjects.reduce((sum, s) => sum + s.count, 0);
-      if (paper.length !== expected) {
-        throw httpError(409, `Freeze built ${paper.length} questions but the mock declares ${expected}. Nothing was written.`);
-      }
+      // Batch 405: a multi-day mock freezes one day at a time. Every day it
+      // covers becomes its own scheduled mock (its own paper, key, board and
+      // release time), linked by a shared group id, so students always sit
+      // the day they are actually on and each day releases its own results.
+      // A single-date mock keeps the old shape exactly.
+      const dates: string[] = Array.isArray(mock.dates) && mock.dates.length > 0
+        ? mock.dates.map((d: unknown) => String(d))
+        : [String(mock.date)];
+      if (dates[0] < lagosToday()) throw httpError(400, 'The mock date is in the past.');
       // JAMB keeps its own settings shape; single-paper exams run the
       // WAEC/NECO shape; every other registered exam follows the JAMB shape
       // until per-exam settings arrive.
@@ -1266,58 +1339,101 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       // settings change later. Mocks frozen before this batch carry no
       // schedule and fall back to the settings at read time.
       const schedule = scheduleOf(settings, String(mock.examType || ''));
-      // MB1 Step 2: the paper itself is stored privately (authenticated
-      // Cloudinary asset, questions and options only) before anything is
-      // written to Firestore, so a failed upload never leaves a half-scheduled
-      // mock. The upload overwrites the same public id, so re-scheduling a
-      // date whose earlier mock was cancelled replaces the stale file.
-      const paperFile = await uploadPrivatePaper(id, {
-        examType: mock.examType,
-        date: mock.date,
-        durationMinutes,
-        questionCount: paper.length,
-        scoreScale,
-        questions: paper,
-      });
+      const examKeys = examCandidateKeysOf(String(mock.examType || 'jamb'));
+      const allSubjects: SubjectSpec[] = mock.subjects || [];
+      const nowIso = new Date().toISOString();
       const batch = adminDb.batch();
-      batch.set(adminDb.collection(MOCK_PAPERS).doc(id), {
-        mockId: id,
-        examType: mock.examType,
-        date: mock.date,
-        durationMinutes,
-        questionCount: paper.length,
-        scoreScale,
-        questions: paper,
-      });
-      // Server-only marking key: correct answers and explanations. Stored in
-      // mockKeys, deny-all for browsers, read only by the marking code.
-      batch.set(adminDb.collection(MOCK_KEYS).doc(id), {
-        mockId: id,
-        examType: mock.examType,
-        date: mock.date,
-        items: key,
-      });
-      batch.update(adminDb.collection(MOCKS).doc(id), {
-        status: 'scheduled' as MockStatus,
-        frozenAt: new Date().toISOString(),
-        frozenBy: caller.uid,
-        // MB1 Step 2: the ids the paper froze, kept on the mock itself so the
-        // bank's lock gate and the hub's locked count never read whole papers.
-        frozenQuestionIds: paper.map((q) => q.id),
-        paperFilePublicId: paperFile.publicId,
-        paperFileVersion: paperFile.version,
-        paperFileUploadedAt: paperFile.uploadedAt,
-        durationMinutes,
-        questionCount: paper.length,
-        scoreScale,
-        schedule,
-        tallyShards: settings.tallyShards,
-        updatedAt: new Date().toISOString(),
-        updatedBy: caller.uid,
-      });
+      let totalQuestions = 0;
+      for (const d of dates) {
+        const childId = `mock-${d}`;
+        const daySubjects = allSubjects.filter((s) => (s.date || mock.date) === d);
+        if (daySubjects.length < 1) throw httpError(409, `No subject is set for ${d}.`);
+        const paper: PaperQuestion[] = [];
+        const key: KeyItem[] = [];
+        for (const s of daySubjects) {
+          const picked =
+            mock.questionSource === 'picked'
+              ? await pickPicked(s.subject, (s.questionIds || []).slice(0, QUESTION_IDS_MAX), examKeys)
+              : await pickRandom(s.subject, s.count, examKeys);
+          paper.push(...picked.paper);
+          key.push(...picked.key);
+        }
+        const expected = daySubjects.reduce((sum, s) => sum + s.count, 0);
+        if (paper.length !== expected) {
+          throw httpError(409, `Freeze built ${paper.length} questions for ${d} but the mock declares ${expected}. Nothing was written.`);
+        }
+        totalQuestions += paper.length;
+        // MB1 Step 2: the paper itself is stored privately (authenticated
+        // Cloudinary asset, questions and options only) before anything is
+        // written to Firestore, so a failed upload never leaves a half-scheduled
+        // mock. The upload overwrites the same public id, so re-scheduling a
+        // date whose earlier mock was cancelled replaces the stale file.
+        const paperFile = await uploadPrivatePaper(childId, {
+          examType: mock.examType,
+          date: d,
+          durationMinutes,
+          questionCount: paper.length,
+          scoreScale,
+          questions: paper,
+        });
+        batch.set(adminDb.collection(MOCK_PAPERS).doc(childId), {
+          mockId: childId,
+          examType: mock.examType,
+          date: d,
+          durationMinutes,
+          questionCount: paper.length,
+          scoreScale,
+          questions: paper,
+        });
+        // Server-only marking key: correct answers and explanations. Stored in
+        // mockKeys, deny-all for browsers, read only by the marking code.
+        batch.set(adminDb.collection(MOCK_KEYS).doc(childId), {
+          mockId: childId,
+          examType: mock.examType,
+          date: d,
+          items: key,
+        });
+        const child = {
+          id: childId,
+          examType: mock.examType,
+          examQuestionType: mock.examQuestionType || null,
+          title: mock.title,
+          date: d,
+          dates,
+          // Batch 405: multi-day mocks link their days by group id (the
+          // draft's id), so cancel and void reach every day at once.
+          groupId: dates.length > 1 ? id : null,
+          status: 'scheduled' as MockStatus,
+          questionSource: mock.questionSource || 'random',
+          subjects: daySubjects,
+          // MB1 Step 2: the ids the paper froze, kept on the mock itself so the
+          // bank's lock gate and the hub's locked count never read whole papers.
+          frozenQuestionIds: paper.map((q) => q.id),
+          paperFilePublicId: paperFile.publicId,
+          paperFileVersion: paperFile.version,
+          paperFileUploadedAt: paperFile.uploadedAt,
+          durationMinutes,
+          questionCount: paper.length,
+          scoreScale,
+          schedule,
+          tallyShards: settings.tallyShards,
+          createdAt: mock.createdAt || nowIso,
+          createdBy: mock.createdBy || caller.uid,
+          frozenAt: nowIso,
+          frozenBy: caller.uid,
+          updatedAt: nowIso,
+          updatedBy: caller.uid,
+        };
+        if (childId === id) batch.update(adminDb.collection(MOCKS).doc(childId), child as any);
+        else batch.set(adminDb.collection(MOCKS).doc(childId), child as any);
+      }
+      // Batch 405: a draft whose first date moved (the dates were edited)
+      // leaves its old doc behind; the children cover the real dates, so the
+      // stale draft doc goes away.
+      if (id !== `mock-${dates[0]}`) batch.delete(adminDb.collection(MOCKS).doc(id));
       await batch.commit();
-      void audit({ area: 'mocks', action: 'schedule', mockId: id, by: caller.uid, questionCount: paper.length });
-      res.json({ ok: true, id, questionCount: paper.length, durationMinutes });
+      void audit({ area: 'mocks', action: 'schedule', mockId: id, by: caller.uid, questionCount: totalQuestions, days: dates.length });
+      res.json({ ok: true, id, questionCount: totalQuestions, durationMinutes, dates });
     } catch (error: any) {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       console.error('[mocks] schedule failed:', error?.message || error);
@@ -1332,34 +1448,48 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
     try {
       const caller = requireTos(req);
       const id = String(req.params.id || '');
-      let wasScheduled = false;
-      await adminDb.runTransaction(async (tx) => {
-        const ref = adminDb.collection(MOCKS).doc(id);
-        const snap = await tx.get(ref);
-        if (!snap.exists) throw httpError(404, 'Mock not found.');
-        const status = String((snap.data() as any)?.status || '');
-        if (status !== 'draft' && status !== 'scheduled') {
-          throw httpError(409, `A ${status} mock cannot be cancelled.`);
-        }
-        wasScheduled = status === 'scheduled';
-        tx.update(ref, {
+      const pre = await adminDb.collection(MOCKS).doc(id).get();
+      if (!pre.exists) throw httpError(404, 'Mock not found.');
+      const mock = pre.data() as any;
+      const status = String(mock.status || '');
+      if (status !== 'draft' && status !== 'scheduled') {
+        throw httpError(409, `A ${status} mock cannot be cancelled.`);
+      }
+      const wasScheduled = status === 'scheduled';
+      // Batch 405: a multi-day mock's days are sibling docs; cancelling the
+      // mock cancels every day and clears each day's paper and key.
+      const ids: string[] = wasScheduled && Array.isArray(mock.dates) && mock.dates.length > 1
+        ? mock.dates.map((d: unknown) => `mock-${String(d)}`)
+        : [id];
+      const now = new Date().toISOString();
+      const files = adminDb.batch();
+      for (const cid of ids) {
+        const snap = await adminDb.collection(MOCKS).doc(cid).get();
+        if (!snap.exists) continue;
+        const m = snap.data() as any;
+        const st = String(m.status || '');
+        if (st !== 'draft' && st !== 'scheduled') continue;
+        await adminDb.collection(MOCKS).doc(cid).update({
           status: 'cancelled' as MockStatus,
-          cancelledAt: new Date().toISOString(),
+          cancelledAt: now,
           cancelledBy: caller.uid,
         });
-      });
-      let paperFileRemoved: boolean | null = null;
-      if (wasScheduled) {
-        const batch = adminDb.batch();
-        batch.delete(adminDb.collection(MOCK_PAPERS).doc(id));
-        batch.delete(adminDb.collection(MOCK_KEYS).doc(id));
-        await batch.commit();
-        const before = await adminDb.collection(MOCKS).doc(id).get();
-        if (String((before.data() as any)?.paperFilePublicId || '')) {
-          paperFileRemoved = await destroyPrivatePaper(id);
+        if (st === 'scheduled') {
+          files.delete(adminDb.collection(MOCK_PAPERS).doc(cid));
+          files.delete(adminDb.collection(MOCK_KEYS).doc(cid));
         }
       }
-      void audit({ area: 'mocks', action: 'cancel', mockId: id, by: caller.uid, wasScheduled, ...(paperFileRemoved !== null ? { paperFileRemoved } : {}) });
+      await files.commit();
+      let paperFileRemoved: boolean | null = null;
+      if (wasScheduled) {
+        for (const cid of ids) {
+          const snap = await adminDb.collection(MOCKS).doc(cid).get();
+          if (snap.exists && String((snap.data() as any)?.paperFilePublicId || '')) {
+            paperFileRemoved = await destroyPrivatePaper(cid);
+          }
+        }
+      }
+      void audit({ area: 'mocks', action: 'cancel', mockId: id, by: caller.uid, wasScheduled, days: ids.length, ...(paperFileRemoved !== null ? { paperFileRemoved } : {}) });
       res.json({ ok: true });
     } catch (error: any) {
       if (error?.status) return res.status(error.status).json({ error: error.message });
@@ -1485,48 +1615,54 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       const caller = requireTos(req);
       const id = String(req.params.id || '').trim();
       if (String((req.body || {}).confirm || '').trim() !== 'VOID') throw httpError(400, 'Type VOID to confirm voiding this mock.');
-      let wasScheduled = false;
+      const pre = await adminDb.collection(MOCKS).doc(id).get();
+      if (!pre.exists) throw httpError(404, 'Mock not found.');
+      const mock = pre.data() as any;
+      const status = String(mock.status || '');
+      if (status === 'draft') throw httpError(409, 'A draft is cancelled, not voided. Use Cancel mock.');
+      if (!['scheduled', 'live', 'closed', 'released'].includes(status)) {
+        throw httpError(409, `A ${status} mock cannot be voided.`);
+      }
+      const wasScheduled = ['scheduled', 'live', 'closed'].includes(status);
+      // Batch 405: a multi-day mock's days are sibling docs; voiding the
+      // mock voids every day, hides every day's board and clears every
+      // unfrozen day's paper.
+      const ids: string[] = Array.isArray(mock.dates) && mock.dates.length > 1
+        ? mock.dates.map((d: unknown) => `mock-${String(d)}`)
+        : [id];
       let hadBoard = false;
-      await adminDb.runTransaction(async (tx) => {
-        const ref = adminDb.collection(MOCKS).doc(id);
-        const snap = await tx.get(ref);
-        if (!snap.exists) throw httpError(404, 'Mock not found.');
-        const status = String((snap.data() as any)?.status || '');
-        if (status === 'draft') throw httpError(409, 'A draft is cancelled, not voided. Use Cancel mock.');
-        if (!['scheduled', 'live', 'closed', 'released'].includes(status)) {
-          throw httpError(409, `A ${status} mock cannot be voided.`);
-        }
-        wasScheduled = status === 'scheduled';
-        tx.update(ref, {
-          status: 'void' as MockStatus,
-          voidedAt: new Date().toISOString(),
-          voidedBy: caller.uid,
-          voidedFrom: status,
-        });
-      });
-      const batch = adminDb.batch();
       let paperFileRemoved: boolean | null = null;
-      if (wasScheduled) {
-        batch.delete(adminDb.collection(MOCK_PAPERS).doc(id));
-        batch.delete(adminDb.collection(MOCK_KEYS).doc(id));
-      }
-      const boardSnap = await adminDb.collection(MOCK_LEADERBOARDS).doc(id).get();
-      if (boardSnap.exists) {
-        hadBoard = true;
-        batch.set(adminDb.collection(MOCK_LEADERBOARDS).doc(id), {
-          voided: true,
-          voidedAt: new Date().toISOString(),
+      const now = new Date().toISOString();
+      for (const cid of ids) {
+        const snap = await adminDb.collection(MOCKS).doc(cid).get();
+        if (!snap.exists) continue;
+        const m = snap.data() as any;
+        const st = String(m.status || '');
+        if (st === 'void' || st === 'cancelled') continue;
+        await adminDb.collection(MOCKS).doc(cid).update({
+          status: 'void' as MockStatus,
+          voidedAt: now,
           voidedBy: caller.uid,
-        }, { merge: true });
-      }
-      await batch.commit();
-      if (wasScheduled) {
-        const before = await adminDb.collection(MOCKS).doc(id).get();
-        if (String((before.data() as any)?.paperFilePublicId || '')) {
-          paperFileRemoved = await destroyPrivatePaper(id);
+          voidedFrom: st,
+        });
+        if (['scheduled', 'live', 'closed'].includes(st)) {
+          const files = adminDb.batch();
+          files.delete(adminDb.collection(MOCK_PAPERS).doc(cid));
+          files.delete(adminDb.collection(MOCK_KEYS).doc(cid));
+          await files.commit();
+          if (String(m.paperFilePublicId || '')) paperFileRemoved = await destroyPrivatePaper(cid);
+        }
+        const boardSnap = await adminDb.collection(MOCK_LEADERBOARDS).doc(cid).get();
+        if (boardSnap.exists) {
+          hadBoard = true;
+          await adminDb.collection(MOCK_LEADERBOARDS).doc(cid).set({
+            voided: true,
+            voidedAt: now,
+            voidedBy: caller.uid,
+          }, { merge: true });
         }
       }
-      void audit({ area: 'mocks', action: 'void', mockId: id, by: caller.uid, wasScheduled, hadBoard, ...(paperFileRemoved !== null ? { paperFileRemoved } : {}) });
+      void audit({ area: 'mocks', action: 'void', mockId: id, by: caller.uid, wasScheduled, hadBoard, days: ids.length, ...(paperFileRemoved !== null ? { paperFileRemoved } : {}) });
       res.json({ ok: true, hadBoard });
     } catch (error: any) {
       if (error?.status) return res.status(error.status).json({ error: error.message });

@@ -42,7 +42,7 @@ const mr = fs.readFileSync('src/server/mockRoutes.ts', 'utf8');
 check(mr.includes('async function parseExamType'), 'parseExamType resolves the exam against the registry');
 check(mr.includes('function isSinglePaperExam'), 'single-paper exams recognised (settings shape)');
 check(mr.includes("'waec', 'neco', 'waec_neco'"), 'WAEC/NECO legacy alias lives in one place');
-check(mr.includes('This exam runs one paper on one date: exactly one subject per mock.'), 'single-paper exams take exactly one subject');
+check(!mr.includes('This exam runs one paper on one date') && mr.includes('const maxSubjects = examType === \'jamb\' ? settings.jamb.subjectCount : SUBJECTS_MAX;'), 'every exam builds its paper the same way: subjects picked freely up to the cap (batch 405)');
 check(mr.includes('takes theory questions only. The theory pipeline is still being built, so its mock paper cannot be built yet'), 'theory-only exams refuse mock creation');
 check(mr.includes("examCandidateKeysOf(String(d.examType || 'jamb')).some((k) => examKeys.includes(k))"), 'pickPicked rejects questions from a different exam\u2019s bank');
 check(mr.includes(".where('examType', 'in', examKeys.slice(0, 10))"), 'pickRandom draws only from this exam\u2019s bank');

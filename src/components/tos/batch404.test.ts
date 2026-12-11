@@ -29,10 +29,10 @@ ok('the settings clock fields use the popup', tm.includes('BrandTimePopup') && !
 ok('no browser time input anywhere in the mocks tab', !tm.includes('type="time"'));
 
 // Dropdowns for fixed choices.
-ok('JAMB duration is a 15-minute-step dropdown', tm.includes("pick('Duration', 'jamb.durationMinutes', Array.from({ length: 24 }, (_, i) => (i + 1) * 15)") && !tm.includes("'Duration (minutes)'"));
-ok('WAEC/NECO duration is a 15-minute-step dropdown', tm.includes("pick('Duration', 'waecNeco.durationMinutes'"));
-ok('subjects per mock is a dropdown', tm.includes("pick('Subjects per mock', 'jamb.subjectCount'"));
-ok('attempts per day replaces mocks per day in both blocks', tm.includes("pick('Attempts per day', 'jamb.schedule.mocksPerDay'") && tm.includes("pick('Attempts per day', 'waecNeco.schedule.mocksPerDay'") && !tm.includes("'Mocks per day'"));
+ok('duration is a 15-minute-step dropdown in the uniform block', tm.includes("pick('Duration', `${blockKey}.durationMinutes`, Array.from({ length: 24 }, (_, i) => (i + 1) * 15)") && !tm.includes("'Duration (minutes)'"));
+ok('every programme gets one uniform settings block', tm.includes('const blockKey = examKey === \'jamb\' ? \'jamb\' : \'waecNeco\';') && !tm.includes("pick('Duration', 'waecNeco.durationMinutes'"));
+ok('subjects per mock is a dropdown', tm.includes("pick('Subjects per mock', `${blockKey}.subjectCount`"));
+ok('attempts per day replaces mocks per day', tm.includes("pick('Attempts per day', `${blockKey}.schedule.mocksPerDay`") && !tm.includes("'Mocks per day'"));
 ok('a stored value outside the list joins the list', tm.includes('!values.includes(cur)'));
 
 // The compulsory fields leave the settings.
@@ -42,8 +42,8 @@ ok('the save body no longer sends the compulsory fields', !tm.includes('compulso
 ok('the server stops requiring the compulsory subject in a JAMB mock', !routes.includes('must include ${settings.jamb.compulsorySubject}') && !routes.includes('compulsory-subject'));
 
 // Fixed / unfixed results release.
-ok('the results release is a fixed/unfixed dropdown in both blocks', tm.includes('<option value="unfixed">Unfixed: as soon as the mock ends</option>') && tm.includes('<option value="fixed">Fixed time each day</option>') && tm.includes("releaseModeSel('jamb.schedule')") && tm.includes("releaseModeSel('waecNeco.schedule')"));
-ok('the unfixed note says results go out at window close', tm.includes('the moment the attempt window closes'));
+ok('the results release is an Immediate/Fixed dropdown', tm.includes('Immediate: results the moment each student finishes') && tm.includes('Fixed time: results at a set time') && tm.includes('releaseModeSel(`${blockKey}.schedule`)'));
+ok('the Immediate note says results land the moment a student finishes', tm.includes("the moment they finish, and it joins the leaderboard right away"));
 ok('the schedule body carries the release mode', tm.includes("resultsMode: block?.schedule?.resultsMode === 'unfixed' ? 'unfixed' : 'fixed'"));
 ok('MockSchedule carries the release mode', routes.includes("resultsMode: 'fixed' | 'unfixed'") && routes.includes("resultsMode: 'fixed' as const"));
 ok('stored schedules normalise the mode (anything older stays fixed)', routes.includes("resultsMode: s.resultsMode === 'unfixed' ? 'unfixed' : 'fixed'") && routes.includes('const resultsMode = s.resultsMode'));
@@ -56,8 +56,8 @@ ok('the sweep and the manual release read the helper', rel.includes('const dueAt
 ok('the student release times read the helper too', (smr.match(/mockReleaseDueMs\(/g) || []).length >= 3 && smr.includes('  mockReleaseDueMs,') && !smr.includes('resultsNextDay ? 1 : 0'));
 
 // Chain hygiene.
-ok('batch404 is the newest chain file', existsSync('src/components/tos/batch404.test.ts') && !existsSync('src/components/tos/batch405.test.ts'));
-ok('no batch number beyond 404 exists yet', !Array.from({ length: 24 }, (_, i) => 405 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))));
+ok('batch405 is the newest chain file', existsSync('src/components/tos/batch405.test.ts'));
+ok('no batch number beyond 405 exists yet', !Array.from({ length: 24 }, (_, i) => 406 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))));
 
 console.log(`batch404: ${pass.length} passed${fails.length ? `, ${fails.length} failed` : ' - all checks pass'}`);
 if (fails.length) { for (const f of fails) console.error(`FAIL ${f}`); process.exitCode = 1; }

@@ -45,12 +45,12 @@ ok('the today banner follows the picked programme', tm.includes('{!scopedByDate[
 ok('the sub-tab memory accepts leaderboard', tm.includes("v === 'series' || v === 'settings' || v === 'leaderboard'"));
 
 // Settings and series scoping.
-ok('settings edit one programme at a time', tm.includes('SettingsPanel: React.FC<{ examKey: string }>') && tm.includes("{examKey === 'jamb' && (") && tm.includes("{examKey === 'waec_neco' && ("));
+ok('settings edit one programme at a time through the uniform block', tm.includes('SettingsPanel: React.FC<{ examKey: string }>') && tm.includes("const blockKey = examKey === 'jamb' ? 'jamb' : 'waecNeco';"));
 ok('the settings card says which programme is being edited', tm.includes('Switch the exam picker above to edit another'));
 ok('the series builder stays WAEC/NECO machinery', tm.includes("examPick === 'waec_neco' ? ("));
 
 // Chain hygiene.
-ok('batch404 is the newest chain file', existsSync('src/components/tos/batch404.test.ts') && !existsSync('src/components/tos/batch405.test.ts'));
+ok('batch405 is the newest chain file', existsSync('src/components/tos/batch404.test.ts') && existsSync('src/components/tos/batch405.test.ts'));
 ok('the ceiling scans cover the 403+ band', read('components/tos/batch262.test.ts').includes('40[3-9]') && read('components/tos/batch265.test.ts').includes('40[3-9]') && read('components/tos/batch275.test.ts').includes('40[3-9]'));
 
 console.log(`batch403: ${pass.length} passed${fails.length ? `, ${fails.length} failed` : ' - all checks pass'}`);

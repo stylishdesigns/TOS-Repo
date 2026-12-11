@@ -25,6 +25,9 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 export const BrandClockField: React.FC<BrandClockFieldProps> = ({
   value, onChange, selectClassName = '', ariaLabel = 'Time',
 }) => {
+  // Batch 405: without a caller-provided style the three dropdowns still
+  // match the app's fields, never the browser's bare default look.
+  const sel = selectClassName || 'bg-slate-800 border border-white/10 rounded-lg px-2 py-1.5 text-white text-sm font-bold';
   const parts = String(value || '').split(':');
   const h24 = parseInt(parts[0], 10);
   const m = parseInt(parts[1], 10);
@@ -41,7 +44,7 @@ export const BrandClockField: React.FC<BrandClockFieldProps> = ({
       <Clock className="w-3.5 h-3.5 opacity-50 shrink-0" aria-hidden="true" />
       <select
         aria-label={`${ariaLabel} hour`}
-        className={`${selectClassName} min-w-0`}
+        className={`${sel} min-w-0`}
         value={h12 == null ? '' : String(h12)}
         onChange={(e) => { if (okM && ampm) pick(Number(e.target.value), m, ampm); }}
       >
@@ -52,8 +55,8 @@ export const BrandClockField: React.FC<BrandClockFieldProps> = ({
       </select>
       <select
         aria-label={`${ariaLabel} minute`}
-        className={`${selectClassName} min-w-0`}
-        value={okM ? String(m) : ''}
+        className={`${sel} min-w-0`}
+        value={okM ? String(m).padStart(2, '0') : ''}
         onChange={(e) => { if (h12 != null && ampm) pick(h12, Number(e.target.value), ampm); }}
       >
         {!okM && <option value="" disabled>Min</option>}
@@ -63,7 +66,7 @@ export const BrandClockField: React.FC<BrandClockFieldProps> = ({
       </select>
       <select
         aria-label={`${ariaLabel} AM or PM`}
-        className={`${selectClassName} min-w-0`}
+        className={`${sel} min-w-0`}
         value={ampm || ''}
         onChange={(e) => { if (h12 != null && okM) pick(h12, m, e.target.value as 'AM' | 'PM'); }}
       >
