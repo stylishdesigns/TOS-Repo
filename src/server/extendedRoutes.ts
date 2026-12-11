@@ -9,6 +9,7 @@ import { ENGLISH_STARTER_PACKS } from './data/englishStarterPack';
 import { CIVIC_STARTER_PACKS } from './data/civicStarterPack';
 import { canonicalVideoSubjectName, familyLabelOf, subjectKey } from '../lib/subjectFamilies';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
+import { MATERIALS_CACHE_TTL_MS, REGISTRY_CACHE_TTL_MS, readCacheDrop, readCacheGet, readCacheSet } from './readCache';
 import { checkMarkingRate, markEssays, validateMarkingBody } from './essayMarking';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
@@ -803,10 +804,20 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
       const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit || '10'), 10) || 10));
       const subjectQ = subjectKey(String(req.query.subject || ''));
-      const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
-      const all = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+      // Batch 297: the centre's material snapshot is served from the server
+      // read cache for MATERIALS_CACHE_TTL_MS, so the opens a centre's
+      // students and staff make in that window share ONE Firestore read.
+      // Every material write below drops this key, so an upload or edit is
+      // live on the next open.
+      const materialsCacheKey = `studyMaterials:${centreId}`;
+      let all = readCacheGet(materialsCacheKey, MATERIALS_CACHE_TTL_MS);
+      if (!all) {
+        const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
+        all = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+          .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+        readCacheSet(materialsCacheKey, all);
+      }
       const rows = subjectQ && subjectQ !== 'all'
         ? all.filter((m) => subjectKey(m.subject) === subjectQ)
         : all;
@@ -878,10 +889,17 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const centreId = String(req.query.centreId || '').trim().slice(0, 120);
       if (!centreId) throw httpError(400, 'centreId is required.');
       const membership = await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
-      const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
-      const materials = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+      // Batch 297: same cached snapshot the student route uses - the staff
+      // list shares the centre's one Firestore read per TTL window.
+      const materialsCacheKey = `studyMaterials:${centreId}`;
+      let materials = readCacheGet(materialsCacheKey, MATERIALS_CACHE_TTL_MS);
+      if (!materials) {
+        const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
+        materials = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+          .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+        readCacheSet(materialsCacheKey, materials);
+      }
       // Batch 181: study-material privacy. A tutor sees only the materials
       // they uploaded themselves; admins and owners see everything, and
       // students keep seeing everything through the student route. Older
@@ -928,6 +946,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (membership.role === 'tutor') payload.tutorId = caller.uid;
       delete payload.ownedBy;
       await adminDb.collection('studyMaterials').doc(id).set(JSON.parse(JSON.stringify(payload)));
+      readCacheDrop('studyMaterials:');
       res.json({ ok: true, id });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -961,6 +980,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       delete patch.uploadedAt;
       if (membership.role === 'tutor') patch.tutorId = caller.uid;
       await ref.set(patch, { merge: true });
+      readCacheDrop('studyMaterials:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -985,12 +1005,40 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         throw httpError(403, 'You can only delete materials you uploaded.');
       }
       await ref.delete();
+      readCacheDrop('studyMaterials:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Material delete failed.' });
     }
   });
+
+  // Batch 297: one cached read of the whole video registry, shared by the
+  // TOS console list and the student library. The first caller inside the
+  // TTL window pays the Firestore read; every other caller in the window,
+  // worldwide, is served from memory. Video write routes drop this key.
+  async function videoRowsCached(): Promise<Record<string, any>[]> {
+    const cached = readCacheGet('videoResources:all', REGISTRY_CACHE_TTL_MS);
+    if (cached) return cached;
+    const snap = await adminDb.collection('videoResources').get();
+    const rows = snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+      .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+    readCacheSet('videoResources:all', rows);
+    return rows;
+  }
+
+  // Batch 297: the same shared-cache shape for the shorts registry.
+  async function shortRowsCached(): Promise<Record<string, any>[]> {
+    const cached = readCacheGet('shortResources:all', REGISTRY_CACHE_TTL_MS);
+    if (cached) return cached;
+    const snap = await adminDb.collection('shortResources').get();
+    const rows = snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+      .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+    readCacheSet('shortResources:all', rows);
+    return rows;
+  }
 
   // VIDEO RESOURCES (batch 41): platform-level YouTube lesson videos. The
   // videoResources collection is written ONLY here, by TOS staff routes, and
@@ -1001,10 +1049,8 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   app.get('/api/tos/video-resources', async (req, res) => {
     try {
       requireTos(req);
-      const snap = await adminDb.collection('videoResources').get();
-      const videos = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      // Batch 297: served from the shared registry cache.
+      const videos = await videoRowsCached();
       res.json({ ok: true, videos });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1042,6 +1088,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         updatedAt: now,
       };
       await adminDb.collection('videoResources').doc(id).set(JSON.parse(JSON.stringify(payload)));
+      readCacheDrop('videoResources:');
       res.json({ ok: true, id, video: payload });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1101,6 +1148,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           })));
         }
         await batch.commit();
+        readCacheDrop('videoResources:');
         written += slice.length;
       }
       res.json({ ok: true, subject, written, skipped, total: pack.length });
@@ -1143,6 +1191,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           batch.update(adminDb.collection('videoResources').doc(p.id), JSON.parse(JSON.stringify({ durationSeconds: p.durationSeconds, updatedAt: now })));
         }
         await batch.commit();
+        readCacheDrop('videoResources:');
         written += slice.length;
       }
       res.json({ ok: true, written, noneAvailable });
@@ -1187,6 +1236,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (req.body?.description !== undefined) patch.description = String(req.body.description).trim().slice(0, 280);
       patch.updatedAt = new Date().toISOString();
       await ref.set(patch, { merge: true });
+      readCacheDrop('videoResources:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1200,6 +1250,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const id = String(req.params?.id || '').trim();
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw httpError(400, 'A valid video id is required.');
       await adminDb.collection('videoResources').doc(id).delete();
+      readCacheDrop('videoResources:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1218,10 +1269,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   app.get('/api/student/video-resources', async (req, res) => {
     try {
       const caller = getCaller(req);
-      const snap = await adminDb.collection('videoResources').get();
-      const all = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      const all = await videoRowsCached();
       // Batch 42 exam filter: a student sees the videos tagged with the exam
       // THEY are registered for. Their exam comes from the student record's
       // programme (examToRegister / programmeName, e.g. "JAMB UTME 2026"), so
@@ -1370,10 +1418,8 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   app.get('/api/tos/short-resources', async (req, res) => {
     try {
       requireTos(req);
-      const snap = await adminDb.collection('shortResources').get();
-      const shorts = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      // Batch 297: served from the shared registry cache.
+      const shorts = await shortRowsCached();
       res.json({ ok: true, shorts });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1411,6 +1457,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         updatedAt: now,
       };
       await adminDb.collection('shortResources').doc(id).set(JSON.parse(JSON.stringify(payload)));
+      readCacheDrop('shortResources:');
       res.json({ ok: true, id, short: payload });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1453,6 +1500,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (req.body?.description !== undefined) patch.description = String(req.body.description).trim().slice(0, 280);
       patch.updatedAt = new Date().toISOString();
       await ref.set(patch, { merge: true });
+      readCacheDrop('shortResources:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1466,6 +1514,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const id = String(req.params?.id || '').trim();
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw httpError(400, 'A valid short id is required.');
       await adminDb.collection('shortResources').doc(id).delete();
+      readCacheDrop('shortResources:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1484,10 +1533,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   app.get('/api/student/short-resources', async (req, res) => {
     try {
       const caller = getCaller(req);
-      const snap = await adminDb.collection('shortResources').get();
-      const all = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      const all = await shortRowsCached();
       let examStrings: string[] = [];
       let subjects: string[] = [];
       let callerCentreId = '';

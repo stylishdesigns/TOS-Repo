@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
 import { adminDb } from './firebaseAdmin';
 import { Caller, httpError } from './tenantService';
 import { subjectKey } from '../lib/subjectFamilies';
+import { REGISTRY_CACHE_TTL_MS, readCacheDrop, readCacheGet, readCacheSet } from './readCache';
 
 /**
  * TOS study materials (batch 210): the platform's own learning materials,
@@ -22,6 +23,20 @@ import { subjectKey } from '../lib/subjectFamilies';
  *  - A student record without exam or subject data sees everything, the
  *    same legacy tolerance the video library keeps.
  */
+
+// Batch 297: one cached read of the TOS material registry, shared by the
+// console list and the student route. The first caller inside the TTL
+// window pays the Firestore read; the rest are served from memory. TOS
+// material write routes drop this key.
+async function tosMaterialRowsCached(): Promise<Record<string, any>[]> {
+  const cached = readCacheGet('tosMaterials:all', REGISTRY_CACHE_TTL_MS);
+  if (cached) return cached;
+  const snap = await adminDb.collection('tosMaterials').get();
+  const rows = snap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>));
+  readCacheSet('tosMaterials:all', rows);
+  return rows;
+}
 
 function getCaller(req: express.Request): Caller {
   const caller = (req as any).caller as Caller | undefined;
@@ -114,10 +129,9 @@ export const registerTosMaterialRoutes = (app: express.Express): void => {
   app.get('/api/tos/tos-materials', async (req, res) => {
     try {
       requireTos(req);
-      const snap = await adminDb.collection('tosMaterials').get();
-      const materials = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+      // Batch 297: served from the shared registry cache; sorted here so the
+      // cached rows stay untouched for the student route.
+      const materials = [...(await tosMaterialRowsCached())].sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
       res.json({ ok: true, materials });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -170,6 +184,7 @@ export const registerTosMaterialRoutes = (app: express.Express): void => {
         uploadedAt: now, updatedAt: now,
       };
       await adminDb.collection('tosMaterials').doc(id).set(JSON.parse(JSON.stringify(payload)));
+      readCacheDrop('tosMaterials:');
       audit({ action: 'tosMaterial.create', id, subject, materialType, isGeneral, examTypes, by: payload.uploadedBy });
       res.json({ ok: true, id, material: payload });
     } catch (error: any) {
@@ -212,6 +227,7 @@ export const registerTosMaterialRoutes = (app: express.Express): void => {
       }
       patch.updatedAt = new Date().toISOString();
       await ref.set(patch, { merge: true });
+      readCacheDrop('tosMaterials:');
       audit({ action: 'tosMaterial.update', id, by: String(requireTos(req).email || '') });
       res.json({ ok: true });
     } catch (error: any) {
@@ -226,6 +242,7 @@ export const registerTosMaterialRoutes = (app: express.Express): void => {
       const id = String(req.params?.id || '').trim();
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw httpError(400, 'A valid material id is required.');
       await adminDb.collection('tosMaterials').doc(id).delete();
+      readCacheDrop('tosMaterials:');
       audit({ action: 'tosMaterial.delete', id });
       res.json({ ok: true });
     } catch (error: any) {
@@ -274,9 +291,7 @@ export const registerTosMaterialRoutes = (app: express.Express): void => {
           }
         }
       }
-      const snap = await adminDb.collection('tosMaterials').get();
-      const all = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>));
+      const all = await tosMaterialRowsCached();
       const subjectParam = subjectKey(String(req.query?.subject || ''));
       let hidden = 0;
       const materials = all.filter((m) => {

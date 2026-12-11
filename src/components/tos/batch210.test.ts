@@ -23,7 +23,9 @@ ok('the collection is tosMaterials, written only server-side', server.includes("
 
 // --- students only, enforced on the server ---
 ok('the student read refuses callers with no student record', server.includes('Study materials from TOS are only for students.'));
-ok('the student route refuses non-students before reading anything', server.indexOf('stu.empty') > -1 && server.indexOf('stu.empty') < server.lastIndexOf("collection('tosMaterials').get()"));
+// Batch 297 realignment: the registry read moved behind the shared server
+// read cache, so the anchor is the student route's cached read call.
+ok('the student route refuses non-students before reading anything', server.indexOf('stu.empty') > -1 && server.indexOf('stu.empty') < server.lastIndexOf('const all = await tosMaterialRowsCached();'));
 
 // --- tagging: General OR exam type + subject ---
 ok('a material must be General or carry at least one exam type', server.includes('Tag this material: pick General, or at least one exam type.'));

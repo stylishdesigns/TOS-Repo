@@ -57,9 +57,9 @@ ok((more.match(/text-\[11px\]/g) || []).length === 1, 'the version line is the o
 // the chain, so the scan starts beyond it.
 let newer = 0;
 for (const d of [tt, home, more]) {
-  if (/Batch\s*29[7-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*29[8-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
 }
-ok(newer === 0, 'no batch 297+ refs');
+ok(newer === 0, 'no batch 298+ refs');
 
 console.log(`batch265: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }
