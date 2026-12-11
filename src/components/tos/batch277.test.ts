@@ -46,9 +46,9 @@ const gate = home.lastIndexOf('disabled=', co);
 ok(gate > 0 && home.slice(gate, co).includes('!isClosingTime'), 'the check-out gate still names isClosingTime');
 
 // 6. Chain placement: batch 277 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 300 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 301 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 299 exists yet');
+}), 'no batch number beyond 300 exists yet');
 
 console.log(`batch277: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

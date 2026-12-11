@@ -2,17 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   BookOpen,
-  Plus,
   Search,
   Trash2,
-  X,
   Filter,
   Check,
   ChevronDown,
 } from 'lucide-react';
 import { planSubjectAdds, registryDepartmentMap, type ExamSubject } from '../../lib/examSubjects';
 import { examKeyOf } from '../student-portal/tabs/classes/utils/practice';
-import { ModernSelect } from '../ui/ModernSelect';
 
 export interface SubjectEntry {
   id: string;
@@ -109,19 +106,10 @@ const DEFAULT_SUBJECT_ENTRIES: SubjectEntry[] = [
 ];
 
 export const SubjectsManager: React.FC = () => {
-  const { students, subjects, addSubject, updateSubject, deleteSubject, addToast, programmes } = useApp();
+  const { students, subjects, addSubject, deleteSubject, addToast, programmes } = useApp();
 
   const [selectedDept, setSelectedDept] = useState<string>('All');
   const [search, setSearch] = useState<string>('');
-  const [showModal, setShowModal] = useState<boolean>(false);
-  const [editingSubject, setEditingSubject] = useState<SubjectEntry | null>(null);
-
-  const [formData, setFormData] = useState({
-    name: '',
-    department: 'General' as SubjectEntry['department'],
-    description: '',
-  });
-
   // BATCH 133: the exam registry's centralised subject lists. The TOS admin
   // maintains one list per exam; this screen lets the facility tick from the
   // right list instead of typing subjects one by one. The registry read is
@@ -219,16 +207,6 @@ export const SubjectsManager: React.FC = () => {
     return matchesDept && matchesSearch;
   });
 
-  const handleOpenAdd = () => {
-    setEditingSubject(null);
-    setFormData({
-      name: '',
-      department: 'General',
-      description: '',
-    });
-    setShowModal(true);
-  };
-
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
 
   const handleDelete = (id: string, name: string) => {
@@ -244,27 +222,6 @@ export const SubjectsManager: React.FC = () => {
       description: `${confirmDelete.name} has been removed.`,
     });
     setConfirmDelete(null);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.name.trim()) return;
-
-    if (editingSubject) {
-      updateSubject(editingSubject.id, {
-        name: formData.name.trim().toUpperCase(),
-        department: formData.department,
-        description: formData.description.trim(),
-      });
-    } else {
-      addSubject({
-        name: formData.name.trim().toUpperCase(),
-        department: formData.department,
-        description: formData.description.trim(),
-      });
-    }
-
-    setShowModal(false);
   };
 
   const departmentBadge = (dept: SubjectEntry['department']) => {
@@ -296,13 +253,6 @@ export const SubjectsManager: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={handleOpenAdd}
-          className="px-4 py-2.5 text-xs font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm transition-all flex items-center justify-center space-x-1.5 shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Subject</span>
-        </button>
       </div>
 
       {/* Stats Cards */}
@@ -372,7 +322,7 @@ export const SubjectsManager: React.FC = () => {
                     <div className="p-3 space-y-2">
                       {!list.length ? (
                         <p className="text-xs text-slate-400">
-                          The registry has no subject list for {prog.name} yet, so nothing to tick. Add your subjects with the Add Subject button above.
+                          The registry has no subject list for {prog.name} yet, so nothing to tick. TOS adds subjects to the registry, and they appear here to pick from.
                         </p>
                       ) : (
                         <>
@@ -534,72 +484,6 @@ export const SubjectsManager: React.FC = () => {
                 Delete
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Add / Edit Subject Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center space-x-2">
-                <BookOpen className="w-5 h-5 text-orange-600" />
-                <h3 className="font-bold text-base text-slate-900">
-                  {editingSubject ? 'Edit Subject' : 'Add New Subject'}
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowModal(false)}
-                className="text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Subject Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. FURTHER MATHEMATICS"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value.toUpperCase() })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
-                />
-              </div>
-
-                <ModernSelect
-                  label="Department *"
-                  value={formData.department}
-                  onChange={(val) => setFormData({ ...formData, department: val })}
-                  options={[
-                    { value: 'General', label: 'General' },
-                    { value: 'Science', label: 'Science' },
-                    { value: 'Commercial', label: 'Commercial' },
-                    { value: 'Arts', label: 'Arts' }
-                  ]}
-                />
-
-              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm"
-                >
-                  {editingSubject ? 'Save Changes' : 'Add Subject'}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

@@ -55,11 +55,11 @@ ok(tt.includes('{slot.tutorName && ('), 'the day list keeps hiding empty tutors'
 // 4. Chain placement: batch 290 is the newest test in the chain.
 for (const gn of ['276', '277', '281', '282', '283', '284', '285', '288', '289', '290']) {
   const g = readFileSync(`src/components/tos/batch${gn}.test.ts`, 'utf8');
-  ok(g.includes('300 + i') && !g.includes('293 + i'), `batch${gn} guard moved to 299`);
+  ok(g.includes('301 + i') && !g.includes('293 + i'), `batch${gn} guard moved to 300`);
 }
-ok(!Array.from({ length: 24 }, (_, i) => 300 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 301 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 299 exists yet');
+}), 'no batch number beyond 300 exists yet');
 
 console.log(`batch291: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }
