@@ -819,8 +819,10 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                   return (
                     <div
                       className={`p-3 rounded-xl border-2 flex items-center justify-between shadow-sm ${
+                        // Batch 293: In-Session drops the green fill for text plus a
+                        // pulsing emerald dot, matching the plain Completed row.
                         inSession
-                          ? 'bg-emerald-600 border-emerald-500 text-white'
+                          ? 'bg-transparent border-transparent text-emerald-600 shadow-none'
                           : finished
                           ? 'bg-transparent border-transparent text-slate-600 shadow-none'
                           : 'bg-slate-50 border-slate-200 text-slate-700'
@@ -829,7 +831,7 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                       <div className="flex items-center space-x-2">
                         {inSession || finished ? (
                           inSession ? (
-                            <div className="w-2.5 h-2.5 rounded-full bg-white shadow-xs animate-pulse" />
+                            <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-xs animate-pulse" />
                           ) : (
                             /* Batch 227: Completed in the popup drops the grey
                                pill for the plain check-icon style the cards use. */
