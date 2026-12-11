@@ -21,6 +21,9 @@ import { StudentSignupFlow } from './components/auth/StudentSignupFlow';
 import { EmailVerificationGate } from './components/auth/EmailVerificationGate';
 import { brandVars, setThemeColor } from './lib/brand';
 import { applyAccentToRoot, cachedAccentFor, doorSlug, rememberAccent } from './lib/brandCache';
+// Batch 293: the launch-brand memory follows the live accent (the splash the
+// phone paints before the lookup answers reads it).
+import { rememberLaunchBrand } from './lib/brandCache';
 import { JoinCentreScreen } from './components/auth/JoinCentreScreen';
 
 import { PasswordChangeOverlay } from './components/auth/PasswordChangeOverlay';
@@ -624,6 +627,14 @@ const MainLayout: React.FC = () => {
     if (!slug) return;
     applyAccentToRoot(rememberedAccent);
     rememberAccent(slug, rememberedAccent);
+    // Batch 293: the launch-brand memory follows the live accent too, so the
+    // next cold start paints the current colour from the first frame, never
+    // the previous one first.
+    rememberLaunchBrand({
+      logo: String(appFacility?.logoUrl || appWelcomeCentre?.logoUrl || (activeCentre as any)?.logoUrl || ''),
+      name: String(appFacility?.centreName || appWelcomeCentre?.centreName || (activeCentre as any)?.name || ''),
+      accent: rememberedAccent,
+    });
   }, [rememberedAccent]);
 
   // FIRST-LOGIN PASSWORD HOLD: while a staff or tutor account is setting its

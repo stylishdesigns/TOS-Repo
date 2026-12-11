@@ -62,7 +62,7 @@ export const materialTypes = (m: StudyMaterial): string[] => {
 /** One cached page: the materials the server sent for one subject at one
  *  page number, plus whether a next page exists. Pagination is decided on
  *  the server (batch 45); the browser only shows the page it was given. */
-interface MaterialCache { page: number; subject: string; materials: StudyMaterial[]; hasMore: boolean; }
+interface MaterialCache { page: number; subject: string; materials: StudyMaterial[]; hasMore: boolean; tosMaterials: StudyMaterial[]; }
 let cache: MaterialCache | null = null;
 const PAGE_SIZE = 10;
 
@@ -113,7 +113,9 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
   // facility's and merged into one list. Their server route is students
   // only, so a tutor or admin never reads them, and every one of them
   // arrives labelled TOS instead of a person's name.
-  const [tosMaterials, setTosMaterials] = useState<StudyMaterial[]>([]);
+  // Batch 293: the TOS page rides the same module cache as the facility's, so
+  // re-entry paints both lists instantly instead of the TOS half arriving late.
+  const [tosMaterials, setTosMaterials] = useState<StudyMaterial[]>(seed?.tosMaterials || []);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [readingMaterial, setReadingMaterial] = useState<StudyMaterial | null>(null);
   const [viewing, setViewing] = useState<StudyMaterial | null>(null);
@@ -143,24 +145,28 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
       const token = await user.getIdToken();
       const qs = new URLSearchParams({ centreId, page: String(nextPage), limit: String(PAGE_SIZE) });
       if (nextSubject && nextSubject !== 'All') qs.set('subject', nextSubject);
-      const res = await fetch(`/api/student/study-materials?${qs.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      // Batch 293: the facility library and the TOS library load together now,
+      // one Promise.all with both states set in the same tick, so the
+      // facility's list never paints a beat ahead of the TOS library. A TOS
+      // failure still never blanks the facility list below it.
+      const [res, tosRes] = await Promise.all([
+        fetch(`/api/student/study-materials?${qs.toString()}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        fetch(`/api/student/tos-materials?${qs.toString()}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ]);
       if (!res.ok) throw new Error('Could not load the study materials. Pull down to retry.');
       const data: any = await res.json().catch(() => null);
       const list = Array.isArray(data?.materials) ? data.materials : [];
-      // The TOS library loads beside the facility's: the same subject
-      // filter, its own route, and a failure here never blanks the
-      // facility list below it.
-      fetch(`/api/student/tos-materials?${qs.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((td: any) => setTosMaterials(Array.isArray(td?.materials) ? td.materials : []))
-        .catch(() => setTosMaterials([]));
+      const tosList = Array.isArray(tosRes?.materials) ? tosRes.materials : [];
       const hasMoreNext = !!data?.hasMore;
-      cache = { page: nextPage, subject: nextSubject, materials: list, hasMore: hasMoreNext };
+      cache = { page: nextPage, subject: nextSubject, materials: list, hasMore: hasMoreNext, tosMaterials: tosList };
       setMaterials(list);
+      setTosMaterials(tosList);
       setPage(nextPage);
       setHasMore(hasMoreNext);
       setErr('');

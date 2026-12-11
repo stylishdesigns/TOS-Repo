@@ -99,7 +99,7 @@ import { setThemeColor } from '../lib/brand';
 import { setLastGoodOwner, clearAllLastGood } from '../lib/lastGood';
 import { signOutAndReset } from '../lib/authReset';
 import { deviceKey } from '../lib/sessions';
-import { applyAccentToRoot } from '../lib/brandCache';
+import { applyAccentToRoot, rememberLaunchBrand, rememberAccent, doorSlug } from '../lib/brandCache';
 
 // -------------------------------------------------------------------------
 // CONSTANTS
@@ -1063,8 +1063,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!activeCentreId) return;
     const centreDocRef = doc(db, 'centres', activeCentreId);
     const unsubAccent = onSnapshot(centreDocRef, (snap) => {
-      const a = String((snap.data() as any)?.accentColor || '').trim();
-      if (/^#[0-9a-fA-F]{6}$/.test(a)) applyBrandAccent(a);
+      const d = snap.data() as any;
+      const a = String(d?.accentColor || '').trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(a)) {
+        applyBrandAccent(a);
+        // Batch 293: the device's own launch memory follows the live accent the
+        // moment it lands, so the next cold start (and a sign-in redirect's
+        // reload) paints the current colour from the first frame, never the
+        // previous one first.
+        try { rememberLaunchBrand({ centreId: snap.id, logo: String(d?.logoUrl || ''), name: String(d?.name || d?.centreName || ''), accent: a }); } catch { /* storage blocked */ }
+        try { rememberAccent(doorSlug(), a); } catch { /* storage blocked */ }
+      }
     }, (error: any) => console.warn('[brand] centre accent listener:', error?.message || error));
     return () => unsubAccent();
   }, [activeCentreId]);

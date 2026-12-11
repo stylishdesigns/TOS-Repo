@@ -168,6 +168,8 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
   const [matExamFilter, setMatExamFilter] = useState('All');
   const [matFormOpen, setMatFormOpen] = useState(false);
   const [matEditing, setMatEditing] = useState<TosMaterial | null>(null);
+  // Batch 293: every material card opens its full record for review.
+  const [matDetails, setMatDetails] = useState<TosMaterial | null>(null);
   const [matForm, setMatForm] = useState(emptyMatForm);
   const [matFormErr, setMatFormErr] = useState('');
   const [matBusy, setMatBusy] = useState(false);
@@ -730,7 +732,7 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
           {!loading && matShown.length > 0 && (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {matShown.map((m) => (
-                <div key={m.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 flex flex-col gap-2 hover:border-white/20 transition-colors">
+                <div key={m.id} onClick={() => setMatDetails(m)} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 flex flex-col gap-2 hover:border-white/20 transition-colors cursor-pointer">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center h-6 px-2 rounded-full bg-orange-500/10 border border-orange-500/25 text-[10px] font-extrabold text-orange-300">
                       <BookOpen className="w-3 h-3 mr-1" /> {subjectLabel(m.subject)}
@@ -757,7 +759,7 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
                   <p className="text-[11px] text-slate-500 truncate">
                     {m.files && m.files.length ? m.files.map((f) => f.name).join(', ') : ''}Added {fmtDate(m.uploadedAt)}
                   </p>
-                  <div className="mt-auto flex items-center gap-2 pt-2">
+                  <div className="mt-auto flex items-center gap-2 pt-2" onClick={(e) => e.stopPropagation()}>
                     {m.materialType === 'video' && m.videoUrl ? (
                       <a
                         href={m.videoUrl}
@@ -1026,6 +1028,79 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
             {watching.description && (
               <p className="px-4 py-3 text-xs text-slate-400 leading-relaxed">{watching.description}</p>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Material details (batch 293): the whole record in one sheet — subject,
+          type, exam reach, the full description and every file with its own
+          open link — so the console can review exactly what students receive.
+          The row's buttons keep their own handlers. */}
+      {matDetails && (
+        <div className="fixed inset-0 z-[70] flex justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto overscroll-contain" onClick={() => setMatDetails(null)}>
+          <div className="m-auto w-full max-w-lg rounded-2xl border border-white/10 bg-slate-900 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/5">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2 min-w-0">
+                <BookOpen className="w-4 h-4 text-orange-400 shrink-0" />
+                <span className="truncate">{matDetails.topic || matDetails.title}</span>
+              </h3>
+              <button onClick={() => setMatDetails(null)} className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 shrink-0" aria-label="Close details">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="flex flex-wrap gap-1.5">
+                <span className="inline-flex items-center h-6 px-2 rounded-full bg-orange-500/10 border border-orange-500/25 text-[10px] font-extrabold text-orange-300">
+                  <BookOpen className="w-3 h-3 mr-1" /> {subjectLabel(matDetails.subject)}
+                </span>
+                <span className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold text-slate-300">
+                  {matTypeLabel(matDetails) === 'Video link' ? <Play className="w-3 h-3" /> : matTypeLabel(matDetails) === 'Image' ? <ImageIcon className="w-3 h-3" /> : <FileText className="w-3 h-3" />}
+                  {matTypeLabel(matDetails)}
+                </span>
+                {matDetails.isGeneral ? (
+                  <span className="inline-flex items-center h-6 px-2 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-extrabold text-emerald-300">General · every student</span>
+                ) : (matDetails.examTypes || []).map((t) => (
+                  <span key={t} className="inline-flex items-center h-6 px-2 rounded-full bg-orange-500/10 border border-orange-500/25 text-[10px] font-extrabold text-orange-300">
+                    <GraduationCap className="w-3 h-3 mr-1" /> {t}
+                  </span>
+                ))}
+              </div>
+              {matDetails.description && (
+                <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">{matDetails.description}</p>
+              )}
+              {matDetails.materialType === 'video' && matDetails.videoUrl ? (
+                <div>
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">Video link</p>
+                  <a href={matDetails.videoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-orange-500/15 border border-orange-500/30 text-xs font-bold text-orange-300 hover:bg-orange-500/25 transition-colors">
+                    <Link2 className="w-3.5 h-3.5" /> Open video
+                  </a>
+                </div>
+              ) : null}
+              {matDetails.files && matDetails.files.length > 0 ? (
+                <div>
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">Files · {matDetails.files.length}</p>
+                  <div className="space-y-1.5">
+                    {matDetails.files.map((f, i) => (
+                      <div key={i} className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                        <span className="text-xs text-slate-200 truncate">{f.name}</span>
+                        <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-bold text-orange-300 hover:text-orange-200 shrink-0">
+                          <Link2 className="w-3.5 h-3.5" /> Open
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              <p className="text-[11px] text-slate-500">Added {fmtDate(matDetails.uploadedAt)}</p>
+            </div>
+            <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-white/5">
+              <button
+                onClick={() => { const m = matDetails; setMatDetails(null); openMatEdit(m); }}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-white/10 bg-white/5 text-xs font-semibold text-slate-300 hover:bg-white/10 transition-colors"
+              >
+                <Pencil className="w-3.5 h-3.5" /> Edit
+              </button>
+            </div>
           </div>
         </div>
       )}

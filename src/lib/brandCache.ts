@@ -39,6 +39,18 @@ export function rememberAccent(slug: string, accent: string): void {
   try { localStorage.setItem(accentKey(slug), String(accent).trim()); } catch { /* storage blocked: the lookup still paints */ }
 }
 
+// Batch 293: the launch-brand memory follows the live accent the moment it
+// lands. The splash the phone paints before the lookup answers reads
+// tos:launch-brand, so a saved brand change must reach it in the same
+// moment, or the next cold start paints yesterday's colour first and swaps
+// a second later.
+export function rememberLaunchBrand(brand: { centreId?: string; logo?: string; name?: string; accent?: string | null }): void {
+  const a = String(brand?.accent || '').trim();
+  if (!isBrandHex(a) || /^#ea580c$/i.test(a)) return; // Tutorial OS orange is never a facility's launch brand
+  const next = { centreId: String(brand?.centreId || ''), logo: String(brand?.logo || ''), name: String(brand?.name || ''), accent: a };
+  try { localStorage.setItem('tos:launch-brand', JSON.stringify(next)); } catch { /* storage blocked: the live paint still happens */ }
+}
+
 // Paint the facility's colour on the document root before React renders. The
 // same values brandVars() computes for a facility wrapper, so when the real
 // centre record lands nothing shifts.

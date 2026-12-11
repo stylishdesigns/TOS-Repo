@@ -15,7 +15,9 @@ const admin = readFileSync(join('src', 'components', 'tos', 'TosVideos.tsx'), 'u
 const pkg = readFileSync('package.json', 'utf8');
 
 const overlay = 'fixed inset-0 z-[70] flex justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto overscroll-contain';
-ok('all three video pop-up overlays scroll and keep their scroll inside', admin.split(overlay).length - 1 === 3);
-ok('all three video pop-up cards centre with auto margins, not items-center', (admin.match(/m-auto w-full max-w-/g) || []).length === 3 && !admin.includes('md:items-center'));
+// Batch 293: the material details sheet is the fourth pop-up in this same
+// shape (scrolling overlay, auto-margined card), so the guards count four.
+ok('all four video pop-up overlays scroll and keep their scroll inside', admin.split(overlay).length - 1 === 4);
+ok('all four video pop-up cards centre with auto margins, not items-center', (admin.match(/m-auto w-full max-w-/g) || []).length === 4 && !admin.includes('md:items-center'));
 ok('batch 195 still holds: the form preview iframe stays view-only', (admin.match(/className="w-full h-full pointer-events-none"/g) || []).length === 1);
 console.log('batch197: checks done');
