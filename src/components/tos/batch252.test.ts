@@ -20,7 +20,7 @@ const ex = src(`${root}/lib/examSubjects.ts`);
 
 // examSubjects: the registry department map
 ok('ex: registryDepartmentMap exported', ex.includes('export const registryDepartmentMap'));
-ok('ex: first registry entry wins', ex.includes('if (hit && !map.has(hit.name)) map.set(hit.name, hit.department);'));
+ok('ex: first registry entry wins', ex.includes('if (hit && !map.has(hit.name)) map.set(hit.name, hit.departments || [hit.department]);'));
 ok('ex: reads nested exams shape', ex.includes("(exams as { exams?: unknown[] } | null)?.exams"));
 
 // AssessmentTab (tutor composer): per-mode retention
@@ -70,17 +70,17 @@ ok('cbt: pick cleared when not allowed', cbt.includes('const keep = Boolean(cur 
 
 // SubjectsManager: department reads the registry at render
 ok('sm: registry map import', sm.includes('registryDepartmentMap'));
-ok('sm: effectiveDept helper', sm.includes('const effectiveDept ='));
-ok('sm: filter uses effective dept', sm.includes("selectedDept === 'All' || effectiveDept(s) === selectedDept"));
-ok('sm: badge uses effective dept', sm.includes('departmentBadge(\n                          effectiveDept(sub)\n                        )'));
-ok('sm: registry chip keeps its own dept', sm.includes('{sub.department}'));
-ok('sm: edit modal prefills effective dept', sm.includes('effectiveDept(editingSubject)') || sm.includes('effectiveDept(s)'));
+ok('sm: effectiveDept helper', sm.includes('const effectiveTags ='));
+ok('sm: filter uses effective dept', sm.includes("selectedDept === 'All' || effectiveTags(s).includes(selectedDept"));
+ok('sm: badge uses effective dept', sm.includes('departmentBadge(\n                          subjectTagLabel({ departments: effectiveTags(sub) })\n                        )'));
+ok('sm: registry chip keeps its own dept', sm.includes('{subjectTagLabel({ departments: effectiveTags(sub) })}'));
+ok('sm: edit modal prefills effective dept', sm.includes('effectiveTags(s)'));
 
 // StudentsList: the registration picker reads the registry department
 ok('sl: registry map import', sl.includes('registryDepartmentMap'));
 ok('sl: registry fetch', sl.includes('/api/public/exam-registry'));
-ok('sl: picker uses effective dept', sl.includes("registryDept.get(String(s?.name || '').trim().toUpperCase()) || s?.department"));
-ok('sl: general always shows', sl.includes("eff === 'General' || (!!dept && eff === dept)"));
+ok('sl: picker uses effective dept', sl.includes("registryDept.get(String(s?.name || '').trim().toUpperCase()) || subjectDepartments(s)"));
+ok('sl: general always shows', sl.includes("eff.includes('General') || (!!dept && eff.includes(dept))"));
 
 // no batch 256 yet
 let newer = 0;

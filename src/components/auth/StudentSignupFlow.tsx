@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { departmentOpensSubject } from '../../lib/examSubjects';
 import {
   User, GraduationCap, KeyRound, ArrowRight, ArrowLeft, CheckCircle2, ShieldCheck,
   Eye, EyeOff, Check, X,
@@ -189,7 +190,7 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
   // list is always the facility's own registered subjects, never hardcoded.
   const selectableSubjects = (() =>
     centreSubjects
-      .filter((s) => s.department === 'General' || (!!form.department && s.department === form.department))
+      .filter((s) => departmentOpensSubject(s, form.department))
       .map((s) => s.name)
       .sort()
   )();

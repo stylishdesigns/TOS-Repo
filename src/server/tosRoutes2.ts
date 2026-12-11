@@ -4,7 +4,7 @@ import { FieldPath } from 'firebase-admin/firestore';
 import type { CollectionReference, Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { Caller, effectiveStatus, getPlatformConfig, httpError, toggleStudentAccessService } from './tenantService';
 import { normalizeEmail, provisionCentre } from './provisioning';
-import { normalizeExamSubjects, SUBJECT_DEPARTMENTS } from '../lib/examSubjects';
+import { normalizeExamSubjects, subjectDepartments, SUBJECT_DEPARTMENTS } from '../lib/examSubjects';
 
 /**
  * TOS console routes split out of extendedRoutes.ts: manual centre creation
@@ -834,10 +834,11 @@ export function registerTosRoutes2(app: express.Express): void {
           const obj = (rawItem && typeof rawItem === 'object' ? rawItem : { name: String(rawItem ?? '') }) as Record<string, unknown>;
           const name = String(obj.name ?? '').trim().toUpperCase();
           if (name !== subject) return obj;
-          const before = String(obj.department ?? 'General');
-          if (before === department) return obj;
+          const beforeTags = subjectDepartments(obj);
+          const before = beforeTags.join(' + ');
+          if (beforeTags.length === 1 && beforeTags[0] === department) return obj;
           flips.push(name + ': ' + before + ' -> ' + department);
-          return { ...obj, department };
+          return { ...obj, department, departments: [department] };
         });
         if (flips.length > 0) {
           detail.push({ examId: d.id, examName: String(data.name || d.id), flips });

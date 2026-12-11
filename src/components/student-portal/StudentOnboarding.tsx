@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { departmentOpensSubject } from '../../lib/examSubjects';
 import { useApp } from '../../context/AppContext';
 import { doc, setDoc } from 'firebase/firestore';
 import { db, auth } from '../../firebase';
@@ -33,7 +34,7 @@ export const StudentOnboarding: React.FC<StudentOnboardingProps> = ({ onComplete
   });
   const bestSubjectOptions = (() => {
     const dept = formData.department;
-    const list = centreSubjects.filter((s) => s.department === 'General' || (!!dept && s.department === dept));
+    const list = centreSubjects.filter((s) => departmentOpensSubject(s, dept));
     return list.map((s) => ({ value: s.name, label: s.name }));
   })();
 

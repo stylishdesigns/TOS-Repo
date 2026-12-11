@@ -26,13 +26,13 @@ ok(!more.includes('Pick your department first.'), 'the hint under the department
 // ---- 2. the exam registry carries each exam's subjects with departments
 ok(more.includes('const [examRegistrySubjects, setExamRegistrySubjects] = useState<Record<string, Array<{ name: string; department: string }>>>({});'), 'registry subjects are held per exam');
 ok(more.includes('subjMap[String(e.name || \'\').trim().toUpperCase()] = Array.isArray(e.subjects)'), 'the registry read maps each exam name to its subjects');
-ok(more.includes("e.subjects.map((s: any) => ({ name: String(s?.name || ''), department: String(s?.department || '') }))"), 'each registry subject carries its department');
+ok(more.includes("e.subjects.map((s: any) => ({ name: String(s?.name || ''), department: String(s?.department || ''), departments: Array.isArray(s?.departments) ? s.departments : undefined }))"), 'each registry subject carries its department');
 
 // ---- 3. the pool comes from the registry, not the stored programme snapshot
 ok(more.includes("const registryForExam = examRegistrySubjects[String(p.name || '').trim().toUpperCase()];"), 'the pool looks the exam up in the registry');
 ok(more.includes('registryForExam && registryForExam.length > 0'), 'the registry list leads when it has subjects');
-ok(more.includes('programmeSubjects.map((sub: string) => ({ name: sub, department: departmentOf(sub) }))'), 'the stored list only serves when the registry has no subjects for the exam');
-ok(more.includes('.filter((s) => departmentAllows(s.department, acadActiveDept))'), 'the pool filters on the registry department');
+ok(more.includes('programmeSubjects.map((sub: string) => ({ name: sub, department: departmentOf(sub), departments: [departmentOf(sub)] }))'), 'the stored list only serves when the registry has no subjects for the exam');
+ok(more.includes('.filter((s) => departmentAllows(s.departments || s.department, acadActiveDept))'), 'the pool filters on the registry department');
 ok(more.includes('poolSubjects.length === 0 ? ('), 'the empty state keys on the built pool');
 
 // ---- 4. the pool chips stay plain, nothing pre-filled

@@ -23,11 +23,11 @@ const pkg = fs.readFileSync('package.json', 'utf8');
 check('lib: department list is General, Science, Commercial, Arts',
   JSON.stringify(SUBJECT_DEPARTMENTS) === JSON.stringify(['General', 'Science', 'Commercial', 'Arts']));
 check('lib: non-array input normalises to an empty list', JSON.stringify(normalizeExamSubjects('nope')) === '[]');
-check('lib: strings are accepted as bare names (batch 213 uppercases)', JSON.stringify(normalizeExamSubjects(['Biology'])) === JSON.stringify([{ name: 'BIOLOGY', department: 'General' }]));
+check('lib: strings are accepted as bare names (batch 213 uppercases)', JSON.stringify(normalizeExamSubjects(['Biology'])) === JSON.stringify([{ name: 'BIOLOGY', department: 'General', departments: ['General'] }]));
 check('lib: names are trimmed and blank names dropped',
-  JSON.stringify(normalizeExamSubjects([{ name: '  Biology  ' }, { name: '   ' }])) === JSON.stringify([{ name: 'BIOLOGY', department: 'General' }]));
+  JSON.stringify(normalizeExamSubjects([{ name: '  Biology  ' }, { name: '   ' }])) === JSON.stringify([{ name: 'BIOLOGY', department: 'General', departments: ['General'] }]));
 check('lib: duplicates collapse case-insensitively, first spelling wins (batch 213 stores uppercase)',
-  JSON.stringify(normalizeExamSubjects([{ name: 'Biology' }, { name: 'biology' }, { name: 'BIOLOGY' }])) === JSON.stringify([{ name: 'BIOLOGY', department: 'General' }]));
+  JSON.stringify(normalizeExamSubjects([{ name: 'Biology' }, { name: 'biology' }, { name: 'BIOLOGY' }])) === JSON.stringify([{ name: 'BIOLOGY', department: 'General', departments: ['General'] }]));
 check('lib: known departments kept, unknown or blank fall back to General',
   JSON.stringify(normalizeExamSubjects([
     { name: 'Physics', department: 'Science' },
@@ -36,11 +36,11 @@ check('lib: known departments kept, unknown or blank fall back to General',
     { name: 'Weird', department: 'Vocational' },
     { name: 'None', department: '' },
   ])) === JSON.stringify([
-    { name: 'PHYSICS', department: 'Science' },
-    { name: 'COMMERCE', department: 'Commercial' },
-    { name: 'GOVERNMENT', department: 'Arts' },
-    { name: 'WEIRD', department: 'General' },
-    { name: 'NONE', department: 'General' },
+    { name: 'PHYSICS', department: 'Science', departments: ['Science'] },
+    { name: 'COMMERCE', department: 'Commercial', departments: ['Commercial'] },
+    { name: 'GOVERNMENT', department: 'Arts', departments: ['Arts'] },
+    { name: 'WEIRD', department: 'General', departments: ['General'] },
+    { name: 'NONE', department: 'General', departments: ['General'] },
   ]));
 check('lib: names cap at 60 characters', normalizeExamSubjects([{ name: 'x'.repeat(90) }])[0].name.length === 60);
 check('lib: the list caps at 60 subjects', normalizeExamSubjects(Array.from({ length: 80 }, (_, i) => ({ name: `S${i}` }))).length === EXAM_SUBJECT_CAP);

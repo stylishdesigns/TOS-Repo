@@ -12,6 +12,7 @@ export type SubjectDepartment = (typeof SUBJECT_DEPARTMENTS)[number];
 export interface ExamSubject {
   name: string;
   department: SubjectDepartment;
+  departments?: SubjectDepartment[];
 }
 
 /** Longest registry lists (WAEC runs past 30 subjects) still fit whole. */
@@ -23,6 +24,19 @@ export const EXAM_SUBJECT_CAP = 60;
  * capped at 60 characters, deduped case-insensitively (first spelling wins),
  * and an unknown or blank department falls back to General.
  */
+/** Batch 301: validate and dedupe a raw tag list, falling back to the
+ * single department (then General) when it is missing or empty. */
+const normalizeTagList = (raw: unknown, fallback: SubjectDepartment): SubjectDepartment[] => {
+  const tags: SubjectDepartment[] = [];
+  for (const t of Array.isArray(raw) ? raw : []) {
+    const tag = String(t ?? '').trim();
+    if ((SUBJECT_DEPARTMENTS as readonly string[]).includes(tag) && !tags.includes(tag as SubjectDepartment)) {
+      tags.push(tag as SubjectDepartment);
+    }
+  }
+  return tags.length ? tags : [fallback];
+};
+
 export const normalizeExamSubjects = (raw: unknown): ExamSubject[] => {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -39,9 +53,51 @@ export const normalizeExamSubjects = (raw: unknown): ExamSubject[] => {
     const dept = String(obj.department ?? '').trim();
     const department: SubjectDepartment =
       (SUBJECT_DEPARTMENTS as readonly string[]).includes(dept) ? (dept as SubjectDepartment) : 'General';
-    out.push({ name, department });
+    // Batch 301: the tag list. A subject can carry several departments
+    // (economics = Commercial + Arts), so it reaches a student in any of
+    // them; the single department field stays as the back-compat pointer
+    // at the first tag, so older readers keep working.
+    const departments = normalizeTagList(obj.departments, department);
+    out.push({ name, department: departments.includes(department) ? department : departments[0], departments });
   }
   return out;
+};
+
+/**
+ * Batch 301: the tags a subject carries. Multi-tag subjects (economics =
+ * Commercial + Arts) serve every department in their list; General stays
+ * the open-to-everyone tag, and a single-tag subject reads exactly as
+ * before.
+ */
+export const subjectDepartments = (s: unknown): SubjectDepartment[] => {
+  const obj = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+  const dept = String(obj.department ?? '').trim();
+  const fallback: SubjectDepartment = (SUBJECT_DEPARTMENTS as readonly string[]).includes(dept)
+    ? (dept as SubjectDepartment)
+    : 'General';
+  return normalizeTagList(obj.departments, fallback);
+};
+
+/**
+ * Batch 301: a subject reaches a student when it is General (open to
+ * everyone) or the student's own department is one of its tags.
+ */
+export const departmentOpensSubject = (s: unknown, studentDept?: string | null): boolean => {
+  const tags = subjectDepartments(s);
+  if (tags.includes('General')) return true;
+  const dept = String(studentDept ?? '').trim();
+  return !!dept && tags.includes(dept as SubjectDepartment);
+};
+
+/**
+ * Batch 301: the one label a subject card shows. Facilities never see the
+ * department list behind a multi-tag subject: it reads Combined; a General
+ * subject reads General and a single-tag subject its own department.
+ */
+export const subjectTagLabel = (s: unknown): string => {
+  const tags = subjectDepartments(s);
+  if (tags.includes('General') || tags.length <= 1) return tags[0] || 'General';
+  return 'Combined';
 };
 
 /**
@@ -185,13 +241,13 @@ export const mergeDefaultSubjects = (
  * the one every facility surface shows; the facility's own copy only fills in
  * for subjects the registry has never listed. First registry entry wins.
  */
-export const registryDepartmentMap = (exams: unknown): Map<string, SubjectDepartment> => {
-  const map = new Map<string, SubjectDepartment>();
+export const registryDepartmentMap = (exams: unknown): Map<string, SubjectDepartment[]> => {
+  const map = new Map<string, SubjectDepartment[]>();
   const list = Array.isArray(exams) ? exams : (exams as { exams?: unknown[] } | null)?.exams;
   for (const exam of Array.isArray(list) ? list : []) {
     for (const subject of Array.isArray((exam as { subjects?: unknown[] })?.subjects) ? (exam as { subjects?: unknown[] }).subjects : []) {
       const hit = normalizeExamSubjects([subject])[0];
-      if (hit && !map.has(hit.name)) map.set(hit.name, hit.department);
+      if (hit && !map.has(hit.name)) map.set(hit.name, hit.departments || [hit.department]);
     }
   }
   return map;

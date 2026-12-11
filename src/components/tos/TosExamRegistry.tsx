@@ -5,7 +5,19 @@ import {
 import { api, Card, inputCls } from './tosShared';
 import type { TosExamType } from '../../types';
 import { enablePush, pushPermission, type PushState } from '../student-portal/push';
-import { SUBJECT_DEPARTMENTS, normalizeExamSubjects, defaultSubjectsForExam, mergeDefaultSubjects, type ExamSubject } from '../../lib/examSubjects';
+import { SUBJECT_DEPARTMENTS, normalizeExamSubjects, defaultSubjectsForExam, mergeDefaultSubjects, subjectDepartments, subjectTagLabel, type ExamSubject, type SubjectDepartment } from '../../lib/examSubjects';
+
+// Batch 301: shared tag toggle for the registry editor. General is the
+// open-to-everyone tag and carries no department with it; a department tag
+// drops General; the list never empties.
+const toggleDeptTag = (tags: string[], tag: string): string[] => {
+  if (tags.includes(tag)) {
+    const rest = tags.filter((t) => t !== tag);
+    return rest.length ? rest : [tag];
+  }
+  if (tag === 'General') return ['General'];
+  return [...tags.filter((t) => t !== 'General'), tag];
+};
 import { collapseWaecNecoChips } from '../../lib/examRegistryClient';
 
 /** Batch 64: a custom exam a facility typed on the signup form, waiting for
@@ -57,7 +69,7 @@ const TosExamRegistry: React.FC = () => {
   const [subjOpen, setSubjOpen] = useState('');
   const [subjDrafts, setSubjDrafts] = useState<Record<string, ExamSubject[]>>({});
   const [subjName, setSubjName] = useState('');
-  const [subjDept, setSubjDept] = useState<string>('General');
+  const [subjDepts, setSubjDepts] = useState<SubjectDepartment[]>(['General']);
   const [subjBusy, setSubjBusy] = useState('');
   const [subjSaved, setSubjSaved] = useState('');
   // Batch 246: the subject-department fix. The registry tags every subject
@@ -217,14 +229,14 @@ const TosExamRegistry: React.FC = () => {
   const openSubjects = (ex: TosExamType) => {
     setSubjOpen((cur) => (cur === ex.id ? '' : ex.id));
     setSubjName('');
-    setSubjDept('General');
+    setSubjDepts(['General']);
     setExamErr('');
   };
 
   const draftAdd = (ex: TosExamType) => {
     const name = subjName.trim().slice(0, 60);
     if (!name) return;
-    setSubjDrafts((d) => ({ ...d, [ex.id]: normalizeExamSubjects([...draftOf(ex), { name, department: subjDept as ExamSubject['department'] }]) }));
+    setSubjDrafts((d) => ({ ...d, [ex.id]: normalizeExamSubjects([...draftOf(ex), { name, department: subjDepts[0], departments: [...subjDepts] }]) }));
     setSubjName('');
   };
 
@@ -232,8 +244,16 @@ const TosExamRegistry: React.FC = () => {
     setSubjDrafts((d) => ({ ...d, [ex.id]: draftOf(ex).map((s, i) => (i === idx ? { ...s, name: name.slice(0, 60) } : s)) }));
   };
 
-  const draftDept = (ex: TosExamType, idx: number, department: string) => {
-    setSubjDrafts((d) => ({ ...d, [ex.id]: draftOf(ex).map((s, i) => (i === idx ? { ...s, department: department as ExamSubject['department'] } : s)) }));
+  // Batch 301: tags toggle instead of a single department pick.
+  const draftToggleTag = (ex: TosExamType, idx: number, tag: string) => {
+    setSubjDrafts((d) => ({
+      ...d,
+      [ex.id]: draftOf(ex).map((s, i) => {
+        if (i !== idx) return s;
+        const next = toggleDeptTag(subjectDepartments(s), tag) as SubjectDepartment[];
+        return { ...s, departments: next, department: (next.includes(s.department) ? s.department : next[0]) as ExamSubject['department'] };
+      }),
+    }));
   };
 
   const draftRemove = (ex: TosExamType, idx: number) => {
@@ -604,7 +624,8 @@ const TosExamRegistry: React.FC = () => {
                 {subjOpen === ex.id && (
                   <div className="mt-1.5 space-y-1.5 rounded-lg border border-white/10 bg-black/30 p-2">
                     {(subjDrafts[ex.id] || []).map((s, i) => (
-                      <div key={`${s.name}-${i}`} className="flex items-center gap-1.5">
+                      <div key={`${s.name}-${i}`} className="space-y-1">
+                        <div className="flex items-center gap-1.5">
                         {isRegistered(s.name) ? (
                           <span title="Registered: this subject is in the registry, here or under another exam" className="inline-flex items-center gap-0.5 shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 h-5">
                             <Check className="w-3 h-3 text-emerald-400" />
@@ -620,16 +641,6 @@ const TosExamRegistry: React.FC = () => {
                           className="flex-1 h-7 rounded-lg border border-white/15 bg-white/5 px-2 text-[10px] font-semibold text-white outline-none focus:border-orange-400"
                           aria-label={`Subject ${i + 1} name`}
                         />
-                        <select
-                          value={s.department}
-                          onChange={(e) => draftDept(ex, i, e.target.value)}
-                          className="h-7 rounded-lg border border-white/15 bg-white/5 px-1 text-[10px] font-bold text-slate-200 outline-none focus:border-orange-400"
-                          aria-label={`Subject ${i + 1} department`}
-                        >
-                          {SUBJECT_DEPARTMENTS.map((d) => (
-                            <option key={d} value={d} className="text-slate-900">{d}</option>
-                          ))}
-                        </select>
                         <button
                           onClick={() => draftRemove(ex, i)}
                           className="p-1 rounded text-slate-500 hover:text-rose-300"
@@ -637,6 +648,22 @@ const TosExamRegistry: React.FC = () => {
                         >
                           <X className="w-3 h-3" />
                         </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {SUBJECT_DEPARTMENTS.map((d) => {
+                            const on = subjectDepartments(s).includes(d);
+                            return (
+                              <button
+                                key={d}
+                                onClick={() => draftToggleTag(ex, i, d)}
+                                aria-label={`Subject ${i + 1} tag ${d}`}
+                                className={on ? 'h-5 px-1.5 rounded-full bg-orange-500/20 border border-orange-400/60 text-[9px] font-bold text-orange-200' : 'h-5 px-1.5 rounded-full border border-white/15 text-[9px] font-bold text-slate-400 hover:border-white/30'}
+                              >
+                                {d}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     ))}
                     {!(subjDrafts[ex.id] || []).length && (
@@ -651,16 +678,6 @@ const TosExamRegistry: React.FC = () => {
                         maxLength={60}
                         className="flex-1 h-7 rounded-lg border border-white/15 bg-white/5 px-2 text-[10px] font-semibold text-white outline-none focus:border-orange-400"
                       />
-                      <select
-                        value={subjDept}
-                        onChange={(e) => setSubjDept(e.target.value)}
-                        className="h-7 rounded-lg border border-white/15 bg-white/5 px-1 text-[10px] font-bold text-slate-200 outline-none focus:border-orange-400"
-                        aria-label="New subject department"
-                      >
-                        {SUBJECT_DEPARTMENTS.map((d) => (
-                          <option key={d} value={d} className="text-slate-900">{d}</option>
-                        ))}
-                      </select>
                       <button
                         onClick={() => draftAdd(ex)}
                         disabled={!subjName.trim()}
@@ -668,6 +685,18 @@ const TosExamRegistry: React.FC = () => {
                       >
                         Add
                       </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {SUBJECT_DEPARTMENTS.map((d) => (
+                        <button
+                          key={d}
+                          onClick={() => setSubjDepts((cur) => toggleDeptTag(cur, d) as SubjectDepartment[])}
+                          aria-label={`New subject tag ${d}`}
+                          className={subjDepts.includes(d) ? 'h-5 px-1.5 rounded-full bg-orange-500/20 border border-orange-400/60 text-[9px] font-bold text-orange-200' : 'h-5 px-1.5 rounded-full border border-white/15 text-[9px] font-bold text-slate-400 hover:border-white/30'}
+                        >
+                          {d}
+                        </button>
+                      ))}
                     </div>
                     {(() => {
                       const typed = subjName.trim().toUpperCase();
@@ -798,7 +827,7 @@ const TosExamRegistry: React.FC = () => {
               <div key={`${s.name}-${i}`} className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5">
                 <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span className="text-[11px] font-bold text-white flex-1 truncate">{s.name}</span>
-                <span className="text-[9px] font-bold text-slate-400 shrink-0">{s.department}</span>
+                <span className="text-[9px] font-bold text-slate-400 shrink-0">{subjectTagLabel(s)}</span>
               </div>
             ));
           })()}

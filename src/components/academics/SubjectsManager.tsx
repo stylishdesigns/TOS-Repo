@@ -8,7 +8,7 @@ import {
   Check,
   ChevronDown,
 } from 'lucide-react';
-import { planSubjectAdds, registryDepartmentMap, type ExamSubject } from '../../lib/examSubjects';
+import { planSubjectAdds, registryDepartmentMap, subjectDepartments, subjectTagLabel, type ExamSubject, type SubjectDepartment } from '../../lib/examSubjects';
 import { examKeyOf } from '../student-portal/tabs/classes/utils/practice';
 
 export interface SubjectEntry {
@@ -141,8 +141,10 @@ export const SubjectsManager: React.FC = () => {
   // render, so one registry change reaches every facility without editing the
   // stored list. First registry entry wins.
   const registryDept = useMemo(() => registryDepartmentMap(registry), [registry]);
-  const effectiveDept = (s: { name?: string; department?: string }): SubjectEntry['department'] =>
-    registryDept.get(String(s.name || '').trim().toUpperCase()) || ((s.department as SubjectEntry['department']) || 'General');
+  // Batch 301: the registry carries a tag list now; a multi-tag subject
+  // shows as Combined and sits under every department it carries.
+  const effectiveTags = (s: { name?: string; department?: string }): SubjectDepartment[] =>
+    registryDept.get(String(s.name || '').trim().toUpperCase()) || subjectDepartments(s);
 
   const registrySubjectsFor = (name: string): ExamSubject[] => {
     const key = examKeyOf(name);
@@ -166,7 +168,8 @@ export const SubjectsManager: React.FC = () => {
     addingRef.current.add(up);
     addSubject({
       name: hit.name.toUpperCase(),
-      department: hit.department as SubjectEntry['department'],
+      department: subjectDepartments(hit)[0] as SubjectEntry['department'],
+      departments: subjectDepartments(hit),
       description: '',
     }, { silent: true });
     addToast({
@@ -199,7 +202,7 @@ export const SubjectsManager: React.FC = () => {
   const mostRegistered = getMostRegistered();
 
   const filteredSubjects = (subjects || []).filter((s) => {
-    const matchesDept = selectedDept === 'All' || effectiveDept(s) === selectedDept;
+    const matchesDept = selectedDept === 'All' || effectiveTags(s).includes(selectedDept as SubjectDepartment);
     const matchesSearch =
       !search ||
       s.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -224,8 +227,10 @@ export const SubjectsManager: React.FC = () => {
     setConfirmDelete(null);
   };
 
-  const departmentBadge = (dept: SubjectEntry['department']) => {
+  const departmentBadge = (dept: string) => {
     switch (dept) {
+      case 'Combined':
+        return 'bg-indigo-50 text-indigo-700 border-indigo-200';
       case 'Science':
         return 'bg-blue-50 text-blue-700 border-blue-200';
       case 'Commercial':
@@ -347,7 +352,7 @@ export const SubjectsManager: React.FC = () => {
                                       <Check className="w-3 h-3" /> Added
                                     </span>
                                   ) : (
-                                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full shrink-0">{sub.department}</span>
+                                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full shrink-0">{subjectTagLabel({ departments: effectiveTags(sub) })}</span>
                                   )}
                                 </button>
                               );
@@ -436,10 +441,10 @@ export const SubjectsManager: React.FC = () => {
                     <td className="py-3.5 px-4">
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${departmentBadge(
-                          effectiveDept(sub)
+                          subjectTagLabel({ departments: effectiveTags(sub) })
                         )}`}
                       >
-                        {effectiveDept(sub)}
+                        {subjectTagLabel({ departments: effectiveTags(sub) })}
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">

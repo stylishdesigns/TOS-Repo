@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { registryDepartmentMap } from '../../lib/examSubjects';
+import { registryDepartmentMap, subjectDepartments } from '../../lib/examSubjects';
 import {  resolveStudentFee, resolveStudentBalance, isFeeCleared, seatFeeBalance, studentMatchesProgramme, resolveStudentProgrammeNames } from '../../lib/fees';
 import { useProgrammePackages } from '../../lib/programmePackages';
 import { Student } from '../../types';
@@ -212,8 +212,8 @@ export const StudentsList: React.FC = () => {
       .filter((s: any) => {
         // Batch 255: the department reads the exam registry (the master) at
         // render, so a registry change reaches the picker without a data edit.
-        const eff = registryDept.get(String(s?.name || '').trim().toUpperCase()) || s?.department;
-        return eff === 'General' || (!!dept && eff === dept);
+        const eff = registryDept.get(String(s?.name || '').trim().toUpperCase()) || subjectDepartments(s);
+        return eff.includes('General') || (!!dept && eff.includes(dept));
       })
       .map((s: any) => String(s?.name || ''))
       .filter(Boolean)

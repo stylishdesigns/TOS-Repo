@@ -23,8 +23,8 @@ const examSubjects = read('src/lib/examSubjects.ts');
 
 // ---- 1. the department rule lives in one shared helper
 ok(more.includes('const departmentAllows = (department: unknown, activeDept: string): boolean => {'), 'the department rule is one shared helper');
-ok(more.includes("if (lower === 'general' || lower === 'other') return true;"), 'General subjects and subjects with no department on file stay open to every department');
-ok(more.includes('return !!active && lower === active;'), 'a department-specific subject shows only under its own department');
+ok(more.includes("list.some((d) => ['general', 'other'].includes(d.toLowerCase()))"), 'General subjects and subjects with no department on file stay open to every department');
+ok(more.includes('return !!active && list.some((d) => d.toLowerCase() === active);'), 'a department-specific subject shows only under its own department');
 
 // ---- 2. the active department is the live editor draft
 ok(more.includes("const acadActiveDept = String((acadEditing ? acadDeptDraft : student.department) || '').trim();"), 'the active department is the editor draft while editing, the saved one otherwise');
@@ -41,7 +41,7 @@ ok(!more.includes('Pick your department first.'), 'batch 245: the department car
 
 // ---- 4. the programme chip lists follow the department
 ok(
-  more.includes('.filter((s) => departmentAllows(s.department, acadActiveDept))'),
+  more.includes('.filter((s) => departmentAllows(s.departments || s.department, acadActiveDept))'),
   'batch 245: each programme\u2019s chip list filters through the department rule on the registry department'
 );
 ok(more.includes('General subjects always show; the rest follow your department.'), 'the pick hint says the rule');
@@ -51,11 +51,11 @@ ok(more.includes('{acadEditing && centreProgrammeObjs.length === 0 ? ('), 'the g
 ok(more.includes("{acadDeptDraft || '\\u2014'}"), 'a programme facility in edit mode mirrors the draft value in the grid');
 
 // ---- 6. the legacy popup follows the same rule
-ok(more.includes('(sub) => departmentAllows(sub.department, student.department || \'\')'), 'the legacy popup filters through the department rule');
+ok(more.includes('(sub) => departmentAllows(sub.departments || sub.department, student.department || \'\')'), 'the legacy popup filters through the department rule');
 
 // ---- 7. onboarding already picks department first and filters by it
 ok(onboard.indexOf('label="Department"') < onboard.indexOf('label="Exam Type"'), 'the onboarding form picks the department before the exam');
-ok(onboard.includes("s.department === 'General' || (!!dept && s.department === dept)"), 'the onboarding subject list filters General plus the chosen department');
+ok(onboard.includes("departmentOpensSubject(s, dept)"), 'the onboarding subject list filters General plus the chosen department');
 ok(onboard.includes("department: val, bestSubjects: '' }"), 'changing the department resets the subject pick');
 
 // ---- 8. USE OF ENGLISH is JAMB's General English

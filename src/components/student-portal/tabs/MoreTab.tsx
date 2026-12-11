@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { subjectDepartments, subjectTagLabel } from '../../../lib/examSubjects';
 import { createPortal } from 'react-dom';
 import { initialsAvatar } from '../../../lib/avatar';
 import { nextPaymentDue, formatDateLong } from '../../../lib/paymentDates';
@@ -300,12 +301,13 @@ const downscaleEvidenceImage = (dataUrl: string): Promise<string> =>
  * the dropdown reshapes the lists straight away.
  */
 const departmentAllows = (department: unknown, activeDept: string): boolean => {
-  const d = String(department ?? '').trim();
-  if (!d) return true;
-  const lower = d.toLowerCase();
-  if (lower === 'general' || lower === 'other') return true;
+  // Batch 301: a subject's tag list (economics = Commercial + Arts) opens
+  // it to every department on the list; General still opens it to everyone.
+  const list = (Array.isArray(department) ? department : [department]).map((d) => String(d ?? '').trim()).filter(Boolean);
+  if (!list.length) return true;
+  if (list.some((d) => ['general', 'other'].includes(d.toLowerCase()))) return true;
   const active = String(activeDept || '').trim().toLowerCase();
-  return !!active && lower === active;
+  return !!active && list.some((d) => d.toLowerCase() === active);
 };
 
 export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
@@ -371,7 +373,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   );
   const departmentOf = (name: string): string => {
     const found = centreSubjects.find((sub) => sub.name.trim().toLowerCase() === name.trim().toLowerCase());
-    return found ? found.department : 'Other';
+    return found ? subjectDepartments(found)[0] || 'Other' : 'Other';
   };
   const groupOrder = ['General', 'Science', 'Commercial', 'Arts', 'Other'];
   const groupedRegistered = useMemo(() => {
@@ -395,7 +397,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // their own department; everything comes from the facility's registered
   // subjects, never a hardcoded list.
   const selectableCentreSubjects = centreSubjects.filter(
-    (sub) => departmentAllows(sub.department, student.department || '')
+    (sub) => departmentAllows(sub.departments || sub.department, student.department || '')
   );
   const filteredCentreSubjects = selectableCentreSubjects.filter(
     (sub) => sub.name.toLowerCase().includes(subjectSearch.trim().toLowerCase())
@@ -513,7 +515,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                             </span>
                             <span className="text-xs font-semibold text-slate-800 truncate">{sub.name}</span>
                           </div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 ml-2">{sub.department}</span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 ml-2">{subjectTagLabel(sub)}</span>
                         </button>
                       );
                     })}
@@ -592,10 +594,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         setExamCaps(map);
         // Batch 245: carry each exam's subjects and their departments into
         // the editor, keyed by uppercase exam name.
-        const subjMap: Record<string, Array<{ name: string; department: string }>> = {};
+        const subjMap: Record<string, Array<{ name: string; department: string; departments?: string[] }>> = {};
         for (const e of d.exams) {
           subjMap[String(e.name || '').trim().toUpperCase()] = Array.isArray(e.subjects)
-            ? e.subjects.map((s: any) => ({ name: String(s?.name || ''), department: String(s?.department || '') }))
+            ? e.subjects.map((s: any) => ({ name: String(s?.name || ''), department: String(s?.department || ''), departments: Array.isArray(s?.departments) ? s.departments : undefined }))
             : [];
         }
         setExamRegistrySubjects(subjMap);
@@ -1701,10 +1703,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         // exam, the stored list serves and each name's
                         // department resolves from the facility's own records.
                         const registryForExam = examRegistrySubjects[String(p.name || '').trim().toUpperCase()];
-                        const poolSubjects: Array<{ name: string; department: string }> =
+                        const poolSubjects: Array<{ name: string; department: string; departments?: string[] }> =
                           registryForExam && registryForExam.length > 0
                             ? registryForExam
-                            : programmeSubjects.map((sub: string) => ({ name: sub, department: departmentOf(sub) }));
+                            : programmeSubjects.map((sub: string) => ({ name: sub, department: departmentOf(sub), departments: [departmentOf(sub)] }));
                         return (
                           <div key={p.name} className="bg-white rounded-lg border border-slate-200 p-2">
                             <label className="flex items-center space-x-2 cursor-pointer">
@@ -1732,7 +1734,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                                   </div>
                                   <div className="flex flex-wrap gap-1.5">
                                     {poolSubjects
-                                      .filter((s) => departmentAllows(s.department, acadActiveDept))
+                                      .filter((s) => departmentAllows(s.departments || s.department, acadActiveDept))
                                       .map((s) => {
                                       const sub = s.name;
                                       const on = Boolean(pick && pick.subjects.includes(sub));
