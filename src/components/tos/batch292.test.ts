@@ -57,21 +57,21 @@ ok('brand colour remains only on the Retry button and the week bar graph (2 uses
 ok('the Worth another look heading is untouched', analytics.includes('Worth another look'));
 ok('the Doing well rows keep their check icons', analytics.includes('Doing well'));
 
-// Chain placement: batch 291 is the newest test in the chain.
+// Chain placement: batch 294 is the newest test in the chain.
 const GUARDS = ['batch276', 'batch277', 'batch281', 'batch282', 'batch283', 'batch284', 'batch285', 'batch288', 'batch289', 'batch290', 'batch291'];
 for (const g of GUARDS) {
   const f = `src/components/tos/${g}.test.ts`;
   const src = readFileSync(f, 'utf8');
   const gn = g.replace('batch', '');
-  // Batch 293 rides on top, so the guard-alignment checks follow the horizon.
-ok(`batch${gn} guard moved to 293`, src.includes('beyond 293 exists yet') && src.includes('294 + i'));
+  // Batch 294 rides on top, so the guard-alignment checks follow the horizon.
+ok(`batch${gn} guard moved to 294`, src.includes('beyond 294 exists yet') && src.includes('295 + i'));
 }
-ok('no batch number beyond 293 exists yet', !Array.from({ length: 24 }, (_, i) => 294 + i).some((n) => {
+ok('no batch number beyond 294 exists yet', !Array.from({ length: 24 }, (_, i) => 295 + i).some((n) => {
   const f = join('src/components/tos', `batch${n}.test.ts`);
   return existsSync(f) && readFileSync(f, 'utf8').includes(`batch${n}`);
 }));
-// Batch 293 rides on top, so the chain-end marker moves with it.
-ok('batch293 is the newest chain file', existsSync('src/components/tos/batch293.test.ts') && !existsSync('src/components/tos/batch294.test.ts'));
+// Batch 294 rides on top, so the chain-end marker moves with it.
+ok('batch294 is the newest chain file', existsSync('src/components/tos/batch294.test.ts') && !existsSync('src/components/tos/batch295.test.ts'));
 
 if (fails.length) { console.error(`batch292: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch292: ${pass} passed`);

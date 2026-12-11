@@ -10,8 +10,9 @@ import { tiktokPlayerUrl } from '../../lib/videoLinks';
 // the server matching keep that value) but it reads to people as "General",
 // so every place a subject name is SHOWN maps it. Nothing stored changes.
 const subjectLabel = (s: string) => (s.trim().toLowerCase() === 'generic' ? 'General' : s);
-import type { VideoResource, TosExamType } from '../../types';
+import type { VideoResource, TosExamType, StudyMaterial } from '../../types';
 import { uploadTosMaterialFile } from '../../lib/studyMaterialUpload';
+import { MaterialViewer } from '../common/MaterialViewer';
 
 /** Batch 210: a platform study material in the console. Students alone read
  *  these through their server route, and the only label on them is TOS:
@@ -170,6 +171,11 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
   const [matEditing, setMatEditing] = useState<TosMaterial | null>(null);
   // Batch 293: every material card opens its full record for review.
   const [matDetails, setMatDetails] = useState<TosMaterial | null>(null);
+  // Batch 294: the material the console is READING, not editing. One
+  // click opens the shared inline viewer (the portals' system), and
+  // viewStart remembers which file the details sheet asked for.
+  const [viewing, setViewing] = useState<TosMaterial | null>(null);
+  const [viewStart, setViewStart] = useState(0);
   const [matForm, setMatForm] = useState(emptyMatForm);
   const [matFormErr, setMatFormErr] = useState('');
   const [matBusy, setMatBusy] = useState(false);
@@ -732,15 +738,25 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
           {!loading && matShown.length > 0 && (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {matShown.map((m) => (
-                <div key={m.id} onClick={() => setMatDetails(m)} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 flex flex-col gap-2 hover:border-white/20 transition-colors cursor-pointer">
+                <div key={m.id} onClick={() => { setViewing(m); setViewStart(0); }} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 flex flex-col gap-2 hover:border-white/20 transition-colors cursor-pointer">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center h-6 px-2 rounded-full bg-orange-500/10 border border-orange-500/25 text-[10px] font-extrabold text-orange-300">
                       <BookOpen className="w-3 h-3 mr-1" /> {subjectLabel(m.subject)}
                     </span>
-                    <span className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold text-slate-300">
-                      {matTypeLabel(m) === 'Video link' ? <Play className="w-3 h-3" /> : matTypeLabel(m) === 'Image' ? <ImageIcon className="w-3 h-3" /> : <FileText className="w-3 h-3" />}
-                      {matTypeLabel(m)}
-                      {m.files && m.files.length > 1 ? ` · ${m.files.length}` : ''}
+                    <span className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold text-slate-300">
+                        {matTypeLabel(m) === 'Video link' ? <Play className="w-3 h-3" /> : matTypeLabel(m) === 'Image' ? <ImageIcon className="w-3 h-3" /> : <FileText className="w-3 h-3" />}
+                        {matTypeLabel(m)}
+                        {m.files && m.files.length > 1 ? ` · ${m.files.length}` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setMatDetails(m); }}
+                        aria-label="Material details and edit"
+                        className="w-6 h-6 rounded-full grid place-items-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
                     </span>
                   </div>
                   <h3 className="text-sm font-bold text-white leading-snug line-clamp-2">{m.topic || m.title}</h3>
@@ -1071,9 +1087,12 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
               {matDetails.materialType === 'video' && matDetails.videoUrl ? (
                 <div>
                   <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">Video link</p>
-                  <a href={matDetails.videoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-orange-500/15 border border-orange-500/30 text-xs font-bold text-orange-300 hover:bg-orange-500/25 transition-colors">
-                    <Link2 className="w-3.5 h-3.5" /> Open video
-                  </a>
+                  <button
+                    onClick={() => { const m = matDetails; setMatDetails(null); setViewing(m); setViewStart(0); }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-orange-500/15 border border-orange-500/30 text-xs font-bold text-orange-300 hover:bg-orange-500/25 transition-colors cursor-pointer"
+                  >
+                    <Play className="w-3.5 h-3.5" /> Play in the viewer
+                  </button>
                 </div>
               ) : null}
               {matDetails.files && matDetails.files.length > 0 ? (
@@ -1083,9 +1102,13 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
                     {matDetails.files.map((f, i) => (
                       <div key={i} className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
                         <span className="text-xs text-slate-200 truncate">{f.name}</span>
-                        <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-bold text-orange-300 hover:text-orange-200 shrink-0">
-                          <Link2 className="w-3.5 h-3.5" /> Open
-                        </a>
+                        <button
+                          onClick={() => { const m = matDetails; setMatDetails(null); setViewing(m); setViewStart(i); }}
+                          aria-label={`Open ${f.name} in the viewer`}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-orange-300 hover:text-orange-200 shrink-0 cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" /> View
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -1103,6 +1126,17 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
             </div>
           </div>
         </div>
+      )}
+
+      {/* Batch 294: the inline viewer, the same system the portals read
+          materials with. PDFs render on canvas, images fill the screen and
+          videos play under the shield; nothing leaves the app. */}
+      {viewing && (
+        <MaterialViewer
+          material={{ ...viewing, type: viewing.materialType || viewing.type } as unknown as StudyMaterial}
+          startFileIndex={viewStart}
+          onClose={() => { setViewing(null); setViewStart(0); }}
+        />
       )}
 
       {/* Study-material form (batch 210): material kind, visibility (General

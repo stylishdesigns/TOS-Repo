@@ -1,8 +1,9 @@
 // Batch 293: three fixes from the owner's Friday video round.
 // (1) The TOS console's study materials become reviewable: every card opens a
 //     details sheet with the whole record — subject, type, exam reach, the
-//     full description, every file with its own open link and the added date
-//     — while the card's Open/Edit/Delete buttons keep their own handlers.
+//     full description, every file with its own open action and the added
+//     date — while the card's own buttons keep their own handlers. Batch 294
+//     moved the open actions into the shared inline viewer.
 // (2) The student portal's two material libraries load together: one
 //     Promise.all, both states set in the same tick, and the TOS page rides
 //     the module cache so re-entry paints both lists instantly. The facility
@@ -26,11 +27,11 @@ const app = readFileSync('src/App.tsx', 'utf8');
 
 // 1. The details sheet: one click on a card opens the full record.
 ok(tv.includes('const [matDetails, setMatDetails] = useState<TosMaterial | null>(null);'), 'the console holds the open material');
-ok(tv.includes('onClick={() => setMatDetails(m)}') && tv.includes('cursor-pointer'), 'every material card opens its details');
+ok(tv.includes('setMatDetails(m); }}') && tv.includes('cursor-pointer'), 'the pencil alone opens the details sheet');
 ok(tv.includes('{matDetails && ('), 'the details sheet renders for the opened material');
 ok(tv.includes('{matDetails.topic || matDetails.title}'), 'the sheet titles itself with the material');
 ok(tv.includes('whitespace-pre-wrap">{matDetails.description}'), 'the whole description shows, unclamped');
-ok(tv.includes('{matDetails.files.map((f, i) => (') && tv.includes('href={f.url}'), 'every file gets its own open link');
+ok(tv.includes('{matDetails.files.map((f, i) => (') && tv.includes('setViewStart(i);'), 'every file row opens its file in the inline viewer');
 ok(tv.includes('Added {fmtDate(matDetails.uploadedAt)}'), 'the added date shows');
 ok(tv.includes('const m = matDetails; setMatDetails(null); openMatEdit(m);'), 'the sheet hands over to Edit');
 ok(tv.includes('mt-auto flex items-center gap-2 pt-2" onClick={(e) => e.stopPropagation()}'), 'the card buttons keep their own click');

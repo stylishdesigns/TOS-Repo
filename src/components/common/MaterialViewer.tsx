@@ -152,16 +152,19 @@ export const MaterialViewer: React.FC<{
    *  the zoom pill used to sit. */
   isFavourite?: boolean;
   onToggleFavourite?: () => void;
-}> = ({ material, onClose, isFavourite, onToggleFavourite }) => {
+  /** Batch 294: which file to land on when the viewer opens (the console's
+   *  details sheet opens one file directly); the first file otherwise. */
+  startFileIndex?: number;
+}> = ({ material, onClose, isFavourite, onToggleFavourite, startFileIndex }) => {
   const [idx, setIdx] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [imgBroken, setImgBroken] = useState(false);
 
   useEffect(() => {
-    setIdx(0);
+    setIdx(startFileIndex ?? 0);
     setZoom(1);
     setImgBroken(false);
-  }, [material?.id]);
+  }, [material?.id, startFileIndex]);
 
   // A different file starts fresh at its fit-to-screen size.
   useEffect(() => {

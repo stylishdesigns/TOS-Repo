@@ -2,6 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { adminDb } from './firebaseAdmin';
 import { Caller, httpError } from './tenantService';
+import { subjectKey } from '../lib/subjectFamilies';
 
 /**
  * TOS study materials (batch 210): the platform's own learning materials,
@@ -260,26 +261,26 @@ export const registerTosMaterialRoutes = (app: express.Express): void => {
             if (v && !examStrings.includes(v)) examStrings.push(v);
             if (Array.isArray(p?.subjects)) {
               for (const s of p.subjects) {
-                const name = String(s || '').trim().toLowerCase();
-                if (name) subjectSet.add(name);
+                const key = subjectKey(s);
+                if (key) subjectSet.add(key);
               }
             }
           }
         }
         if (Array.isArray(row.subjects)) {
           for (const s of row.subjects) {
-            const name = String(s || '').trim().toLowerCase();
-            if (name) subjectSet.add(name);
+            const key = subjectKey(s);
+            if (key) subjectSet.add(key);
           }
         }
       }
       const snap = await adminDb.collection('tosMaterials').get();
       const all = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>));
-      const subjectParam = String(req.query?.subject || '').trim().toLowerCase();
+      const subjectParam = subjectKey(String(req.query?.subject || ''));
       let hidden = 0;
       const materials = all.filter((m) => {
-        if (subjectParam && subjectParam !== 'all' && String(m.subject || '').trim().toLowerCase() !== subjectParam) return false;
+        if (subjectParam && subjectParam !== 'all' && subjectKey(m.subject) !== subjectParam) return false;
         if (m.isGeneral === true) return true;
         const tags: string[] = Array.isArray(m.examTypes)
           ? (m.examTypes as any[]).map((x) => String(x).trim().toUpperCase()).filter(Boolean)
@@ -293,8 +294,7 @@ export const registerTosMaterialRoutes = (app: express.Express): void => {
         // A record that lists no subjects anywhere skips this gate so a
         // registration without subject picks is never blanked out entirely.
         if (subjectSet.size) {
-          const name = String(m.subject || '').trim().toLowerCase();
-          if (!subjectSet.has(name)) { hidden += 1; return false; }
+          if (!subjectSet.has(subjectKey(m.subject))) { hidden += 1; return false; }
         }
         return true;
       })

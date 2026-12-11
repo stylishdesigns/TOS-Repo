@@ -62,6 +62,6 @@ ok(!/\.\s*slice\s*\(\s*0\s*,\s*\d+\s*\)/.test(lessons), 'the lessons route may n
 ok(!/\.\s*slice\s*\(\s*0\s*,\s*\d+\s*\)/.test(shorts), 'the shorts route may never slice its scoped list again');
 
 // 7. Chain placement: batch 276 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 294 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 295 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 293 exists yet');
+}), 'no batch number beyond 294 exists yet');
