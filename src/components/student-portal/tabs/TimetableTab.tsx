@@ -323,6 +323,10 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
   };
 
   // Find "Next class" today (Live now, or next upcoming today)
+  // Batch 290: the Next Class chip ticks every second as H:MM:SS (hours,
+  // minutes and seconds), replacing the old whole-minutes count.
+  const [countdownNow, setCountdownNow] = useState(() => Date.now());
+  const [countdownRound, setCountdownRound] = useState(0);
   const nextClassToday = useMemo(() => {
     const todaySlots = activeTimetable.filter((s) => s.date ? dayNameFromDate(s.date) === todayName : s.day === todayName);
     const live = todaySlots.find((s) => isInSession(s.time, s.date));
@@ -348,7 +352,32 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
     }
 
     return null;
-  }, [activeTimetable, todayName]);
+  }, [activeTimetable, todayName, countdownRound]);
+
+  const nextStartMs = useMemo(() => {
+    if (!nextClassToday || nextClassToday.isLive) return null;
+    const start24 = parseTo24H(nextClassToday.slot.time.split(' - ')[0]);
+    return getLocalDateTime(nextClassToday.slot.date, start24).getTime();
+  }, [nextClassToday]);
+
+  useEffect(() => {
+    if (nextStartMs === null) return;
+    const tick = () => {
+      const now = Date.now();
+      setCountdownNow(now);
+      if (now >= nextStartMs) setCountdownRound((r) => r + 1);
+    };
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [nextStartMs]);
+
+  const nextCountdown = useMemo(() => {
+    if (nextStartMs === null) return '';
+    const totalSec = Math.max(0, Math.floor((nextStartMs - countdownNow) / 1000));
+    const two = (n: number) => n.toString().padStart(2, '0');
+    return `${two(Math.floor(totalSec / 3600))}:${two(Math.floor((totalSec % 3600) / 60))}:${two(totalSec % 60)}`;
+  }, [nextStartMs, countdownNow]);
 
   // Available subjects for filtering on selected day
   const allSubjects = Array.from(new Set(daySlots.map((s) => s.subject)));
@@ -508,7 +537,7 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                   </span>
                 ) : (
                   <span className="px-3 py-1 rounded-full text-xs font-extrabold font-mono bg-[#3E2319] border border-[#8C3A16] text-orange-400 tabular-nums">
-                    Starts in {nextClassToday.minutesUntilStart} min
+                    Starts in {nextCountdown}
                   </span>
                 )}
               </div>
@@ -863,6 +892,9 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                 </div>
               </div>
 
+              {/* Batch 290: a class with no tutor attached carries no tutor
+                  row at all, never the word None. */}
+              {viewingSession.tutorName && (
               <div className="p-4 bg-white border border-slate-100 rounded-2xl flex items-center justify-between">
                 <div>
                   <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
@@ -876,6 +908,7 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
                   <User className="w-5 h-5" />
                 </div>
               </div>
+              )}
 
               <button
                 type="button"

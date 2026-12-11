@@ -321,10 +321,16 @@ export const TimetableManager: React.FC = () => {
         room: formData.room || undefined,
       };
 
+      // Batch 290: "None" in the tutor list means no tutor is attached. The
+      // class skips tutor consent entirely and goes live for students at
+      // once; with a tutor picked, the existing consent flow is untouched.
       if (editingSession) {
-        await withStepTimeout(updateTimetableSlot(editingSession.id, slotBase), 'Saving the class');
+        await withStepTimeout(
+          updateTimetableSlot(editingSession.id, formData.tutorName ? slotBase : { ...slotBase, status: 'active' }),
+          'Saving the class'
+        );
       } else {
-        const finalSlot = { ...slotBase, status: 'pending_tutor_consent' };
+        const finalSlot = { ...slotBase, status: formData.tutorName ? 'pending_tutor_consent' : 'active' };
         if (formData.repeatForMonth) {
           const selectedDate = new Date(formData.date);
           const year = selectedDate.getFullYear();
@@ -468,10 +474,10 @@ export const TimetableManager: React.FC = () => {
 
         <button
           onClick={handleOpenAdd}
-          className="px-3 sm:px-5 py-3 text-[9px] sm:text-[10px] font-black text-[var(--on-brand,#fff)] bg-[var(--brand,#0f172a)] hover:bg-black rounded-xl shadow-lg shadow-slate-200 transition-all uppercase tracking-widest flex items-center justify-center space-x-2"
+          className="px-3 sm:px-5 py-3 text-[9px] sm:text-[10px] font-black text-[var(--on-brand,#fff)] bg-[var(--brand,#0f172a)] rounded-xl shadow-lg shadow-slate-200 transition-all uppercase tracking-widest flex items-center justify-center space-x-2"
         >
           <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          <span>Schedule Class</span>
+          <span>Schedule a class</span>
         </button>
       </div>
 
@@ -700,7 +706,7 @@ export const TimetableManager: React.FC = () => {
             <div className="bg-white rounded-3xl max-w-md w-full p-8 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 relative">
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h3 className="font-black text-lg text-slate-900 uppercase tracking-tight">
-                {editingSession ? 'Modify Period' : 'New Schedule'}
+                {editingSession ? 'Modify Period' : 'New Class'}
               </h3>
               <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-700 p-1">
                 <X className="w-6 h-6" />
@@ -787,7 +793,7 @@ export const TimetableManager: React.FC = () => {
                   label="Tutor *"
                   value={formData.tutorName}
                   onChange={(val) => setFormData({ ...formData, tutorName: val })}
-                  options={tutors.map(t => ({ value: t.name, label: t.name }))}
+                  options={[{ value: '', label: 'None' }, ...tutors.map(t => ({ value: t.name, label: t.name }))]}
                   placeholder="Select Tutor"
                 />
                 <ModernSelect
@@ -807,7 +813,9 @@ export const TimetableManager: React.FC = () => {
                   <Bell className="w-4 h-4 text-amber-600 animate-bounce" />
                 </div>
                 <p className="text-[10px] font-bold text-amber-800 leading-relaxed">
-                  {formData.topic.trim() === '' 
+                  {!formData.tutorName
+                    ? "No tutor is attached to this class. It becomes active immediately and students receive it straight away, no tutor approval needed."
+                    : formData.topic.trim() === '' 
                     ? "The tutor is going to receive the notification, will put the topic and will consent to it to make the scheduled class active for the student."
                     : "The tutor is going to receive the notification for the class scheduled and will consent to it to make the scheduled class active."
                   }
@@ -826,7 +834,7 @@ export const TimetableManager: React.FC = () => {
                           <span>Processing...</span>
                         </>
                       ) : (
-                        <span>{editingSession ? 'Update Class' : 'Schedule Period'}</span>
+                        <span>{editingSession ? 'Update Class' : 'Schedule a class'}</span>
                       )}
                     </button>
                     
@@ -938,10 +946,12 @@ export const TimetableManager: React.FC = () => {
                 </div>
 
                 <div className="space-y-4">
+                   {viewingSession.tutorName && (
                    <div className="flex items-center justify-between">
                       <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Tutor Assigned</span>
                       <span className="text-lg font-black text-orange-600 bg-orange-50 px-3 py-1 rounded-xl">{viewingSession.tutorName}</span>
                    </div>
+                   )}
                    
                    <div className="pt-4 border-t border-slate-100">
                       <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Schedule Status</span>

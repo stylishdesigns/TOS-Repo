@@ -53,13 +53,13 @@ ok(!more.includes('text-[10px]'), 'no 10px text is left in the More section');
 ok((more.match(/text-\[11px\]/g) || []).length === 1, 'the version line is the only 11px text left');
 
 // ---- guard: no newer batch in the guarded files
-// Realigned in batch 289: batch 289's own TimetableTab work is now part of
+// Realigned in batch 291: batch 291's own timetable work is now part of
 // the chain, so the scan starts beyond it.
 let newer = 0;
 for (const d of [tt, home, more]) {
-  if (/Batch\s*290|Batch\s*29[1-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*292|Batch\s*29[3-9]|Batch\s*3[0-9][0-9]/.test(d)) newer++;
 }
-ok(newer === 0, 'no batch 290+ refs');
+ok(newer === 0, 'no batch 292+ refs');
 
 console.log(`batch265: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

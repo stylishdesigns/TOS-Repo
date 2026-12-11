@@ -3297,7 +3297,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       logActivity({
         title: `Class Scheduled: ${slotData.subject}`,
-        subtitle: `${slotData.day} ${slotData.time} • Tutor: ${slotData.tutorName} • By ${activeUser?.name || 'Admin'}`,
+        subtitle: `${slotData.day} ${slotData.time} • Tutor: ${slotData.tutorName || 'None'} • By ${activeUser?.name || 'Admin'}`,
         category: 'Timetable',
         type: 'success',
       });
