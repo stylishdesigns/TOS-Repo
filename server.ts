@@ -89,10 +89,20 @@ async function startServer() {
       const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
       const bearer = (req.headers.authorization || "").startsWith("Bearer ");
       if (origin && !bearer) {
-        const host = (req.headers["x-forwarded-host"] as string) || (req.headers.host as string) || "";
+        // batch 303: behind the cutover proxy chain the original host arrives in
+        // x-forwarded-host as a comma list (the Netlify proxy forwards the site
+        // host and the Cloud Run front end appends its own), so compare the
+        // Origin host against EVERY listed host instead of the whole string.
+        // proposalPage.ts already reads this header with the same split.
+        const forwardedRaw = String(req.headers["x-forwarded-host"] || "");
+        const hostCandidates = forwardedRaw
+          .split(",")
+          .map((h) => h.trim())
+          .filter(Boolean);
+        hostCandidates.push(String(req.headers.host || ""));
         let originHost = "";
         try { originHost = new URL(origin).host; } catch { originHost = ""; }
-        if (!originHost || originHost !== host) {
+        if (!originHost || !hostCandidates.includes(originHost)) {
           return res.status(403).json({ error: "Cross-origin requests are not allowed on the API." });
         }
       }

@@ -56,9 +56,9 @@ ok(chat.includes('v?.avatar || v?.photoUrl'), 'the admins-doc fallback lookup re
 ok(types.includes('avatar?: string;') && types.includes('photoUrl?: string;'), 'the admin record type carries avatar and photoUrl');
 
 // 6. Chain placement: batch 283 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 303 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 304 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 302 exists yet');
+}), 'no batch number beyond 303 exists yet');
 
 console.log(`batch284: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }
