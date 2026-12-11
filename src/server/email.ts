@@ -441,3 +441,27 @@ export async function sendOtpEmail(req: OtpEmailRequest): Promise<SendEmailResul
     fromName: req.centreName,
   });
 }
+
+// Batch 302: the platform admin password-reset code. Same shape as the
+// facility registration code, but this mail speaks as Tutorial OS: it is a
+// platform surface, so the platform's name leads the header and the From
+// display name.
+export async function sendPasswordResetOtpEmail(req: Omit<OtpEmailRequest, 'centreName'>): Promise<SendEmailResult> {
+  const html = WRAP(
+    'Password reset code',
+    `<p style="margin:0 0 20px;">Use this code to reset the password on your <strong>Tutorial OS</strong> admin account.</p>
+  <p style="font-size:32px;font-weight:800;letter-spacing:.35em;margin:0 0 12px;">${escapeHtml(req.code)}</p>
+  <p style="font-size:12px;color:#64748b;margin:0;">This code expires in ${req.expiryMinutes} minutes. If you did not request it, you can ignore this email and your password stays as it is.</p>`,
+    'Tutorial OS',
+  );
+  const text =
+    `Your Tutorial OS password reset code: ${req.code}\n\n` +
+    `This code expires in ${req.expiryMinutes} minutes. If you did not request it, you can ignore this email and your password stays as it is.`;
+  return sendEmail({
+    to: req.to,
+    subject: `Your Tutorial OS password reset code`,
+    html,
+    text,
+    fromName: 'Tutorial OS',
+  });
+}

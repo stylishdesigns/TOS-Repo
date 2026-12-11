@@ -38,7 +38,11 @@ ok('email: the OTP send sets no template key', !email.includes('templateKey: otp
 ok('email: the OTP subject is facility-led', email.includes('Your ${req.centreName} verification code'));
 ok('email: the OTP body names the facility', email.includes('finish registering with'));
 ok('email: the platform eyebrow is gone from every template', !email.includes('TUTORIAL OS'));
-ok('email: the platform name appears nowhere in the mail builders', !email.includes('Tutorial OS'));
+// Batch 302: the platform admin password-reset mail speaks as Tutorial OS on
+// purpose (it is a platform surface), so the no-platform-name check below
+// reads only the facility builders, the part before that mail's block.
+const facilityEmail = email.split('// Batch 302:')[0];
+ok('email: the platform name appears nowhere in the mail builders', !facilityEmail.includes('Tutorial OS'));
 ok('email: the header line is the facility name', email.includes('escapeHtml(facility).toUpperCase()'));
 ok('email: the From display name follows the facility in both senders', (email.match(/email\.fromName/g) || []).length >= 2);
 ok('email: the builders hand the From the facility name', (email.match(/fromName: params\.centreName/g) || []).length >= 5);

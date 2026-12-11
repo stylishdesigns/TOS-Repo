@@ -56,11 +56,11 @@ ok(vids.includes("'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-
 // Chain placement: batch 290 is the newest test in the chain.
 for (const gn of ['276', '277', '281', '282', '283', '284', '285', '288', '289']) {
   const g = readFileSync(`src/components/tos/batch${gn}.test.ts`, 'utf8');
-  ok(g.includes('beyond 301 exists yet') && g.includes('302 + i'), `batch${gn} guard moved to 301`);
+  ok(g.includes('beyond 302 exists yet') && g.includes('303 + i'), `batch${gn} guard moved to 302`);
 }
-ok(!Array.from({ length: 24 }, (_, i) => 302 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 303 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 301 exists yet');
+}), 'no batch number beyond 302 exists yet');
 
 if (fails.length) { console.error(`batch290: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch290: ${pass} passed`);
