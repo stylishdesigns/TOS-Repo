@@ -64,14 +64,14 @@ for (const g of GUARDS) {
   const src = readFileSync(f, 'utf8');
   const gn = g.replace('batch', '');
   // Batch 293 rides on top, so the guard-alignment checks follow the horizon.
-ok(`batch${gn} guard moved to 304`, src.includes('beyond 304 exists yet') && src.includes('305 + i'));
+ok(`batch${gn} guard moved to 305`, src.includes('beyond 305 exists yet') && src.includes('306 + i'));
 }
-ok('no batch number beyond 304 exists yet', !Array.from({ length: 24 }, (_, i) => 305 + i).some((n) => {
+ok('no batch number beyond 305 exists yet', !Array.from({ length: 24 }, (_, i) => 306 + i).some((n) => {
   const f = join('src/components/tos', `batch${n}.test.ts`);
   return existsSync(f) && readFileSync(f, 'utf8').includes(`batch${n}`);
 }));
 // Batch 293 rides on top, so the chain-end marker moves with it.
-ok('batch304 is the newest chain file', existsSync('src/components/tos/batch304.test.ts') && !existsSync('src/components/tos/batch305.test.ts'));
+ok('batch305 is the newest chain file', existsSync('src/components/tos/batch305.test.ts') && !existsSync('src/components/tos/batch306.test.ts'));
 
 if (fails.length) { console.error(`batch292: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch292: ${pass} passed`);

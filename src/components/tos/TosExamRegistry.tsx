@@ -623,7 +623,7 @@ const TosExamRegistry: React.FC = () => {
                 </button>
                 {subjOpen === ex.id && (
                   <div className="mt-1.5 space-y-1.5 rounded-lg border border-white/10 bg-black/30 p-2">
-                    {(subjDrafts[ex.id] || []).map((s, i) => (
+                    {draftOf(ex).map((s, i) => (
                       <div key={`${s.name}-${i}`} className="space-y-1">
                         <div className="flex items-center gap-1.5">
                         {isRegistered(s.name) ? (
@@ -666,7 +666,7 @@ const TosExamRegistry: React.FC = () => {
                         </div>
                       </div>
                     ))}
-                    {!(subjDrafts[ex.id] || []).length && (
+                    {!draftOf(ex).length && (
                       <p className="text-[10px] text-slate-500">No subjects yet. Add the subjects students sit for in {ex.name}.</p>
                     )}
                     <div className="flex items-center gap-1.5">
@@ -712,7 +712,7 @@ const TosExamRegistry: React.FC = () => {
                     })()}
                     <div className="flex items-center justify-between pt-0.5">
                       <span className="text-[10px] text-slate-500">
-                        {(subjDrafts[ex.id] || []).length} subject{(subjDrafts[ex.id] || []).length === 1 ? '' : 's'} · facilities pick from this list
+                        {draftOf(ex).length} subject{draftOf(ex).length === 1 ? '' : 's'} · facilities pick from this list
                       </span>
                       <button
                         onClick={() => saveSubjects(ex)}
