@@ -18,6 +18,10 @@ interface BrandDatePickerProps {
   accent?: string;
   /** Latest selectable date as YYYY-MM-DD (e.g. 14 years ago for sign-up). */
   maxDate?: string;
+  /** Earliest selectable date as YYYY-MM-DD (e.g. today for a mock date). */
+  minDate?: string;
+  /** Dark-canvas variant: the trigger reads like the dark console fields. */
+  dark?: boolean;
   placeholder?: string;
   ariaLabel?: string;
 }
@@ -29,7 +33,7 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 const toKey = (y: number, m: number, d: number) => `${y}-${pad2(m + 1)}-${pad2(d)}`;
 
 export const BrandDatePicker: React.FC<BrandDatePickerProps> = ({
-  value, onChange, accent = '#EA580C', maxDate, placeholder = 'Select date', ariaLabel = 'Date picker',
+  value, onChange, accent = '#EA580C', maxDate, minDate, dark, placeholder = 'Select date', ariaLabel = 'Date picker',
 }) => {
   const [open, setOpen] = useState(false);
   const [dropUp, setDropUp] = useState(false);
@@ -71,8 +75,11 @@ export const BrandDatePicker: React.FC<BrandDatePickerProps> = ({
   }, [open]);
 
   const capDate = maxDate ? new Date(`${maxDate}T00:00:00`) : null;
+  const floorDate = minDate ? new Date(`${minDate}T00:00:00`) : null;
   const dayTooLate = (y: number, m: number, d: number) =>
     !!capDate && new Date(y, m, d) > capDate;
+  const dayTooEarly = (y: number, m: number, d: number) =>
+    !!floorDate && new Date(y, m, d) < floorDate;
 
   const shiftMonth = (delta: number) => {
     setView((v) => {
@@ -115,8 +122,10 @@ export const BrandDatePicker: React.FC<BrandDatePickerProps> = ({
           }
           setOpen((o) => !o);
         }}
-        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-left text-sm outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all flex items-center justify-between"
-        style={{ color: parsed ? '#0F172A' : '#94A3B8', fontWeight: 600 }}
+        className={`${dark
+          ? 'w-full bg-slate-950/60 border border-white/10 rounded-xl px-4 py-3 text-left text-sm outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500/60 transition-all flex items-center justify-between'
+          : 'w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-left text-sm outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all flex items-center justify-between'}`}
+        style={{ color: parsed ? (dark ? '#FFFFFF' : '#0F172A') : (dark ? '#64748B' : '#94A3B8'), fontWeight: 600 }}
       >
         <span className="truncate mr-2">{display}</span>
         <Calendar className="w-4 h-4 shrink-0" style={{ color: accent }} />
@@ -166,22 +175,23 @@ export const BrandDatePicker: React.FC<BrandDatePickerProps> = ({
               if (d === null) return <span key={i} />;
               const selected = !!parsed && parsed.y === view.y && parsed.m === view.m && parsed.d === d;
               const late = dayTooLate(view.y, view.m, d);
+              const early = dayTooEarly(view.y, view.m, d);
               return (
                 <button
                   key={i}
                   type="button"
-                  disabled={late}
+                  disabled={late || early}
                   onClick={() => { onChange(toKey(view.y, view.m, d)); setOpen(false); }}
                   className="h-10 min-h-[44px] rounded-lg flex items-center justify-center text-sm font-bold transition-all"
                   style={
                     selected
                       ? { background: accent, color: '#fff' }
-                      : late
+                      : late || early
                         ? { color: '#CBD5E1', cursor: 'not-allowed' }
                         : { color: '#0F172A' }
                   }
                 >
-                  <span className={`w-9 h-9 flex items-center justify-center rounded-full ${!selected && !late ? 'hover:bg-slate-100' : ''}`}>{d}</span>
+                  <span className={`w-9 h-9 flex items-center justify-center rounded-full ${!selected && !late && !early ? 'hover:bg-slate-100' : ''}`}>{d}</span>
                 </button>
               );
             })}

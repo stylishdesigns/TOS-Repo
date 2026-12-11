@@ -4,6 +4,8 @@ import {
   AlertTriangle, CheckCircle2, FileText, RefreshCw, Rocket, Trophy, X,
 } from 'lucide-react';
 import { api, Card, Field, inputCls, btnPrimary, btnGhost, fmtDateTime } from './tosShared';
+import { BrandClockField } from '../ui/BrandClockField';
+import { BrandDatePicker } from '../ui/BrandDatePicker';
 
 /**
  * TOS Mocks tab (Prompt M, piece M3): the mock calendar plus create and edit
@@ -208,8 +210,7 @@ const MockForm: React.FC<{
     <div className="space-y-4">
       {showDate && (
         <Field label="Mock date">
-          <input type="date" className={inputCls} value={date} min={todayStr()}
-            onChange={(e) => setDate(e.target.value)} />
+          <BrandDatePicker value={date} onChange={setDate} minDate={todayStr()} dark ariaLabel="Mock date" />
         </Field>
       )}
       <Field label="Title">
@@ -756,7 +757,7 @@ const SeriesPanel: React.FC<{ onCreated: () => void }> = ({ onCreated }) => {
           </p>
           <div className="grid grid-cols-2 gap-3">
             <Field label="First paper date">
-              <input type="date" className={inputCls} value={start} min={todayStr()} onChange={(e) => setStart(e.target.value)} />
+              <BrandDatePicker value={start} onChange={setStart} minDate={todayStr()} dark ariaLabel="First paper date" />
             </Field>
             <Field label="Months">
               <input className={inputCls} value={months} inputMode="numeric" onChange={(e) => setMonths(e.target.value.replace(/[^0-9]/g, ''))} placeholder="1-12" />
@@ -1109,70 +1110,103 @@ const SettingsPanel: React.FC = () => {
       <input className={inputCls} type="number" min={lo} max={hi} value={path.split('.').reduce((o: Json, k: string) => o?.[k], s)} onChange={(e) => set(path, e.target.value === '' ? '' : Number(e.target.value))} />
     </label>
   );
+
+  // Batch 402: every time in the settings runs on the platform's own dropdown
+  // clock (hour, minute, AM/PM in the brand styling), never the browser's time
+  // picker. The value still travels as 24-hour HH:MM, so the saved settings and
+  // the release sweep keep their storage untouched.
+  const clock = (label: string, hourPath: string, minutePath: string) => {
+    const get = (p: string) => p.split('.').reduce((o: Json, k: string) => o?.[k], s);
+    const h = Number(get(hourPath) ?? 0) || 0;
+    const m = Number(get(minutePath) ?? 0) || 0;
+    return (
+      <div className="space-y-1">
+        <span className="text-xs text-slate-400">{label}</span>
+        <BrandClockField
+          selectClassName={inputCls}
+          ariaLabel={label}
+          value={`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`}
+          onChange={(v) => { const parts = v.split(':').map(Number); set(hourPath, parts[0]); set(minutePath, parts[1]); }}
+        />
+      </div>
+    );
+  };
+  const groupLabel = (text: string) => (
+    <p className="text-[10px] font-black uppercase tracking-wider text-orange-300/80">{text}</p>
+  );
+  const releaseDay = (path: string) => (
+    <label className="block space-y-1">
+      <span className="text-xs text-slate-400">Results release day</span>
+      <select className={inputCls} value={path.split('.').reduce((o: Json, k: string) => o?.[k], s) === false ? 'same' : 'next'} onChange={(e) => set(path, e.target.value === 'next')}>
+        <option value="next">The morning after</option>
+        <option value="same">Same day</option>
+      </select>
+    </label>
+  );
   return (
     <div className="space-y-4">
       {!stored && <p className="text-xs text-amber-300">Nothing stored yet: these are the platform defaults. Saving makes them yours.</p>}
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">JAMB mock</p>
-        <div className="grid grid-cols-2 gap-3">
-          {num('Duration (minutes)', 'jamb.durationMinutes', 15, 360)}
-          {num('Score scale (total marks)', 'jamb.scoreScale', 20, 2000)}
-          {num('Subjects per mock', 'jamb.subjectCount', 1, 12)}
-          {num('Compulsory subject questions', 'jamb.compulsoryCount', 1, 500)}
-          {num('Other subject questions', 'jamb.otherCount', 1, 500)}
-        </div>
-        <label className="block space-y-1">
-          <span className="text-xs text-slate-400">Compulsory subject name</span>
-          {publishedSubjects.length > 0 ? (
-            <select className={inputCls} value={s.jamb.compulsorySubject} onChange={(e) => set('jamb.compulsorySubject', e.target.value)}>
-              {s.jamb.compulsorySubject && !publishedSubjects.includes(s.jamb.compulsorySubject) && (
-                <option value={s.jamb.compulsorySubject}>{s.jamb.compulsorySubject} (current setting)</option>
-              )}
-              {publishedSubjects.map((x) => <option key={x} value={x}>{x}</option>)}
-            </select>
-          ) : (
-            <input className={inputCls} value={s.jamb.compulsorySubject} onChange={(e) => set('jamb.compulsorySubject', e.target.value)} maxLength={80} />
-          )}
-        </label>
-        <div className="grid grid-cols-2 gap-3">
-          {num('Mocks per day', 'jamb.schedule.mocksPerDay', 1, 10)}
-          {num('Attempts open at (hour)', 'jamb.schedule.windowStartHourLagos', 0, 23)}
-          {num('Attempts open at (minute)', 'jamb.schedule.windowStartMinuteLagos', 0, 59)}
-          {num('Window closes at (hour)', 'jamb.schedule.windowEndHourLagos', 0, 23)}
-          {num('Window closes at (minute)', 'jamb.schedule.windowEndMinuteLagos', 0, 59)}
-          {num('Results release at (hour)', 'jamb.schedule.resultsHourLagos', 0, 23)}
-          {num('Results release at (minute)', 'jamb.schedule.resultsMinuteLagos', 0, 59)}
+        <div className="space-y-2">
+          {groupLabel('Mock structure \u2014 how the paper is built')}
+          <div className="grid grid-cols-2 gap-3">
+            {num('Duration (minutes)', 'jamb.durationMinutes', 15, 360)}
+            {num('Score scale (total marks)', 'jamb.scoreScale', 20, 2000)}
+            {num('Subjects per mock', 'jamb.subjectCount', 1, 12)}
+            {num('Compulsory subject questions', 'jamb.compulsoryCount', 1, 500)}
+            {num('Other subject questions', 'jamb.otherCount', 1, 500)}
+          </div>
           <label className="block space-y-1">
-            <span className="text-xs text-slate-400">Results release day</span>
-            <select className={inputCls} value={s.jamb.schedule?.resultsNextDay === false ? 'same' : 'next'} onChange={(e) => set('jamb.schedule.resultsNextDay', e.target.value === 'next')}>
-              <option value="next">The morning after</option>
-              <option value="same">Same day</option>
-            </select>
+            <span className="text-xs text-slate-400">Compulsory subject name</span>
+            {publishedSubjects.length > 0 ? (
+              <select className={inputCls} value={s.jamb.compulsorySubject} onChange={(e) => set('jamb.compulsorySubject', e.target.value)}>
+                {s.jamb.compulsorySubject && !publishedSubjects.includes(s.jamb.compulsorySubject) && (
+                  <option value={s.jamb.compulsorySubject}>{s.jamb.compulsorySubject} (current setting)</option>
+                )}
+                {publishedSubjects.map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+            ) : (
+              <input className={inputCls} value={s.jamb.compulsorySubject} onChange={(e) => set('jamb.compulsorySubject', e.target.value)} maxLength={80} />
+            )}
           </label>
         </div>
-        <p className="text-[11px] text-slate-500">Times are Lagos, 24-hour. Students can start while a full attempt still fits before the window closes; the timer itself is Duration above.</p>
+        <div className="space-y-2">
+          {groupLabel('Daily schedule \u2014 when the day runs')}
+          <div className="grid grid-cols-2 gap-3">
+            {num('Mocks per day', 'jamb.schedule.mocksPerDay', 1, 10)}
+            {releaseDay('jamb.schedule.resultsNextDay')}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {clock('Attempts open at', 'jamb.schedule.windowStartHourLagos', 'jamb.schedule.windowStartMinuteLagos')}
+            {clock('Window closes at', 'jamb.schedule.windowEndHourLagos', 'jamb.schedule.windowEndMinuteLagos')}
+            {clock('Results release at', 'jamb.schedule.resultsHourLagos', 'jamb.schedule.resultsMinuteLagos')}
+          </div>
+          <p className="text-[11px] text-slate-500">Times are Lagos time. Students can start while a full attempt still fits before the window closes; the timer itself is Duration under Mock structure.</p>
+        </div>
       </div>
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">WAEC/NECO mock</p>
-        {num('Duration (minutes)', 'waecNeco.durationMinutes', 15, 360)}
-        {num('Score scale (%)', 'waecNeco.scoreScale', 10, 1000)}
-        <div className="grid grid-cols-2 gap-3">
-          {num('Mocks per day', 'waecNeco.schedule.mocksPerDay', 1, 10)}
-          {num('Attempts open at (hour)', 'waecNeco.schedule.windowStartHourLagos', 0, 23)}
-          {num('Attempts open at (minute)', 'waecNeco.schedule.windowStartMinuteLagos', 0, 59)}
-          {num('Window closes at (hour)', 'waecNeco.schedule.windowEndHourLagos', 0, 23)}
-          {num('Window closes at (minute)', 'waecNeco.schedule.windowEndMinuteLagos', 0, 59)}
-          {num('Results release at (hour)', 'waecNeco.schedule.resultsHourLagos', 0, 23)}
-          {num('Results release at (minute)', 'waecNeco.schedule.resultsMinuteLagos', 0, 59)}
-          <label className="block space-y-1">
-            <span className="text-xs text-slate-400">Results release day</span>
-            <select className={inputCls} value={s.waecNeco.schedule?.resultsNextDay === false ? 'same' : 'next'} onChange={(e) => set('waecNeco.schedule.resultsNextDay', e.target.value === 'next')}>
-              <option value="next">The morning after</option>
-              <option value="same">Same day</option>
-            </select>
-          </label>
+        <div className="space-y-2">
+          {groupLabel('Mock structure \u2014 how the paper is built')}
+          <div className="grid grid-cols-2 gap-3">
+            {num('Duration (minutes)', 'waecNeco.durationMinutes', 15, 360)}
+            {num('Score scale (%)', 'waecNeco.scoreScale', 10, 1000)}
+          </div>
         </div>
-        <p className="text-[11px] text-slate-500">WAEC and NECO share one backend pool today, so they share this block; splitting them apart comes with the multi-mock-day build.</p>
+        <div className="space-y-2">
+          {groupLabel('Daily schedule \u2014 when the day runs')}
+          <div className="grid grid-cols-2 gap-3">
+            {num('Mocks per day', 'waecNeco.schedule.mocksPerDay', 1, 10)}
+            {releaseDay('waecNeco.schedule.resultsNextDay')}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {clock('Attempts open at', 'waecNeco.schedule.windowStartHourLagos', 'waecNeco.schedule.windowStartMinuteLagos')}
+            {clock('Window closes at', 'waecNeco.schedule.windowEndHourLagos', 'waecNeco.schedule.windowEndMinuteLagos')}
+            {clock('Results release at', 'waecNeco.schedule.resultsHourLagos', 'waecNeco.schedule.resultsMinuteLagos')}
+          </div>
+          <p className="text-[11px] text-slate-500">Times are Lagos time. WAEC and NECO share one backend pool today, so they share this block; splitting them apart comes with the multi-mock-day build.</p>
+        </div>
       </div>
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Series and results</p>
@@ -1203,12 +1237,14 @@ const SettingsPanel: React.FC = () => {
           <input className={inputCls} value={s.compulsorySubjectsText} onChange={(e) => set('compulsorySubjectsText', e.target.value)} />
           <p className="text-[11px] text-slate-500">Tap a subject above to add or remove it; the box lists the final set. Type here only for names the bank does not have yet.</p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          {num('Fallback results hour (Lagos)', 'releaseHourLagos', 0, 23)}
-          {num('Fallback results minute', 'releaseMinuteLagos', 0, 59)}
-          {num('Tally shards', 'tallyShards', 1, 8)}
+        <div className="space-y-2">
+          {groupLabel('Fallback results \u2014 used where a programme has no schedule of its own yet')}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {clock('Fallback results release at', 'releaseHourLagos', 'releaseMinuteLagos')}
+            {num('Tally shards', 'tallyShards', 1, 8)}
+          </div>
+          <p className="text-[11px] text-slate-500">Timezone stays Africa/Lagos. Every mock copies what it needs when it is scheduled, so changing these never alters a Scheduled mock.</p>
         </div>
-        <p className="text-[11px] text-slate-500">Timezone stays Africa/Lagos. Every mock copies what it needs when it is scheduled, so changing these never alters a Scheduled mock.</p>
       </div>
       <button onClick={save} disabled={busy} className={btnPrimary}>{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Save settings</button>
       {notice && <p className="text-sm text-orange-300">{notice}</p>}
@@ -1497,7 +1533,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !creating) setPanel(null); };
     window.addEventListener('keydown', onKey);
     const t = window.setTimeout(() => {
-      const input = drawerRef.current?.querySelector<HTMLInputElement>('input[type="date"]');
+      const input = drawerRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Mock date"]');
       if (input) input.focus({ preventScroll: true });
     }, 350);
     return () => { window.removeEventListener('keydown', onKey); window.clearTimeout(t); };

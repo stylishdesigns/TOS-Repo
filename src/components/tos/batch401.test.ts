@@ -80,11 +80,11 @@ ok('the hourly comment explains why', fn.includes('hourly, not once at 06:00 Lag
 // 7. The TOS settings screen carries the fields.
 ok('the JAMB block shows mocks per day', tm.includes("'Mocks per day', 'jamb.schedule.mocksPerDay'"));
 ok('the WAEC/NECO block shows mocks per day', tm.includes("'Mocks per day', 'waecNeco.schedule.mocksPerDay'"));
-ok('both blocks show the window and results fields', ["'Attempts open at (hour)', 'jamb.schedule.windowStartHourLagos'", "'Window closes at (hour)', 'jamb.schedule.windowEndHourLagos'", "'Results release at (hour)', 'jamb.schedule.resultsHourLagos'", "'Attempts open at (hour)', 'waecNeco.schedule.windowStartHourLagos'", "'Window closes at (hour)', 'waecNeco.schedule.windowEndHourLagos'", "'Results release at (hour)', 'waecNeco.schedule.resultsHourLagos'"].every((k) => tm.includes(k)));
+ok('both blocks run their times on the platform clock', ["'jamb.schedule.windowStartHourLagos'", "'jamb.schedule.windowEndHourLagos'", "'jamb.schedule.resultsHourLagos'", "'waecNeco.schedule.windowStartHourLagos'", "'waecNeco.schedule.windowEndHourLagos'", "'waecNeco.schedule.resultsHourLagos'"].every((k) => tm.includes(k)) && tm.includes('<BrandClockField') && !tm.includes('Attempts open at (hour)'));
 ok('the results day is a dropdown, not a free box', tm.includes('<option value="next">The morning after</option>') && tm.includes('<option value="same">Same day</option>'));
 ok('the setter reaches three-level paths', tm.includes('schedule paths go three deep'));
 ok('the save body carries both schedules', tm.includes('scheduleBody(s.jamb)') && tm.includes('scheduleBody(s.waecNeco)'));
-ok('the legacy fields are labelled as the fallback', tm.includes("'Fallback results hour (Lagos)'"));
+ok('the legacy fields are labelled as the fallback', tm.includes("'Fallback results release at'"));
 ok('the stale 6:00 am copy is gone from the console', !tm.includes('Results release automatically at 6:00 a.m. Lagos'));
 
 // 8. The student phone copy follows the programme.
@@ -93,12 +93,12 @@ ok('the phone no longer promises tomorrow', !st.includes('Results drop tomorrow 
 ok('the closed copy names the window, not midnight', st.includes('The window closes at {fmtClock(status.windowEndsAt)}'));
 
 // 9. Chain guards: the 400s belong here, the sequential chain stays below.
-ok('no batch number beyond 401 exists yet', !Array.from({ length: 24 }, (_, i) => 402 + i).some((n) => {
+ok('no batch number beyond 402 exists yet', !Array.from({ length: 24 }, (_, i) => 403 + i).some((n) => {
   const f = join('src/components/tos', `batch${n}.test.ts`);
   return existsSync(f) && readFileSync(f, 'utf8').includes(`batch${n}`);
 }));
-ok('batch401 is the newest chain file', existsSync('src/components/tos/batch401.test.ts') && !existsSync('src/components/tos/batch402.test.ts'));
-ok('the sequential ceiling scans cover the 402+ band too', readFileSync('src/components/tos/batch262.test.ts', 'utf8').includes('Batch\\s*40[2-9]') && readFileSync('src/components/tos/batch265.test.ts', 'utf8').includes('Batch\\s*40[2-9]') && readFileSync('src/components/tos/batch275.test.ts', 'utf8').includes('Batch\\s*40[2-9]'));
+ok('batch402 is the newest chain file', existsSync('src/components/tos/batch402.test.ts') && !existsSync('src/components/tos/batch403.test.ts'));
+ok('the sequential ceiling scans cover the 403+ band too', readFileSync('src/components/tos/batch262.test.ts', 'utf8').includes('Batch\\s*40[3-9]') && readFileSync('src/components/tos/batch265.test.ts', 'utf8').includes('Batch\\s*40[3-9]') && readFileSync('src/components/tos/batch275.test.ts', 'utf8').includes('Batch\\s*40[3-9]'));
 
 if (fails.length) { console.error(`batch401: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch401: ${pass.length} passed`);
