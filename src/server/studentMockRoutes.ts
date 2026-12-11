@@ -18,6 +18,11 @@ import {
   bumpMockTally,
   readSettings,
   MockSettings,
+  MockSchedule,
+  scheduleFromStored,
+  lagosInstantMs,
+  formatLagosClock,
+  lagosClockFromIso,
   KeyItem,
 } from './mockRoutes';
 
@@ -364,9 +369,10 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
     );
 
     const { settings } = await readSettings();
+    // Batch 401: the mock's own frozen schedule answers first.
+    const sched = scheduleFromStored(m?.schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
     const releaseAt = new Date(
-      Date.parse(`${dateAddDays(date, 1)}T00:00:00.000Z`)
-      + (settings.releaseHourLagos - 1) * 3600_000 + settings.releaseMinuteLagos * 60_000,
+      lagosInstantMs(dateAddDays(date, sched.resultsNextDay ? 1 : 0), sched.resultsHourLagos, sched.resultsMinuteLagos),
     ).toISOString();
 
     const body = {
@@ -431,6 +437,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         .map((m) => ({
           id: m.id, date: m.date, title: m.title, examType: m.examType, status: m.status,
           durationMinutes: m.durationMinutes, subjects: m.subjects, questionCount: m.questionCount,
+          schedule: (m as any).schedule || null,
         }));
       // Batch 56: the facility's exam programmes decide which mocks its
       // students see. A centre with none recorded sees everything.
@@ -469,19 +476,30 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const dayEnd = lagosDayEndMs(today);
       let state = 'no_mock';
       let canStart = false;
+      let sched: MockSchedule | null = null;
+      let windowStart = 0;
+      let windowEnd = dayEnd;
       if (todayMock) {
         const durationMs = Number(todayMock.durationMinutes || 0) * 60 * 1000;
         const status = String(todayMock.status);
+        // Batch 401: the programme's own schedule owns today's window. The
+        // frozen schedule answers first; the current settings back older mocks.
+        sched = scheduleFromStored((todayMock as any).schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
+        windowStart = lagosInstantMs(today, sched.windowStartHourLagos, sched.windowStartMinuteLagos);
+        windowEnd = Math.min(lagosInstantMs(today, sched.windowEndHourLagos, sched.windowEndMinuteLagos), dayEnd);
         const openNow = ['scheduled', 'live'].includes(status) && attempt?.status !== 'submitted';
         if (attempt?.status === 'submitted' || (attempt?.status === 'open' && now > Number(Date.parse(attempt.deadline)))) {
           state = 'submitted';
         } else if (attempt?.status === 'open') {
           state = 'in_progress';
-        } else if (openNow && now < dayEnd && now + durationMs <= dayEnd) {
+        } else if (openNow && now >= windowStart && now + durationMs <= windowEnd) {
           state = 'open';
           canStart = true;
-        } else if (now + durationMs > dayEnd && now < dayEnd) {
-          // The day is not over, but a full attempt no longer fits.
+        } else if (openNow && now < windowStart) {
+          // The mock is on today but its window has not opened yet.
+          state = 'open';
+        } else if (now < windowEnd && now + durationMs > windowEnd) {
+          // The window has not closed, but a full attempt no longer fits.
           state = 'closed';
         } else {
           state = 'missed';
@@ -491,16 +509,18 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // student, announce it in the TOS channel. The once-per-mock claim
       // lives on the mock doc itself; fire-and-forget, never blocks this
       // response and never posts twice.
-      if (state === 'open' && todayMock) {
+      if (state === 'open' && canStart && todayMock) {
         void postMockOpenOnce(adminDb.collection(MOCKS).doc(String(todayMock.id)));
       }
       }
 
-      // Lagos release time on the next day: Lagos is UTC+1, so subtract the hour.
-      const releaseTomorrow = new Date(
-        Date.parse(`${dateAddDays(today, 1)}T00:00:00.000Z`)
-        + (settings.releaseHourLagos - 1) * 3600_000 + settings.releaseMinuteLagos * 60_000
-      ).toISOString();
+      // Lagos results time from the programme's own schedule (Batch 401):
+      // same day or the next day, at the hour the programme set.
+      const releaseAt = sched
+        ? new Date(
+            lagosInstantMs(dateAddDays(today, sched.resultsNextDay ? 1 : 0), sched.resultsHourLagos, sched.resultsMinuteLagos)
+          ).toISOString()
+        : null;
 
       const body = {
         ok: true,
@@ -524,8 +544,10 @@ export function registerStudentMockRoutes(app: express.Express): void {
           submittedAt: attempt.submittedAt || null,
           autoSubmitted: Boolean(attempt.autoSubmitted),
         } : null,
-        cutoffAt: todayMock ? new Date(lagosDayEndMs(today) - Number(todayMock.durationMinutes || 0) * 60 * 1000).toISOString() : null,
-        releaseAt: releaseTomorrow,
+        cutoffAt: todayMock ? new Date(windowEnd - Number(todayMock.durationMinutes || 0) * 60 * 1000).toISOString() : null,
+        opensAt: todayMock ? new Date(windowStart).toISOString() : null,
+        windowEndsAt: todayMock ? new Date(windowEnd).toISOString() : null,
+        releaseAt,
         nextMockDate: nextMock ? nextMock.date : null,
         week,
         username,
@@ -751,10 +773,17 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // A mockId in the body is ignored on purpose: the route can only ever
       // open today's mock, so no future or past paper is reachable at all.
       const durationMs = Number(mock.durationMinutes || 0) * 60 * 1000;
-      const dayEnd = lagosDayEndMs(today);
-      if (now + durationMs > dayEnd) {
-        const cutoff = new Date(dayEnd - durationMs);
-        throw httpError(409, `Too late to start today: the clock would run past 11:59 pm. Starting was possible until ${cutoff.toISOString()}.`);
+      // Batch 401: the programme's own schedule owns the window. A scheduled
+      // mock carries the schedule it froze with; older mocks fall back to the
+      // current settings, which fall back to the legacy global times.
+      const sched = scheduleFromStored(mock.schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
+      const windowStart = lagosInstantMs(today, sched.windowStartHourLagos, sched.windowStartMinuteLagos);
+      const windowEnd = Math.min(lagosInstantMs(today, sched.windowEndHourLagos, sched.windowEndMinuteLagos), lagosDayEndMs(today));
+      if (now < windowStart) {
+        throw httpError(409, `Today's mock opens at ${formatLagosClock(sched.windowStartHourLagos, sched.windowStartMinuteLagos)}. Come back then.`);
+      }
+      if (now + durationMs > windowEnd) {
+        throw httpError(409, `Too late to start today: the window closes at ${formatLagosClock(sched.windowEndHourLagos, sched.windowEndMinuteLagos)}, so a full attempt no longer fits.`);
       }
 
       const usernameDoc = await findUsernameByUid(ctx.caller.uid);
@@ -787,8 +816,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           username: String((usernameDoc!.data() as any).username || ''),
           mockTitle: String(mock.title || 'Mock'),
           releasesAt: new Date(
-            Date.parse(`${dateAddDays(String(mock.date), 1)}T00:00:00.000Z`)
-            + (settings.releaseHourLagos - 1) * 3600_000 + settings.releaseMinuteLagos * 60_000
+            lagosInstantMs(dateAddDays(String(mock.date), sched.resultsNextDay ? 1 : 0), sched.resultsHourLagos, sched.resultsMinuteLagos)
           ).toISOString(),
           keyVersion: 1,
           questionCount: Number(mock.questionCount || 0),
@@ -858,7 +886,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const attemptSnap = await adminDb.collection(MOCK_ATTEMPTS).doc(`${parsed.mockId}__${ctx.caller.uid}`).get();
       if (!attemptSnap.exists) throw httpError(404, 'No attempt in progress. Tap Start.');
       if (String((attemptSnap.data() as any)?.status) !== 'open') {
-        throw httpError(409, 'This attempt is finished. Results arrive at 6:00 am.');
+        const relMs = Date.parse(String((attemptSnap.data() as any)?.releasesAt || ''));
+        const when = Number.isFinite(relMs) ? ` Results arrive at ${lagosClockFromIso(relMs)}.` : '';
+        throw httpError(409, `This attempt is finished.${when}`);
       }
       const paperSnap = await adminDb.collection(MOCK_PAPERS).doc(parsed.mockId).get();
       if (!paperSnap.exists) throw httpError(500, 'The frozen paper is missing. Contact your facility.');

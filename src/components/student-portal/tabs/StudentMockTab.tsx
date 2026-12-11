@@ -669,10 +669,17 @@ export const StudentMockTab: React.FC<{
                           {' · '}{status.mock?.questionCount || '?'} questions · {status.mock?.durationMinutes || '?'} min
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 text-sm font-bold text-slate-500">
-                        <Clock className="w-4 h-4" />
-                        You can start until {fmtClock(status.cutoffAt)}
-                      </div>
+                      {status.opensAt && new Date(status.opensAt).getTime() > Date.now() ? (
+                        <div className="flex items-center gap-2 text-sm font-bold text-slate-500">
+                          <Clock className="w-4 h-4" />
+                          Opens at {fmtClock(status.opensAt)}
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 text-sm font-bold text-slate-500">
+                          <Clock className="w-4 h-4" />
+                          You can start until {fmtClock(status.cutoffAt)}
+                        </div>
+                      )}
                       {notice && <p className="text-sm font-bold text-rose-600">{notice}</p>}
                       <button
                         onClick={() => setRulesOpen(true)}
@@ -704,7 +711,7 @@ export const StudentMockTab: React.FC<{
                   <p className="text-sm text-slate-500 mt-1">
                     Your score is already marked but hidden until results are released{status.attempt?.autoSubmitted ? ' (you were auto-submitted at time-up)' : ''}.
                   </p>
-                  <p className="text-sm font-bold text-orange-600 mt-2">Results drop tomorrow at {fmtClock(status.releaseAt)}</p>
+                  <p className="text-sm font-bold text-orange-600 mt-2">Results drop at {fmtClock(status.releaseAt)}</p>
                 </div>
               )}
 
@@ -712,7 +719,7 @@ export const StudentMockTab: React.FC<{
                 <div className="mt-4 text-center py-6">
                   <Hourglass className="w-12 h-12 text-slate-300 mx-auto mb-3" />
                   <p className="text-base font-black text-slate-900">Too late to start today</p>
-                  <p className="text-sm text-slate-500 mt-1">A mock must finish before midnight, so starting closed at {fmtClock(status.cutoffAt)}.</p>
+                  <p className="text-sm text-slate-500 mt-1">The window closes at {fmtClock(status.windowEndsAt)}, so starting closed at {fmtClock(status.cutoffAt)}.</p>
                   {status.nextMockDate && <p className="text-sm font-bold text-orange-600 mt-2">Next one: {fmtDay(status.nextMockDate)}</p>}
                 </div>
               )}

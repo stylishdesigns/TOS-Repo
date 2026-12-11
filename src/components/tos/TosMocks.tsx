@@ -622,7 +622,7 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
                   </p>
                 ) : (
                   <p className="text-xs text-slate-500">
-                    Results release automatically at 6:00 a.m. Lagos the morning after the mock; this button is the fallback.
+                    Results release at each programme's own results time (by default 06:00 Lagos the morning after); this button is the fallback.
                   </p>
                 )}
                 {['scheduled', 'live', 'closed'].includes(mock.status) && mock.date < todayStr() && confirming !== 'release' && (
@@ -1044,10 +1044,15 @@ const SettingsPanel: React.FC = () => {
 
   const set = (path: string, value: any) => {
     setS((cur: Json) => {
-      const next = { ...cur };
-      const [a, b] = path.split('.');
-      if (b) next[a] = { ...next[a], [b]: value };
-      else next[a] = value;
+      // Batch 401: schedule paths go three deep (jamb.schedule.mocksPerDay).
+      const seg = path.split('.');
+      const next: Json = { ...cur };
+      let o: Json = next;
+      for (let i = 0; i < seg.length - 1; i += 1) {
+        o[seg[i]] = { ...(o[seg[i]] || {}) };
+        o = o[seg[i]];
+      }
+      o[seg[seg.length - 1]] = value;
       return next;
     });
   };
@@ -1055,6 +1060,17 @@ const SettingsPanel: React.FC = () => {
   const save = async () => {
     setBusy(true); setError(''); setNotice('');
     try {
+      // Batch 401: each programme family saves its own daily schedule.
+      const scheduleBody = (block: Json) => ({
+        mocksPerDay: Number(block?.schedule?.mocksPerDay ?? 1),
+        windowStartHourLagos: Number(block?.schedule?.windowStartHourLagos ?? 6),
+        windowStartMinuteLagos: Number(block?.schedule?.windowStartMinuteLagos ?? 0),
+        windowEndHourLagos: Number(block?.schedule?.windowEndHourLagos ?? 22),
+        windowEndMinuteLagos: Number(block?.schedule?.windowEndMinuteLagos ?? 0),
+        resultsHourLagos: Number(block?.schedule?.resultsHourLagos ?? 6),
+        resultsMinuteLagos: Number(block?.schedule?.resultsMinuteLagos ?? 0),
+        resultsNextDay: block?.schedule?.resultsNextDay !== false,
+      });
       const body = {
         jamb: {
           durationMinutes: Number(s.jamb.durationMinutes),
@@ -1063,8 +1079,9 @@ const SettingsPanel: React.FC = () => {
           compulsoryCount: Number(s.jamb.compulsoryCount),
           otherCount: Number(s.jamb.otherCount),
           subjectCount: Number(s.jamb.subjectCount),
+          schedule: scheduleBody(s.jamb),
         },
-        waecNeco: { durationMinutes: Number(s.waecNeco.durationMinutes), scoreScale: Number(s.waecNeco.scoreScale) },
+        waecNeco: { durationMinutes: Number(s.waecNeco.durationMinutes), scoreScale: Number(s.waecNeco.scoreScale), schedule: scheduleBody(s.waecNeco) },
         compulsorySubjects: String(s.compulsorySubjectsText || '').split(',').map((x: string) => x.trim()).filter(Boolean),
         releaseHourLagos: Number(s.releaseHourLagos),
         releaseMinuteLagos: Number(s.releaseMinuteLagos),
@@ -1117,11 +1134,45 @@ const SettingsPanel: React.FC = () => {
             <input className={inputCls} value={s.jamb.compulsorySubject} onChange={(e) => set('jamb.compulsorySubject', e.target.value)} maxLength={80} />
           )}
         </label>
+        <div className="grid grid-cols-2 gap-3">
+          {num('Mocks per day', 'jamb.schedule.mocksPerDay', 1, 10)}
+          {num('Attempts open at (hour)', 'jamb.schedule.windowStartHourLagos', 0, 23)}
+          {num('Attempts open at (minute)', 'jamb.schedule.windowStartMinuteLagos', 0, 59)}
+          {num('Window closes at (hour)', 'jamb.schedule.windowEndHourLagos', 0, 23)}
+          {num('Window closes at (minute)', 'jamb.schedule.windowEndMinuteLagos', 0, 59)}
+          {num('Results release at (hour)', 'jamb.schedule.resultsHourLagos', 0, 23)}
+          {num('Results release at (minute)', 'jamb.schedule.resultsMinuteLagos', 0, 59)}
+          <label className="block space-y-1">
+            <span className="text-xs text-slate-400">Results release day</span>
+            <select className={inputCls} value={s.jamb.schedule?.resultsNextDay === false ? 'same' : 'next'} onChange={(e) => set('jamb.schedule.resultsNextDay', e.target.value === 'next')}>
+              <option value="next">The morning after</option>
+              <option value="same">Same day</option>
+            </select>
+          </label>
+        </div>
+        <p className="text-[11px] text-slate-500">Times are Lagos, 24-hour. Students can start while a full attempt still fits before the window closes; the timer itself is Duration above.</p>
       </div>
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">WAEC/NECO mock</p>
         {num('Duration (minutes)', 'waecNeco.durationMinutes', 15, 360)}
         {num('Score scale (%)', 'waecNeco.scoreScale', 10, 1000)}
+        <div className="grid grid-cols-2 gap-3">
+          {num('Mocks per day', 'waecNeco.schedule.mocksPerDay', 1, 10)}
+          {num('Attempts open at (hour)', 'waecNeco.schedule.windowStartHourLagos', 0, 23)}
+          {num('Attempts open at (minute)', 'waecNeco.schedule.windowStartMinuteLagos', 0, 59)}
+          {num('Window closes at (hour)', 'waecNeco.schedule.windowEndHourLagos', 0, 23)}
+          {num('Window closes at (minute)', 'waecNeco.schedule.windowEndMinuteLagos', 0, 59)}
+          {num('Results release at (hour)', 'waecNeco.schedule.resultsHourLagos', 0, 23)}
+          {num('Results release at (minute)', 'waecNeco.schedule.resultsMinuteLagos', 0, 59)}
+          <label className="block space-y-1">
+            <span className="text-xs text-slate-400">Results release day</span>
+            <select className={inputCls} value={s.waecNeco.schedule?.resultsNextDay === false ? 'same' : 'next'} onChange={(e) => set('waecNeco.schedule.resultsNextDay', e.target.value === 'next')}>
+              <option value="next">The morning after</option>
+              <option value="same">Same day</option>
+            </select>
+          </label>
+        </div>
+        <p className="text-[11px] text-slate-500">WAEC and NECO share one backend pool today, so they share this block; splitting them apart comes with the multi-mock-day build.</p>
       </div>
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Series and results</p>
@@ -1153,8 +1204,8 @@ const SettingsPanel: React.FC = () => {
           <p className="text-[11px] text-slate-500">Tap a subject above to add or remove it; the box lists the final set. Type here only for names the bank does not have yet.</p>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          {num('Results release hour (Lagos)', 'releaseHourLagos', 0, 23)}
-          {num('Results release minute', 'releaseMinuteLagos', 0, 59)}
+          {num('Fallback results hour (Lagos)', 'releaseHourLagos', 0, 23)}
+          {num('Fallback results minute', 'releaseMinuteLagos', 0, 59)}
           {num('Tally shards', 'tallyShards', 1, 8)}
         </div>
         <p className="text-[11px] text-slate-500">Timezone stays Africa/Lagos. Every mock copies what it needs when it is scheduled, so changing these never alters a Scheduled mock.</p>
@@ -1379,7 +1430,7 @@ const MocksGuidePanel: React.FC<{ open: boolean; onClose: () => void }> = ({ ope
         </div>
         <div className="space-y-2">
           <p className="text-sm font-bold text-orange-300">One mock a day</p>
-          <p className="text-sm text-slate-300">Students get one mock per day, built from the Mock Bank. Scheduling freezes the questions and builds the private paper; results come out at 6:00 am the next morning.</p>
+          <p className="text-sm text-slate-300">Students get one mock per day, built from the Mock Bank. Scheduling freezes the questions and builds the private paper; results come out at each programme's results time (by default 06:00 the next morning).</p>
         </div>
         <div className="space-y-2">
           <p className="text-sm font-bold text-orange-300">Order of work</p>
@@ -1395,7 +1446,7 @@ const MocksGuidePanel: React.FC<{ open: boolean; onClose: () => void }> = ({ ope
             <li><span className="font-bold text-white">Draft:</span> editable, not visible to students.</li>
             <li><span className="font-bold text-white">Scheduled:</span> frozen, appears for students on its date.</li>
             <li><span className="font-bold text-white">Live:</span> the mock day is open.</li>
-            <li><span className="font-bold text-white">Results out:</span> released after 6:00 am the morning after the mock.</li>
+            <li><span className="font-bold text-white">Results out:</span> released at the programme's results time, by default 06:00 the morning after.</li>
           </ul>
         </div>
         <button onClick={() => { try { localStorage.setItem('TOS_mocks_guide_seen', '1'); } catch { /* storage unavailable */ } onClose(); }} className={btnPrimary}>Got it, don&apos;t show this again</button>

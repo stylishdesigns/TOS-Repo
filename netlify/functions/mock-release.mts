@@ -1,7 +1,7 @@
 /**
- * Daily mock release, fired by its Google Cloud twin's scheduler at 05:00 UTC = 06:00 in
- * Africa/Lagos (Lagos has no daylight saving). Releases every past-dated
- * mock whose attempts have all left their deadline windows: sums the score
+ * Mock release, fired by its Google Cloud twin's scheduler hourly (Batch 401: each
+ * programme's own results time). Releases every mock whose results time has
+ * passed and whose attempts have all left their deadline windows: sums the score
  * tally, builds the leaderboard, flips the mock to released.
  *
  * Safe to re-run: released mocks are skipped, and anything deferred or

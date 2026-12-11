@@ -82,9 +82,24 @@ const QUESTION_IDS_MAX = 2000;
 // Seed values for mockSettings/global. They are defaults, not constants: the
 // TOS settings screen overwrites them, and every mock copies what it needs at
 // freeze time so later setting changes never touch Scheduled mocks.
+// Batch 401: each programme family carries its own daily schedule, editable
+// in the console (the Mock tab's settings screen). Defaults mirror the
+// platform's behaviour before this batch: attempts open at 06:00 Lagos, the
+// window closes at 22:00, results release at 06:00 the morning after. Every
+// value lives in Firestore data, never in code.
+const DEFAULT_SCHEDULE = {
+  mocksPerDay: 1,
+  windowStartHourLagos: 6,
+  windowStartMinuteLagos: 0,
+  windowEndHourLagos: 22,
+  windowEndMinuteLagos: 0,
+  resultsHourLagos: 6,
+  resultsMinuteLagos: 0,
+  resultsNextDay: true,
+};
 const DEFAULT_SETTINGS = {
-  jamb: { durationMinutes: 120, compulsorySubject: 'English', compulsoryCount: 60, otherCount: 40, subjectCount: 4, scoreScale: 400 },
-  waecNeco: { durationMinutes: 90, scoreScale: 100 },
+  jamb: { durationMinutes: 120, compulsorySubject: 'English', compulsoryCount: 60, otherCount: 40, subjectCount: 4, scoreScale: 400, schedule: { ...DEFAULT_SCHEDULE } },
+  waecNeco: { durationMinutes: 90, scoreScale: 100, schedule: { ...DEFAULT_SCHEDULE } },
   compulsorySubjects: ['English', 'Mathematics', 'Civic Education'],
   releaseHourLagos: 6,
   releaseMinuteLagos: 0,
@@ -265,9 +280,20 @@ function rejectDuplicateIds(subjects: SubjectSpec[]) {
 // never alters a Scheduled mock: freeze copies the values it needs and
 // nothing reads settings after freeze.
 // ---------------------------------------------------------------------------
+export interface MockSchedule {
+  mocksPerDay: number;
+  windowStartHourLagos: number;
+  windowStartMinuteLagos: number;
+  windowEndHourLagos: number;
+  windowEndMinuteLagos: number;
+  resultsHourLagos: number;
+  resultsMinuteLagos: number;
+  resultsNextDay: boolean;
+}
+
 export interface MockSettings {
-  jamb: { durationMinutes: number; compulsorySubject: string; compulsoryCount: number; otherCount: number; subjectCount: number; scoreScale: number };
-  waecNeco: { durationMinutes: number; scoreScale: number };
+  jamb: { durationMinutes: number; compulsorySubject: string; compulsoryCount: number; otherCount: number; subjectCount: number; scoreScale: number; schedule: MockSchedule };
+  waecNeco: { durationMinutes: number; scoreScale: number; schedule: MockSchedule };
   compulsorySubjects: string[];
   releaseHourLagos: number;
   releaseMinuteLagos: number;
@@ -282,9 +308,15 @@ export async function readSettings(): Promise<{ settings: MockSettings; stored: 
   const snap = await adminDb.collection(MOCK_SETTINGS).doc('global').get();
   if (!snap.exists) return { settings: DEFAULT_SETTINGS, stored: false };
   const d = snap.data() as any;
+  // Batch 401: the legacy global release times answer as the fallback when a
+  // stored doc carries no per-programme schedule yet.
+  const legacyHour = Number.isInteger(d?.releaseHourLagos) ? d.releaseHourLagos : DEFAULT_SETTINGS.releaseHourLagos;
+  const legacyMinute = Number.isInteger(d?.releaseMinuteLagos) ? d.releaseMinuteLagos : DEFAULT_SETTINGS.releaseMinuteLagos;
+  const rawJamb = d?.jamb && typeof d.jamb === 'object' ? d.jamb : {};
+  const rawWaecNeco = d?.waecNeco && typeof d.waecNeco === 'object' ? d.waecNeco : {};
   const settings = {
-    jamb: { ...DEFAULT_SETTINGS.jamb, ...(d?.jamb && typeof d.jamb === 'object' ? d.jamb : {}) },
-    waecNeco: { ...DEFAULT_SETTINGS.waecNeco, ...(d?.waecNeco && typeof d.waecNeco === 'object' ? d.waecNeco : {}) },
+    jamb: { ...DEFAULT_SETTINGS.jamb, ...rawJamb, schedule: scheduleFromStored(rawJamb.schedule, legacyHour, legacyMinute) },
+    waecNeco: { ...DEFAULT_SETTINGS.waecNeco, ...rawWaecNeco, schedule: scheduleFromStored(rawWaecNeco.schedule, legacyHour, legacyMinute) },
     compulsorySubjects: Array.isArray(d?.compulsorySubjects) && d.compulsorySubjects.length > 0 ? d.compulsorySubjects : DEFAULT_SETTINGS.compulsorySubjects,
     releaseHourLagos: Number.isInteger(d?.releaseHourLagos) ? d.releaseHourLagos : DEFAULT_SETTINGS.releaseHourLagos,
     releaseMinuteLagos: Number.isInteger(d?.releaseMinuteLagos) ? d.releaseMinuteLagos : DEFAULT_SETTINGS.releaseMinuteLagos,
@@ -296,9 +328,72 @@ export async function readSettings(): Promise<{ settings: MockSettings; stored: 
   return value;
 }
 
+// ---------------------------------------------------------------------------
+// Batch 401: per-programme schedules. WAEC and NECO (and every single-paper
+// exam) run the waecNeco block; everything else runs the JAMB block, the
+// same split the freeze already uses. All times are Lagos wall clock.
+// ---------------------------------------------------------------------------
+export function scheduleFromStored(raw: unknown, legacyHour: number, legacyMinute: number): MockSchedule {
+  const s = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const int = (v: unknown, fb: number): number => (Number.isInteger(v) ? (v as number) : fb);
+  return {
+    mocksPerDay: int(s.mocksPerDay, DEFAULT_SCHEDULE.mocksPerDay),
+    windowStartHourLagos: int(s.windowStartHourLagos, legacyHour),
+    windowStartMinuteLagos: int(s.windowStartMinuteLagos, legacyMinute),
+    windowEndHourLagos: int(s.windowEndHourLagos, DEFAULT_SCHEDULE.windowEndHourLagos),
+    windowEndMinuteLagos: int(s.windowEndMinuteLagos, DEFAULT_SCHEDULE.windowEndMinuteLagos),
+    resultsHourLagos: int(s.resultsHourLagos, legacyHour),
+    resultsMinuteLagos: int(s.resultsMinuteLagos, legacyMinute),
+    resultsNextDay: typeof s.resultsNextDay === 'boolean' ? s.resultsNextDay : true,
+  };
+}
+
+export function programmeScheduleKey(examType: string): 'jamb' | 'waecNeco' {
+  return isSinglePaperExam(String(examType || '')) ? 'waecNeco' : 'jamb';
+}
+
+export function scheduleOf(settings: MockSettings, examType: string): MockSchedule {
+  return settings[programmeScheduleKey(examType)].schedule;
+}
+
+// Lagos is UTC+1 with no daylight saving, so a Lagos wall-clock instant on
+// a date is UTC midnight of that date plus (hour - 1) hours.
+export function lagosInstantMs(ymd: string, hour: number, minute: number): number {
+  return Date.parse(`${ymd}T00:00:00.000Z`) + (hour - 1) * 3600_000 + minute * 60_000;
+}
+
+export function formatLagosClock(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+export function lagosClockFromIso(ms: number): string {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms));
+  const o: Record<string, string> = {};
+  for (const p of parts) o[p.type] = p.value;
+  return `${o.hour}:${o.minute}`;
+}
+
 function intIn(v: unknown, lo: number, hi: number, label: string): number {
   if (!Number.isInteger(v) || (v as number) < lo || (v as number) > hi) throw httpError(400, `${label} must be a whole number from ${lo} to ${hi}.`);
   return v as number;
+}
+
+function validateSchedule(raw: any, label: string): MockSchedule {
+  const s = raw || {};
+  if (typeof s.resultsNextDay !== 'boolean') throw httpError(400, `${label}: results next day must be yes or no.`);
+  const startMin = intIn(s.windowStartHourLagos, 0, 23, `${label} window start hour`) * 60 + intIn(s.windowStartMinuteLagos, 0, 59, `${label} window start minute`);
+  const endMin = intIn(s.windowEndHourLagos, 0, 23, `${label} window end hour`) * 60 + intIn(s.windowEndMinuteLagos, 0, 59, `${label} window end minute`);
+  if (endMin <= startMin) throw httpError(400, `${label}: the attempt window must end after it starts.`);
+  return {
+    mocksPerDay: intIn(s.mocksPerDay, 1, 10, `${label} mocks per day`),
+    windowStartHourLagos: intIn(s.windowStartHourLagos, 0, 23, `${label} window start hour`),
+    windowStartMinuteLagos: intIn(s.windowStartMinuteLagos, 0, 59, `${label} window start minute`),
+    windowEndHourLagos: intIn(s.windowEndHourLagos, 0, 23, `${label} window end hour`),
+    windowEndMinuteLagos: intIn(s.windowEndMinuteLagos, 0, 59, `${label} window end minute`),
+    resultsHourLagos: intIn(s.resultsHourLagos, 0, 23, `${label} results hour`),
+    resultsMinuteLagos: intIn(s.resultsMinuteLagos, 0, 59, `${label} results minute`),
+    resultsNextDay: s.resultsNextDay as boolean,
+  };
 }
 
 function validateSettingsBody(body: any): MockSettings {
@@ -319,8 +414,9 @@ function validateSettingsBody(body: any): MockSettings {
       otherCount: intIn(jamb.otherCount, 1, COUNT_MAX, 'JAMB other-subject count'),
       subjectCount: intIn(jamb.subjectCount, 1, SUBJECTS_MAX, 'JAMB subject count'),
       scoreScale: intIn(jamb.scoreScale, 20, 2000, 'JAMB score scale'),
+      schedule: validateSchedule(jamb.schedule, 'JAMB'),
     },
-    waecNeco: { durationMinutes: intIn(waecNeco.durationMinutes, 15, 360, 'WAEC/NECO duration'), scoreScale: intIn(waecNeco.scoreScale, 10, 1000, 'WAEC/NECO score scale') },
+    waecNeco: { durationMinutes: intIn(waecNeco.durationMinutes, 15, 360, 'WAEC/NECO duration'), scoreScale: intIn(waecNeco.scoreScale, 10, 1000, 'WAEC/NECO score scale'), schedule: validateSchedule(waecNeco.schedule, 'WAEC/NECO') },
     compulsorySubjects: names,
     releaseHourLagos: intIn(body?.releaseHourLagos, 0, 23, 'Release hour'),
     releaseMinuteLagos: intIn(body?.releaseMinuteLagos, 0, 59, 'Release minute'),
@@ -731,6 +827,9 @@ export function registerMockRoutes(app: express.Express): void {
 
   // Create a Draft. The document id is the date, so one-mock-per-day is
   // structural; a cancelled slot can be reused as a fresh draft.
+  // Batch 401 note: each programme's mocksPerDay is stored (default 1), and
+  // this structural one-per-date guard is what enforces it today; raising
+  // the number waits for the multi-mock-day build.
   app.post('/api/tos/mocks', async (req, res) => {
     try {
       const caller = requireTos(req);
@@ -1093,6 +1192,11 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       const singlePaper = isSinglePaperExam(String(mock.examType || ''));
       const durationMinutes = singlePaper ? settings.waecNeco.durationMinutes : settings.jamb.durationMinutes;
       const scoreScale = singlePaper ? settings.waecNeco.scoreScale : settings.jamb.scoreScale;
+      // Batch 401: the programme's daily schedule freezes with the paper, so
+      // a scheduled mock keeps its own window and results time even if the
+      // settings change later. Mocks frozen before this batch carry no
+      // schedule and fall back to the settings at read time.
+      const schedule = scheduleOf(settings, String(mock.examType || ''));
       // MB1 Step 2: the paper itself is stored privately (authenticated
       // Cloudinary asset, questions and options only) before anything is
       // written to Firestore, so a failed upload never leaves a half-scheduled
@@ -1137,6 +1241,7 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
         durationMinutes,
         questionCount: paper.length,
         scoreScale,
+        schedule,
         tallyShards: settings.tallyShards,
         updatedAt: new Date().toISOString(),
         updatedBy: caller.uid,

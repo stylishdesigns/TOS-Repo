@@ -1,9 +1,11 @@
 /**
  * Mock release (piece M5a).
  *
- * The overnight job: every mock whose day has ended (its date is before
- * today in Africa/Lagos) moves scheduled | live | closed -> released at
- * 6:00 a.m. Lagos, provided no attempt is still inside its deadline window.
+ * The sweep: a mock moves scheduled | live | closed -> released once its
+ * programme's own results time has passed (Batch 401; the default stays
+ * 06:00 a.m. Lagos the morning after), provided no attempt is still inside
+ * its deadline window. The sweep runs hourly so same-day results times
+ * land during the day.
  *
  * Release never re-reads attempts one by one for scoring: the tally was
  * built with atomic increments as students submitted, so release reads only
@@ -20,10 +22,27 @@
  */
 import { adminDb } from './firebaseAdmin';
 import { httpError } from './tenantService';
-import { MOCKS, MOCK_ATTEMPTS, MOCK_TALLY, MOCK_LEADERBOARDS, MOCK_KEYS, KeyItem, audit, lagosToday, bumpMockTally } from './mockRoutes';
+import { MOCKS, MOCK_ATTEMPTS, MOCK_TALLY, MOCK_LEADERBOARDS, MOCK_KEYS, KeyItem, audit, lagosToday, bumpMockTally, readSettings, scheduleFromStored, scheduleOf, lagosInstantMs, formatLagosClock, MockSchedule } from './mockRoutes';
 import { markWithKey } from './studentMockRoutes';
 import { postAutoTos } from './chatAutoPosts';
 import { pushNotification } from './notificationRoutes';
+
+function addDays(ymd: string, days: number): string {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// Batch 401: each programme releases results at its own time. A mock's
+// frozen schedule answers first; the current settings back mocks frozen
+// before per-programme schedules existed.
+async function scheduleForMock(mock: any): Promise<MockSchedule> {
+  if (mock && mock.schedule && typeof mock.schedule === 'object') {
+    return scheduleFromStored(mock.schedule, 6, 0);
+  }
+  const { settings } = await readSettings();
+  return scheduleOf(settings, String(mock?.examType || 'jamb'));
+}
 
 const TOP_ENTRIES = 100;
 const OPEN_ATTEMPT_CAP = 25;
@@ -200,8 +219,17 @@ export async function releaseMock(mockId: string, opts: { source: string; by?: s
   if (!snap.exists) throw httpError(404, 'Mock not found.');
   const mock = snap.data() as any;
   if (String(mock.status) === 'released') return { outcome: 'already', mockId: id };
-  if (!(String(mock.date) < lagosToday())) {
-    throw httpError(400, 'Results release the morning after the mock, not earlier.');
+  const today = lagosToday();
+  if (String(mock.date) > today) {
+    throw httpError(400, 'Results release after the mock has run, not before it.');
+  }
+  const sched = await scheduleForMock(mock);
+  const dueAt = lagosInstantMs(addDays(String(mock.date), sched.resultsNextDay ? 1 : 0), sched.resultsHourLagos, sched.resultsMinuteLagos);
+  if (Date.now() < dueAt) {
+    const when = sched.resultsNextDay
+      ? `the morning after, at ${formatLagosClock(sched.resultsHourLagos, sched.resultsMinuteLagos)}`
+      : `today at ${formatLagosClock(sched.resultsHourLagos, sched.resultsMinuteLagos)}`;
+    throw httpError(400, `Results release ${when}. Nothing to release yet.`);
   }
   if (!['scheduled', 'live', 'closed'].includes(String(mock.status))) {
     throw httpError(400, `A ${mock.status} mock cannot be released.`);
@@ -229,14 +257,14 @@ export async function runReleaseSweep(opts: { budgetMs?: number } = {}): Promise
   let past: Array<{ id: string; mock: any }>;
   try {
     const snap = await adminDb.collection(MOCKS)
-      .where('date', '<', today)
+      .where('date', '<=', today)
       .where('status', 'in', ['scheduled', 'live', 'closed'])
       .get();
     past = snap.docs.map((d) => ({ id: d.id, mock: d.data() as any }));
   } catch (e: any) {
     const msg = String(e?.message || '');
     if (!/index/i.test(msg)) throw e;
-    const snap = await adminDb.collection(MOCKS).where('date', '<', today).get();
+    const snap = await adminDb.collection(MOCKS).where('date', '<=', today).get();
     past = snap.docs
       .map((d) => ({ id: d.id, mock: d.data() as any }))
       .filter((r) => ['scheduled', 'live', 'closed'].includes(String(r.mock.status)));
@@ -244,10 +272,23 @@ export async function runReleaseSweep(opts: { budgetMs?: number } = {}): Promise
   past = past
     .filter((r) => ['scheduled', 'live', 'closed'].includes(String(r.mock.status)))
     .sort((a, b) => String(a.mock.date).localeCompare(String(b.mock.date)));
+  // Batch 401: a candidate releases only when its programme's own results
+  // time has passed. Next-day defaults behave exactly as before; a same-day
+  // results time releases during the day, on the hourly sweep.
+  const due: Array<{ id: string; mock: any }> = [];
+  for (const r of past) {
+    try {
+      const sched = await scheduleForMock(r.mock);
+      const dueAt = lagosInstantMs(addDays(String(r.mock.date), sched.resultsNextDay ? 1 : 0), sched.resultsHourLagos, sched.resultsMinuteLagos);
+      if (Date.now() >= dueAt) due.push(r);
+    } catch {
+      if (String(r.mock.date) < today) due.push(r);
+    }
+  }
   const released: Array<{ mockId: string; title?: string; date?: string }> = [];
   const deferred: string[] = [];
   const errors: Array<{ mockId: string; error: string }> = [];
-  for (const r of past) {
+  for (const r of due) {
     if (Date.now() - t0 > budget) { deferred.push(r.id); continue; }
     try {
       const outcome = await releaseOne(r.id, r.mock, 'scheduled-job');

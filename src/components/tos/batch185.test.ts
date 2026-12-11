@@ -23,7 +23,7 @@ ok('no service account needed on Firebase', !idx.includes('process.env.FIREBASE_
 
 const crons: Array<[string, string]> = [
   ['feeReminderSweep', '0 6 * * *'],
-  ['mockReleaseSweep', '0 5 * * *'],
+  ['mockReleaseSweep', '0 * * * *'],
   ['pushSenderSweep', '0 * * * *'],
   ['seatPolicySweep', '30 6 * * *'],
   ['staffPayRemindersSweep', '0 6 * * *'],

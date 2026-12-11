@@ -95,8 +95,11 @@ export const feeReminderSweep = onSchedule(
   },
 );
 
+// Batch 401: hourly, not once at 06:00 Lagos. Each mock releases when its
+// programme's own results time passes (the default 06:00 the morning after
+// is unchanged); a same-day results time lands during the day.
 export const mockReleaseSweep = onSchedule(
-  { schedule: '0 5 * * *', memory: '256MiB', timeoutSeconds: 540 },
+  { schedule: '0 * * * *', memory: '256MiB', timeoutSeconds: 540 },
   async () => {
     const { runReleaseSweep } = await import('../../src/server/mockRelease');
     const result = await runReleaseSweep({ budgetMs: 8000 });
