@@ -56,8 +56,8 @@ ok('the sweep and the manual release read the helper', rel.includes('const dueAt
 ok('the student release times read the helper too', (smr.match(/mockReleaseDueMs\(/g) || []).length >= 3 && smr.includes('  mockReleaseDueMs,') && !smr.includes('resultsNextDay ? 1 : 0'));
 
 // Chain hygiene.
-ok('batch405 is the newest chain file', existsSync('src/components/tos/batch405.test.ts'));
-ok('no batch number beyond 405 exists yet', !Array.from({ length: 24 }, (_, i) => 406 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))));
+ok('batch406 is the newest chain file', existsSync('src/components/tos/batch406.test.ts'));
+ok('no batch number beyond 406 exists yet', !Array.from({ length: 24 }, (_, i) => 407 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))));
 
 console.log(`batch404: ${pass.length} passed${fails.length ? `, ${fails.length} failed` : ' - all checks pass'}`);
 if (fails.length) { for (const f of fails) console.error(`FAIL ${f}`); process.exitCode = 1; }

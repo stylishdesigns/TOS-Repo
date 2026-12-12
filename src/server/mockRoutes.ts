@@ -516,7 +516,12 @@ function validateSettingsBody(body: any, prev?: MockSettings): MockSettings {
     releaseHourLagos: intIn(body?.releaseHourLagos, 0, 23, 'Release hour'),
     releaseMinuteLagos: intIn(body?.releaseMinuteLagos, 0, 59, 'Release minute'),
     timezone: 'Africa/Lagos',
-    tallyShards: intIn(body?.tallyShards, 1, 8, 'Tally shards'),
+    // Batch 406: Tally shards left the settings card. It rides along as a
+    // legacy value (what the caller sends, else what is stored, else the
+    // default) so the score tally keeps its shard docs with no admin field.
+    tallyShards: Number.isInteger(body?.tallyShards)
+      ? intIn(body.tallyShards, 1, 8, 'Tally shards')
+      : Number(prev?.tallyShards ?? DEFAULT_SETTINGS.tallyShards),
   };
   return settings;
 }
@@ -996,7 +1001,7 @@ export function registerMockRoutes(app: express.Express): void {
       const questionSource = body.questionSource === undefined ? 'random' as const : parseQuestionSource(body.questionSource);
       const subjects = parseSubjects(body.subjects, settings, examType, questionSource, dates);
       if (exam.questionType === 'theory') {
-        throw httpError(400, `${exam.name} takes theory questions only. The theory pipeline is still being built, so its mock paper cannot be built yet; switch the exam to MCQ or Both in Question types first.`);
+        throw httpError(400, `${exam.name} takes essay questions only. The essay pipeline is still being built, so its mock paper cannot be built yet; switch the exam to MCQ or Both in Question types first.`);
       }
       if (questionSource === 'picked') rejectDuplicateIds(subjects);
       const id = `mock-${date}`;
@@ -1218,7 +1223,7 @@ export function registerMockRoutes(app: express.Express): void {
         }
       }
       if (examCandidateKeysOf(String(mock.examType || 'jamb')) && mock.examQuestionType === 'theory') {
-        warnings.push({ level: 'error', code: 'exam-theory-only', message: `${String(mock.examType)} is set to theory questions only. The theory pipeline is still being built, so its mock bank has no auto-markable questions yet; switch the exam to MCQ or Both in Question types.` });
+        warnings.push({ level: 'error', code: 'exam-theory-only', message: `${String(mock.examType)} is set to essay questions only. The essay pipeline is still being built, so its mock bank has no auto-markable questions yet; switch the exam to MCQ or Both in Question types.` });
       }
       res.json({ ok: true, ready: !warnings.some((w) => w.level === 'error'), warnings, counts, examQuestionType: mock.examQuestionType || 'mcq' });
     } catch (error: any) {

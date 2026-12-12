@@ -18,7 +18,7 @@
 //    left the form (new mocks always draw at random when scheduled), the
 //    single-paper restriction is gone, and the branded clock keeps its
 //    minute dropdown padded even before anything is picked.
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 
 const fails: string[] = [];
@@ -77,7 +77,7 @@ ok('a failed immediate release never fails the submit', smr.includes('[student-m
 ok('the release-day choice left the settings', !tm.includes('Results release day') && !tm.includes("releaseDay('jamb.schedule.resultsNextDay')"));
 ok('results release the morning after, forced on the server', routes.includes('resultsNextDay: true,') && !routes.includes("results next day must be yes or no."));
 ok('the series card left the settings', !tm.includes('Series and results') && !tm.includes('Compulsory subjects for the series builder'));
-ok('the fallback results card stays', tm.includes('Fallback results release at') && tm.includes("num('Tally shards', 'tallyShards', 1, 8)"));
+ok('the fallback results card stays', tm.includes('Fallback results release at') && !tm.includes('Tally storage'));
 ok('both programmes keep the honest limits note', tm.includes('Every subject a mock takes is picked when the mock is created, with its own question count and exam day.'));
 
 // The detail and tab surfaces speak the new shape.
@@ -90,6 +90,8 @@ ok('the calendar hint explains the new rules', tm.includes('Two mocks may never 
 // The branded clock keeps its minute dropdown padded.
 ok('the minute dropdown is padded even unpicked', clock.includes("String(m).padStart(2, '0') : ''"));
 ok('the clock dropdowns never fall back to browser styling', clock.includes("const sel = selectClassName || 'bg-slate-800"));
+
+ok('batch406 is the newest chain file', existsSync('src/components/tos/batch406.test.ts'));
 
 if (fails.length) {
   console.error(`batch405: ${pass.length} passed, ${fails.length} failed`);

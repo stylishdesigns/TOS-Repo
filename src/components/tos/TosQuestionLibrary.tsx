@@ -35,7 +35,7 @@ const examKeyOf = (raw: unknown): string =>
   String(raw ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
 const qTypeLabel = (t: string): string =>
-  t === 'mcq' ? 'MCQ only' : t === 'theory' ? 'Theory only' : 'MCQ + theory';
+  t === 'mcq' ? 'MCQ only' : t === 'theory' ? 'Essay only' : 'MCQ + essay';
 
 type Scope = { type: 'subject' | 'topic' | 'year'; key: string; label: string; subjectKey?: string; subjectLabel?: string } | null;
 

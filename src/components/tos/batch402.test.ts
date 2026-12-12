@@ -36,7 +36,7 @@ ok('the browser hour boxes are gone from the settings', !tm.includes('Attempts o
 ok('the uniform block is split into Mock structure and Daily schedule', tm.split("groupLabel('Mock structure").length - 1 === 1 && tm.split("groupLabel('Daily schedule").length - 1 === 1);
 ok('all three programme schedule times run on the clock', ['`${blockKey}.schedule.windowStartHourLagos`', '`${blockKey}.schedule.windowEndHourLagos`', '`${blockKey}.schedule.resultsHourLagos`'].every((k) => tm.includes(k)));
 ok('the fallback results time runs on the clock too', tm.includes("clock('Fallback results release at', 'releaseHourLagos', 'releaseMinuteLagos')"));
-ok('counts stay countable (attempts per day x1, tally shards)', tm.split("'Attempts per day'").length - 1 === 1 && tm.includes("'Tally shards', 'tallyShards', 1, 8"));
+ok('counts stay countable (attempts per day x1)', tm.split("'Attempts per day'").length - 1 === 1);
 ok('the release day left the settings; the morning after is forced', !tm.includes('The morning after') && !tm.includes('releaseDay('));
 ok('the 24-hour-input note is gone, the Lagos-time note stays', !tm.includes('Times are Lagos, 24-hour') && tm.split('Times are Lagos time').length - 1 === 1);
 ok('the save body still carries both schedules and the fallback', tm.includes('scheduleBody(s.jamb)') && tm.includes('scheduleBody(s.waecNeco)') && tm.includes('releaseHourLagos: Number(s.releaseHourLagos)'));
@@ -57,11 +57,11 @@ ok('the values still travel through to24h/to12h', att.includes('value={to24h(tim
 // 5. Guards realigned for this batch.
 const b401 = read('components/tos/batch401.test.ts');
 ok('batch401 follows the restructured card', b401.includes('the uniform block runs its times on the platform clock') && b401.includes("'Fallback results release at'"));
-ok('batch401 ceiling moved to the 405+ band', b401.includes('406 + i') && !b401.includes('402 + i'));
+ok('batch401 ceiling moved to the 406+ band', b401.includes('407 + i') && !b401.includes('402 + i'));
 ok('batch80 now guards the clock being back', read('components/tos/batch80.test.ts').includes('attendance timing runs on the branded dropdown clock'));
 ok('the ceiling scans moved to 403+', read('components/tos/batch262.test.ts').includes('40[3-9]') && read('components/tos/batch265.test.ts').includes('40[3-9]') && read('components/tos/batch275.test.ts').includes('40[3-9]'));
-ok('no batch number beyond 405 exists yet', !Array.from({ length: 24 }, (_, i) => 406 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))));
-ok('batch405 is the newest chain file', existsSync('src/components/tos/batch405.test.ts'));
+ok('no batch number beyond 406 exists yet', !Array.from({ length: 24 }, (_, i) => 407 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))));
+ok('batch406 is the newest chain file', existsSync('src/components/tos/batch406.test.ts'));
 
 if (fails.length) { console.error(`batch402: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch402: ${pass.length} passed`);

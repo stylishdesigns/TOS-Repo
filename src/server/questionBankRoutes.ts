@@ -146,7 +146,7 @@ async function validateQuestion(body: any): Promise<ValidatedQuestion> {
   const kind = kindRaw as Kind;
   const reg = await registryExam(body.examType ?? 'jamb');
   if (reg.questionType === 'theory') {
-    throw httpError(400, `${reg.key.toUpperCase()} is set to theory questions only. Switch it to MCQ or Both in Question types before saving objective questions.`);
+    throw httpError(400, `${reg.key.toUpperCase()} is set to essay questions only. Switch it to MCQ or Both in Question types before saving objective questions.`);
   }
   const examType = reg.key as ExamType;
 
@@ -732,7 +732,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
       const kind = kindRaw as Kind;
       const reg = await registryExam(body.examType ?? 'jamb');
       if (reg.questionType === 'theory') {
-        throw httpError(400, `${reg.key.toUpperCase()} is set to theory questions only. Switch it to MCQ or Both in Question types before importing objective questions.`);
+        throw httpError(400, `${reg.key.toUpperCase()} is set to essay questions only. Switch it to MCQ or Both in Question types before importing objective questions.`);
       }
       const examType = reg.key as ExamType;
       const subject = String(body.subject ?? '').trim();

@@ -59,7 +59,7 @@ export const examCandidateKeysOf = (key: string): string[] => {
 };
 
 export const qTypeLabelOf = (t: string): string =>
-  t === 'mcq' ? 'MCQ only' : t === 'theory' ? 'Theory only' : 'MCQ + theory';
+  t === 'mcq' ? 'MCQ only' : t === 'theory' ? 'Essay only' : 'MCQ + essay';
 
 interface RegistryExam { id: string; name: string; questionType: string; }
 export const useExamRegistry = (): RegistryExam[] => {
@@ -249,7 +249,7 @@ const MockForm: React.FC<{
           ))}
         </div>
         {examQType === 'theory' && (
-          <p className="text-[11px] text-amber-300 mt-1.5">This exam takes theory questions only. The theory pipeline is still being built, so its mock bank is empty until then.</p>
+          <p className="text-[11px] text-amber-300 mt-1.5">This exam takes essay questions only. The essay pipeline is still being built, so its mock bank is empty until then.</p>
         )}
       </Field>
       <div>
@@ -1037,7 +1037,6 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
         compulsorySubjects: String(s.compulsorySubjectsText || '').split(',').map((x: string) => x.trim()).filter(Boolean),
         releaseHourLagos: Number(s.releaseHourLagos),
         releaseMinuteLagos: Number(s.releaseMinuteLagos),
-        tallyShards: Number(s.tallyShards),
       };
       const r = await api('/api/tos/mocks/settings', { method: 'POST', body });
       setS({ ...r.settings, compulsorySubjectsText: (r.settings?.compulsorySubjects || []).join(', ') });
@@ -1160,14 +1159,10 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
       })()}
 
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Tally storage</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Fallback results</p>
         <div className="space-y-2">
-          {groupLabel('Fallback results \u2014 used where a programme has no schedule of its own yet')}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {clock('Fallback results release at', 'releaseHourLagos', 'releaseMinuteLagos')}
-            {num('Tally shards', 'tallyShards', 1, 8)}
-          </div>
-          <p className="text-[11px] text-slate-500">Timezone stays Africa/Lagos. Every mock copies what it needs when it is scheduled, so changing these never alters a Scheduled mock.</p>
+          {clock('Fallback results release at', 'releaseHourLagos', 'releaseMinuteLagos')}
+          <p className="text-[11px] text-slate-500">Used where a programme has no schedule of its own yet. Timezone stays Africa/Lagos. Every mock copies what it needs when it is scheduled, so changing these never alters a Scheduled mock.</p>
         </div>
       </div>
       <button onClick={save} disabled={busy} className={btnPrimary}>{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Save settings</button>

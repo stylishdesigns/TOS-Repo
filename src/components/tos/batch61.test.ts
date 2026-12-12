@@ -35,7 +35,7 @@ check(lib.includes('examPick ? examCandidateKeys(examPick)'), 'the tree reads th
 // --- Question bank routes: registry lookups + theory refusals ---
 const qbr = fs.readFileSync('src/server/questionBankRoutes.ts', 'utf8');
 check(qbr.includes('async function registryExam'), 'exam values resolve against the registry');
-check((qbr.match(/is set to theory questions only\. Switch it to MCQ or Both in Question types/g) || []).length === 2, 'theory-only exams refuse single saves and imports, both named');
+check((qbr.match(/is set to essay questions only\. Switch it to MCQ or Both in Question types/g) || []).length === 2, 'essay-only exams refuse single saves and imports, both named');
 
 // --- Mocks: registry parsing, subject rules, exam-scoped picks ---
 const mr = fs.readFileSync('src/server/mockRoutes.ts', 'utf8');
@@ -43,7 +43,7 @@ check(mr.includes('async function parseExamType'), 'parseExamType resolves the e
 check(mr.includes('function isSinglePaperExam'), 'single-paper exams recognised (settings shape)');
 check(mr.includes("'waec', 'neco', 'waec_neco'"), 'WAEC/NECO legacy alias lives in one place');
 check(!mr.includes('This exam runs one paper on one date') && mr.includes('const maxSubjects = examType === \'jamb\' ? settings.jamb.subjectCount : SUBJECTS_MAX;'), 'every exam builds its paper the same way: subjects picked freely up to the cap (batch 405)');
-check(mr.includes('takes theory questions only. The theory pipeline is still being built, so its mock paper cannot be built yet'), 'theory-only exams refuse mock creation');
+check(mr.includes('takes essay questions only. The essay pipeline is still being built, so its mock paper cannot be built yet'), 'essay-only exams refuse mock creation');
 check(mr.includes("examCandidateKeysOf(String(d.examType || 'jamb')).some((k) => examKeys.includes(k))"), 'pickPicked rejects questions from a different exam\u2019s bank');
 check(mr.includes(".where('examType', 'in', examKeys.slice(0, 10))"), 'pickRandom draws only from this exam\u2019s bank');
 check(mr.includes('examQuestionType: exam.questionType'), 'the mock doc records the exam\u2019s question type');
@@ -66,7 +66,7 @@ const qb = fs.readFileSync('src/components/tos/TosQuestionBank.tsx', 'utf8');
 check(qb.includes('>Exam programme</span>'), 'exam programme picker row present in Question Bank');
 check(qb.includes('Question types'), 'Question types editor reachable');
 check(qb.includes('/api/tos/exam-types'), 'Question Bank reads the registry');
-check(qb.includes('takes theory questions only'), 'theory-only exams warn at import');
+check(qb.includes('takes essay questions only'), 'essay-only exams warn at import');
 check(!qb.includes('All exams') && qb.includes('Choose an exam programme'), 'the bank is gated on a picked exam programme (batch 127)');
 const mb = fs.readFileSync('src/components/tos/TosMocks.tsx', 'utf8');
 check(mb.includes('useExamRegistry'), 'Mocks reads the registry');
