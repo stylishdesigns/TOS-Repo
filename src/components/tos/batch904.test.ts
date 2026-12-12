@@ -58,10 +58,10 @@ const b901 = readFileSync('src/components/tos/batch901.test.ts', 'utf8');
 const b902 = readFileSync('src/components/tos/batch902.test.ts', 'utf8');
 const b903 = readFileSync('src/components/tos/batch903.test.ts', 'utf8');
 for (const [n, src] of [['batch901', b901], ['batch902', b902], ['batch903', b903]] as [string, string][]) {
-  ok(src.includes("'no batch 906 yet'"), `${n}: ahead-guard moved to 906`);
+  ok(src.includes("'no batch 907 yet'"), `${n}: ahead-guard moved to 907`);
   ok(!src.includes("'no batch 904 yet'"), `${n}: no longer guards 904`);
 }
-ok(!existsSync('src/components/tos/batch906.test.ts'), 'no batch 906 yet');
+ok(!existsSync('src/components/tos/batch907.test.ts'), 'no batch 907 yet');
 
 console.log(`batch904: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL: ' + f)); process.exit(1); }

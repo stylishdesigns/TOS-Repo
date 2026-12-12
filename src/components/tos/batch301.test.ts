@@ -18,7 +18,7 @@ const reg = readFileSync('src/components/tos/TosExamRegistry.tsx', 'utf8');
 const sm = readFileSync('src/components/academics/SubjectsManager.tsx', 'utf8');
 const more = readFileSync('src/components/student-portal/tabs/MoreTab.tsx', 'utf8');
 const ssf = readFileSync('src/components/auth/StudentSignupFlow.tsx', 'utf8');
-const onb = readFileSync('src/components/student-portal/StudentOnboarding.tsx', 'utf8');
+const onb = readFileSync('src/components/auth/StudentSignupFlow.tsx', 'utf8');
 const sl = readFileSync('src/components/students/StudentsList.tsx', 'utf8');
 const srv = readFileSync('src/server/tosRoutes2.ts', 'utf8');
 
@@ -46,7 +46,7 @@ ok('registry adds carry the tag list', sm.includes('departments: subjectDepartme
 
 // 4. Student visibility reads the tag list.
 ok('signup filters through the tag list', ssf.includes('departmentOpensSubject(s, form.department)'));
-ok('onboarding filters through the tag list', onb.includes('departmentOpensSubject(s, dept)'));
+ok('the registration flow filters through the tag list', onb.includes('departmentOpensSubject(s, form.department)'));
 ok('the admin student picker reads tag lists', sl.includes("eff.includes('General')"));
 ok('the portal pool reads tag lists', more.includes('departmentAllows(sub.departments || sub.department, student.department'));
 ok('the academic pool reads tag lists', more.includes('departmentAllows(s.departments || s.department, acadActiveDept)'));

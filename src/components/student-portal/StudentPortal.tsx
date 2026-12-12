@@ -9,7 +9,8 @@ import { db, auth } from '../../firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { signOut } from 'firebase/auth';
 import { StudentLogin } from './StudentLogin';
-import { StudentOnboarding } from './StudentOnboarding';
+import { StudentSignupFlow } from '../auth/StudentSignupFlow';
+import { brandVars } from '../../lib/brand';
 import { HomeTab } from './tabs/HomeTab';
 import { ClassesTabWrapper } from './tabs/ClassesTabWrapper';
 import { ChatTab } from './tabs/ChatTab';
@@ -83,11 +84,18 @@ export const StudentPortal: React.FC = () => {
   }, [user?.uid, authLoading]);
   const [profileLoading, setProfileLoading] = useState(true);
   const [hasProfile, setHasProfile] = useState(false);
+  // Batch 906: why the profile gate is closed. 'skeleton' is a half-finished
+  // registration that now completes inside the three-step flow; 'missing' is
+  // an account with no student record here, which signs out to the welcome
+  // screen; 'error' keeps the session and offers a retry.
+  const [profileGate, setProfileGate] = useState<'loading' | 'ok' | 'skeleton' | 'missing' | 'error'>('loading');
+  const [profileSeed, setProfileSeed] = useState<Record<string, any> | null>(null);
+  const [signedOutForMissing, setSignedOutForMissing] = useState(false);
+  const [profileRetry, setProfileRetry] = useState(0);
   const [accessOff, setAccessOff] = useState(false);
   // Batch 96: a student without a seat (new or existing) sees the
   // ask-your-facility screen instead of the dashboard.
   const [needSeat, setNeedSeat] = useState(false);
-  const [, setOnboardingComplete] = useState(false);
   const [portalMode, setPortalMode] = useState<'student' | 'parent'>('student');
   const [desktopViewMode] = useState<'mobile_frame' | 'expanded'>('mobile_frame');
   const [hideBottomNav, setHideBottomNav] = useState(false);
@@ -145,7 +153,12 @@ export const StudentPortal: React.FC = () => {
         unsubscribe = onSnapshot(
           docRef,
           (docSnap) => {
-            const profiled = docSnap.exists() && (docSnap.data() as any)?.skeleton !== true;
+            const exists = docSnap.exists();
+            const data: any = exists ? docSnap.data() : null;
+            const skeleton = exists && data?.skeleton === true;
+            const profiled = exists && !skeleton;
+            setProfileGate(exists ? (skeleton ? 'skeleton' : 'ok') : 'missing');
+            setProfileSeed(skeleton ? data : null);
             saveLastGoodFlag(`hasProfile:${user.uid}`, profiled);
             setHasProfile(profiled);
             // Live access gate: the server stamps this field when the facility
@@ -158,6 +171,7 @@ export const StudentPortal: React.FC = () => {
           },
           (error) => {
             console.error('Profile check error:', error);
+            setProfileGate('error');
             setProfileLoading(false);
           }
         );
@@ -173,7 +187,16 @@ export const StudentPortal: React.FC = () => {
     return () => {
       if (unsubscribe) unsubscribe();
     };
-  }, [user, authLoading]);
+  }, [user, authLoading, profileRetry]);
+
+  // Batch 906: an account with no student record here is not a student of
+  // this facility. Sign the session out and let the facility's welcome
+  // screen take over, where they can log in again or get started.
+  useEffect(() => {
+    if (isAdmin || profileGate !== 'missing' || signedOutForMissing || !user) return;
+    setSignedOutForMissing(true);
+    signOut(auth).catch(() => undefined);
+  }, [isAdmin, profileGate, signedOutForMissing, user]);
 
   // Session-remembered sub-pages
   const [classesSubPage, setClassesSubPage] = useState<'timetable' | 'assessment'>(() => {
@@ -614,8 +637,60 @@ export const StudentPortal: React.FC = () => {
     return <StudentLogin onSuccess={() => {}} />;
   }
 
-  if (!isAdmin && !hasProfile) {
-    return <StudentOnboarding onComplete={() => setOnboardingComplete(true)} />;
+  if (!isAdmin && profileGate === 'missing') {
+    // Batch 906: the sign-out effect above clears the session; the splash
+    // holds the screen while the facility's welcome page takes over.
+    return <LaunchSplash />;
+  }
+
+  if (!isAdmin && profileGate === 'error') {
+    return (
+      <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-6">
+        <div className="max-w-sm w-full bg-white rounded-3xl shadow-xl border border-slate-100 p-8 text-center">
+          <h2 className="text-xl font-black text-slate-900">We could not load your profile</h2>
+          <p className="text-sm text-slate-500 mt-2 leading-relaxed">
+            Check your connection and try again. Your account is still signed in.
+          </p>
+          <div className="mt-5 flex flex-col items-center gap-2">
+            <button
+              onClick={() => { setProfileGate('loading'); setProfileLoading(true); setProfileRetry((n) => n + 1); }}
+              disabled={profileLoading}
+              className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all disabled:opacity-60"
+              style={{ background: 'var(--brand,#0F172A)' }}
+            >
+              {profileLoading ? 'Checking...' : 'Try again'}
+            </button>
+            <button
+              onClick={async () => { await signOut(auth).catch(() => undefined); }}
+              className="px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin && profileGate === 'skeleton' && profileSeed) {
+    // Batch 906: a half-registered student finishes inside the three-step
+    // flow instead of the old one-page form. Back and sign-in both lead to
+    // the welcome screen; nothing new is created, the record is completed.
+    return (
+      <div style={brandVars(brandAccent)}>
+        <StudentSignupFlow
+          completeMode
+          seed={profileSeed}
+          centreName={centreName || 'your facility'}
+          centreId={String(profileSeed.centreId || '')}
+          accent={brandAccent}
+          logoUrl={String((activeCentre as any)?.logoUrl || '')}
+          onGoToDashboard={() => setProfileGate('ok')}
+          onBack={async () => { await signOut(auth).catch(() => undefined); }}
+          onSwitchToLogin={async () => { await signOut(auth).catch(() => undefined); }}
+        />
+      </div>
+    );
   }
 
 

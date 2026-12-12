@@ -2,11 +2,13 @@
 // sees when picking. In the academic-details editor the department pick
 // leads (its card sits above the exam-programmes cards) and every
 // programme's chip list shows only General subjects plus the chosen
-// department's; subjects from other departments never show. The same rule
-// already governed the onboarding form, which picks the department before
-// the exam and filters its subject list by it, and the legacy popup for
-// facilities without programmes. USE OF ENGLISH is JAMB's General English,
-// so it shows under every department.
+// department's; subjects from other departments never show. The old one-page
+// onboarding form (deleted in batch 906) had picked the department before
+// the exam; the three-step registration flow that replaced it puts the exam
+// type first and filters its subject list by the chosen department, and the
+// legacy popup for facilities without programmes keeps the department rule.
+// USE OF ENGLISH is JAMB's General English, so it shows under every
+// department.
 
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -18,7 +20,7 @@ const failures: string[] = [];
 const root = process.cwd();
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 const more = read('src/components/student-portal/tabs/MoreTab.tsx');
-const onboard = read('src/components/student-portal/StudentOnboarding.tsx');
+const onboard = read('src/components/auth/StudentSignupFlow.tsx');
 const examSubjects = read('src/lib/examSubjects.ts');
 
 // ---- 1. the department rule lives in one shared helper
@@ -53,10 +55,10 @@ ok(more.includes("{acadDeptDraft || '\\u2014'}"), 'a programme facility in edit 
 // ---- 6. the legacy popup follows the same rule
 ok(more.includes('(sub) => departmentAllows(sub.departments || sub.department, student.department || \'\')'), 'the legacy popup filters through the department rule');
 
-// ---- 7. onboarding already picks department first and filters by it
-ok(onboard.indexOf('label="Department"') < onboard.indexOf('label="Exam Type"'), 'the onboarding form picks the department before the exam');
-ok(onboard.includes("departmentOpensSubject(s, dept)"), 'the onboarding subject list filters General plus the chosen department');
-ok(onboard.includes("department: val, bestSubjects: '' }"), 'changing the department resets the subject pick');
+// ---- 7. the registration flow puts the exam type first and filters by it
+ok(onboard.indexOf('>Exam type<') < onboard.indexOf('>Department<'), 'the registration flow puts the exam type before the department');
+ok(onboard.includes('departmentOpensSubject(s, form.department)'), 'the registration subject list filters General plus the chosen department');
+ok(onboard.includes('...f, selectedSubjects: [] }'), 'changing the department resets the subject picks');
 
 // ---- 8. USE OF ENGLISH is JAMB's General English
 ok(examSubjects.includes("s('USE OF ENGLISH', 'General')"), 'the registry seeds USE OF ENGLISH as a General subject');

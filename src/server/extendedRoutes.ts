@@ -2881,6 +2881,21 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     res.json({ available: !snap || !snap.exists });
   });
 
+  // Batch 906: does this email already hold an account? The student signup
+  // asks before it ever tries to create a second one, so an existing student
+  // lands on a sign-in page instead of an error wall.
+  app.get('/api/public/email-registered', async (req, res) => {
+    const email = String(req.query.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.json({ registered: false, invalid: true });
+    try {
+      await adminAuth.getUserByEmail(email);
+      res.json({ registered: true });
+    } catch (e: any) {
+      if (String(e?.code || e?.errorInfo?.code || '').includes('user-not-found')) return res.json({ registered: false });
+      res.json({ registered: false, error: 'check-failed' });
+    }
+  });
+
   // Reserve a username once the account exists: first writer wins.
   app.post('/api/public/reserve-username', async (req, res) => {
     const u = String(req.body?.username || '').trim().toLowerCase();

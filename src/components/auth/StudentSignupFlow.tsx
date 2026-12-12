@@ -17,6 +17,12 @@ interface StudentSignupFlowProps {
   accent?: string;
   logoUrl?: string;
   previewOnly?: boolean;
+  /** Batch 906: complete-profile mode for a half-registered (skeleton) student who
+   * is already signed in: the form seeds from their saved record and no account
+   * is created. */
+  completeMode?: boolean;
+  /** Batch 906: the skeleton student's saved record that seeds complete mode. */
+  seed?: Record<string, any> | null;
   /** Congratulations -> the app takes over and opens the dashboard. */
   onGoToDashboard: () => void;
   /** Back to the welcome screen. */
@@ -35,6 +41,36 @@ const GoogleIcon = () => (
 );
 
 const USERNAME_RE = /^[a-z][a-z0-9_]{2,19}$/;
+
+// Batch 906: the whole registration form, shared by fresh sign-ups and the
+// complete-profile mode. Kept at module level so the resume draft can be
+// typed against it and passwords stripped before anything is stored.
+const EMPTY_FORM = {
+  firstName: '', lastName: '', username: '', dob: '', gender: '', state: '',
+  phone: '', address: '',
+  parentName: '', parentWhatsApp: '',
+  examToRegister: '', selectedSubjects: [] as string[],
+  department: '',
+  courseOfStudy: '', universityChoice: '',
+  email: '', password: '', confirmPassword: '',
+};
+type SignupForm = typeof EMPTY_FORM;
+
+// Batch 906: where a device remembers a half-finished registration. Keyed by
+// facility so two centres on one phone never read each other's draft.
+const signupDraftKey = (centreId: string) => `tos:signup-draft:${centreId || 'none'}`;
+// The draft never holds passwords: a returning student re-types those.
+const draftableForm = (f: SignupForm): Omit<SignupForm, 'password' | 'confirmPassword'> => {
+  const { password, confirmPassword, ...rest } = f;
+  return rest;
+};
+// A draft is only worth resuming when something was actually answered.
+const draftHasContent = (d: any): boolean => {
+  try {
+    if (!d || !d.form) return false;
+    return Object.entries(d.form).some(([k, v]) => (k === 'selectedSubjects' ? (v as string[]).length > 0 : String(v).trim() !== ''));
+  } catch { return false; }
+};
 
 /**
  * What is wrong with a username, spelled out plainly. When a character is not
@@ -58,20 +94,12 @@ const usernameProblem = (v: string): string => {
  * them; password rules show live as the student types.
  */
 export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
-  centreName, centreId, accent, logoUrl, previewOnly, onGoToDashboard, onBack, onSwitchToLogin,
+  centreName, centreId, accent, logoUrl, previewOnly, completeMode, seed, onGoToDashboard, onBack, onSwitchToLogin,
 }) => {
   const brand = accent || '#EA580C';
   const [step, setStep] = useState<'form' | 'otp' | 'done'>('form');
   const [formStep, setFormStep] = useState<1 | 2 | 3>(1);
-  const [form, setForm] = useState({
-    firstName: '', lastName: '', username: '', dob: '', gender: '', state: '',
-    phone: '', address: '',
-    parentName: '', parentWhatsApp: '',
-    examToRegister: '', selectedSubjects: [] as string[],
-    department: '',
-    courseOfStudy: '', universityChoice: '',
-    email: '', password: '', confirmPassword: '',
-  });
+  const [form, setForm] = useState<SignupForm>({ ...EMPTY_FORM });
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -83,6 +111,12 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
   const [resending, setResending] = useState(false);
   const [canResendAt, setCanResendAt] = useState(0);
   const [, setTick] = useState(0);
+  // Batch 906: an existing account found on the way (resume pre-check, the
+  // live email check, or the create attempt itself) lands the student on the
+  // finish page with a sign-in button instead of a second registration.
+  const [accountExists, setAccountExists] = useState(false);
+  const [existingEmail, setExistingEmail] = useState('');
+  const [emailStatus, setEmailStatus] = useState<'idle' | 'checking' | 'registered' | 'free'>('idle');
   // The facility's registered programmes, fetched so the exam and subject
   // lists reflect what this facility actually offers.
   const [centreExams, setCentreExams] = useState<{ name: string; category: string; subjects: string[] }[]>([]);
@@ -147,6 +181,84 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
     return () => window.clearTimeout(id);
   }, [usernameValue, previewOnly]);
 
+  // Batch 906: the flow remembers where the student stopped. Personal and
+  // academic answers save on this device as they type (never the passwords),
+  // so Get Started reopens at the exact step and fields they left.
+  useEffect(() => {
+    if (previewOnly || completeMode || !centreId) return;
+    let resumed = false;
+    try {
+      const raw = window.localStorage.getItem(signupDraftKey(centreId));
+      if (raw) {
+        const draft = JSON.parse(raw);
+        if (draft && typeof draft === 'object') {
+          if (draft.form && typeof draft.form === 'object') {
+            setForm((f) => ({ ...f, ...draft.form, password: '', confirmPassword: '' }));
+          }
+          if (draft.formStep === 1 || draft.formStep === 2 || draft.formStep === 3) {
+            if (draft.formStep > 1 || draftHasContent(draft)) {
+              setFormStep(draft.formStep);
+              resumed = true;
+            }
+          }
+          // A draft email that already belongs to an account does not need a
+          // second registration: it lands straight on the sign-in page.
+          const email = String(draft?.form?.email || '').trim();
+          if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            fetch(`/api/public/email-registered?email=${encodeURIComponent(email)}`)
+              .then((r) => (r.ok ? r.json() : Promise.reject(new Error('no'))))
+              .then((d: any) => {
+                if (d && d.registered) {
+                  setAccountExists(true);
+                  setExistingEmail(email);
+                  setStep('done');
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      }
+    } catch { /* a broken draft never blocks a fresh start */ }
+    if (resumed) setNotice('We picked up where you left off.');
+    // Runs once per mount: the draft is read, never rewritten here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Batch 906: save the draft as the student types, passwords excluded.
+  useEffect(() => {
+    if (previewOnly || completeMode || !centreId) return;
+    if (formStep === 1 && !draftHasContent({ form: draftableForm(form) })) return;
+    const id = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(signupDraftKey(centreId), JSON.stringify({
+          form: draftableForm(form), formStep, savedAt: Date.now(),
+        }));
+      } catch { /* storage full: the flow still works, it just will not resume */ }
+    }, 250);
+    return () => window.clearTimeout(id);
+  }, [form, formStep, centreId, previewOnly, completeMode]);
+
+  const clearDraft = () => {
+    try { window.localStorage.removeItem(signupDraftKey(centreId)); } catch { /* nothing to clear */ }
+  };
+
+  // Batch 906: while the student types their email, a registered address is
+  // flagged at once so an existing account never reaches a second signup.
+  useEffect(() => {
+    const email = form.email.trim();
+    if (completeMode || previewOnly || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setEmailStatus('idle'); return; }
+    setEmailStatus('checking');
+    const id = window.setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/public/email-registered?email=${encodeURIComponent(email)}`);
+        const d = await r.json().catch(() => ({}));
+        if (d && d.registered) { setEmailStatus('registered'); setExistingEmail(email); }
+        else setEmailStatus('free');
+      } catch { setEmailStatus('idle'); }
+    }, 600);
+    return () => window.clearTimeout(id);
+  }, [form.email, completeMode, previewOnly]);
+
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
   const setVal = (k: keyof typeof form) => (v: any) => setForm((f) => ({ ...f, [k]: v }));
@@ -171,7 +283,10 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
     return dob <= cutoff;
   })();
 
-  const usernameReady = usernameStatus === 'available';
+  // Batch 906: in complete mode the student keeps their own username even
+  // though the register already holds it.
+  const usernameSelf = completeMode && !!usernameValue && usernameValue === String(seed?.username || '').toLowerCase();
+  const usernameReady = usernameStatus === 'available' || usernameSelf;
   const personalOk =
     form.firstName.trim() && form.lastName.trim() &&
     usernameReady &&
@@ -354,12 +469,22 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
     if (previewOnly) { setNotice('Preview only. Nothing is signed in or created on this link.'); return; }
     if (usernameStatus === 'taken') { setError('That username is not available. Go back and choose another one.'); setFormStep(1); return; }
     if (usernameStatus !== 'available') { setError('Still checking that username. Try again in a second.'); return; }
+    // Batch 906: an account that already exists never gets a second signup.
+    if (emailStatus === 'registered') {
+      setAccountExists(true);
+      setExistingEmail(form.email.trim());
+      clearDraft();
+      setStep('done');
+      return;
+    }
     setBusy(true);
     try {
       const cred: any = await createUserWithEmailAndPassword(auth, form.email.trim(), form.password);
       setCreatedUid(cred.user.uid as string);
       await saveRecord(cred.user.uid, form.email.trim(), false);
       reserveUsername(cred.user.uid);
+      // The account now exists; a return visit reaches it through sign-in.
+      clearDraft();
       let sendError: string | null = null;
       try {
         const res = await fetch('/api/public/send-otp', {
@@ -383,12 +508,60 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
       setStep('otp');
     } catch (err: any) {
       if (err?.code === 'auth/email-already-in-use') {
-        setError('An account already exists with this email. Use "Log in instead" below to sign in with it.');
+        // Batch 906: an existing account is not an error wall. Land on the
+        // finish page with a sign-in button instead.
+        setAccountExists(true);
+        setExistingEmail(form.email.trim());
+        clearDraft();
+        setStep('done');
       } else if (err?.code === 'auth/weak-password') {
         setError('That password is too weak. Use at least 8 characters.');
       } else {
         setError(err?.message || 'Could not create the account. Try again.');
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Batch 906: complete-profile mode. The student is already signed in with
+  // an account, so nothing is created here: their answers merge into the
+  // student record that already exists, and the locked fields (uid,
+  // registration number, status, fees, payment, email) are never touched.
+  const handleSaveProfile = async () => {
+    setError(''); setNotice('');
+    const uid = auth.currentUser?.uid;
+    if (!uid) { setError('Your session ended. Sign in again to continue.'); return; }
+    if (!form.examToRegister) { setError('Choose the exam you are registering for.'); return; }
+    if (!form.department) { setError('Choose your department to see your subjects.'); return; }
+    if (form.selectedSubjects.length === 0) { setError('Pick at least one subject to register.'); return; }
+    if (!form.courseOfStudy) { setError('Choose your intended course.'); return; }
+    if (usernameValue && !usernameSelf && usernameStatus !== 'available') { setError('Still checking that username. Try again in a second.'); return; }
+    setBusy(true);
+    try {
+      await setDoc(doc(db, 'students', uid), {
+        name: `${form.firstName.trim()} ${form.lastName.trim()}`.trim(),
+        username: usernameValue,
+        dob: form.dob,
+        gender: form.gender,
+        state: form.state,
+        phone: form.phone,
+        address: form.address,
+        parentName: form.parentName,
+        parentWhatsApp: form.parentWhatsApp,
+        examToRegister: form.examToRegister,
+        department: form.department,
+        courseOfStudy: form.courseOfStudy,
+        universityChoice: form.universityChoice,
+        programmeName: form.examToRegister || 'General Programme',
+        subjects: form.selectedSubjects,
+        skeleton: false,
+        ...(centreId ? { centreId } : {}),
+      }, { merge: true });
+      if (usernameValue && !usernameSelf) reserveUsername(uid);
+      setStep('done');
+    } catch (err: any) {
+      setError(err?.message || 'Could not save your profile. Try again.');
     } finally {
       setBusy(false);
     }
@@ -407,11 +580,13 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
       const snap = await getDoc(doc(db, 'students', uid));
       // An already-registered student lands straight in their dashboard.
       if (snap.exists() && (snap.data() as any)?.skeleton !== true) {
+        clearDraft();
         onGoToDashboard();
         return;
       }
       await saveRecord(uid, email, true);
       reserveUsername(uid);
+      clearDraft();
       setStep('done');
     } catch (err: any) {
       setError(err?.message || 'Google sign-in failed. Try again.');
@@ -437,6 +612,7 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
       // session. If the sign-in cannot complete, the congratulations screen
       // still stands and the standard login page takes over from there.
       try { await signInWithEmailAndPassword(auth, form.email.trim(), form.password); } catch { /* fall through */ }
+      clearDraft();
       setStep('done');
     } catch (err: any) {
       setOtpError(err?.message || 'That code is not correct.');
@@ -489,24 +665,54 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
       <div className="flex justify-between mt-1.5 px-0.5">
         <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: formStep === 1 ? brand : '#94A3B8' }}>Personal</span>
         <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: formStep === 2 ? brand : '#94A3B8' }}>Academic</span>
-        <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: formStep === 3 ? brand : '#94A3B8' }}>Account</span>
+        <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: formStep === 3 ? brand : '#94A3B8' }}>{completeMode ? 'Confirm' : 'Account'}</span>
       </div>
     </div>
   );
 
-  // ---- Congratulations ----
+  // ---- Congratulations / existing account ----
   if (step === 'done') {
+    if (accountExists) {
+      return (
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+          <div className="max-w-sm w-full text-center">
+            <div className="w-20 h-20 rounded-full mx-auto mb-6 flex items-center justify-center" style={{ backgroundColor: `${brand}1A` }}>
+              <KeyRound className="w-11 h-11" style={{ color: brand }} />
+            </div>
+            <h1 className="text-2xl font-black text-slate-900 mb-3">You already have an account</h1>
+            <p className="text-slate-600 font-medium leading-relaxed mb-2">
+              An account already exists for <span className="font-bold text-slate-800 break-all">{existingEmail || form.email}</span> at {centreName}.
+            </p>
+            <p className="text-xs text-slate-400 font-medium mb-8">Sign in with it below; no new registration is needed.</p>
+            <button
+              onClick={() => { clearDraft(); onSwitchToLogin(); }}
+              className="w-full text-white font-black py-4 rounded-2xl shadow-xl transition-all flex items-center justify-center space-x-2 hover:opacity-90"
+              style={{ backgroundColor: brand, boxShadow: `0 10px 25px -5px ${brand}59` }}
+            >
+              <span>Log in instead</span>
+              <ArrowRight className="w-5 h-5" />
+            </button>
+            <button
+              onClick={() => { clearDraft(); setAccountExists(false); setExistingEmail(''); setForm({ ...EMPTY_FORM }); setFormStep(1); setStep('form'); }}
+              className="w-full mt-3 text-xs font-bold text-slate-500 hover:text-slate-700"
+            >
+              This is not me. Start a new registration
+            </button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="max-w-sm w-full text-center">
           <div className="w-20 h-20 rounded-full mx-auto mb-6 flex items-center justify-center" style={{ backgroundColor: `${brand}1A` }}>
             <CheckCircle2 className="w-11 h-11" style={{ color: brand }} />
           </div>
-          <h1 className="text-2xl font-black text-slate-900 mb-3">Congratulations!</h1>
+          <h1 className="text-2xl font-black text-slate-900 mb-3">{completeMode ? 'Profile complete!' : 'Congratulations!'}</h1>
           <p className="text-slate-600 font-medium leading-relaxed mb-2">
-            You have successfully registered with {centreName}.
+            {completeMode ? `Your profile with ${centreName} is now complete.` : `You have successfully registered with ${centreName}.`}
           </p>
-          <p className="text-xs text-slate-400 font-medium mb-8">Your student dashboard is ready.</p>
+          <p className="text-xs text-slate-400 font-medium mb-8">{completeMode ? 'Your student dashboard is open.' : 'Your student dashboard is ready.'}</p>
           <button
             onClick={onGoToDashboard}
             className="w-full text-white font-black py-4 rounded-2xl shadow-xl transition-all flex items-center justify-center space-x-2 hover:opacity-90"
@@ -580,7 +786,7 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
       <div className="max-w-md mx-auto pt-6 pb-12">
         <button onClick={formStep === 1 ? onBack : () => { setError(''); setFormStep((s) => (s - 1) as 1 | 2); }} className="text-xs font-bold text-slate-500 mb-5 flex items-center space-x-1.5">
           <ArrowLeft className="w-4 h-4" />
-          <span>{formStep === 1 ? 'Back to home' : 'Previous step'}</span>
+          <span>{formStep === 1 ? (completeMode ? 'Back to welcome' : 'Back to home') : 'Previous step'}</span>
         </button>
         <Stepper />
         {error ? (
@@ -798,88 +1004,133 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
 
         {formStep === 3 && (
           <div className="bg-white rounded-[28px] shadow-xl border border-slate-100 p-6">
-            <h2 className="font-black text-slate-900 mb-1">Create your account</h2>
-            <p className="text-xs text-slate-500 font-medium mb-5">Set up how you will sign in.</p>
-            <button
-              onClick={handleGoogle}
-              disabled={busy}
-              className="w-full flex items-center justify-center space-x-3 bg-slate-50 border border-slate-200 rounded-xl py-3.5 font-bold text-slate-700 hover:bg-slate-100 transition-all disabled:opacity-50"
-            >
-              <GoogleIcon />
-              <span className="text-sm">Sign in with Google</span>
-            </button>
-            <div className="flex items-center my-4">
-              <div className="flex-1 h-px bg-slate-100" />
-              <span className="px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">or with email</span>
-              <div className="flex-1 h-px bg-slate-100" />
-            </div>
-            <div className="mb-3">
-              <label className={labelCls}>Email address</label>
-              <input required type="email" value={form.email} onChange={set('email')} className={inputCls} placeholder="you@example.com" />
-            </div>
-            <div className="mb-2">
-              <label className={labelCls}>Password</label>
-              <div className="relative">
-                <input
-                  required
-                  type={showPassword ? 'text' : 'password'}
-                  value={form.password}
-                  onChange={set('password')}
-                  className={`${inputCls} pr-12`}
-                  placeholder="Create a password"
-                  autoComplete="new-password"
-                />
+            {completeMode ? (
+              <>
+                <h2 className="font-black text-slate-900 mb-1">Confirm your details</h2>
+                <p className="text-xs text-slate-500 font-medium mb-5">
+                  Check everything below, then save. Your sign-in account already exists, so nothing new is created.
+                </p>
+                <div className="space-y-2 mb-5">
+                  {([
+                    ['Name', `${form.firstName} ${form.lastName}`.trim()],
+                    ['Username', form.username],
+                    ['Email', form.email || String(seed?.email || '')],
+                    ['Exam', form.examToRegister],
+                    ['Department', form.department],
+                    ['Subjects', form.selectedSubjects.join(', ') || 'None picked yet'],
+                    ['Intended course', form.courseOfStudy],
+                    ['Phone', form.phone],
+                  ] as [string, string][]).map(([k, v]) => (
+                    <div key={k} className="flex items-start justify-between gap-3 text-xs">
+                      <span className="font-bold text-slate-400 shrink-0">{k}</span>
+                      <span className="font-semibold text-slate-800 text-right break-all">{String(v) || '-'}</span>
+                    </div>
+                  ))}
+                </div>
                 <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={handleSaveProfile}
+                  disabled={busy}
+                  className="w-full text-white font-black py-4 rounded-2xl shadow-xl transition-all flex items-center justify-center space-x-2 hover:opacity-90 disabled:opacity-50"
+                  style={{ backgroundColor: brand, boxShadow: `0 10px 25px -5px ${brand}59` }}
                 >
-                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  {busy ? <span className="w-5 h-5 border-4 border-white/30 border-t-white rounded-full animate-spin" /> : (
+                    <>
+                      <span>Save my profile</span>
+                      <Check className="w-5 h-5" />
+                    </>
+                  )}
                 </button>
-              </div>
-              <div className="mt-2 space-y-1">
-                {pwRules.map((r) => (
-                  <div key={r.label} className="flex items-center space-x-1.5 text-[11px] font-semibold">
-                    {r.ok
-                      ? <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      : <X className="w-3.5 h-3.5 text-slate-300" />}
-                    <span className={r.ok ? 'text-emerald-600' : 'text-slate-400'}>{r.label}</span>
+              </>
+            ) : (
+              <>
+                <h2 className="font-black text-slate-900 mb-1">Create your account</h2>
+                <p className="text-xs text-slate-500 font-medium mb-5">Set up how you will sign in.</p>
+                <button
+                  onClick={handleGoogle}
+                  disabled={busy}
+                  className="w-full flex items-center justify-center space-x-3 bg-slate-50 border border-slate-200 rounded-xl py-3.5 font-bold text-slate-700 hover:bg-slate-100 transition-all disabled:opacity-50"
+                >
+                  <GoogleIcon />
+                  <span className="text-sm">Sign in with Google</span>
+                </button>
+                <div className="flex items-center my-4">
+                  <div className="flex-1 h-px bg-slate-100" />
+                  <span className="px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">or with email</span>
+                  <div className="flex-1 h-px bg-slate-100" />
+                </div>
+                <div className="mb-3">
+                  <label className={labelCls}>Email address</label>
+                  <input required type="email" value={form.email} onChange={set('email')} className={inputCls} placeholder="you@example.com" />
+                  {emailStatus === 'checking' && <p className="text-[11px] font-semibold text-slate-400 mt-1 ml-1">Checking that email...</p>}
+                  {emailStatus === 'registered' && (
+                    <p className="text-[11px] font-semibold text-amber-600 mt-1 ml-1">An account already exists with this email. You can log in with it instead.</p>
+                  )}
+                </div>
+                <div className="mb-2">
+                  <label className={labelCls}>Password</label>
+                  <div className="relative">
+                    <input
+                      required
+                      type={showPassword ? 'text' : 'password'}
+                      value={form.password}
+                      onChange={set('password')}
+                      className={`${inputCls} pr-12`}
+                      placeholder="Create a password"
+                      autoComplete="new-password"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
                   </div>
-                ))}
-              </div>
-            </div>
-            <div className="mb-5">
-              <label className={labelCls}>Confirm password</label>
-              <input
-                required
-                type={showPassword ? 'text' : 'password'}
-                value={form.confirmPassword}
-                onChange={set('confirmPassword')}
-                className={inputCls}
-                placeholder="Repeat your password"
-                autoComplete="new-password"
-              />
-              {form.confirmPassword && form.confirmPassword !== form.password && (
-                <p className="text-[11px] font-semibold text-rose-600 mt-1 ml-1">The two passwords do not match.</p>
-              )}
-            </div>
-            <button
-              onClick={handleCreateAccount}
-              disabled={busy}
-              className="w-full text-white font-black py-4 rounded-2xl shadow-xl transition-all flex items-center justify-center space-x-2 hover:opacity-90 disabled:opacity-50"
-              style={{ backgroundColor: brand, boxShadow: `0 10px 25px -5px ${brand}59` }}
-            >
-              {busy ? <span className="w-5 h-5 border-4 border-white/30 border-t-white rounded-full animate-spin" /> : (
-                <>
-                  <span>Create account</span>
-                  <ArrowRight className="w-5 h-5" />
-                </>
-              )}
-            </button>
-            <button onClick={onSwitchToLogin} className="w-full mt-4 text-xs font-bold text-slate-500 hover:text-slate-700">
-              Already registered? Log in instead
-            </button>
+                  <div className="mt-2 space-y-1">
+                    {pwRules.map((r) => (
+                      <div key={r.label} className="flex items-center space-x-1.5 text-[11px] font-semibold">
+                        {r.ok
+                          ? <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          : <X className="w-3.5 h-3.5 text-slate-300" />}
+                        <span className={r.ok ? 'text-emerald-600' : 'text-slate-400'}>{r.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="mb-5">
+                  <label className={labelCls}>Confirm password</label>
+                  <input
+                    required
+                    type={showPassword ? 'text' : 'password'}
+                    value={form.confirmPassword}
+                    onChange={set('confirmPassword')}
+                    className={inputCls}
+                    placeholder="Repeat your password"
+                    autoComplete="new-password"
+                  />
+                  {form.confirmPassword && form.confirmPassword !== form.password && (
+                    <p className="text-[11px] font-semibold text-rose-600 mt-1 ml-1">The two passwords do not match.</p>
+                  )}
+                </div>
+                <button
+                  onClick={handleCreateAccount}
+                  disabled={busy}
+                  className="w-full text-white font-black py-4 rounded-2xl shadow-xl transition-all flex items-center justify-center space-x-2 hover:opacity-90 disabled:opacity-50"
+                  style={{ backgroundColor: brand, boxShadow: `0 10px 25px -5px ${brand}59` }}
+                >
+                  {busy ? <span className="w-5 h-5 border-4 border-white/30 border-t-white rounded-full animate-spin" /> : (
+                    <>
+                      <span>Create account</span>
+                      <ArrowRight className="w-5 h-5" />
+                    </>
+                  )}
+                </button>
+                <button onClick={onSwitchToLogin} className="w-full mt-4 text-xs font-bold text-slate-500 hover:text-slate-700">
+                  Already registered? Log in instead
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>

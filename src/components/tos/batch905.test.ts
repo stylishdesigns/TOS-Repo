@@ -55,11 +55,11 @@ ok(!sched.includes('Class Materials'), 'old Class Materials wording gone');
 ok(sched.includes('{(canAttach || (viewingSession.materials || []).length > 0) && ('), 'popup section gated on attached materials or consent attach');
 ok(sched.includes('{(viewingSession.materials || []).length > 0 && <span'), 'label renders only with an attached material');
 
-// 6. Chain guards realigned to 906.
+// 6. Chain guards realigned to 907.
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904']) {
-  ok(readFileSync(`src/components/tos/${n}.test.ts`, 'utf8').includes("'no batch 906 yet'"), `${n}: ahead-guard moved to 906`);
+  ok(readFileSync(`src/components/tos/${n}.test.ts`, 'utf8').includes("'no batch 907 yet'"), `${n}: ahead-guard moved to 907`);
 }
-ok(!existsSync('src/components/tos/batch906.test.ts'), 'no batch 906 yet');
+ok(!existsSync('src/components/tos/batch907.test.ts'), 'no batch 907 yet');
 
 console.log(`batch905: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.log('  FAIL ' + f); process.exit(1); }
