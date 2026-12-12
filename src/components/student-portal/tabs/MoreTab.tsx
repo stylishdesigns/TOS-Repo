@@ -1785,10 +1785,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                     the legacy subject popup. */}
                 {acadEditing && centreProgrammeObjs.length > 0 ? null : centreProgrammeObjs.length > 0 && viewProgrammes.length > 0 ? (
                   <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
-                    // Batch 120 view: the programme tracks sit above their
-                    // subject registries. Tapping a track shows the subjects
-                    // the student registered for it; facilities without exam
-                    // programmes keep the flat list below.
+                    {/* Batch 120 view: the programme tracks sit above their
+                        subject registries. Tapping a track shows the subjects
+                        the student registered for it; facilities without exam
+                        programmes keep the flat list below. */}
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap gap-1.5">
                         {viewProgrammes.map((name) => {

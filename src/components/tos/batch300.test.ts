@@ -42,7 +42,7 @@ ok('the delete handler is still there', sm.includes('deleteSubject'));
 ok('the empty-registry copy names TOS as the source', sm.includes('TOS adds subjects to the registry'));
 
 // 5. No batch number beyond 300 exists yet.
-ok('no batch number beyond 308 exists yet', !Array.from({ length: 24 }, (_, i) => 309 + i).some((n) => {
+ok('no batch number beyond 309 exists yet', !Array.from({ length: 24 }, (_, i) => 310 + i).some((n) => {
   try {
     return readFileSync(`src/components/tos/batch${n}.test.ts`, 'utf8').length > 0;
   } catch {

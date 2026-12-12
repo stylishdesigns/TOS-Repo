@@ -215,11 +215,11 @@ export const StudentDetailModal: React.FC = () => {
                 {settings.currencySymbol}
                 {liveFee.toLocaleString()}
               </span>
-              <span className="text-[10px] text-slate-500 font-medium">
+              <span className="text-[10px] text-slate-500 font-medium block">
                 Paid: {settings.currencySymbol}{(selectedStudent.paidAmount || 0).toLocaleString()}
               </span>
               {programmeCount > 1 && (
-                <span className="text-[10px] text-orange-700 font-bold">
+                <span className="text-[10px] text-orange-700 font-bold block">
                   {programmeCount} exam programmes priced together
                 </span>
               )}

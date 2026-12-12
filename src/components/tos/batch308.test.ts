@@ -45,9 +45,9 @@ ok(more.includes('programmePicksOf(student, viewTrack)'), 'view mode still shows
 ok(more.includes('Add or remove') && more.includes("Pick from your facility's registered subjects"), 'facilities without exam programmes keep the legacy subject popup');
 ok(more.includes('No subjects listed for this programme yet.'), 'a programme with no subjects still says so');
 
-// --- chain guard: no batch number beyond 308 exists yet ---
-ok(existsSync('src/components/tos/batch308.test.ts') && !existsSync('src/components/tos/batch309.test.ts'), 'batch308 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 309 + i).some((n) => {
+// --- chain guard: no batch number beyond 309 exists yet ---
+ok(existsSync('src/components/tos/batch309.test.ts') && !existsSync('src/components/tos/batch310.test.ts'), 'batch309 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 310 + i).some((n) => {
   const files = [
     `src/components/tos/batch${n}.test.ts`,
     `src/lib/batch${n}.test.ts`,
@@ -55,7 +55,7 @@ ok(!Array.from({ length: 24 }, (_, i) => 309 + i).some((n) => {
     `src/components/tos/batch${n}.ts`,
   ];
   return files.some((f) => existsSync(f));
-}), 'no batch number beyond 308 exists yet');
+}), 'no batch number beyond 309 exists yet');
 
 console.log(`batch308: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL: ' + f)); process.exit(1); }
