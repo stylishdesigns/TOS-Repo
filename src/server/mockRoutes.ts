@@ -204,6 +204,9 @@ function parseTitle(v: unknown): string {
 interface SubjectSpec {
   subject: string;
   count: number;
+  // Batch 407: the essay part of the subject, worked separately from the
+  // MCQ count. Both share the subject's exam day. Legacy rows carry zero.
+  essay: number;
   // Batch 405: the day this subject's questions run on (one of the mock's
   // dates). Legacy single-date subjects carry none and fall back to the
   // mock's own date.
@@ -211,7 +214,7 @@ interface SubjectSpec {
   questionIds?: string[];
 }
 
-function parseSubjects(raw: unknown, settings: MockSettings, examType: ExamType, questionSource: 'random' | 'picked', dates?: string[]): SubjectSpec[] {
+function parseSubjects(raw: unknown, settings: MockSettings, examType: ExamType, questionSource: 'random' | 'picked', dates?: string[], qtype?: string): SubjectSpec[] {
   if (!Array.isArray(raw) || raw.length < 1) throw httpError(400, 'At least one subject is required.');
   if (raw.length > SUBJECTS_MAX) throw httpError(400, `At most ${SUBJECTS_MAX} subjects.`);
   // Batch 405: every programme builds its mock the same way now - subjects
@@ -232,11 +235,18 @@ function parseSubjects(raw: unknown, settings: MockSettings, examType: ExamType,
     const key = subject.toLowerCase();
     if (seen.has(key)) throw httpError(400, `Subject "${subject}" appears twice.`);
     seen.add(key);
-    const count = (item as any)?.count;
-    if (!Number.isInteger(count) || count < 1 || count > COUNT_MAX) throw httpError(400, `Question count for "${subject}" must be a whole number from 1 to ${COUNT_MAX}.`);
-    total += count;
+    // Batch 407: MCQ and essay carry separate counts per subject. Legacy
+    // callers (and stored drafts) send only `count`, which stays the MCQ
+    // count; essay arrives as its own number, defaulting to zero.
+    const mcq = Number.isInteger((item as any)?.mcq) ? (item as any).mcq : Number((item as any)?.count);
+    const essay = Number.isInteger((item as any)?.essay) ? (item as any).essay : 0;
+    if (!Number.isInteger(mcq) || mcq < 0 || mcq > COUNT_MAX) throw httpError(400, `MCQ question count for "${subject}" must be a whole number from 0 to ${COUNT_MAX}.`);
+    if (!Number.isInteger(essay) || essay < 0 || essay > COUNT_MAX) throw httpError(400, `Essay question count for "${subject}" must be a whole number from 0 to ${COUNT_MAX}.`);
+    if (mcq + essay < 1) throw httpError(400, `"${subject}" needs at least one MCQ or essay question.`);
+    if (qtype === 'mcq' && essay > 0) throw httpError(400, `"${subject}" carries essays, but this exam takes MCQ questions only. Set the essay count to zero.`);
+    total += mcq + essay;
     if (total > TOTAL_MAX) throw httpError(400, `A mock holds at most ${TOTAL_MAX} questions in total.`);
-    const spec: SubjectSpec = { subject, count };
+    const spec: SubjectSpec = { subject, count: mcq, essay };
     // Batch 405: the subject's own day. When the caller passes the mock's
     // dates the subject must name one of them, so every question lands on a
     // day the mock actually runs.
@@ -248,12 +258,14 @@ function parseSubjects(raw: unknown, settings: MockSettings, examType: ExamType,
       spec.date = d;
     }
     if (questionSource === 'picked') {
+      // Hand-picked ids stay tied to the MCQ part; the essay part draws at
+      // random like every other mock.
       const ids = (item as any)?.questionIds;
-      if (!Array.isArray(ids) || ids.length !== count) {
-        throw httpError(400, `Hand-picked mocks need exactly ${count} question ids for "${subject}".`);
+      if (!Array.isArray(ids) || ids.length !== mcq) {
+        throw httpError(400, `Hand-picked mocks need exactly ${mcq} question ids for "${subject}".`);
       }
       spec.questionIds = ids.map((x: unknown) => String(x ?? '').trim()).filter(Boolean);
-      if (spec.questionIds.length !== count) throw httpError(400, `Invalid question id in "${subject}".`);
+      if (spec.questionIds.length !== mcq) throw httpError(400, `Invalid question id in "${subject}".`);
     }
     out.push(spec);
   }
@@ -999,7 +1011,9 @@ export function registerMockRoutes(app: express.Express): void {
       // at random when scheduled. A caller still naming 'picked' keeps the
       // legacy path.
       const questionSource = body.questionSource === undefined ? 'random' as const : parseQuestionSource(body.questionSource);
-      const subjects = parseSubjects(body.subjects, settings, examType, questionSource, dates);
+      // Batch 407: the exam's own question type gates the essay part - an
+      // exam that takes MCQ only refuses essay counts here.
+      const subjects = parseSubjects(body.subjects, settings, examType, questionSource, dates, exam.questionType);
       if (exam.questionType === 'theory') {
         throw httpError(400, `${exam.name} takes essay questions only. The essay pipeline is still being built, so its mock paper cannot be built yet; switch the exam to MCQ or Both in Question types first.`);
       }
@@ -1064,7 +1078,7 @@ export function registerMockRoutes(app: express.Express): void {
         // so editing a legacy hand-picked draft turns it into a random one.
         const dates = parseMockDates(body.dates !== undefined ? body.dates : (mock.dates ?? mock.date));
         const questionSource = body.questionSource === undefined ? 'random' as const : parseQuestionSource(body.questionSource);
-        const subjects = parseSubjects(body.subjects ?? mock.subjects, settings, examType, questionSource, dates);
+        const subjects = parseSubjects(body.subjects ?? mock.subjects, settings, examType, questionSource, dates, String(mock.examQuestionType || 'both'));
         if (questionSource === 'picked') rejectDuplicateIds(subjects);
         await assertMockDatesFree(dates, id, mock.title);
         tx.update(ref, {
@@ -1224,6 +1238,11 @@ export function registerMockRoutes(app: express.Express): void {
       }
       if (examCandidateKeysOf(String(mock.examType || 'jamb')) && mock.examQuestionType === 'theory') {
         warnings.push({ level: 'error', code: 'exam-theory-only', message: `${String(mock.examType)} is set to essay questions only. The essay pipeline is still being built, so its mock bank has no auto-markable questions yet; switch the exam to MCQ or Both in Question types.` });
+      }
+      // Batch 407: an essay part on a subject waits for the essay paper
+      // pipeline; only the MCQ part builds into the paper until then.
+      if (subjects.some((s) => (Number((s as any).essay) || 0) > 0)) {
+        warnings.push({ level: 'warn', code: 'essay-pending', message: 'This mock sets essay questions. Only the MCQ part builds into the paper until the essay pipeline ships.' });
       }
       res.json({ ok: true, ready: !warnings.some((w) => w.level === 'error'), warnings, counts, examQuestionType: mock.examQuestionType || 'mcq' });
     } catch (error: any) {

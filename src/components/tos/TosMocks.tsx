@@ -105,15 +105,16 @@ const sameSubject = (a: unknown, b: unknown): boolean => {
   return x === y || x.includes(y) || y.includes(x);
 };
 
-interface SubjectRow { subject: string; questions: string; date: string; }
+interface SubjectRow { subject: string; questions: string; essay: string; date: string; }
 
 const emptyForm = (examType: string): { title: string; examType: string; rows: SubjectRow[] } => ({
-  title: '', examType, rows: [{ subject: '', questions: '', date: '' }],
+  title: '', examType, rows: [{ subject: '', questions: '', essay: '', date: '' }],
 });
 
-// Batch 405: one exam, its subjects spread across days. The question count
-// is a dropdown of whole numbers 1 to 100; the exam day names one of the
-// mock's dates.
+// Batch 405: one exam, its subjects spread across days. Batch 407: MCQ and
+// essay each carry their own count per subject (whole numbers, the essay one
+// starting at zero), and both types share the exam day set on the subject
+// row above them.
 const QUESTIONS_MAX = 100;
 const dateLabel = (d: string) => {
   const dt = new Date(`${d}T12:00:00Z`);
@@ -193,21 +194,34 @@ const MockForm: React.FC<{
   };
 
   const examQType = exams.find((e) => examKeyOf(e.name) === examType)?.questionType || '';
+  // Batch 407: only subjects with a name carry counts; the two editor cards
+  // below the subject rows list these.
+  const namedRows = rows.map((r, i) => ({ r, i })).filter((x) => x.r.subject.trim().length > 0);
   const setRow = (i: number, patch: Partial<SubjectRow>) =>
     setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   const submit = () => {
     setLocalError('');
+    // Batch 407: MCQ and essay carry separate counts per subject, and both
+    // share the exam day set on the subject row. An exam that takes only one
+    // type pins the other count to zero.
     const cleaned = rows.map((r) => ({
       subject: r.subject.trim(),
-      count: Number(r.questions),
+      count: examQType === 'theory' ? 0 : Number(r.questions || 0),
+      essay: examQType === 'mcq' ? 0 : Number(r.essay || 0),
       date: r.date,
     }));
     if (!title.trim()) { setLocalError('Give the mock a title.'); return; }
     if (showDate && dates.length < 1) { setLocalError('Pick at least one date for the mock.'); return; }
     if (cleaned.some((r) => !r.subject)) { setLocalError('Every subject row needs a subject name.'); return; }
-    if (cleaned.some((r) => !Number.isInteger(r.count) || r.count < 1 || r.count > QUESTIONS_MAX)) {
-      setLocalError(`Every subject needs a number of questions from 1 to ${QUESTIONS_MAX}.`); return;
+    if (cleaned.some((r) => !Number.isInteger(r.count) || r.count < 0 || r.count > QUESTIONS_MAX)) {
+      setLocalError(`MCQ question counts must be whole numbers from 0 to ${QUESTIONS_MAX}.`); return;
+    }
+    if (cleaned.some((r) => !Number.isInteger(r.essay) || r.essay < 0 || r.essay > QUESTIONS_MAX)) {
+      setLocalError(`Essay question counts must be whole numbers from 0 to ${QUESTIONS_MAX}.`); return;
+    }
+    if (cleaned.some((r) => r.count + r.essay < 1)) {
+      setLocalError('Every subject needs at least one MCQ or essay question.'); return;
     }
     if (showDate && cleaned.some((r) => !dates.includes(r.date))) {
       setLocalError('Every subject needs an exam day from the mock\u2019s dates.'); return;
@@ -219,7 +233,7 @@ const MockForm: React.FC<{
       title: title.trim(),
       examType,
       dates: showDate ? dates : undefined,
-      subjects: cleaned.map((r) => ({ subject: r.subject, count: r.count, date: r.date })),
+      subjects: cleaned.map((r) => ({ subject: r.subject, count: r.count, mcq: r.count, essay: r.essay, date: r.date })),
       ...(showDate ? { date: dates[0] } : {}),
     });
   };
@@ -264,13 +278,6 @@ const MockForm: React.FC<{
             <div key={i} className="space-y-1">
               <div className="flex gap-2">
                 {subjectField(i, r)}
-                <select className={`${inputCls} shrink-0`} style={{ width: '7.5rem' }} value={r.questions}
-                  onChange={(e) => setRow(i, { questions: e.target.value })} aria-label="Number of questions">
-                  <option value="">Questions</option>
-                  {Array.from({ length: QUESTIONS_MAX }, (_, n) => n + 1).map((n) => (
-                    <option key={n} value={String(n)}>{n}</option>
-                  ))}
-                </select>
                 <select className={`${inputCls} shrink-0`} style={{ width: '9.5rem' }} value={r.date}
                   onChange={(e) => setRow(i, { date: e.target.value })} aria-label="Exam day" disabled={dates.length === 0}>
                   <option value="">Exam day</option>
@@ -288,6 +295,47 @@ const MockForm: React.FC<{
           <p className="text-xs text-slate-500">Pick every day the mock runs first; each subject then attaches to one of those days.</p>
         </div>
       </div>
+      {/* Batch 407: the MCQ part and the essay part are worked separately.
+          Each card carries one count per subject; both share the exam day set
+          on the subject row above. */}
+      {examQType !== 'theory' && (
+        <div className="rounded-xl border border-white/10 bg-slate-950/40 p-3 space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">MCQ questions</p>
+          {namedRows.length < 1 && <p className="text-xs text-slate-500">Pick the subjects above first.</p>}
+          {namedRows.map(({ r, i }) => (
+            <div key={i} className="flex items-center gap-2">
+              <span className="text-sm text-slate-300 flex-1 min-w-0 truncate">{r.subject}</span>
+              <select className={`${inputCls} shrink-0`} style={{ width: '7.5rem' }} value={r.questions}
+                onChange={(e) => setRow(i, { questions: e.target.value })} aria-label="MCQ count">
+                <option value="">MCQ count</option>
+                {Array.from({ length: QUESTIONS_MAX }, (_, n) => n + 1).map((n) => (
+                  <option key={n} value={String(n)}>{n}</option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </div>
+      )}
+      {examQType !== 'mcq' && (
+        <div className="rounded-xl border border-white/10 bg-slate-950/40 p-3 space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">Essay questions</p>
+          <p className="text-[11px] text-slate-500">Essay and MCQ share the same exam day set above.</p>
+          {namedRows.length < 1 && <p className="text-xs text-slate-500">Pick the subjects above first.</p>}
+          {namedRows.map(({ r, i }) => (
+            <div key={i} className="flex items-center gap-2">
+              <span className="text-sm text-slate-300 flex-1 min-w-0 truncate">{r.subject}</span>
+              <select className={`${inputCls} shrink-0`} style={{ width: '7.5rem' }} value={r.essay}
+                onChange={(e) => setRow(i, { essay: e.target.value })} aria-label="Essay count">
+                <option value="">Essay count</option>
+                <option value="0">No essays</option>
+                {Array.from({ length: QUESTIONS_MAX }, (_, n) => n + 1).map((n) => (
+                  <option key={n} value={String(n)}>{n}</option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </div>
+      )}
       {localError && <p className="text-rose-300 text-sm">{localError}</p>}
       <div className="flex gap-2">
         <button type="button" onClick={submit} disabled={busy} className={btnPrimary}>
@@ -527,7 +575,7 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
           initial={{
             title: mock.title,
             examType: mock.examType,
-            rows: (mock.subjects || []).map((s: Json) => ({ subject: s.subject, questions: String(s.count), date: String(s.date || mock.date || '') })),
+            rows: (mock.subjects || []).map((s: Json) => ({ subject: s.subject, questions: String(s.count), essay: String(s.essay ?? 0), date: String(s.date || mock.date || '') })),
             dates: Array.isArray(mock.dates) && mock.dates.length ? mock.dates : [mock.date],
           }}
           busy={busy}

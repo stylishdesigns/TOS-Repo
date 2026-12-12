@@ -40,10 +40,10 @@ ok('the picker sorts the days it holds', mdp.includes('.sort((a, b) => a.localeC
 ok('the form uses the picker for mock dates', tm.includes('BrandMultiDatePicker values={dates}') && tm.includes('<Field label="Mock dates">'));
 
 // The mock form: dropdowns end to end.
-ok('questions per subject is a 1-to-100 dropdown', tm.includes("Array.from({ length: QUESTIONS_MAX }, (_, n) => n + 1)") && tm.includes('QUESTIONS_MAX = 100') && tm.includes('aria-label="Number of questions"'));
+ok('MCQ and essay counts are 1-to-100 dropdowns', tm.includes("Array.from({ length: QUESTIONS_MAX }, (_, n) => n + 1)") && tm.includes('QUESTIONS_MAX = 100') && tm.includes('aria-label="MCQ count"') && tm.includes('aria-label="Essay count"'));
 ok('the exam day is a dropdown of the mock\u2019s own dates', tm.includes('aria-label="Exam day"') && tm.includes('{dates.map((d) => <option key={d} value={d}>{dateLabel(d)}</option>)}'));
 ok('no free-text count input stays in the subject rows', !tm.includes('placeholder="Count"'));
-ok('every subject row names its day in the payload', tm.includes('subjects: cleaned.map((r) => ({ subject: r.subject, count: r.count, date: r.date }))'));
+ok('every subject row names its day in the payload', tm.includes('subjects: cleaned.map((r) => ({ subject: r.subject, count: r.count, mcq: r.count, essay: r.essay, date: r.date }))'));
 ok('the submit checks every day carries a subject', tm.includes('Every day the mock runs needs at least one subject.'));
 ok('the submit checks every subject names a real day', tm.includes('Every subject needs an exam day from the mock'));
 ok('the question source left the form', !tm.includes('"Question source"') && !tm.includes('setSource(') && !tm.includes('Hand-pick from the Library'));
@@ -91,7 +91,7 @@ ok('the calendar hint explains the new rules', tm.includes('Two mocks may never 
 ok('the minute dropdown is padded even unpicked', clock.includes("String(m).padStart(2, '0') : ''"));
 ok('the clock dropdowns never fall back to browser styling', clock.includes("const sel = selectClassName || 'bg-slate-800"));
 
-ok('batch406 is the newest chain file', existsSync('src/components/tos/batch406.test.ts'));
+ok('batch407 is the newest chain file', existsSync('src/components/tos/batch407.test.ts'));
 
 if (fails.length) {
   console.error(`batch405: ${pass.length} passed, ${fails.length} failed`);
