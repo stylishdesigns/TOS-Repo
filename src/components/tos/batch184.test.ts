@@ -3,7 +3,7 @@
 // modal header and the shorts captions. The tags still drive the server
 // filter that picks which videos a student's programme sees, and admins
 // keep managing them in the console. (2) Finished classes stack up under
-// the home attendance check, one Rate class button per unrated class,
+// the home attendance check, one Rate class button per unrated class (batch 908 widened the pile to past days),
 // latest first, and each leaves the pile once rated. (3) Tapping one
 // opens the same bottom rating sheet on home instead of routing the
 // student to the timetable. (4) The sheet's private notice is now just
@@ -39,7 +39,7 @@ ok('home tracks the slot being rated', home.includes('const [ratingSlot, setRati
 ok('the pile reads the student real-time ratings', home.includes('r.studentId === sid'));
 ok('only finished, unrated classes join the pile', home.includes("typeof ratingsMap[s.id] !== 'number'"));
 ok('the pile lists the latest class first', home.includes('(slotEndTime(b)?.getTime() || 0) - (slotEndTime(a)?.getTime() || 0)'));
-ok('the pile renders under the attendance check', home.includes('{unratedFinishedToday.length > 0 && ('));
+ok('the pile renders under the attendance check', home.includes('{unratedFinishedPile.length > 0 && ('));
 ok('each row carries a Rate class button', home.includes('Rate class'));
 ok('the sheet opens right there on home', home.includes('<ClassRatingSheet'));
 ok('the timetable Rate button is untouched', tt.includes('setRatingSlot(slot)'));

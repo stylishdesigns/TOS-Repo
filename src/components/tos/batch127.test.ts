@@ -18,8 +18,8 @@ const sp = read('../student-portal/tabs/StudentPractice.tsx');
 // Academic details: closing the popup discards the edit session.
 ok(moreTab.includes("prevAcadModalRef.current === 'academic_details' && activeModal !== 'academic_details'"),
   'a close watcher fires only when the academic details modal is left');
-ok(moreTab.includes('setAcadEditing(false);') && moreTab.includes("setAcadOpenProgramme('');"),
-  'closing resets edit mode and the open programme dropdown');
+ok(moreTab.includes('setAcadEditing(false);') && moreTab.includes("setAcadDeptDraft(student.department || '');"),
+  'closing resets edit mode and the drafts (batch 308 moved subject picks to the exam-programmes picker, so the open-programme dropdown left the flow with them)');
 ok(moreTab.includes('const picks = baseAcadPicks();'),
   'the drafts are reseeded from the stored record, not the unsaved edits');
 ok((moreTab.match(/const picks = baseAcadPicks\(\);/g) || []).length >= 2,

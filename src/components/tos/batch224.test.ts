@@ -2,7 +2,7 @@
 //
 // The crash screen read "Cannot access 'Ue' before initialization" (a
 // temporal-dead-zone error). In the built StudentPortal chunk, Ue is
-// HomeTab's parseTo24H. Batch 184's unratedFinishedToday useMemo runs its
+// HomeTab's parseTo24H. Batch 184's unratedFinishedPile useMemo (renamed from unratedFinishedToday by batch 908) runs its
 // factory during render and calls slotEndTime -> parseTo24H, but
 // parseTo24H was declared lower in the component body, so the first render
 // that reached a DATED class slot threw TDZ. The hazard has been in the code
@@ -39,8 +39,8 @@ for (const caller of ['isFinished', 'isInSession', 'isNextUp', 'slotEndTime']) {
 }
 ok((home.match(/parseTo24H\(/g) || []).length >= 8,
   'parseTo24H is still called by the slot helpers and the resumption/closing lines');
-ok(/const unratedFinishedToday = React\.useMemo/.test(home) && /slotEndTime\(s\)/.test(home),
-  'unratedFinishedToday still rates-checks finished classes through slotEndTime');
+ok(/const unratedFinishedPile = React\.useMemo/.test(home) && /slotEndTime\(s\)/.test(home),
+  'unratedFinishedPile still rates-checks finished classes through slotEndTime (batch 908 renamed the pile and widened it to past days)');
 
 // the helper is pure: no component bindings inside its body
 const fnEnd = home.indexOf('interface HomeTabProps');

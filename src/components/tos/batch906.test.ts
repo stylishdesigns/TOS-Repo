@@ -85,11 +85,11 @@ ok(srv.includes("includes('user-not-found')") && srv.includes("res.json({ regist
 ok(b244.includes("read('src/components/auth/StudentSignupFlow.tsx')") && b244.includes("the registration flow puts the exam type before the department"), 'batch244 now reads the flow and asserts exam-first');
 ok(b301.includes("readFileSync('src/components/auth/StudentSignupFlow.tsx', 'utf8')"), 'batch301 follows the flow too');
 
-// 9. chain guards realigned to 909
+// 9. chain guards realigned to 910
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 909 yet'"), `${n}: ahead-guard moved to 909`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 910 yet'"), `${n}: ahead-guard moved to 910`);
 }
-ok(!existsSync(join(root, 'src/components/tos/batch909.test.ts')), 'no batch 909 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch910.test.ts')), 'no batch 910 yet');
 
 console.log(`batch906: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { failures.forEach((f) => console.log(`  FAIL: ${f}`)); process.exit(1); }

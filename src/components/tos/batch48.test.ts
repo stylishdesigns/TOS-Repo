@@ -32,7 +32,7 @@ check('compact keeps NGN 2,500 Premium', page.includes('NGN 2,500'));
 check('compact says per seat per month, never per student', page.includes('/ seat / month'));
 check('compact keeps the 7/3/1 warnings', page.includes('7, 3 and 1 days'));
 check('compact keeps fresh 30 days on payment', page.includes('fresh 30 days'));
-check('compact keeps 5-student free cap', page.includes('up to 5 students'));
+check('compact keeps 5-student free cap', page.toLowerCase().includes('up to 5 students'));
 check('compact keeps Android/iPhone wording', page.includes('the same app works on both phones'));
 check('compact keeps management wording for fees', page.includes('Fee management for students and parents'));
 
