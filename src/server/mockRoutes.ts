@@ -74,7 +74,7 @@ type ExamType = string;
 
 const TITLE_MAX = 120;
 const SUBJECT_MAX = 80;
-const SUBJECTS_MAX = 12;
+export const SUBJECTS_MAX = 12;
 const COUNT_MAX = 500;
 const TOTAL_MAX = 2000;
 const QUESTION_IDS_MAX = 2000;
@@ -100,7 +100,7 @@ const DEFAULT_SCHEDULE = {
 };
 const DEFAULT_SETTINGS = {
   jamb: { durationMinutes: 120, compulsorySubject: 'English', compulsoryCount: 60, otherCount: 40, subjectCount: 4, scoreScale: 400, schedule: { ...DEFAULT_SCHEDULE } },
-  waecNeco: { durationMinutes: 90, scoreScale: 100, schedule: { ...DEFAULT_SCHEDULE } },
+  waecNeco: { durationMinutes: 90, scoreScale: 100, subjectCount: 12, schedule: { ...DEFAULT_SCHEDULE } },
   compulsorySubjects: ['English', 'Mathematics', 'Civic Education'],
   releaseHourLagos: 6,
   releaseMinuteLagos: 0,
@@ -218,13 +218,14 @@ function parseSubjects(raw: unknown, settings: MockSettings, examType: ExamType,
   if (!Array.isArray(raw) || raw.length < 1) throw httpError(400, 'At least one subject is required.');
   if (raw.length > SUBJECTS_MAX) throw httpError(400, `At most ${SUBJECTS_MAX} subjects.`);
   // Batch 405: every programme builds its mock the same way now - subjects
-  // picked freely (up to the JAMB subject cap, which applies to JAMB; other
-  // programmes take the platform cap), each attached to one of the mock's
+  // picked freely (up to the platform cap; since batch 911 the per-programme
+  // Subjects-per-mock setting governs the student's attempt selection
+  // instead, it no longer caps the mock), each attached to one of the mock's
   // dates. The old one-paper rule for single-paper exams is gone: a date can
   // carry one subject or several, per date.
-  const maxSubjects = examType === 'jamb' ? settings.jamb.subjectCount : SUBJECTS_MAX;
+  const maxSubjects = SUBJECTS_MAX;
   if (raw.length > maxSubjects) {
-    throw httpError(400, `A mock takes at most ${maxSubjects} subjects (the setting can be changed).`);
+    throw httpError(400, `A mock takes at most ${maxSubjects} subjects.`);
   }
   const seen = new Set<string>();
   let total = 0;
@@ -369,7 +370,7 @@ export interface MockSchedule {
 
 export interface MockSettings {
   jamb: { durationMinutes: number; compulsorySubject: string; compulsoryCount: number; otherCount: number; subjectCount: number; scoreScale: number; schedule: MockSchedule };
-  waecNeco: { durationMinutes: number; scoreScale: number; schedule: MockSchedule };
+  waecNeco: { durationMinutes: number; scoreScale: number; subjectCount: number; schedule: MockSchedule };
   compulsorySubjects: string[];
   releaseHourLagos: number;
   releaseMinuteLagos: number;
@@ -523,7 +524,18 @@ function validateSettingsBody(body: any, prev?: MockSettings): MockSettings {
       scoreScale: intIn(jamb.scoreScale, 20, 2000, 'JAMB score scale'),
       schedule: validateSchedule(jamb.schedule, 'JAMB'),
     },
-    waecNeco: { durationMinutes: intIn(waecNeco.durationMinutes, 15, 360, 'WAEC/NECO duration'), scoreScale: intIn(waecNeco.scoreScale, 10, 1000, 'WAEC/NECO score scale'), schedule: validateSchedule(waecNeco.schedule, 'WAEC/NECO') },
+    waecNeco: {
+      durationMinutes: intIn(waecNeco.durationMinutes, 15, 360, 'WAEC/NECO duration'),
+      scoreScale: intIn(waecNeco.scoreScale, 10, 1000, 'WAEC/NECO score scale'),
+      // Batch 911: "Subjects per mock" caps how many subjects a student
+      // selects when attempting, and it now persists for every programme
+      // block. Older stored docs carry none: the stored value, else the
+      // default (no practical cap), keeps them working.
+      subjectCount: Number.isInteger(waecNeco.subjectCount)
+        ? intIn(waecNeco.subjectCount, 1, SUBJECTS_MAX, 'WAEC/NECO subject count')
+        : Number(prev?.waecNeco?.subjectCount ?? DEFAULT_SETTINGS.waecNeco.subjectCount),
+      schedule: validateSchedule(waecNeco.schedule, 'WAEC/NECO'),
+    },
     compulsorySubjects: names,
     releaseHourLagos: intIn(body?.releaseHourLagos, 0, 23, 'Release hour'),
     releaseMinuteLagos: intIn(body?.releaseMinuteLagos, 0, 59, 'Release minute'),

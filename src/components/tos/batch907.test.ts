@@ -30,11 +30,11 @@ ok(sheet.includes("text-sm font-bold text-[#334155] leading-snug mt-0.5 break-wo
 ok(auth.includes('className="w-24 h-24 rounded-2xl object-cover bg-white p-2 mx-auto mb-4 shadow-lg"'), 'the sign-in logo fills the square tile');
 ok(!auth.includes('alt="Facility logo" className="w-24 h-24 rounded-2xl object-contain'), 'the portrait letterbox is gone');
 
-// 3. chain guards realigned to 911
+// 3. chain guards realigned to 912
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 911 yet'"), `${n}: ahead-guard moved to 911`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 912 yet'"), `${n}: ahead-guard moved to 912`);
 }
-ok(!existsSync(join(root, 'src/components/tos/batch911.test.ts')), 'no batch 911 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch912.test.ts')), 'no batch 912 yet');
 
 console.log(`batch907: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { failures.forEach((f) => console.log(`  FAIL: ${f}`)); process.exit(1); }

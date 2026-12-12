@@ -54,11 +54,11 @@ ok(missing.size === 0, `every bare server import is covered by the functions man
 ok(found.has('@google/genai'), 'the server does import @google/genai at runtime');
 ok(sources.length >= 20, `scanned the real server tree (${sources.length} files)`);
 
-// chain guards realigned to 911
+// chain guards realigned to 912
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908', 'batch909']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 911 yet'"), `${n}: ahead-guard moved to 911`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 912 yet'"), `${n}: ahead-guard moved to 912`);
 }
-ok(!existsSync(join(root, 'src/components/tos/batch911.test.ts')), 'no batch 911 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch912.test.ts')), 'no batch 912 yet');
 
 console.log(`batch910: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { failures.forEach((f) => console.log(`  FAIL: ${f}`)); process.exit(1); }

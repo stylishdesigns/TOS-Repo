@@ -25,6 +25,8 @@ import {
   formatLagosClock,
   lagosClockFromIso,
   KeyItem,
+  programmeScheduleKey,
+  SUBJECTS_MAX,
 } from './mockRoutes';
 
 /**
@@ -149,6 +151,10 @@ interface StudentContext {
   /** Batch 56: the centre's exam-programme gate for platform mocks, or null
    *  when the centre records no programmes (older facilities see all). */
   mockGate: ((examType: string) => boolean) | null;
+  /** Batch 911: the student's registered exam programmes with their subject
+   *  combinations (academic details). They decide which of a mock's subjects
+   *  are open to this student; empty when the record carries none. */
+  programmes: Array<{ programmeId?: string; programmeName?: string; subjects?: string[] }>;
 }
 
 async function requireStudent(req: express.Request): Promise<StudentContext> {
@@ -171,7 +177,9 @@ async function requireStudent(req: express.Request): Promise<StudentContext> {
   const stuSnap = await adminDb.collection('students').where('uid', '==', caller.uid).limit(1).get();
   const stuDoc = stuSnap.docs[0];
   if (!stuDoc) throw httpError(403, 'No student record found for your sign-in.');
-  return { caller, centreId: student.centreId, studentId: stuDoc.id, mockGate: centreMockGate(centre.audienceTypes) };
+  const stuData = (stuDoc.data() || {}) as any;
+  const programmes: StudentContext['programmes'] = Array.isArray(stuData.programmes) ? stuData.programmes : [];
+  return { caller, centreId: student.centreId, studentId: stuDoc.id, mockGate: centreMockGate(centre.audienceTypes), programmes };
 }
 
 /** One read: the student's current username claim, by uid. */
@@ -317,6 +325,64 @@ export function markWithKey(savedAnswers: Record<string, any>, keyItems: KeyItem
     perSubject: [...subj.entries()].map(([subject, v]) => ({ subject, ...v })),
     perTopic: [...topic.values()],
   };
+}
+
+// ---------------------------------------------------------------------------
+// Batch 911: the student attempt side of the mock redesign. "Subjects per
+// mock" now caps how many subjects a student SELECTS when starting an
+// attempt, and the student's registered subject combination (academic
+// details, per programme) decides which of the mock's subjects show to
+// them. The mock's own subject list stays whatever the admin set; the
+// paper and the marking key follow the selection.
+// ---------------------------------------------------------------------------
+
+/** Case-insensitive subject key, so admin wording never blocks a match. */
+export function normSubject(s: unknown): string {
+  return String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** The subjects of this mock that are open to this student on a given day:
+ *  the mock's own subjects, narrowed to that day's subjects on a multi-day
+ *  mock, then narrowed to the student's registered combination for the
+ *  programme (matched on the programme id or its name). A student with no
+ *  registered subjects for the programme, or an empty intersection, sees
+ *  everything, so nobody is locked out of a mock by empty or stale
+ *  academic details. */
+export function visibleMockSubjects(mock: any, programmes: unknown, onDate?: string): string[] {
+  let specs: any[] = Array.isArray(mock?.subjects) ? mock.subjects : [];
+  if (onDate && Array.isArray(mock?.dates) && mock.dates.length > 1) {
+    const day = specs.filter((s) => normSubject(s?.date || mock.date) === normSubject(onDate));
+    if (day.length > 0) specs = day;
+  }
+  const all = specs.map((s) => String(s?.subject || '')).filter(Boolean);
+  const list = Array.isArray(programmes) ? programmes : [];
+  const exam = normSubject(mock?.examType);
+  const prog = list.find((p: any) => normSubject(p?.programmeId) === exam || normSubject(p?.programmeName) === exam);
+  const registered = prog && Array.isArray(prog.subjects)
+    ? prog.subjects.map((s: unknown) => normSubject(s)).filter(Boolean)
+    : [];
+  if (registered.length === 0) return all;
+  const open = all.filter((s) => registered.includes(normSubject(s)));
+  return open.length > 0 ? open : all;
+}
+
+/** "Subjects per mock" per programme: the JAMB block's subjectCount for the
+ *  multi-subject programmes, the WAEC/NECO block's for single-paper exams. */
+export function mockSubjectCap(examType: string, settings: MockSettings): number {
+  const key = programmeScheduleKey(examType);
+  const raw = key === 'jamb' ? settings.jamb.subjectCount : settings.waecNeco.subjectCount;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= SUBJECTS_MAX ? n : SUBJECTS_MAX;
+}
+
+/** Total questions the selected subjects carry (MCQ + essay per subject). */
+export function selectedQuestionCount(mock: any, selected: string[]): number {
+  const set = new Set(selected.map((s) => normSubject(s)));
+  let total = 0;
+  for (const s of Array.isArray(mock?.subjects) ? mock.subjects : []) {
+    if (set.has(normSubject(s?.subject))) total += Number(s?.count || 0) + Number(s?.essay || 0);
+  }
+  return total;
 }
 
 // ---------------------------------------------------------------------------
@@ -588,6 +654,18 @@ export function registerStudentMockRoutes(app: express.Express): void {
           ).toISOString()
         : null;
 
+      // Batch 911: the subjects open to THIS student today (their registered
+      // combination, and only the day's subjects on a multi-day mock) and the
+      // "Subjects per mock" cap they pick within. The app asks them to
+      // choose before the timer starts; the server still validates at start.
+      const selectables = todayMock
+        ? visibleMockSubjects(todayMock, ctx.programmes, today).map((name) => ({
+            subject: name,
+            questions: selectedQuestionCount(todayMock, [name]),
+          }))
+        : [];
+      const subjectCap = todayMock ? mockSubjectCap(String(todayMock.examType || ''), settings) : 0;
+
       const body = {
         ok: true,
         serverNow,
@@ -599,6 +677,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
           title: todayMock.title,
           examType: todayMock.examType,
           subjects: (todayMock.subjects || []).map((s: any) => s.subject),
+          selectableSubjects: selectables,
+          subjectCap,
           durationMinutes: todayMock.durationMinutes,
           questionCount: todayMock.questionCount,
           status: todayMock.status,
@@ -855,6 +935,35 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const usernameDoc = await findUsernameByUid(ctx.caller.uid);
       if (!usernameDoc) throw httpError(409, 'username_required');
 
+      // Batch 911: the student picks their subjects before the timer starts.
+      // The server owns the visible set (the registered combination) and the
+      // cap. A request with no selection (older app bundles, or a single
+      // subject) takes every subject open to it, which is the behaviour this
+      // batch replaces.
+      const selectables = visibleMockSubjects(mock, ctx.programmes, today);
+      const cap = mockSubjectCap(String(mock.examType || ''), settings);
+      const rawSel = Array.isArray((req.body as any)?.selectedSubjects) ? (req.body as any).selectedSubjects : null;
+      let selected: string[];
+      if (rawSel) {
+        const seen = new Set<string>();
+        selected = [];
+        for (const r of rawSel) {
+          const name = String(r ?? '').trim().slice(0, 80);
+          if (!name) continue;
+          const k = normSubject(name);
+          if (seen.has(k)) continue;
+          if (!selectables.some((s) => normSubject(s) === k)) {
+            throw httpError(400, `"${name}" is not open to you in this mock.`);
+          }
+          seen.add(k);
+          selected.push(name);
+        }
+        if (selected.length < 1) throw httpError(400, 'Pick at least one subject to start.');
+        if (selected.length > cap) throw httpError(400, `You can take at most ${cap} subject${cap === 1 ? '' : 's'} in this mock.`);
+      } else {
+        selected = selectables;
+      }
+
       const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${mockId}__${ctx.caller.uid}`);
       let created = false;
       const attemptData = await adminDb.runTransaction(async (tx) => {
@@ -885,7 +994,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
             mockReleaseDueMs(String(mock.date), sched)
           ).toISOString(),
           keyVersion: 1,
-          questionCount: Number(mock.questionCount || 0),
+          questionCount: selected.length === selectables.length ? Number(mock.questionCount || 0) : selectedQuestionCount(mock, selected),
+          selectedSubjects: selected,
           tallyShards: Number(mock.tallyShards || 1),
           scoreScale: Number(mock.scoreScale || 100),
         };
@@ -959,6 +1069,15 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const paperSnap = await adminDb.collection(MOCK_PAPERS).doc(parsed.mockId).get();
       if (!paperSnap.exists) throw httpError(500, 'The frozen paper is missing. Contact your facility.');
       const paper = paperSnap.data() as any;
+      // Batch 911: the paper carries only the subjects this attempt picked;
+      // an attempt with no recorded selection (older attempts, resume) gets
+      // the whole paper as before.
+      const attemptRow = attemptSnap.data() as any;
+      const picked = Array.isArray(attemptRow?.selectedSubjects) && attemptRow.selectedSubjects.length > 0
+        ? (attemptRow.selectedSubjects as unknown[]).map((s: unknown) => normSubject(s))
+        : null;
+      const allQuestions = (paper.questions || []) as any[];
+      const questions = picked ? allQuestions.filter((q: any) => picked.includes(normSubject(q?.subject))) : allQuestions;
       res.set('Cache-Control', 'no-store');
       res.json({
         ok: true,
@@ -966,8 +1085,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
           mockId: parsed.mockId,
           examType: paper.examType,
           durationMinutes: paper.durationMinutes,
-          questionCount: paper.questionCount,
-          questions: (paper.questions || []).map((q: any) => ({
+          questionCount: questions.length,
+          questions: questions.map((q: any) => ({
             id: q.id, subject: q.subject, topic: q.topic, year: q.year ?? null,
             text: q.text, options: q.options || [], imageLink: q.imageLink || '',
           })),
@@ -1074,7 +1193,13 @@ export function registerStudentMockRoutes(app: express.Express): void {
         }
         const deadline = Date.parse(String(attempt.deadline || ''));
         const autoSubmitted = Number.isFinite(deadline) && nowMs > deadline;
-        const mark = markWithKey(attempt.savedAnswers || {}, keyItems, Number(attempt.scoreScale || 100));
+        // Batch 911: only the subjects this attempt picked are marked, so a
+        // subject the student did not take never counts against their score.
+        const picked = Array.isArray(attempt.selectedSubjects) && attempt.selectedSubjects.length > 0
+          ? (attempt.selectedSubjects as unknown[]).map((s: unknown) => normSubject(s))
+          : null;
+        const scopedKey = picked ? keyItems.filter((k: KeyItem) => picked.includes(normSubject(k.subject))) : keyItems;
+        const mark = markWithKey(attempt.savedAnswers || {}, scopedKey, Number(attempt.scoreScale || 100));
         const started = Date.parse(String(attempt.startedAt || '')) || nowMs;
         const submittedAt = new Date(nowMs).toISOString();
         tx.update(attemptRef, {

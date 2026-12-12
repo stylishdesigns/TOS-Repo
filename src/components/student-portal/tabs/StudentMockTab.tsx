@@ -486,6 +486,10 @@ export const StudentMockTab: React.FC<{
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState('');
   const [rulesOpen, setRulesOpen] = useState(false);
+  // Batch 911: the subjects this student picked for the attempt. The server
+  // owns the visible list (the registered combination) and the cap; the
+  // card only asks when there is a real choice to make.
+  const [picks, setPicks] = useState<string[]>([]);
   const skewRef = useRef(0);
   // Batch 121: mocks are always open for every registered programme. There
   // is no subject-completeness check and no lock; a student practises and
@@ -517,6 +521,20 @@ export const StudentMockTab: React.FC<{
     if (tab === 'board' && board === null && status?.today) loadBoard(boardDate || status.today);
   }, [tab, board, boardDate, status?.today, loadBoard]);
 
+  // Batch 911: what this student can pick for today's mock and how many
+  // they may take ("Subjects per mock"). A list within the cap arrives
+  // pre-picked; a longer one starts empty so the student chooses.
+  const selectables: Array<{ subject: string; questions: number }> = Array.isArray(status?.mock?.selectableSubjects)
+    ? status.mock.selectableSubjects
+    : [];
+  const subjectCap = Number(status?.mock?.subjectCap || 0);
+  const needsPick = selectables.length > 1 && subjectCap > 0;
+  useEffect(() => {
+    if (!needsPick) { setPicks([]); return; }
+    setPicks(selectables.length <= subjectCap ? selectables.map((s: any) => String(s.subject)) : []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+
   // The selected day: today needs no extra fetch (status carries it); any
   // other day asks the server for that date's mock, attempt and result.
   const selectedDate = useMemo(() => (status?.today ? shiftDate(status.today, dayOffset) : ''), [status?.today, dayOffset]);
@@ -530,10 +548,14 @@ export const StudentMockTab: React.FC<{
     return () => { dead = true; };
   }, [tab, dayOffset, selectedDate]);
 
-  const start = async () => {
+  const start = async (picked?: string[]) => {
     setStarting(true); setNotice('');
     try {
-      const r = await api('/api/student/mock/start', { method: 'POST', body: {} });
+      // Batch 911: the picked subjects ride to the server, which owns the
+      // visible list and the cap. No pick (resume, single-subject mocks,
+      // older app bundles) takes everything open to the student.
+      const body = picked && picked.length > 0 ? { selectedSubjects: picked } : {};
+      const r = await api('/api/student/mock/start', { method: 'POST', body });
       // Start returns a short-lived paper link, not the paper. Fetch it at
       // once; on a slow phone the 10-minute link can expire, so starting
       // again (which mints a fresh link) and retrying once is built in.
@@ -543,7 +565,7 @@ export const StudentMockTab: React.FC<{
       try {
         paper = await fetchPaper(String(meta?.url || ''));
       } catch {
-        const r2 = await api('/api/student/mock/start', { method: 'POST', body: {} });
+        const r2 = await api('/api/student/mock/start', { method: 'POST', body });
         meta = r2?.paper || null;
         paper = await fetchPaper(String(meta?.url || ''));
       }
@@ -665,7 +687,7 @@ export const StudentMockTab: React.FC<{
                       <div>
                         <h3 className="text-lg font-black text-slate-900">{status.mock?.title || 'TOS Mock'}</h3>
                         <p className="text-sm text-slate-500 mt-1">
-                          {status.mock?.subjects?.length ? status.mock.subjects.join(' · ') : 'All subjects'}
+                          {selectables.length ? selectables.map((s: any) => s.subject).join(' · ') : (status.mock?.subjects?.length ? status.mock.subjects.join(' · ') : 'All subjects')}
                           {' · '}{status.mock?.questionCount || '?'} questions · {status.mock?.durationMinutes || '?'} min
                         </p>
                       </div>
@@ -680,11 +702,41 @@ export const StudentMockTab: React.FC<{
                           You can start until {fmtClock(status.cutoffAt)}
                         </div>
                       )}
+                      {needsPick && (
+                        <div className="rounded-2xl border-2 border-slate-100 bg-slate-50/70 p-4 space-y-2">
+                          <div className="flex items-baseline justify-between">
+                            <p className="text-sm font-black text-slate-900">Pick your subjects</p>
+                            <p className="text-xs font-bold text-orange-600">{picks.length} / {subjectCap} picked</p>
+                          </div>
+                          <div className="space-y-1.5">
+                            {selectables.map((s: any) => {
+                              const name = String(s.subject);
+                              const on = picks.includes(name);
+                              return (
+                                <button key={name} type="button"
+                                  onClick={() => setPicks((prev) => (on ? prev.filter((x) => x !== name) : [...prev, name]))}
+                                  className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-left border-2 transition-colors ${on ? 'border-orange-500 bg-orange-50' : 'border-slate-200 bg-white'}`}>
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <span className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 ${on ? 'bg-orange-600 border-orange-600' : 'border-slate-300 bg-white'}`}>
+                                      {on && <Check className="w-3.5 h-3.5 text-white" />}
+                                    </span>
+                                    <span className="text-sm font-bold text-slate-900 truncate">{name}</span>
+                                  </span>
+                                  <span className="text-xs font-bold text-slate-400 shrink-0 ml-2">{Number(s.questions || 0)} questions</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            You can take up to {subjectCap} subject{subjectCap === 1 ? '' : 's'}. Only the subjects you registered for show here.
+                          </p>
+                        </div>
+                      )}
                       {notice && <p className="text-sm font-bold text-rose-600">{notice}</p>}
                       <button
                         onClick={() => setRulesOpen(true)}
-                        disabled={starting}
-                        className={`w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 ${starting ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}`}
+                        disabled={starting || (needsPick && picks.length === 0)}
+                        className={`w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 ${starting || (needsPick && picks.length === 0) ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}`}
                       >
                         <Play className="w-5 h-5" /> {starting ? 'Opening...' : 'Start the mock'}
                       </button>
@@ -698,7 +750,7 @@ export const StudentMockTab: React.FC<{
                   <h3 className="text-lg font-black text-slate-900">Your mock is waiting</h3>
                   <p className="text-sm text-slate-500">Time keeps running until {fmtClock(status.attempt?.deadline)}. Go back in and finish.</p>
                   {notice && <p className="text-sm font-bold text-rose-600">{notice}</p>}
-                  <button onClick={start} disabled={starting} className="w-full min-h-[56px] rounded-2xl bg-orange-600 text-white font-black text-base uppercase tracking-widest flex items-center justify-center gap-2">
+                  <button onClick={() => start()} disabled={starting} className="w-full min-h-[56px] rounded-2xl bg-orange-600 text-white font-black text-base uppercase tracking-widest flex items-center justify-center gap-2">
                     <Play className="w-5 h-5" /> {starting ? 'Opening...' : 'Resume the mock'}
                   </button>
                 </div>
@@ -894,8 +946,8 @@ export const StudentMockTab: React.FC<{
                 ))}
               </ol>
               <button
-                onClick={start}
-                disabled={starting}
+                onClick={() => start(picks)}
+                disabled={starting || (needsPick && picks.length === 0)}
                 className={`w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 ${starting ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}`}
               >
                 <Play className="w-5 h-5" /> {starting ? 'Opening...' : "I've read the rules, start"}

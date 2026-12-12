@@ -37,11 +37,11 @@ ok(home.includes('{pileDayLabel(slot)}'), 'the ended line routes through the day
 ok(home.includes('{unratedFinishedPile.length > 0 && ('), 'the pile still renders under the check-in card');
 ok(home.includes('`Rate your ${unratedFinishedPile.length} finished classes`'), 'the header counts the whole pile');
 
-// 4. chain guards realigned to 911
+// 4. chain guards realigned to 912
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 911 yet'"), `${n}: ahead-guard moved to 911`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 912 yet'"), `${n}: ahead-guard moved to 912`);
 }
-ok(!existsSync(join(root, 'src/components/tos/batch911.test.ts')), 'no batch 911 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch912.test.ts')), 'no batch 912 yet');
 
 console.log(`batch908: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { failures.forEach((f) => console.log(`  FAIL: ${f}`)); process.exit(1); }
