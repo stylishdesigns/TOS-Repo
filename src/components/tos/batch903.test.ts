@@ -67,11 +67,11 @@ ok(!tutor.includes('label="Assessment Type"'), 'tutor: no Assessment Type select
 
 // 6. The band guards stay aligned.
 const b901 = readFileSync('src/components/tos/batch901.test.ts', 'utf8');
-ok(b901.includes("'no batch 905 yet'"), 'batch901 ahead-guard moved to 905');
+ok(b901.includes("'no batch 906 yet'"), 'batch901 ahead-guard moved to 906');
 ok(!b901.includes("'no batch 903 yet'"), 'batch901 no longer guards 903');
 const b902 = readFileSync('src/components/tos/batch902.test.ts', 'utf8');
-ok(b902.includes("'no batch 905 yet'"), 'batch902 ahead-guard moved to 905');
-ok(!existsSync('src/components/tos/batch905.test.ts'), 'no batch 905 yet');
+ok(b902.includes("'no batch 906 yet'"), 'batch902 ahead-guard moved to 906');
+ok(!existsSync('src/components/tos/batch906.test.ts'), 'no batch 906 yet');
 
 console.log(`batch903: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL: ' + f)); process.exit(1); }

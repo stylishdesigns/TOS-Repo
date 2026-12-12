@@ -420,7 +420,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
       isClasswork: !!exam.isClasswork,
       isAssignment: !!exam.isAssignment,
       mode: exam.mode,
-      department: exam.department as any,
+      department: 'All',
       hasDuration: exam.durationMinutes > 0,
       duration: exam.durationMinutes || 60,
       startTime: exam.startTime || '',
@@ -772,7 +772,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
       frequency: setupData.frequency,
       isClasswork: setupData.isClasswork || false,
       isAssignment: setupData.isAssignment || false,
-      department: setupData.department || 'All',
+      department: 'All',
       mode: setupData.mode,
       startTime: setupData.startTime,
       endTime: setupData.endTime,
@@ -1555,20 +1555,6 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
               <form onSubmit={handleSaveAssessment} className="space-y-8">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8">
                     <div className="space-y-6">
-                      <div className="grid grid-cols-2 gap-4">
-                        <ModernSelect
-                          label="Department"
-                          value={setupData.department}
-                          onChange={(val) => setSetupData({ ...setupData, department: val as any })}
-                          options={[
-                            { value: 'All', label: 'All Dept' },
-                            { value: 'Science', label: 'Science' },
-                            { value: 'Commercial', label: 'Commercial' },
-                            { value: 'Arts', label: 'Arts' },
-                          ]}
-                        />
-                      </div>
-
 <div className="flex flex-row items-center gap-6 py-2">
                          <label className={`flex items-center space-x-2.5 cursor-pointer group transition-all ${setupData.isAssignment ? 'opacity-40 grayscale' : 'opacity-100'}`}>
                             <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${setupData.isClasswork ? 'bg-orange-500 border-orange-500 shadow-md scale-110' : 'border-slate-300 group-hover:border-orange-400'}`}>
@@ -1957,7 +1943,7 @@ Number of Questions: ${setupData.questionCount}`;
                                 navigator.clipboard.writeText(text);
                                 addToast({ type: 'success', title: 'Guide Copied', description: 'Dynamic MCQ Prompt copied to clipboard.' });
                               }}
-                              className="absolute top-2 right-2 p-1.5 bg-slate-100 hover:bg-orange-500 hover:text-white rounded-md transition-all group z-10"
+                              className="absolute top-2 right-2 p-1.5 bg-slate-100 text-slate-600 rounded-md z-10"
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </button>
@@ -2014,7 +2000,7 @@ Number of Questions: ${setupData.questionCount}`;
                                 navigator.clipboard.writeText(text);
                                 addToast({ type: 'success', title: 'Guide Copied', description: 'Dynamic Essay Prompt copied to clipboard.' });
                               }}
-                              className="absolute top-2 right-2 p-1.5 bg-slate-100 hover:bg-blue-600 hover:text-white rounded-md transition-all group z-10"
+                              className="absolute top-2 right-2 p-1.5 bg-slate-100 text-slate-600 rounded-md z-10"
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </button>

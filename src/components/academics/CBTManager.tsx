@@ -954,7 +954,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
         frequency: setupData.frequency,
         isClasswork: setupData.isClasswork,
         isAssignment: setupData.isAssignment,
-        department: setupData.department,
+        department: 'All',
         mode: setupData.mode,
         startTime: setupData.startTime,
         endTime: setupData.endTime,
@@ -1041,7 +1041,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
       isClasswork: !!exam.isClasswork,
       isAssignment: !!exam.isAssignment,
       mode: exam.mode,
-      department: exam.department as any,
+      department: 'All',
       tutorId: exam.tutorId || '',
       hasDuration: exam.durationMinutes > 0,
       duration: exam.durationMinutes || 60,
@@ -1668,17 +1668,6 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
             <div className="flex-1 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200 scroll-smooth">
               <form id="assessmentSetupForm" onSubmit={handleSetupAssessment} className="p-5 md:p-8 space-y-6 md:space-y-8 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 md:gap-6">
-                    <ModernSelect
-                      label="Department"
-                      value={setupData.department}
-                      onChange={(val) => setSetupData({...setupData, department: val})}
-                      options={[
-                        { value: 'All', label: 'All Departments' },
-                        { value: 'Science', label: 'Science' },
-                        { value: 'Commercial', label: 'Commercial' },
-                        { value: 'Arts', label: 'Arts' }
-                      ]}
-                    />
 
 <div className="flex flex-row items-center gap-4 sm:gap-6 py-2">
                        <label className={`flex items-center space-x-2.5 cursor-pointer group transition-all ${setupData.isAssignment ? 'opacity-40 grayscale' : 'opacity-100'}`}>
@@ -2032,7 +2021,7 @@ Number of Questions: ${setupData.questionCount}`;
                                     navigator.clipboard.writeText(text);
                                     addToast({ type: 'success', title: 'Guide Copied', description: 'Dynamic MCQ Prompt copied to clipboard.' });
                                   }}
-                                  className="absolute top-2 right-2 p-1.5 bg-slate-100 hover:bg-orange-500 hover:text-white rounded-md transition-all group z-10"
+                                  className="absolute top-2 right-2 p-1.5 bg-slate-100 text-slate-600 rounded-md z-10"
                                 >
                                   <Copy className="w-3.5 h-3.5" />
                                 </button>
@@ -2089,7 +2078,7 @@ Number of Questions: ${setupData.questionCount}`;
                                     navigator.clipboard.writeText(text);
                                     addToast({ type: 'success', title: 'Guide Copied', description: 'Dynamic Essay Prompt copied to clipboard.' });
                                   }}
-                                  className="absolute top-2 right-2 p-1.5 bg-slate-100 hover:bg-blue-600 hover:text-white rounded-md transition-all group z-10"
+                                  className="absolute top-2 right-2 p-1.5 bg-slate-100 text-slate-600 rounded-md z-10"
                                 >
                                   <Copy className="w-3.5 h-3.5" />
                                 </button>

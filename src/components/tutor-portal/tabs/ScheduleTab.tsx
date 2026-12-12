@@ -714,8 +714,9 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
                          </div>
                      </div>
 
+                     {(canAttach || (viewingSession.materials || []).length > 0) && (
                      <div className="pt-4 border-t border-slate-100">
-                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Class Materials</span>
+                        {(viewingSession.materials || []).length > 0 && <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Study Materials</span>}
                         {canAttach && (
                            <div className="relative">
                               <button
@@ -763,6 +764,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ tutor, initialSection,
                            </div>
                         )}
                      </div>
+                     )}
 
                      {consentExpired(viewingSession) && actionType === 'none' && (
                         <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
