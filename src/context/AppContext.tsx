@@ -172,6 +172,7 @@ export type AdminSection =
   | 'attendance'
   | 'results'
   | 'cbt'
+  | 'cbt-mock'
   | 'resources'
   | 'payments'
   | 'announcements'
@@ -938,6 +939,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'attendance',
       'results',
       'cbt',
+      'cbt-mock',
       'payments',
       'announcements',
       'cms-editor',
@@ -1141,6 +1143,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'attendance',
       'results',
       'cbt',
+      'cbt-mock',
       'payments',
       'announcements',
       'cms-editor',

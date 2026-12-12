@@ -79,6 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
         { id: 'attendance', label: 'Attendance', icon: UserCheck },
         { id: 'results', label: 'Performance', icon: BarChart3 },
         { id: 'cbt', label: 'Tutors Assessment', icon: Laptop },
+        { id: 'cbt-mock', label: 'CBT mock', icon: Award },
         { id: 'resources', label: 'Resources', icon: FolderOpen },
       ],
     },

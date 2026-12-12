@@ -37,7 +37,9 @@ interface PerformanceRecord {
 
 export const PerformanceManager: React.FC = () => {
   const { students, programmes, exams, addToast, subjects: allSubjects, tutors, currentUser: user, activeCentreId } = useApp();
-  const [activeToggle, setActiveToggle] = useState<'General' | 'Mock'>('General');
+  // Batch 913: the General/Mock toggle is gone - facilities see assessment
+  // performance only; the CBT mock read-only section holds the mock side.
+  const activeToggle = 'General' as const;
   const [selectedDepartment, setSelectedDepartment] = useState<'All' | 'Science' | 'Commercial' | 'Arts'>('All');
   const [search, setSearch] = useState('');
   const [expandedExamId, setExpandedExamId] = useState<string | null>(null);
@@ -245,23 +247,8 @@ export const PerformanceManager: React.FC = () => {
         </div>
       </div>
 
-      {/* View Mode Toggle */}
-      <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl w-fit mx-auto">
-        {(['General', 'Mock'] as const).map((mode) => (
-          <button
-            key={mode}
-            onClick={() => setActiveToggle(mode)}
-            className={`px-8 py-3 text-sm font-black rounded-lg transition-all ${
-              activeToggle === mode
-                ? 'bg-white text-orange-600 shadow-md scale-105'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            {mode === 'General' ? 'Tutors Assessment Performance' : 'CBT Mock Performance'}
-          </button>
-        ))}
-      </div>
-
+      {/* Batch 913: the General/Mock toggle is gone - assessment performance
+          only, mock performance lives in the CBT mock section. */}
       {/* Assessment Leaderboards List */}
       <div className="space-y-4">
         {(() => {

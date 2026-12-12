@@ -11,7 +11,7 @@
 
 export const ALL_ADMIN_SECTIONS = [
   'dashboard', 'overview', 'students', 'subjects', 'admissions', 'tutors',
-  'programmes', 'timetable', 'attendance', 'results', 'cbt', 'resources',
+  'programmes', 'timetable', 'attendance', 'results', 'cbt', 'cbt-mock', 'resources',
   'payments', 'announcements', 'chat', 'website', 'cms-editor', 'branches',
   'settings', 'account', 'profile', 'staff-roles', 'staff-pay', 'parent-portal',
   'student-portal', 'tutor-portal',
@@ -40,7 +40,7 @@ const BASE_SECTIONS = ['dashboard', 'overview', 'account', 'profile'];
 export const ROLE_SECTIONS: Record<string, string[]> = {
   'Super Admin': [...ALL_ADMIN_SECTIONS],
   'Facility Admin': [...BASE_SECTIONS, 'students', 'tutors', 'subjects',
-    'programmes', 'timetable', 'attendance', 'results', 'cbt', 'resources',
+    'programmes', 'timetable', 'attendance', 'results', 'cbt', 'cbt-mock', 'resources',
     'announcements', 'chat', 'website', 'cms-editor', 'admissions'],
   'Admin Secretary': [...BASE_SECTIONS, 'students', 'timetable', 'attendance',
     'payments', 'chat', 'admissions'],

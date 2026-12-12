@@ -215,7 +215,10 @@ function currentWeekRange(): string {
 export const CBTManager: React.FC = () => {
   const { programmes, subjects: allSubjects, tutors, settings, addToast, exams, students, activeCentreId, currentUser: user } = useApp();
 
-  const [activeFrequency, setActiveFrequency] = useState<'General' | 'Mock'>('General');
+  // Batch 913: facilities cannot create mocks, so the Mock side of the
+  // composer is gone; assessments only. TOS sets the mocks and they surface
+  // read-only in the CBT mock section.
+  const activeFrequency = 'General' as const;
   const [activeTimeFilter, setActiveTimeFilter] = useState<'Current' | 'Upcoming'>('Current');
   const [showArchive, setShowArchive] = useState(false);
   const [programmeTypeFilter, setProgrammeTypeFilter] = useState('All');
@@ -529,6 +532,10 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
     
     // Terminology map - ensure old data maps correctly
     const mappedFreq = (ex.frequency as string === 'Daily' || ex.frequency as string === 'Weekly' || ex.frequency === 'General') ? 'General' : 'Mock';
+
+    // Batch 913: mocks never show in a facility list (current or archive);
+    // TOS sets them and the CBT mock section shows them read-only.
+    if (mappedFreq === 'Mock') return false;
 
     // Logic: Move to archive ONLY when the day has actually passed across all portals
     const isPastDay = new Date(currentTime.toDateString()).getTime() > new Date(examStart.toDateString()).getTime();
@@ -1215,28 +1222,13 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
         </div>
       </div>
 
-      {/* Frequency Toggle Switch - Moved below the main filter card */}
+      {/* Batch 913: the General/Mock toggle is gone - facilities compose
+          assessments only, and the CBT mock section holds the mock side. */}
       <div className="flex flex-col gap-4">
-        <div className="flex items-center space-x-1 bg-slate-100 p-1.5 rounded-2xl w-fit mx-auto shadow-inner border border-slate-200">
-          {(['General', 'Mock'] as const).map((freq) => (
-            <button
-              key={freq}
-              onClick={() => setActiveFrequency(freq)}
-              className={`px-8 py-3 text-sm font-black rounded-xl transition-all ${
-                activeFrequency === freq
-                  ? 'bg-white text-orange-600 shadow-md scale-105 ring-1 ring-slate-200'
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              {freq === 'General' ? 'Tutors Assessment' : 'Tutors Mock'}
-            </button>
-          ))}
-        </div>
-
         {showArchive && (
           <div className="px-6 py-2.5 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] flex items-center justify-center gap-3 w-fit mx-auto shadow-xl ring-4 ring-slate-100">
              <BookOpen className="w-4 h-4 text-orange-400" />
-             Archive View: Past {activeFrequency === 'General' ? 'Tutors' : 'Tutors Mock'} Assessments
+             Archive View: Past Tutors Assessments
           </div>
         )}
       </div>

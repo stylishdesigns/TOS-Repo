@@ -1349,6 +1349,7 @@ const MainLayout: React.FC = () => {
             {sectionAllowed && adminSection === 'tutors' && <TutorsManager />}
             {sectionAllowed && adminSection === 'programmes' && <ProgrammesManager />}
             {sectionAllowed && adminSection === 'cbt' && <CBTManager />}
+            {sectionAllowed && adminSection === 'cbt-mock' && <AdminCbtMockTab />}
             {sectionAllowed && adminSection === 'resources' && <ResourcesManager />}
             {sectionAllowed && adminSection === 'timetable' && <TimetableManager />}
             {sectionAllowed && adminSection === 'attendance' && <AttendanceTracker />}
@@ -1442,6 +1443,7 @@ const StaffPayManager = lazySection(() => import('./components/staff/StaffPayMan
 const TutorsManager = lazySection(() => import('./components/tutors/TutorsManager').then((m) => ({ default: m.TutorsManager })));
 const PerformanceManager = lazySection(() => import('./components/academics/PerformanceManager').then((m) => ({ default: m.PerformanceManager })));
 const CBTManager = lazySection(() => import('./components/academics/CBTManager').then((m) => ({ default: m.CBTManager })));
+const AdminCbtMockTab = lazySection(() => import('./components/academics/AdminCbtMockTab').then((m) => ({ default: m.AdminCbtMockTab })));
 const TimetableManager = lazySection(() => import('./components/academics/TimetableManager').then((m) => ({ default: m.TimetableManager })));
 const AttendanceTracker = lazySection(() => import('./components/academics/AttendanceTracker').then((m) => ({ default: m.AttendanceTracker })));
 const ResourcesManager = lazySection(() => import('./components/academics/ResourcesManager').then((m) => ({ default: m.ResourcesManager })));

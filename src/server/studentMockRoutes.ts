@@ -4,7 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
 import { centreMockGate } from './examProgrammeGate';
 import { postMockOpenOnce } from './chatAutoPosts';
-import { Caller, effectiveStatus, getBillingDoc, getPlatformConfig, httpError, listActiveMembershipsForUser } from './tenantService';
+import { Caller, effectiveStatus, getBillingDoc, getPlatformConfig, httpError, listActiveMembershipsForUser, requireMembership } from './tenantService';
 import {
   MOCKS,
   MOCK_ATTEMPTS,
@@ -182,6 +182,48 @@ async function requireStudent(req: express.Request): Promise<StudentContext> {
   const stuData = (stuDoc.data() || {}) as any;
   const programmes: StudentContext['programmes'] = Array.isArray(stuData.programmes) ? stuData.programmes : [];
   return { caller, centreId: student.centreId, studentId: stuDoc.id, mockGate: centreMockGate(centre.audienceTypes), programmes };
+}
+
+// ---------------------------------------------------------------------------
+// Batch 913: the facility admin's read-only window on the TOS mock.
+// Facilities cannot create or edit mocks (TOS sets them; their only creation
+// surface is assessments), so this surface is READ-ONLY: an admin sees the
+// mocks set for their exam programmes, the frozen paper narrowed to the
+// subjects their facility runs, and a leaderboard holding only their own
+// students' rows. Nothing here starts, saves, submits or edits an attempt;
+// every gate is server-side: an admins record plus an active owner/admin
+// membership in the requested centre, the centre not suspended, and the
+// centre's exam-programme gate on every mock served.
+// ---------------------------------------------------------------------------
+
+type MockAdminContext = {
+  caller: Caller;
+  centreId: string;
+  centre: any;
+  mockGate: ((examType: string) => boolean) | null;
+};
+
+async function requireMockAdmin(req: express.Request, centreId: string): Promise<MockAdminContext> {
+  const caller = getCaller(req);
+  const emailKey = String(caller.email || '').trim().toLowerCase();
+  let adm = await adminDb.collection('admins').where('uid', '==', caller.uid).limit(1).get();
+  if (adm.empty && emailKey) {
+    adm = await adminDb.collection('admins').where('email', '==', emailKey).limit(1).get();
+  }
+  if (adm.empty) throw httpError(403, 'You are not an admin of this deployment.');
+  const cid = String(centreId || '').trim().slice(0, 120);
+  if (!cid) throw httpError(400, 'centreId is required.');
+  // The centre scoping is server-side: the caller must hold an active owner
+  // or admin membership in the facility they are asking about.
+  await requireMembership(caller, cid, ['owner', 'admin']);
+  const centreSnap = await adminDb.collection('centres').doc(cid).get();
+  if (!centreSnap.exists) throw httpError(404, 'Facility not found.');
+  const centre = centreSnap.data() as any;
+  const billing = await getBillingDoc(cid);
+  const config = await getPlatformConfig();
+  const effStatus = effectiveStatus({ ...centre } as any, billing, config);
+  if (effStatus === 'suspended') throw httpError(403, 'Your facility is not available.');
+  return { caller, centreId: cid, centre, mockGate: centreMockGate(centre.audienceTypes) };
 }
 
 /** One read: the student's current username claim, by uid. */
@@ -1055,6 +1097,192 @@ export function registerStudentMockRoutes(app: express.Express): void {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       console.error('[student-mock] admin profile upload config failed:', error?.message || error);
       res.status(500).json({ error: 'Could not start your picture upload.' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Batch 913 admin routes (READ-ONLY). Gated by requireMockAdmin above.
+  // ---------------------------------------------------------------------------
+
+  // GET section?centreId=: the last 30 days and the next 7 of TOS-set mocks,
+  // gated to the exam programmes the centre runs, with each day's release
+  // time and cycle badge. The paper itself only opens for today and past
+  // days, exactly like the students' day strip.
+  app.get('/api/admin/mock/section', async (req, res) => {
+    try {
+      const ctx = await requireMockAdmin(req, String((req.query as any)?.centreId || ''));
+      const today = lagosToday();
+      const from = dateAddDays(today, -30);
+      const to = dateAddDays(today, 7);
+      const snap = await adminDb.collection(MOCKS)
+        .where('date', '>=', from)
+        .where('date', '<=', to)
+        .get();
+      const { settings } = await readSettings();
+      const days = snap.docs
+        .map((d) => d.data() as any)
+        .filter((m) => !['cancelled', 'void', 'draft', 'archived'].includes(String(m.status)))
+        .filter((m) => !ctx.mockGate || ctx.mockGate(String(m.examType || '')))
+        .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+        .map((m) => {
+          const ds = mockDatesOf(m);
+          const sched = scheduleFromStored((m as any).schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
+          return {
+            id: String(m.id || `mock-${m.date}`),
+            date: String(m.date),
+            title: String(m.title || 'Mock'),
+            examType: String(m.examType || ''),
+            status: String(m.status || ''),
+            durationMinutes: Number(m.durationMinutes || 0),
+            questionCount: Number(m.questionCount || 0),
+            subjects: (Array.isArray(m.subjects) ? m.subjects : []).map((s: any) => String(s?.subject || '')),
+            releaseAt: new Date(mockReleaseDueMs(String(m.date), sched)).toISOString(),
+            cycle: ds.length > 1 ? { dayIndex: ds.indexOf(String(m.date)) + 1, dayCount: ds.length } : null,
+            paperAvailable: String(m.date) <= today,
+          };
+        });
+      res.json({ ok: true, today, serverNow: new Date().toISOString(), days });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[student-mock] admin section failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not load the mock section.' });
+    }
+  });
+
+  // GET paper?centreId=&date=: the frozen paper in READ-ONLY. The same shape
+  // the student paper route serves (answers never leave mockKeys), narrowed
+  // to the subjects the facility runs; a centre that records no subject tags
+  // sees the whole paper. Today and past days only; no attempt side.
+  app.get('/api/admin/mock/paper', async (req, res) => {
+    try {
+      const ctx = await requireMockAdmin(req, String((req.query as any)?.centreId || ''));
+      const qDate = String((req.query as any)?.date || '');
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(qDate) ? qDate : lagosToday();
+      const today = lagosToday();
+      if (date > today) throw httpError(403, 'That day has not come yet.');
+      const mockId = `mock-${date}`;
+      const mockSnap = await adminDb.collection(MOCKS).doc(mockId).get();
+      if (!mockSnap.exists) throw httpError(404, 'There is no mock on that day.');
+      const mock = mockSnap.data() as any;
+      if (['cancelled', 'void', 'draft', 'archived'].includes(String(mock.status))) {
+        throw httpError(409, 'That mock is not available.');
+      }
+      if (ctx.mockGate && !ctx.mockGate(String(mock.examType || ''))) {
+        throw httpError(403, "That mock is not for your facility's programmes.");
+      }
+      const paperSnap = await adminDb.collection(MOCK_PAPERS).doc(mockId).get();
+      if (!paperSnap.exists) throw httpError(404, 'The paper for that day is not available yet.');
+      const paper = paperSnap.data() as any;
+      // The facility's own subjects decide what they see of the paper.
+      const subjSnap = await adminDb.collection('subjects').where('centreId', '==', ctx.centreId).get();
+      const centreSubjects = new Set(
+        subjSnap.docs.map((d) => normSubject((d.data() as any)?.name)).filter(Boolean),
+      );
+      const allQuestions = (paper.questions || []) as any[];
+      const questions = centreSubjects.size
+        ? allQuestions.filter((q: any) => centreSubjects.has(normSubject(q?.subject)))
+        : allQuestions;
+      const counts = new Map<string, { subject: string; count: number }>();
+      for (const q of questions) {
+        const key = normSubject(q?.subject);
+        const cur = counts.get(key) || { subject: String(q?.subject || 'General'), count: 0 };
+        cur.count += 1;
+        counts.set(key, cur);
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({
+        ok: true,
+        paper: {
+          mockId,
+          date,
+          title: String(mock.title || 'Mock'),
+          examType: String(paper.examType || mock.examType || ''),
+          durationMinutes: Number(paper.durationMinutes ?? mock.durationMinutes ?? 0),
+          questionCount: questions.length,
+          subjectCounts: [...counts.values()],
+          questions: questions.map((q: any) => ({
+            id: q.id, subject: q.subject, topic: q.topic, year: q.year ?? null,
+            text: q.text, options: q.options || [], imageLink: q.imageLink || '',
+          })),
+        },
+      });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[student-mock] admin paper failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not load the paper.' });
+    }
+  });
+
+  // GET leaderboard?centreId=&date=: the day's board holding ONLY the
+  // facility's own students. The rows come from the attempts (they carry
+  // centreId, never trusted from the request), the ranks come from the full
+  // histogram, so a centre sees its students' real positions on the full
+  // board. On a multi-day cycle the accumulated scores are used, exactly
+  // what the students see. Filters for the board arrive in a later batch.
+  app.get('/api/admin/mock/leaderboard', async (req, res) => {
+    try {
+      const ctx = await requireMockAdmin(req, String((req.query as any)?.centreId || ''));
+      const qDate = String((req.query as any)?.date || '');
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(qDate) ? qDate : dateAddDays(lagosToday(), -1);
+      const mockId = `mock-${date}`;
+      const { settings } = await readSettings();
+      const mockSnap = await adminDb.collection(MOCKS).doc(mockId).get();
+      if (!mockSnap.exists) throw httpError(404, 'There is no mock on that day.');
+      const mock = mockSnap.data() as any;
+      if (ctx.mockGate && !ctx.mockGate(String(mock.examType || ''))) {
+        throw httpError(403, "That mock is not for your facility's programmes.");
+      }
+      const ds = mockDatesOf(mock);
+      const cycle = ds.length > 1 ? { dayIndex: ds.indexOf(date) + 1, dayCount: ds.length } : null;
+      const sched = scheduleFromStored((mock as any).schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
+      const releaseAt = new Date(mockReleaseDueMs(date, sched)).toISOString();
+      const boardSnap = await adminDb.collection(MOCK_LEADERBOARDS).doc(mockId).get();
+      if (!boardSnap.exists) {
+        return res.json({
+          ok: true, date, released: false,
+          mockTitle: String(mock.title || 'Mock'),
+          examType: String(mock.examType || ''),
+          releaseAt, totalAttempts: 0, cycle, entries: [],
+        });
+      }
+      const board = boardSnap.data() as any;
+      const counts: Record<string, number> = board.scoreCounts || {};
+      // The centre's own students only, decided server-side from the attempts.
+      let snap = await adminDb.collection(MOCK_ATTEMPTS).where('mockId', '==', mockId).get();
+      let rows = snap.docs.map((d) => d.data() as any);
+      const groupId = rows.map((r) => String(r.groupId || '')).find(Boolean);
+      if (groupId) {
+        snap = await adminDb.collection(MOCK_ATTEMPTS).where('groupId', '==', groupId).get();
+        rows = snap.docs.map((d) => d.data() as any);
+      }
+      const mine = rows.filter((r) => String(r.status || '') === 'submitted' && String(r.centreId || '') === ctx.centreId);
+      const byUid = new Map<string, any[]>();
+      for (const r of mine) {
+        const uid = String(r.uid || '');
+        if (!uid) continue;
+        const list = byUid.get(uid) || [];
+        list.push(r);
+        byUid.set(uid, list);
+      }
+      const entries = [...byUid.values()]
+        .map((list) => {
+          const score = accumulateStudentAttempts(list).correct;
+          return { rank: rankFromCounts(counts, score), username: String(list[0]?.username || ''), score };
+        })
+        .sort((a, b) => (b.score - a.score) || a.username.localeCompare(b.username));
+      res.json({
+        ok: true, date, released: true,
+        mockTitle: String(board.mockTitle || mock.title || 'Mock'),
+        examType: String(board.examType || mock.examType || ''),
+        releaseAt,
+        totalAttempts: Number(board.totalAttempts || 0),
+        cycle,
+        entries,
+      });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[student-mock] admin leaderboard failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not load the leaderboard.' });
     }
   });
 
