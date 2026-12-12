@@ -65,8 +65,8 @@ ok(signup.includes('}, [form.examToRegister, form.department, registryCompulsory
 ok(reg.includes('const targetsForExam = (ex: TosExamType): string[] => {'), 'the combined-card save resolver is untouched');
 
 // 6. No batch number beyond 312 exists yet.
-ok(existsSync('src/components/tos/batch312.test.ts') && !existsSync('src/components/tos/batch313.test.ts'), 'batch312 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 313 + i).some((n) => {
+ok(existsSync('src/components/tos/batch313.test.ts') && !existsSync('src/components/tos/batch314.test.ts'), 'batch313 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 314 + i).some((n) => {
   const files = [n, n + 1, n + 2, n + 3, n + 4, n + 5].map((m) => `src/components/tos/batch${m}.test.ts`);
   return files.some((f) => existsSync(f));
 }), 'no batch number beyond 312 exists yet');

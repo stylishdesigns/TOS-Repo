@@ -48,7 +48,7 @@ ok(!validateEssayBlock('State one use of water.\na. Name one use of water.\nAnsw
 ok(!validateEssayBlock('Explain photosynthesis.\na. Define photosynthesis.\nb. State where photosynthesis happens.').valid, 'a block whose parts carry no answers is rejected');
 
 // 4. Chain placement: batch 288 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 313 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 314 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
 }), 'no batch number beyond 312 exists yet');
 
