@@ -34,7 +34,7 @@ import {
 } from 'lucide-react';
 // Batch 235: the assessment question bank.
 import { BankQuestionFetcher } from '../../common/BankQuestionPicker';
-import { bankTopicCounts, type BankSourceQuestion } from '../../../utils/bankPick';
+import { bankTopicCounts, bankQuestionsForMode, type BankSourceQuestion } from '../../../utils/bankPick';
 import { loadBankForSubject } from '../../../lib/bankLoader';
 import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme, programmeRegistryExamName, programmeSupportsEssay } from '../../../lib/examRegistryClient';
 import { 
@@ -252,7 +252,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
         return true;
       })
     : [];
-  const bankTopics = useMemo(() => bankTopicCounts(bankQuestions), [bankQuestions]);
+  const bankTopics = useMemo(() => bankTopicCounts(bankQuestionsForMode(bankQuestions, setupData.mode)), [bankQuestions, setupData.mode]);
   const bankUsedTexts = useMemo(
     () => exams.flatMap((e: any) => (Array.isArray(e.questions) ? e.questions.map((q: any) => String(q.question || '')) : [])),
     [exams]
@@ -1009,9 +1009,11 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
           <h2 className={`text-xl font-black tracking-tight text-slate-900`}>
             {activeTab === 'Performance' ? 'Performance Analytics' : (showArchive ? 'Assessment Archive' : 'Tutor Assessments')}
           </h2>
-          <p className={`text-[11px] font-medium text-slate-500`}>
-            {activeTab === 'Performance' ? 'In-depth student performance & class leaderboards' : (showArchive ? 'Historical archive of completed tests' : 'Manage CBT tests & simulations')}
-          </p>
+          {(activeTab === 'Performance' || showArchive) && (
+            <p className={`text-[11px] font-medium text-slate-500`}>
+              {activeTab === 'Performance' ? 'In-depth student performance & class leaderboards' : 'Historical archive of completed tests'}
+            </p>
+          )}
         </div>
 
         {activeTab === 'Assessment' && !showArchive && (
@@ -1763,7 +1765,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                             onChange={(val) => setSetupData({ ...setupData, topic: val })}
                             options={[
                               { value: '', label: bankTopics.length === 0 ? 'No topics in the bank yet...' : 'All bank topics' },
-                              ...bankTopics.map((t) => ({ value: t.topic, label: `${t.topic} (${t.count})` }))
+                              ...bankTopics.map((t) => ({ value: t.topic, label: t.topic }))
                             ]}
                           />
                         ) : (

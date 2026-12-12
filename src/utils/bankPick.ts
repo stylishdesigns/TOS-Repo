@@ -52,6 +52,21 @@ export function bankTopicCounts(list: BankSourceQuestion[]): { topic: string; co
     .sort((a, b) => a.topic.localeCompare(b.topic));
 }
 
+// Batch 904: the bank topic list follows the assessment mode. MCQ lists the
+// topics holding objective questions, Essay lists the topics holding essays,
+// Both lists everything, so a mode's dropdown never offers a topic that mode
+// cannot draw from. Facility users never see per-topic numbers either: the
+// counts stay a TOS-console privilege, untouched in the console's own library.
+export function isEssayBankQuestion(q: BankSourceQuestion): boolean {
+  return String(q.type || 'mcq').trim().toLowerCase() === 'essay';
+}
+
+export function bankQuestionsForMode(list: BankSourceQuestion[], mode: 'MCQ' | 'Essay' | 'Both'): BankSourceQuestion[] {
+  if (mode === 'Essay') return list.filter(isEssayBankQuestion);
+  if (mode === 'MCQ') return list.filter((q) => !isEssayBankQuestion(q));
+  return list;
+}
+
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {

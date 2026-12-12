@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 // Batch 235: the assessment question bank.
 import { BankQuestionFetcher } from '../common/BankQuestionPicker';
-import { bankTopicCounts, type BankSourceQuestion } from '../../utils/bankPick';
+import { bankTopicCounts, bankQuestionsForMode, type BankSourceQuestion } from '../../utils/bankPick';
 import { loadBankForSubject } from '../../lib/bankLoader';
 import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme, programmeRegistryExamName, programmeSupportsEssay } from '../../lib/examRegistryClient';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, query, where, getDoc } from 'firebase/firestore';
@@ -360,7 +360,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
         return true;
       })
     : [];
-  const bankTopics = useMemo(() => bankTopicCounts(bankQuestions), [bankQuestions]);
+  const bankTopics = useMemo(() => bankTopicCounts(bankQuestionsForMode(bankQuestions, setupData.mode)), [bankQuestions, setupData.mode]);
   const bankUsedTexts = useMemo(
     () => exams.flatMap((e: any) => (Array.isArray(e.questions) ? e.questions.map((q: any) => String(q.question || '')) : [])),
     [exams]
@@ -1091,7 +1091,6 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
             <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
               Tutors Assessment
             </h2>
-            <p className="text-sm sm:text-[15px] font-bold text-slate-900 mt-1">Configure automated assessments & simulations</p>
           </div>
         </div>
 
@@ -1877,7 +1876,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                           onChange={(val) => setSetupData({...setupData, topic: val})}
                           options={[
                             { value: '', label: bankTopics.length === 0 ? 'No topics in the bank yet...' : 'All bank topics' },
-                            ...bankTopics.map((t) => ({ value: t.topic, label: `${t.topic} (${t.count})` }))
+                            ...bankTopics.map((t) => ({ value: t.topic, label: t.topic }))
                           ]}
                         />
                       ) : (
