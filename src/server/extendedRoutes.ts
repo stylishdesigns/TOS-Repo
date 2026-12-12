@@ -38,6 +38,7 @@ import {
   sendOtpEmail,
   sendPasswordResetOtpEmail,
   sendStudentPasswordResetOtpEmail,
+  sendAccountPasswordResetOtpEmail,
 } from './email';
 import { validateStudentInvite, buildStudentInviteDoc, studentInviteFirstLoginClaims } from './studentInvite';
 import { normalizeExamSubjects, defaultSubjectsForExam } from '../lib/examSubjects';
@@ -3113,7 +3114,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     if (claims.tos === true) {
       return res.status(404).json({ error: 'No student account uses that email.' });
     }
-    const stuSnap = await adminDb.collection('students').where('uid', '==', user.uid).limit(1).get().catch(() => null);
+    // Batch 311: students docs are keyed by uid, so try the direct read
+    // first and fall back to the uid-field query.
+    const stuDirect = await adminDb.collection('students').doc(user.uid).get().catch(() => null);
+    const stuSnap = stuDirect && stuDirect.exists ? stuDirect : await adminDb.collection('students').where('uid', '==', user.uid).limit(1).get().catch(() => null);
     if (!stuSnap || stuSnap.empty) {
       return res.status(404).json({ error: 'No student account uses that email.' });
     }
@@ -3184,7 +3188,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     } catch {
       return res.status(404).json({ error: 'No student account uses that email.' });
     }
-    const stuSnap = await adminDb.collection('students').where('uid', '==', user.uid).limit(1).get().catch(() => null);
+    // Batch 311: students docs are keyed by uid, so try the direct read
+    // first and fall back to the uid-field query.
+    const stuDirect = await adminDb.collection('students').doc(user.uid).get().catch(() => null);
+    const stuSnap = stuDirect && stuDirect.exists ? stuDirect : await adminDb.collection('students').where('uid', '==', user.uid).limit(1).get().catch(() => null);
     if (!stuSnap || stuSnap.empty) {
       return res.status(404).json({ error: 'No student account uses that email.' });
     }
@@ -3211,6 +3218,140 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       action: 'STUDENT_PASSWORD_RESET',
       at: new Date().toISOString(),
       after: { email },
+    });
+    res.json({ success: true });
+  });
+
+
+  // Batch 311: the portal card's forgot-password flow runs the same OTP
+  // path the platform-admin card has run since batch 302 and the student
+  // card since batch 310. One portal card serves students, tutors and
+  // facility admins, so the email may belong to any of the three; platform
+  // admins are refused here because their own card already has this flow.
+  // Students and staff docs are keyed by uid, so the lookup tries the
+  // direct read first and falls back to the uid-field query.
+  const resolvePortalAccount = async (uid: string) => {
+    for (const coll of ['students', 'tutors', 'admins']) {
+      const direct = await adminDb.collection(coll).doc(uid).get().catch(() => null);
+      if (direct && direct.exists) return { coll, data: direct.data() as any };
+      const snap = await adminDb.collection(coll).where('uid', '==', uid).limit(1).get().catch(() => null);
+      if (snap && !snap.empty) return { coll, data: snap.docs[0].data() as any };
+    }
+    return null;
+  };
+
+  app.post('/api/public/portal-forgot-password/send-otp', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'A valid email address is required.' });
+    }
+    let user;
+    try {
+      user = await adminAuth.getUserByEmail(email);
+    } catch {
+      return res.status(404).json({ error: 'No account uses that email.' });
+    }
+    const claims = (user.customClaims || {}) as Record<string, any>;
+    if (claims.tos === true) {
+      return res.status(404).json({ error: 'No account uses that email.' });
+    }
+    const holder = await resolvePortalAccount(user.uid);
+    if (!holder) {
+      return res.status(404).json({ error: 'No account uses that email.' });
+    }
+    let centreName = 'Tutorial OS';
+    const centreId = String(holder.data?.centreId || '');
+    if (centreId) {
+      const centreDoc = await adminDb.collection('centres').doc(centreId).get().catch(() => null);
+      if (centreDoc && centreDoc.exists) {
+        centreName = String((centreDoc.data() as any)?.name || '') || centreName;
+      }
+    }
+    const ref = adminDb.collection('otpCodes').doc(`portalreset-${email}`);
+    const existing = await ref.get().catch(() => null);
+    const prev: any = existing && existing.exists ? existing.data() : null;
+    // The same light resend brake: no more than one send every 45 seconds.
+    if (prev?.lastSentAt && Date.now() - new Date(prev.lastSentAt).getTime() < 45000) {
+      return res.status(429).json({ error: 'A code was just sent. Wait a moment and try again.' });
+    }
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const now = new Date();
+    await ref.set({
+      email,
+      code,
+      kind: 'portal-password-reset',
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      attempts: 0,
+      createdAt: prev?.createdAt || now.toISOString(),
+      lastSentAt: now.toISOString(),
+    });
+    const mail = await sendAccountPasswordResetOtpEmail({ to: email, code, centreName, expiryMinutes: 10 });
+    res.json({ success: true, delivered: mail.delivered });
+  });
+
+  app.post('/api/public/portal-forgot-password/verify', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+    if (!email || !code) return res.status(400).json({ error: 'Email and code are required.' });
+    const strong = newPassword.length >= 8 && /[A-Z]/.test(newPassword) && /[a-z]/.test(newPassword) && /\d/.test(newPassword) && /[^A-Za-z0-9]/.test(newPassword);
+    if (!strong) {
+      return res.status(400).json({ error: 'That password is too weak. Use 8+ characters with upper and lower case letters, a number and a symbol.' });
+    }
+    const ref = adminDb.collection('otpCodes').doc(`portalreset-${email}`);
+    const snap = await ref.get().catch(() => null);
+    if (!snap || !snap.exists) {
+      return res.status(400).json({ error: 'No code was sent to this email. Request a new one.' });
+    }
+    const data: any = snap.data();
+    if (data.kind !== 'portal-password-reset') {
+      return res.status(400).json({ error: 'No code was sent to this email. Request a new one.' });
+    }
+    if ((data.expiresAt || 0) < Date.now()) {
+      await ref.delete().catch(() => {});
+      return res.status(400).json({ error: 'That code has expired. Request a new one.' });
+    }
+    if ((data.attempts || 0) >= 5) {
+      await ref.delete().catch(() => {});
+      return res.status(429).json({ error: 'Too many wrong attempts. Request a new code.' });
+    }
+    if (String(data.code) !== code) {
+      await ref.set({ attempts: (data.attempts || 0) + 1 }, { merge: true });
+      return res.status(400).json({ error: 'That code is not correct. Check the email and try again.' });
+    }
+    let user;
+    try {
+      user = await adminAuth.getUserByEmail(email);
+    } catch {
+      return res.status(404).json({ error: 'No account uses that email.' });
+    }
+    const holder = await resolvePortalAccount(user.uid);
+    if (!holder) {
+      return res.status(404).json({ error: 'No account uses that email.' });
+    }
+    try {
+      await adminAuth.updateUser(user.uid, { password: newPassword });
+    } catch (resetError: any) {
+      console.error('[portal-forgot-password] reset failed:', resetError?.message || resetError);
+      return res.status(500).json({ error: 'Could not set the new password. Try again in a moment.' });
+    }
+    // The first-login claims stop mattering once the account holder sets a
+    // real password themselves; clear them so the next sign-in goes
+    // straight to the portal instead of the first-password screen.
+    const claims = { ...((user.customClaims || {}) as Record<string, any>) };
+    delete claims.mustChangePassword;
+    delete claims.tempPasswordExpiresAt;
+    try {
+      await adminAuth.setCustomUserClaims(user.uid, claims);
+    } catch (claimError: any) {
+      console.error('[portal-forgot-password] claim clear failed:', claimError?.message || claimError);
+    }
+    await ref.delete().catch(() => {});
+    await adminDb.collection('auditLogs').add({
+      actorUid: user.uid,
+      action: 'PORTAL_PASSWORD_RESET',
+      at: new Date().toISOString(),
+      after: { email, accountKind: holder.coll },
     });
     res.json({ success: true });
   });

@@ -103,14 +103,33 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   onPasswordChange,
   accent
 }) => {
-  const { loginWithEmail, loginWithGoogle, signUpWithEmail, resetPassword, logout } = useFirebase();
+  const { loginWithEmail, loginWithGoogle, signUpWithEmail, logout } = useFirebase();
   const { addToast, activeCentreId, centreName, setLoginHandoffPending, setStaffFirstLoginPending } = useApp();
   
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [isResetting, setIsResetting] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
+
+  // Batch 311: the card's forgot-password flow runs the same OTP path the
+  // platform-admin card has run since batch 302 and the student card since
+  // batch 310: email -> 6-digit code -> new password -> done. The old
+  // Firebase reset link is gone.
+  const [resetStep, setResetStep] = useState<'email' | 'code' | 'newpass' | 'done' | null>(null);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [canResendAt, setCanResendAt] = useState(0);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setTick((n) => n + 1), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const resendWait = Math.max(0, Math.ceil((canResendAt - Date.now()) / 1000));
   const [authMode, setAuthMode] = useState<'login' | 'signup'>(entryMode === 'signup' ? 'signup' : 'login');
 
 
@@ -471,25 +490,104 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
     }
   };
 
-  const handleResetPassword = async () => {
-    if (!email) {
-      setError('Please enter your email address to reset your password.');
+
+  // Batch 311: the four OTP steps. The old Firebase reset link is gone.
+  const openForgot = () => {
+    setError(null);
+    setResetEmail(email.trim());
+    setResetCode('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setResetStep('email');
+  };
+
+  const sendResetCode = async () => {
+    const target = resetEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
+      setError('Enter the email on your account.');
       return;
     }
-    setIsLoading(true);
+    setResetBusy(true);
+    setError(null);
     try {
-      await resetPassword(email);
-      setResetSent(true);
-      addToast({
-        type: 'info',
-        title: 'Reset Email Sent',
-        description: 'Please check your inbox for instructions.'
+      const res = await fetch('/api/public/portal-forgot-password/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: target }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not send the code. Try again in a moment.');
+      setCanResendAt(Date.now() + 45000);
+      setResetStep('code');
     } catch (err: any) {
-      setError(friendlyAuthError(err, 'Could not send the reset email. Try again in a moment.'));
+      setError(err?.message || 'Could not send the code. Try again in a moment.');
     } finally {
-      setIsLoading(false);
+      setResetBusy(false);
     }
+  };
+
+  const resendResetCode = async () => {
+    if (resending || Date.now() < canResendAt) return;
+    setResending(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/public/portal-forgot-password/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: resetEmail.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not resend the code.');
+      setCanResendAt(Date.now() + 45000);
+    } catch (err: any) {
+      setError(err?.message || 'Could not resend the code.');
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const continueToNewPass = () => {
+    if (resetCode.trim().length !== 6) {
+      setError('Enter the 6-digit code from your email.');
+      return;
+    }
+    setError(null);
+    setResetStep('newpass');
+  };
+
+  const submitNewPassword = async () => {
+    if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/[a-z]/.test(newPassword) || !/\d/.test(newPassword) || !/[^A-Za-z0-9]/.test(newPassword)) {
+      setError('That password is too weak. Use 8+ characters with upper and lower case letters, a number and a symbol.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('The two passwords do not match.');
+      return;
+    }
+    setResetBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/public/portal-forgot-password/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: resetEmail.trim(), code: resetCode.trim(), newPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not reset the password. Try again in a moment.');
+      setResetStep('done');
+    } catch (err: any) {
+      setError(err?.message || 'Could not reset the password. Try again in a moment.');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const backToLogin = () => {
+    setResetStep(null);
+    setResetCode('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setError(null);
   };
 
   const handleGoogleLogin = async () => {
@@ -628,21 +726,155 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
               </div>
           )}
 
-          {resetSent ? (
-            <div className="text-center py-4 space-y-4">
-              <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
-              <h3 className="text-lg font-bold text-slate-900">Reset Link Sent</h3>
-              <p className="text-sm text-slate-500">
-                We've sent a password reset link to <span className="font-bold">{email}</span>.
-              </p>
-              <button
-                onClick={() => setResetSent(false)}
-                className="text-sm font-bold text-orange-600 hover:underline"
-              >
-                Back to Login
-              </button>
+          {resetStep ? (
+            <div className="space-y-4">
+              {resetStep === 'email' && (
+                <>
+                  <div className="text-center mb-6">
+                    <h3 className="text-lg font-bold text-slate-900">Reset your password</h3>
+                    <p className="text-sm text-slate-500 mt-1">
+                      Enter the email on your account and we will send you a 6-digit code.
+                    </p>
+                  </div>
+                  <div className="relative group">
+                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type="email"
+                      value={resetEmail}
+                      onChange={(e) => { setResetEmail(e.target.value); setError(null); }}
+                      autoComplete="email"
+                      placeholder="e.g. name@yourfacility.com"
+                      className="w-full pl-10 pr-4 py-3 bg-[#f8fafc] text-[#0f172a] placeholder:text-[#94a3b8] border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-4 focus:ring-slate-100 focus:border-slate-900 outline-none transition-all font-medium"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={sendResetCode}
+                    disabled={resetBusy}
+                    className={`w-full py-4 rounded-xl text-white font-black text-[10px] uppercase tracking-[0.2em] shadow-xl flex items-center justify-center space-x-2 transition-all ${style.accent} active:scale-[0.98] disabled:opacity-50 mt-2`}
+                  >
+                    {resetBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Send code</span>}
+                  </button>
+                  <button type="button" onClick={backToLogin} className="w-full text-[10px] font-black text-slate-400 hover:text-slate-600 uppercase tracking-widest transition-colors py-2">
+                    Back to sign in
+                  </button>
+                </>
+              )}
+              {resetStep === 'code' && (
+                <>
+                  <div className="text-center mb-6">
+                    <h3 className="text-lg font-bold text-slate-900">Check your email</h3>
+                    <p className="text-sm text-slate-500 mt-1">
+                      Enter the 6-digit code we sent to <span className="font-bold">{resetEmail}</span>. Check your spam folder if you cannot find it.
+                    </p>
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={resetCode}
+                    onChange={(e) => { setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(null); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter') continueToNewPass(); }}
+                    placeholder="000000"
+                    className="w-full text-center text-2xl font-black tracking-[0.4em] bg-[#f8fafc] border border-slate-200 focus:border-slate-900 rounded-xl px-4 py-3.5 text-[#0f172a] placeholder:text-slate-300 outline-none transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={continueToNewPass}
+                    disabled={resetBusy}
+                    className={`w-full py-4 rounded-xl text-white font-black text-[10px] uppercase tracking-[0.2em] shadow-xl flex items-center justify-center space-x-2 transition-all ${style.accent} active:scale-[0.98] disabled:opacity-50 mt-2`}
+                  >
+                    {resetBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Continue</span>}
+                  </button>
+                  <div className="text-center">
+                    {resendWait > 0 ? (
+                      <p className="text-xs text-slate-500 font-medium">You can ask for a new code in {resendWait}s</p>
+                    ) : (
+                      <button type="button" onClick={resendResetCode} disabled={resending} className="text-xs font-bold text-orange-600 hover:underline disabled:opacity-60">
+                        Resend the code
+                      </button>
+                    )}
+                  </div>
+                  <button type="button" onClick={() => { setResetStep('email'); setError(null); }} className="w-full text-[10px] font-black text-slate-400 hover:text-slate-600 uppercase tracking-widest transition-colors py-2">
+                    Use a different email
+                  </button>
+                </>
+              )}
+              {resetStep === 'newpass' && (
+                <>
+                  <div className="text-center mb-6">
+                    <h3 className="text-lg font-bold text-slate-900">Set a new password</h3>
+                    <p className="text-sm text-slate-500 mt-1">
+                      Choose a new password for <span className="font-bold">{resetEmail}</span>. It needs 8+ characters with upper and lower case letters, a number and a symbol.
+                    </p>
+                  </div>
+                  <div className="space-y-3">
+                    <div className="relative group">
+                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      <input
+                        type={showNew ? 'text' : 'password'}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="New password"
+                        autoComplete="new-password"
+                        className="w-full pl-10 pr-12 py-3 bg-[#f8fafc] text-[#0f172a] placeholder:text-[#94a3b8] border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-4 focus:ring-slate-100 focus:border-slate-900 outline-none transition-all font-medium"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNew((s) => !s)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                        aria-label={showNew ? 'Hide new password' : 'Show new password'}
+                      >
+                        {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <div className="relative group">
+                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      <input
+                        type={showConfirm ? 'text' : 'password'}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Confirm new password"
+                        autoComplete="new-password"
+                        onKeyDown={(e) => { if (e.key === 'Enter') submitNewPassword(); }}
+                        className="w-full pl-10 pr-12 py-3 bg-[#f8fafc] text-[#0f172a] placeholder:text-[#94a3b8] border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-4 focus:ring-slate-100 focus:border-slate-900 outline-none transition-all font-medium"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirm((s) => !s)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                        aria-label={showConfirm ? 'Hide confirmation' : 'Show confirmation'}
+                      >
+                        {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={submitNewPassword}
+                    disabled={resetBusy}
+                    className={`w-full py-4 rounded-xl text-white font-black text-[10px] uppercase tracking-[0.2em] shadow-xl flex items-center justify-center space-x-2 transition-all ${style.accent} active:scale-[0.98] disabled:opacity-50 mt-2`}
+                  >
+                    {resetBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Update password</span>}
+                  </button>
+                  <button type="button" onClick={() => { setResetStep('code'); setError(null); }} className="w-full text-[10px] font-black text-slate-400 hover:text-slate-600 uppercase tracking-widest transition-colors py-2">
+                    Change the code
+                  </button>
+                </>
+              )}
+              {resetStep === 'done' && (
+                <div className="text-center py-4 space-y-4">
+                  <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+                    <CheckCircle2 className="w-6 h-6" />
+                  </div>
+                  <h3 className="text-lg font-bold text-slate-900">Password updated</h3>
+                  <p className="text-sm text-slate-500">Your password has been reset. Sign in with the new one.</p>
+                  <button type="button" onClick={backToLogin} className={`w-full py-4 rounded-xl text-white font-black text-[10px] uppercase tracking-[0.2em] shadow-xl transition-all ${style.accent} active:scale-[0.98]`}>
+                    Back to sign in
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-6">
@@ -664,7 +896,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   </div>
                 </div>
 
-                {!isResetting && (
+                {(
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between px-1">
                       <label className="text-[10px] font-black text-slate-700 uppercase tracking-[0.2em]">
@@ -673,7 +905,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                       {authMode === 'login' && (
                         <button
                           type="button"
-                          onClick={() => setIsResetting(true)}
+                          onClick={openForgot}
                           className="text-[9px] font-black text-slate-400 hover:text-orange-600 uppercase tracking-widest transition-colors"
                         >
                           Forgot?
@@ -702,8 +934,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                 )}
 
                 <button
-                  type={isResetting ? 'button' : 'submit'}
-                  onClick={isResetting ? handleResetPassword : undefined}
+                  type="submit"
                   disabled={isLoading || verifying}
                   className={`w-full py-4 rounded-xl text-white font-black text-[10px] uppercase tracking-[0.2em] shadow-xl flex items-center justify-center space-x-2 transition-all ${style.accent} hover:shadow-2xl active:scale-[0.98] disabled:opacity-50 disabled:translate-y-0 disabled:shadow-none mt-2`}
                 >
@@ -711,13 +942,13 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <>
-                      <span>{verifying ? 'Verifying your facility...' : (isResetting ? 'Send Reset Link' : (authMode === 'signup' ? 'Create My Account' : 'Sign In'))}</span>
-                      {!isResetting && !verifying && <ArrowRight className="w-4 h-4 text-white/50" />}
+                      <span>{verifying ? 'Verifying your facility...' : (authMode === 'signup' ? 'Create My Account' : 'Sign In')}</span>
+                      {!verifying && <ArrowRight className="w-4 h-4 text-white/50" />}
                     </>
                   )}
                 </button>
 
-                {isStudent && !isResetting && (
+                {isStudent && (
                   <div className="relative my-8">
                     <div className="absolute inset-0 flex items-center">
                       <div className="w-full border-t border-slate-100"></div>
@@ -728,7 +959,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   </div>
                 )}
 
-                {isStudent && !isResetting && (
+                {isStudent && (
                   <button
                     type="button"
                     onClick={handleGoogleLogin}
@@ -740,7 +971,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   </button>
                 )}
 
-                {onChangeAccessCode && !isResetting && (
+                {onChangeAccessCode && (
                   <button
                     type="button"
                     onClick={onChangeAccessCode}
@@ -752,7 +983,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   </button>
                 )}
 
-                {onBack && !isResetting && (
+                {onBack && (
                   <button
                     type="button"
                     onClick={onBack}
@@ -764,18 +995,6 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   </button>
                 )}
 
-                {isResetting && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsResetting(false);
-                      setError(null);
-                    }}
-                    className="w-full text-[10px] font-black text-slate-400 hover:text-slate-600 uppercase tracking-widest transition-colors py-2"
-                  >
-                    Back to login
-                  </button>
-                )}
               </form>
             </div>
           )}
