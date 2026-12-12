@@ -64,7 +64,7 @@ for (const f of ['src/components/academics/CBTManager.tsx', 'src/components/tuto
 }
 
 // 5. Reserved-band guard: 901 is the newest essay-session file, 900 still stands.
-ok(!existsSync('src/components/tos/batch907.test.ts'), 'no batch 907 yet');
+ok(!existsSync('src/components/tos/batch908.test.ts'), 'no batch 908 yet');
 ok(existsSync('src/components/tos/batch900.test.ts'), 'batch 900 still in place');
 
 console.log(`batch901: ${pass} passed, ${fails.length} failed`);

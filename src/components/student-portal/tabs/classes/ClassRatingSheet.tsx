@@ -116,9 +116,14 @@ export const ClassRatingSheet: React.FC<ClassRatingSheetProps> = ({
             <span className="text-[10px] font-extrabold uppercase text-orange-700 tracking-[0.1em] block">
               Class finished
             </span>
-            <h2 className="text-xl font-extrabold text-[#0F172A] tracking-tight leading-snug mt-0.5 truncate">
-              {slot.subject} {slot.topic ? `· ${slot.topic}` : ''}
+            <h2 className="text-xl font-extrabold text-[#0F172A] tracking-tight leading-snug mt-0.5">
+              {slot.subject}
             </h2>
+            {slot.topic && (
+              <p className="text-sm font-bold text-[#334155] leading-snug mt-0.5 break-words">
+                {slot.topic}
+              </p>
+            )}
             <p className="text-xs text-[#64748B] font-medium mt-0.5">
               {tutorDisplayName} · today, {slot.time?.split(' - ')[0] || slot.time}
             </p>
