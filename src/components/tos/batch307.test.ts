@@ -64,12 +64,12 @@ ok(signup.includes('}, [form.examToRegister, form.department, registryCompulsory
 // --- batch 306 stays intact ---
 ok(reg.includes('const targetsForExam = (ex: TosExamType): string[] => {'), 'the combined-card save resolver is untouched');
 
-// 6. No batch number beyond 309 exists yet.
-ok(existsSync('src/components/tos/batch309.test.ts') && !existsSync('src/components/tos/batch310.test.ts'), 'batch309 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 310 + i).some((n) => {
+// 6. No batch number beyond 310 exists yet.
+ok(existsSync('src/components/tos/batch310.test.ts') && !existsSync('src/components/tos/batch311.test.ts'), 'batch310 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 311 + i).some((n) => {
   const files = [n, n + 1, n + 2, n + 3, n + 4, n + 5].map((m) => `src/components/tos/batch${m}.test.ts`);
   return files.some((f) => existsSync(f));
-}), 'no batch number beyond 309 exists yet');
+}), 'no batch number beyond 310 exists yet');
 
 console.log(`batch307: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL: ' + f)); process.exit(1); }

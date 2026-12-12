@@ -37,6 +37,7 @@ import {
   sendEmail,
   sendOtpEmail,
   sendPasswordResetOtpEmail,
+  sendStudentPasswordResetOtpEmail,
 } from './email';
 import { validateStudentInvite, buildStudentInviteDoc, studentInviteFirstLoginClaims } from './studentInvite';
 import { normalizeExamSubjects, defaultSubjectsForExam } from '../lib/examSubjects';
@@ -3085,6 +3086,129 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     await adminDb.collection('auditLogs').add({
       actorUid: user.uid,
       action: 'TOS_PASSWORD_RESET',
+      at: new Date().toISOString(),
+      after: { email },
+    });
+    res.json({ success: true });
+  });
+
+
+  // Batch 310: the student portal's forgot-password flow runs the same OTP
+  // path the platform-admin card has run since batch 302. The email must
+  // belong to a student account (a students doc carries the auth uid), and
+  // the mail speaks in the facility's name: the student's centre leads the
+  // header, the body and the From display name.
+  app.post('/api/public/student-forgot-password/send-otp', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'A valid email address is required.' });
+    }
+    let user;
+    try {
+      user = await adminAuth.getUserByEmail(email);
+    } catch {
+      return res.status(404).json({ error: 'No student account uses that email.' });
+    }
+    const claims = (user.customClaims || {}) as Record<string, any>;
+    if (claims.tos === true) {
+      return res.status(404).json({ error: 'No student account uses that email.' });
+    }
+    const stuSnap = await adminDb.collection('students').where('uid', '==', user.uid).limit(1).get().catch(() => null);
+    if (!stuSnap || stuSnap.empty) {
+      return res.status(404).json({ error: 'No student account uses that email.' });
+    }
+    const stu = stuSnap.docs[0].data() as any;
+    let centreName = 'Tutorial OS';
+    const centreId = String(stu.centreId || '');
+    if (centreId) {
+      const centreDoc = await adminDb.collection('centres').doc(centreId).get().catch(() => null);
+      if (centreDoc && centreDoc.exists) {
+        centreName = String((centreDoc.data() as any)?.name || '') || centreName;
+      }
+    }
+    const ref = adminDb.collection('otpCodes').doc(`studentreset-${email}`);
+    const existing = await ref.get().catch(() => null);
+    const prev: any = existing && existing.exists ? existing.data() : null;
+    // The same light resend brake: no more than one send every 45 seconds.
+    if (prev?.lastSentAt && Date.now() - new Date(prev.lastSentAt).getTime() < 45000) {
+      return res.status(429).json({ error: 'A code was just sent. Wait a moment and try again.' });
+    }
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const now = new Date();
+    await ref.set({
+      email,
+      code,
+      kind: 'student-password-reset',
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      attempts: 0,
+      createdAt: prev?.createdAt || now.toISOString(),
+      lastSentAt: now.toISOString(),
+    });
+    const mail = await sendStudentPasswordResetOtpEmail({ to: email, code, centreName, expiryMinutes: 10 });
+    res.json({ success: true, delivered: mail.delivered });
+  });
+
+  app.post('/api/public/student-forgot-password/verify', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+    if (!email || !code) return res.status(400).json({ error: 'Email and code are required.' });
+    const strong = newPassword.length >= 8 && /[A-Z]/.test(newPassword) && /[a-z]/.test(newPassword) && /\d/.test(newPassword) && /[^A-Za-z0-9]/.test(newPassword);
+    if (!strong) {
+      return res.status(400).json({ error: 'That password is too weak. Use 8+ characters with upper and lower case letters, a number and a symbol.' });
+    }
+    const ref = adminDb.collection('otpCodes').doc(`studentreset-${email}`);
+    const snap = await ref.get().catch(() => null);
+    if (!snap || !snap.exists) {
+      return res.status(400).json({ error: 'No code was sent to this email. Request a new one.' });
+    }
+    const data: any = snap.data();
+    if (data.kind !== 'student-password-reset') {
+      return res.status(400).json({ error: 'No code was sent to this email. Request a new one.' });
+    }
+    if ((data.expiresAt || 0) < Date.now()) {
+      await ref.delete().catch(() => {});
+      return res.status(400).json({ error: 'That code has expired. Request a new one.' });
+    }
+    if ((data.attempts || 0) >= 5) {
+      await ref.delete().catch(() => {});
+      return res.status(429).json({ error: 'Too many wrong attempts. Request a new code.' });
+    }
+    if (String(data.code) !== code) {
+      await ref.set({ attempts: (data.attempts || 0) + 1 }, { merge: true });
+      return res.status(400).json({ error: 'That code is not correct. Check the email and try again.' });
+    }
+    let user;
+    try {
+      user = await adminAuth.getUserByEmail(email);
+    } catch {
+      return res.status(404).json({ error: 'No student account uses that email.' });
+    }
+    const stuSnap = await adminDb.collection('students').where('uid', '==', user.uid).limit(1).get().catch(() => null);
+    if (!stuSnap || stuSnap.empty) {
+      return res.status(404).json({ error: 'No student account uses that email.' });
+    }
+    try {
+      await adminAuth.updateUser(user.uid, { password: newPassword });
+    } catch (resetError: any) {
+      console.error('[student-forgot-password] reset failed:', resetError?.message || resetError);
+      return res.status(500).json({ error: 'Could not set the new password. Try again in a moment.' });
+    }
+    // The first-login claims stop mattering once the student sets a real
+    // password themselves; clear them so the next sign-in goes straight to
+    // the portal instead of the first-password screen.
+    const claims = { ...((user.customClaims || {}) as Record<string, any>) };
+    delete claims.mustChangePassword;
+    delete claims.tempPasswordExpiresAt;
+    try {
+      await adminAuth.setCustomUserClaims(user.uid, claims);
+    } catch (claimError: any) {
+      console.error('[student-forgot-password] claim clear failed:', claimError?.message || claimError);
+    }
+    await ref.delete().catch(() => {});
+    await adminDb.collection('auditLogs').add({
+      actorUid: user.uid,
+      action: 'STUDENT_PASSWORD_RESET',
       at: new Date().toISOString(),
       after: { email },
     });

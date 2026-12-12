@@ -465,3 +465,27 @@ export async function sendPasswordResetOtpEmail(req: Omit<OtpEmailRequest, 'cent
     fromName: 'Tutorial OS',
   });
 }
+
+// Batch 310: the student password-reset code. Same shape as the platform
+// admin reset code, but this mail speaks in the facility's name: the
+// student's centre leads the header, the body and the From display name.
+export async function sendStudentPasswordResetOtpEmail(req: OtpEmailRequest): Promise<SendEmailResult> {
+  const facility = escapeHtml(req.centreName);
+  const html = WRAP(
+    'Password reset code',
+    `<p style="margin:0 0 20px;">Use this code to reset the password on your <strong>${facility}</strong> student account.</p>
+  <p style="font-size:32px;font-weight:800;letter-spacing:.35em;margin:0 0 12px;">${escapeHtml(req.code)}</p>
+  <p style="font-size:12px;color:#64748b;margin:0;">This code expires in ${req.expiryMinutes} minutes. If you did not request it, you can ignore this email and your password stays as it is.</p>`,
+    req.centreName,
+  );
+  const text =
+    `Your ${req.centreName} password reset code: ${req.code}\n\n` +
+    `This code expires in ${req.expiryMinutes} minutes. If you did not request it, you can ignore this email and your password stays as it is.`;
+  return sendEmail({
+    to: req.to,
+    subject: `Your ${req.centreName} password reset code`,
+    html,
+    text,
+    fromName: req.centreName,
+  });
+}
