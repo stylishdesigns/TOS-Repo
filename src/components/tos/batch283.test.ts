@@ -47,11 +47,11 @@ const g276 = readFileSync('src/components/tos/batch276.test.ts', 'utf8');
 const g277 = readFileSync('src/components/tos/batch277.test.ts', 'utf8');
 const g281 = readFileSync('src/components/tos/batch281.test.ts', 'utf8');
 const g282 = readFileSync('src/components/tos/batch282.test.ts', 'utf8');
-ok(g276.includes('beyond 312 exists yet') && g276.includes('314 + i'), 'batch276 guard moved to 312');
-ok(g277.includes('beyond 312 exists yet') && g277.includes('314 + i'), 'batch277 guard moved to 312');
-ok(g281.includes('beyond 312 exists yet') && g281.includes('314 + i'), 'batch281 guard moved to 312');
-ok(g282.includes('beyond 312 exists yet') && g282.includes('314 + i'), 'batch282 guard moved to 312');
-ok(!Array.from({ length: 24 }, (_, i) => 314 + i).some((n) => {
+ok(g276.includes('beyond 312 exists yet') && g276.includes('315 + i'), 'batch276 guard moved to 312');
+ok(g277.includes('beyond 312 exists yet') && g277.includes('315 + i'), 'batch277 guard moved to 312');
+ok(g281.includes('beyond 312 exists yet') && g281.includes('315 + i'), 'batch281 guard moved to 312');
+ok(g282.includes('beyond 312 exists yet') && g282.includes('315 + i'), 'batch282 guard moved to 312');
+ok(!Array.from({ length: 24 }, (_, i) => 315 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
 }), 'no batch number beyond 312 exists yet');
 

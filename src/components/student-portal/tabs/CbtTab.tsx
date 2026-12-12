@@ -192,19 +192,15 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     setArchivePage(1);
   }, [showArchive, selectedWeek, activeFrequency]);
 
-  // Batch 115: the student may sit several exam programmes; a mock matches
-  // when its title names ANY programme they are registered for. With no
-  // programme recorded at all, everything still shows (old behaviour).
-  const studentExamNames = Array.from(new Set([
-    String(student.programmeName || ''),
-    ...((student as any).programmes || []).map((p: any) => String(p?.programmeName || '')),
-  ].map((n) => n.trim().toLowerCase()).filter(Boolean)));
-
-  // Filter exams based on student's programme (department) and subjects
+  // Batch 314: the subjects-only ruling is enforced on the assessments
+  // screen at last. An assessment shows only when the department matches
+  // AND the student picked at least one of its subjects (batch 211's
+  // home-card rule). A missing or All department no longer waves everything
+  // through, the batch 115 programme-name clause is retired, and a student
+  // who picked no subjects sees no assessments at all.
   const availableExams = exams.filter(ex => {
-    const matchesDept = ex.department === 'All' || 
-                       ex.department.toLowerCase() === (student.department || '').toLowerCase() ||
-                       (studentExamNames.length === 0 || studentExamNames.some((n) => ex.title.toLowerCase().includes(n)));
+    const matchesDept = !ex.department || ex.department === 'All' ||
+                       String(ex.department).toLowerCase() === (student.department || '').toLowerCase();
     
     const matchesSubjects = ex.subjects.some(sub => (student.subjects || []).includes(sub));
     
@@ -259,7 +255,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
       if (!matchesWeek) return false;
       const isArchivedNotAttempted = !hasAttempted && (isPastDay || isPast) && !isToday;
       const isEligibleForArchive = hasAttempted || isArchivedNotAttempted;
-      return isEligibleForArchive && matchesFreq && (matchesDept || matchesSubjects);
+      return isEligibleForArchive && matchesFreq && matchesDept && matchesSubjects;
     }
 
     const isArchivedNotAttempted = !hasAttempted && (isPastDay || isPast) && !isToday;
@@ -267,18 +263,18 @@ export const CbtTab: React.FC<CbtTabProps> = ({
 
     // Archive Rule: Finished assessments + Not attempted assessments from past days (not current day)
     if (showArchive) {
-       return isEligibleForArchive && matchesFreq && (matchesDept || matchesSubjects);
+       return isEligibleForArchive && matchesFreq && matchesDept && matchesSubjects;
     }
 
     // Main View: Current day assessments (isToday) or upcoming/live assessments.
     // "Not attempted" assessments from previous days are taken to archive.
     if (!hasAttempted) {
        const isCurrentDayOrUpcoming = isToday || !isPastDay;
-       return isCurrentDayOrUpcoming && matchesFreq && (matchesDept || matchesSubjects);
+       return isCurrentDayOrUpcoming && matchesFreq && matchesDept && matchesSubjects;
     }
 
     // Attempted assessments also show in main view if taken today
-    return isToday && matchesFreq && (matchesDept || matchesSubjects);
+    return isToday && matchesFreq && matchesDept && matchesSubjects;
   }).sort((a, b) => {
     const timeA = a.startTime ? new Date(a.startTime).getTime() : 0;
     const timeB = b.startTime ? new Date(b.startTime).getTime() : 0;
@@ -287,9 +283,8 @@ export const CbtTab: React.FC<CbtTabProps> = ({
 
   // Overall archive assessments (independent of weekly dropdown filter)
   const allArchiveExams = exams.filter(ex => {
-    const matchesDept = ex.department === 'All' || 
-                       ex.department.toLowerCase() === (student.department || '').toLowerCase() ||
-                       (studentExamNames.length === 0 || studentExamNames.some((n) => ex.title.toLowerCase().includes(n)));
+    const matchesDept = !ex.department || ex.department === 'All' ||
+                       String(ex.department).toLowerCase() === (student.department || '').toLowerCase();
     const matchesSubjects = ex.subjects.some(sub => (student.subjects || []).includes(sub));
     const examStart = ex.startTime ? new Date(ex.startTime) : new Date(0);
     const examEnd = ex.endTime ? new Date(ex.endTime) : new Date(9999, 11, 31);
@@ -302,7 +297,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     const matchesFreq = mappedFreq === activeFrequency;
     const isArchivedNotAttempted = !hasAttempted && (isPastDay || isPast) && !isToday;
     const isEligibleForArchive = hasAttempted || isArchivedNotAttempted;
-    return isEligibleForArchive && matchesFreq && (matchesDept || matchesSubjects);
+    return isEligibleForArchive && matchesFreq && matchesDept && matchesSubjects;
   });
 
   // Timer countdown hook
