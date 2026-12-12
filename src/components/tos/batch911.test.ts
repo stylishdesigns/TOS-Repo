@@ -68,9 +68,9 @@ ok(tab.includes('Only the subjects you registered for show here.'), 'the card ex
 ok(tab.includes('selectables.length <= subjectCap'), 'a list within the cap comes pre-picked');
 
 // 8. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch912.test.ts')), 'no batch 912 yet');
-for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908', 'batch909', 'batch910']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 912 yet'"), `${n}: ahead-guard moved to 912`);
+ok(!existsSync(join(root, 'src/components/tos/batch913.test.ts')), 'no batch 913 yet');
+for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908', 'batch909', 'batch910', 'batch911']) {
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 913 yet'"), `${n}: ahead-guard moved to 913`);
 }
 
 if (failures.length) {

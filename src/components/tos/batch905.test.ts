@@ -57,9 +57,9 @@ ok(sched.includes('{(viewingSession.materials || []).length > 0 && <span'), 'lab
 
 // 6. Chain guards realigned to 912.
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904']) {
-  ok(readFileSync(`src/components/tos/${n}.test.ts`, 'utf8').includes("'no batch 912 yet'"), `${n}: ahead-guard moved to 912`);
+  ok(readFileSync(`src/components/tos/${n}.test.ts`, 'utf8').includes("'no batch 913 yet'"), `${n}: ahead-guard moved to 912`);
 }
-ok(!existsSync('src/components/tos/batch912.test.ts'), 'no batch 912 yet');
+ok(!existsSync('src/components/tos/batch913.test.ts'), 'no batch 913 yet');
 
 console.log(`batch905: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.log('  FAIL ' + f); process.exit(1); }

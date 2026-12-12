@@ -389,7 +389,9 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
     <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} pb-10`}>
       <div className="bg-orange-600 text-white px-4 pt-3 pb-6 rounded-b-3xl">
         <button onClick={onBack} className="w-11 h-11 rounded-xl bg-black/10 flex items-center justify-center mb-3" aria-label="Back"><ChevronLeft className="w-6 h-6" /></button>
-        <p className="text-xs font-black uppercase tracking-widest text-white/80">{data.title} · {fmtDay(data.date)}</p>
+        <p className="text-xs font-black uppercase tracking-widest text-white/80">
+          {data.title} · {fmtDay(data.date)}{data.cycle ? ` · Day ${data.cycle.dayIndex} of ${data.cycle.dayCount}` : ''}
+        </p>
         <div className="mt-2 flex items-end gap-2">
           <span className="text-5xl font-black leading-none">{data.score.scaled ?? data.score.correct}</span>
           <span className="text-lg font-bold text-white/80 mb-1">{pct ? '%' : `/ ${data.score.scale || '?'}`}</span>
@@ -398,6 +400,14 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
           {data.score.correct} of {data.score.questionCount} correct · Rank {data.rank}
           {data.autoSubmitted ? ' · auto-submitted at time-up' : ''}
         </p>
+        {/* Batch 912: a cycle's result accumulates day by day until it completes. */}
+        {data.cycle && (
+          <p className="mt-1 text-xs font-bold text-white/80">
+            {data.cycle.complete
+              ? `Final result across ${data.cycle.daysDone} day${data.cycle.daysDone === 1 ? '' : 's'} of this mock.`
+              : `Running total after ${data.cycle.daysDone} of ${data.cycle.dayCount} days. The next day adds to this.`}
+          </p>
+        )}
       </div>
 
       <div className="px-4 py-4 space-y-4">
@@ -685,7 +695,15 @@ export const StudentMockTab: React.FC<{
                   ) : (
                     <div className="mt-4 space-y-4">
                       <div>
-                        <h3 className="text-lg font-black text-slate-900">{status.mock?.title || 'TOS Mock'}</h3>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-lg font-black text-slate-900">{status.mock?.title || 'TOS Mock'}</h3>
+                          {/* Batch 912: a multi-day mock sits one day of a cycle. */}
+                          {status.mock?.cycle && (
+                            <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 text-[11px] font-black uppercase tracking-wide shrink-0">
+                              Day {status.mock.cycle.dayIndex} of {status.mock.cycle.dayCount}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-sm text-slate-500 mt-1">
                           {selectables.length ? selectables.map((s: any) => s.subject).join(' · ') : (status.mock?.subjects?.length ? status.mock.subjects.join(' · ') : 'All subjects')}
                           {' · '}{status.mock?.questionCount || '?'} questions · {status.mock?.durationMinutes || '?'} min
@@ -827,6 +845,11 @@ export const StudentMockTab: React.FC<{
                     <p className="text-sm text-slate-500 font-medium">
                       {dayInfo.result.scoreCorrect} of {dayInfo.result.questionCount} correct{dayInfo.result.rank ? `, rank ${dayInfo.result.rank}` : ''}
                     </p>
+                    {dayInfo.cycleTotal && (
+                      <p className="text-xs font-bold text-slate-400">
+                        Cycle total so far: {dayInfo.cycleTotal.correct} of {dayInfo.cycleTotal.questionCount} correct after {dayInfo.cycleTotal.daysDone} day{dayInfo.cycleTotal.daysDone === 1 ? '' : 's'}
+                      </p>
+                    )}
                     <button
                       onClick={() => openReview(String(dayInfo.mock?.id || ''))}
                       className="w-full min-h-[52px] rounded-2xl bg-orange-600 text-white font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2"

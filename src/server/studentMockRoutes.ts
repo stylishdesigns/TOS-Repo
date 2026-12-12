@@ -47,7 +47,9 @@ import {
  *   savedAnswers { [questionId]: { choice, flag, ts } }, lastSavedAt,
  *   shuffleSeed, score {answered, correct}, scoreCorrect, scoreScaled,
  *   perSubject, perTopic, sortMs, username, keyVersion,
- *   questionCount, tallyShards, scoreScale, resultSeenAt.
+ *   questionCount, tallyShards, scoreScale, resultSeenAt,
+ *   groupId | null, cycleDay | null, cycleDayCount | null (Batch 912: the
+ *   multi-day cycle linkage; results accumulate across the cycle's days).
  *
  * savedAnswers entries keep the client timestamp (ts) of the last write so a
  * resume can merge the device copy with the server copy by timestamp.
@@ -386,6 +388,138 @@ export function selectedQuestionCount(mock: any, selected: string[]): number {
 }
 
 // ---------------------------------------------------------------------------
+// Batch 912: the multi-day attempt engine's result accumulation. A multi-day
+// mock freezes one child mock per day (every child shares the draft's id as
+// its groupId), so each day is already its own attempt, paper, key, tally and
+// release. What this batch adds is the accumulation the spec calls for: each
+// day's subjects add to the previous results until the cycle completes, the
+// leaderboard ranks accumulated totals, and nothing ever mixes two exam
+// programmes together.
+// ---------------------------------------------------------------------------
+
+/** A student's accumulated result across the submitted days of one mock
+ *  cycle: correct answers and taken questions sum, per-subject and per-topic
+ *  rows merge, and the scaled score is the question-weighted average of the
+ *  days. One day alone reads exactly like the old single-day result. */
+export interface AccumulatedResult {
+  answered: number;
+  correct: number;
+  questionCount: number;
+  scoreScaled: number | null;
+  scoreScale: number;
+  perSubject: Array<{ subject: string; correct: number; total: number }>;
+  perTopic: Array<{ subject: string; topic: string; correct: number; total: number }>;
+}
+
+/** The mock's own dates: its `dates` array, or its single `date`. */
+export function mockDatesOf(mock: any): string[] {
+  const list = Array.isArray(mock?.dates) && mock.dates.length > 0
+    ? mock.dates.map((d: unknown) => String(d)).filter(Boolean)
+    : [String(mock?.date || '')].filter(Boolean);
+  return list;
+}
+
+export function accumulateStudentAttempts(attempts: unknown[]): AccumulatedResult {
+  let answered = 0;
+  let correct = 0;
+  let questionCount = 0;
+  let scale = 0;
+  let weightedScaled = 0;
+  let weightedN = 0;
+  const subj = new Map<string, { subject: string; correct: number; total: number }>();
+  const topic = new Map<string, { subject: string; topic: string; correct: number; total: number }>();
+  for (const a of attempts || []) {
+    const row = a as any;
+    if (!row || String(row.status || '') !== 'submitted') continue;
+    answered += Number(row.score?.answered ?? 0) || 0;
+    correct += Number(row.scoreCorrect ?? row.score?.correct ?? 0) || 0;
+    const qc = Number(row.questionCount ?? 0) || 0;
+    questionCount += qc;
+    const sc = Number(row.scoreScale || 0);
+    if (sc > 0) scale = sc;
+    const sScaled = row.scoreScaled == null ? null : Number(row.scoreScaled);
+    if (sScaled != null && qc > 0) {
+      weightedScaled += sScaled * qc;
+      weightedN += qc;
+    }
+    for (const r of Array.isArray(row.perSubject) ? row.perSubject : []) {
+      const key = normSubject(r?.subject);
+      const cur = subj.get(key) || { subject: String(r?.subject || 'General'), correct: 0, total: 0 };
+      cur.correct += Number(r?.correct ?? 0) || 0;
+      cur.total += Number(r?.total ?? 0) || 0;
+      subj.set(key, cur);
+    }
+    for (const r of Array.isArray(row.perTopic) ? row.perTopic : []) {
+      const key = `${normSubject(r?.subject)}||${normSubject(r?.topic)}`;
+      const cur = topic.get(key) || { subject: String(r?.subject || 'General'), topic: String(r?.topic || ''), correct: 0, total: 0 };
+      cur.correct += Number(r?.correct ?? 0) || 0;
+      cur.total += Number(r?.total ?? 0) || 0;
+      topic.set(key, cur);
+    }
+  }
+  return {
+    answered,
+    correct,
+    questionCount,
+    scoreScaled: weightedN > 0 ? Math.round(weightedScaled / weightedN) : null,
+    scoreScale: scale,
+    perSubject: [...subj.values()],
+    perTopic: [...topic.values()],
+  };
+}
+
+/** One row per student for a cycle leaderboard: accumulated correct across
+ *  the cycle's submitted days, tie-broken by their fastest single day. */
+export function accumulateCycleRows(attempts: unknown[]): Array<{ username: string; score: number; sortMs: number }> {
+  const byUser = new Map<string, { username: string; score: number; sortMs: number }>();
+  for (const a of attempts || []) {
+    const row = a as any;
+    if (!row || String(row.status || '') !== 'submitted') continue;
+    const username = String(row.username || '').trim();
+    if (!username) continue;
+    const cur = byUser.get(username) || { username, score: 0, sortMs: Number.MAX_SAFE_INTEGER };
+    cur.score += Number(row.scoreCorrect ?? 0) || 0;
+    const ms = Number(row.sortMs ?? 0) || 0;
+    if (ms >= 0 && ms < cur.sortMs) cur.sortMs = ms;
+    byUser.set(username, cur);
+  }
+  return [...byUser.values()].map((r) => ({ ...r, sortMs: r.sortMs === Number.MAX_SAFE_INTEGER ? 0 : r.sortMs }));
+}
+
+/** The cycle standings from accumulated rows: score desc, the faster day
+ *  breaks a tie, tied scores share the first of their group's rank, and the
+ *  histogram keeps every row (not just the top N) so each student's own-rank
+ *  math at read time stays exact. */
+export function buildCycleStandings(rows: Array<{ username: string; score: number; sortMs: number }>, topN = 100): {
+  entries: Array<{ rank: number; username: string; score: number; sortMs: number }>;
+  scoreCounts: Record<string, number>;
+  totalAttempts: number;
+} {
+  const sorted = [...(rows || [])].sort((a, b) => (b.score - a.score) || (a.sortMs - b.sortMs));
+  const entries: Array<{ rank: number; username: string; score: number; sortMs: number }> = [];
+  sorted.slice(0, topN).forEach((e, i) => {
+    const rank = i > 0 && sorted[i - 1].score === e.score ? entries[i - 1].rank : i + 1;
+    entries.push({ rank, username: e.username, score: e.score, sortMs: e.sortMs });
+  });
+  const scoreCounts: Record<string, number> = {};
+  for (const r of sorted) {
+    const k = String(r.score);
+    scoreCounts[k] = (scoreCounts[k] || 0) + 1;
+  }
+  return { entries, scoreCounts, totalAttempts: sorted.length };
+}
+
+/** Rank from an accumulated histogram: 1 + everyone who scored higher. */
+export function rankFromCounts(scoreCounts: Record<string, number>, score: number): number {
+  let higher = 0;
+  for (const k of Object.keys(scoreCounts || {})) {
+    const v = Number(k);
+    if (v > score) higher += Number(scoreCounts[k] || 0);
+  }
+  return higher + 1;
+}
+
+// ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
 
@@ -442,6 +576,27 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
       mockReleaseDueMs(date, sched),
     ).toISOString();
 
+    // Batch 912: a past day of a multi-day cycle also reports the running
+    // total through that day (each day added to the previous ones), so the
+    // date strip reads the same accumulating result the Today card shows.
+    let cycleTotal: { correct: number; questionCount: number; daysDone: number; dayCount: number | null; dayIndex: number | null } | null = null;
+    if (released && a?.groupId) {
+      const sib = await adminDb.collection(MOCK_ATTEMPTS)
+        .where('groupId', '==', String(a.groupId))
+        .where('uid', '==', ctx.caller.uid)
+        .get();
+      const mine = sib.docs.map((d) => d.data() as any)
+        .filter((x) => String(x.status || '') === 'submitted' && String(x.mockId || '').slice(5) <= date);
+      const acc = accumulateStudentAttempts(mine);
+      cycleTotal = {
+        correct: acc.correct,
+        questionCount: acc.questionCount,
+        daysDone: mine.length,
+        dayCount: Number(a.cycleDayCount || 0) || null,
+        dayIndex: Number(a.cycleDay || 0) || null,
+      };
+    }
+
     const body = {
       ok: true,
       date,
@@ -461,6 +616,7 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
         scoreScale: Number(a.scoreScale || 0),
         rank: a.rankCorrect == null ? null : Number(a.rankCorrect),
       } : null,
+      cycleTotal,
       releaseAt,
     };
     if (statusCache.size >= STATUS_CACHE_MAX) statusCache.clear();
@@ -484,6 +640,52 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
 // live updates. Fixed programmes never call this.
 // ---------------------------------------------------------------------------
 const LIVE_TOP_ENTRIES = 100;
+
+// Batch 912: a multi-day (cycle) mock's live release. Instead of appending
+// one day's score, the board is rebuilt from every submitted attempt in the
+// cycle: each student's accumulated total, ranked together. The board doc
+// stays the day's own board id, so the leaderboard route and every admin
+// view read it exactly as before. Plain reads and one idempotent write: the
+// next release (or the sweep) rebuilds it again, so a concurrent submit can
+// never leave the board permanently wrong.
+async function releaseCycleLive(groupId: string, boardMockId: string, a: {
+  examType: string | null;
+  mockTitle: string;
+  mockDate: string;
+}): Promise<void> {
+  const sibSnap = await adminDb.collection(MOCK_ATTEMPTS)
+    .where('groupId', '==', groupId)
+    .get();
+  const rows = accumulateCycleRows(sibSnap.docs.map((d) => d.data()));
+  const { entries, scoreCounts, totalAttempts } = buildCycleStandings(rows, LIVE_TOP_ENTRIES);
+  const releasedAt = new Date().toISOString();
+  await adminDb.collection(MOCK_LEADERBOARDS).doc(boardMockId).set({
+    id: boardMockId,
+    mockId: boardMockId,
+    groupId,
+    examType: a.examType,
+    mockDate: a.mockDate,
+    mockTitle: a.mockTitle,
+    releasedAt,
+    totalAttempts,
+    entries,
+    scoreCounts,
+    lastEntryScore: entries.length ? entries[entries.length - 1].score : null,
+    cycle: true,
+  });
+  // Every submitted attempt in the cycle carries the student's accumulated
+  // standing, batched in chunks like the release sweep's rank write.
+  let batch = adminDb.batch();
+  let n = 0;
+  for (const d of sibSnap.docs) {
+    const data = d.data() as any;
+    if (String(data.status || '') !== 'submitted') continue;
+    batch.update(d.ref, { rankCorrect: rankFromCounts(scoreCounts, Number(data.scoreCorrect || 0)) });
+    n += 1;
+    if (n % 400 === 0) { await batch.commit(); batch = adminDb.batch(); }
+  }
+  if (n % 400 !== 0) await batch.commit();
+}
 
 async function releaseAttemptLive(mockId: string, a: {
   ref: any;
@@ -665,6 +867,15 @@ export function registerStudentMockRoutes(app: express.Express): void {
           }))
         : [];
       const subjectCap = todayMock ? mockSubjectCap(String(todayMock.examType || ''), settings) : 0;
+      // Batch 912: on a multi-day mock the student is sitting one day of a
+      // cycle. The app labels the card "Day X of Y" and the results
+      // accumulate across the days until the cycle completes.
+      const cycleBadge = todayMock
+        ? (() => {
+            const ds = mockDatesOf(todayMock);
+            return ds.length > 1 ? { dayIndex: ds.indexOf(today) + 1, dayCount: ds.length } : null;
+          })()
+        : null;
 
       const body = {
         ok: true,
@@ -682,6 +893,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           durationMinutes: todayMock.durationMinutes,
           questionCount: todayMock.questionCount,
           status: todayMock.status,
+          cycle: cycleBadge,
         } : null,
         attempt: attempt ? {
           status: attempt.status,
@@ -940,6 +1152,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // cap. A request with no selection (older app bundles, or a single
       // subject) takes every subject open to it, which is the behaviour this
       // batch replaces.
+      const multiDay = mockDatesOf(mock).length > 1;
       const selectables = visibleMockSubjects(mock, ctx.programmes, today);
       const cap = mockSubjectCap(String(mock.examType || ''), settings);
       const rawSel = Array.isArray((req.body as any)?.selectedSubjects) ? (req.body as any).selectedSubjects : null;
@@ -998,6 +1211,14 @@ export function registerStudentMockRoutes(app: express.Express): void {
           selectedSubjects: selected,
           tallyShards: Number(mock.tallyShards || 1),
           scoreScale: Number(mock.scoreScale || 100),
+          // Batch 912: multi-day cycle linkage. A multi-day mock freezes one
+          // child mock per day and every child shares the draft's id as its
+          // groupId, so the attempt records which cycle it belongs to, which
+          // day it sat, and how long the cycle runs. Results accumulate
+          // across those days; a single-day attempt carries no cycle.
+          groupId: multiDay ? String(mock.id || mockId) : null,
+          cycleDay: multiDay ? mockDatesOf(mock).indexOf(today) + 1 : null,
+          cycleDayCount: multiDay ? mockDatesOf(mock).length : null,
         };
         tx.set(attemptRef, attempt);
         return attempt;
@@ -1221,6 +1442,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           scoreCorrect: mark.correct, sortMs: Math.max(0, Math.min(nowMs - started, Number.isFinite(deadline) ? deadline - started : nowMs - started)),
           tallyShards: Number(attempt.tallyShards || 1), mockId,
           username: String(attempt.username || ''), mockTitle: String(attempt.mockTitle || 'Mock'),
+          groupId: attempt.groupId ? String(attempt.groupId) : '',
         };
       });
       cacheClearFor(ctx.caller.uid);
@@ -1234,15 +1456,26 @@ export function registerStudentMockRoutes(app: express.Express): void {
         const sched = scheduleFromStored(mock?.schedule, 6, 0);
         if (sched.resultsMode === 'unfixed') {
           try {
-            await releaseAttemptLive(mockId, {
-              ref: attemptRef,
-              username: receipt.username,
-              scoreCorrect: receipt.scoreCorrect,
-              sortMs: receipt.sortMs,
-              examType: String(mock?.examType || '') || null,
-              mockTitle: receipt.mockTitle,
-              mockDate: today,
-            });
+            if (receipt.groupId) {
+              // Batch 912: a cycle day's live release rebuilds the whole
+              // cycle's accumulated board, so the running total (this day's
+              // score added to every earlier day) is what the board shows.
+              await releaseCycleLive(receipt.groupId, mockId, {
+                examType: String(mock?.examType || '') || null,
+                mockTitle: receipt.mockTitle,
+                mockDate: today,
+              });
+            } else {
+              await releaseAttemptLive(mockId, {
+                ref: attemptRef,
+                username: receipt.username,
+                scoreCorrect: receipt.scoreCorrect,
+                sortMs: receipt.sortMs,
+                examType: String(mock?.examType || '') || null,
+                mockTitle: receipt.mockTitle,
+                mockDate: today,
+              });
+            }
           } catch (e: any) {
             console.error('[student-mock] immediate release failed:', e?.message || e);
           }
@@ -1287,6 +1520,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
           scoreScaled: a.scoreScaled == null ? null : Number(a.scoreScaled),
           scoreScale: Number(a.scoreScale || 0),
           rank: a.rankCorrect == null ? null : Number(a.rankCorrect),
+          cycleDay: a.cycleDay == null ? null : Number(a.cycleDay),
+          cycleDayCount: a.cycleDayCount == null ? null : Number(a.cycleDayCount),
           autoSubmitted: Boolean(a.autoSubmitted),
           // An attempt ranked at release time (rankCorrect written by the
           // release job) is released even if it predates the releasesAt stamp.
@@ -1324,12 +1559,21 @@ export function registerStudentMockRoutes(app: express.Express): void {
       let me: any = null;
       if (attemptSnap.exists) {
         const a = attemptSnap.data() as any;
-        const myScore = Number(a.scoreCorrect || 0);
-        let higher = 0;
-        for (const k of Object.keys(counts)) {
-          const v = Number(k);
-          if (v > myScore) higher += Number(counts[k] || 0);
+        // Batch 912: on a cycle board the standings are accumulated totals,
+        // so the student's own row is their accumulated score across the
+        // days of the cycle they have submitted, ranked against the same
+        // histogram the board was built from.
+        let myScore = Number(a.scoreCorrect || 0);
+        if (a.groupId) {
+          const sibSnap = await adminDb.collection(MOCK_ATTEMPTS)
+            .where('groupId', '==', String(a.groupId))
+            .where('uid', '==', (req as any).caller.uid)
+            .get();
+          myScore = accumulateStudentAttempts(
+            sibSnap.docs.map((d) => d.data() as any).filter((x) => String(x.status || '') === 'submitted'),
+          ).correct;
         }
+        const higher = rankFromCounts(counts, myScore) - 1;
         me = { rank: higher + 1, score: myScore, username: String(a.username || '') };
       }
       const entries = ((board.entries || []) as any[]).slice(0, 100).map((e) => ({
@@ -1396,8 +1640,31 @@ export function registerStudentMockRoutes(app: express.Express): void {
           flagged: Boolean(saved[q.id]?.flag),
         };
       });
+      // Batch 912: a cycle accumulates. For a multi-day mock the score block
+      // is the student's running total across every day of the cycle they
+      // have submitted (each day's subjects added to the previous days), and
+      // it stops updating once the cycle is complete. The review below stays
+      // the day being opened.
+      const cycleGroupId = attempt.groupId ? String(attempt.groupId) : '';
+      let acc: ReturnType<typeof accumulateStudentAttempts> | null = null;
+      let cycleInfo: { dayIndex: number | null; dayCount: number | null; daysDone: number; complete: boolean } | null = null;
+      if (cycleGroupId) {
+        const sibSnap = await adminDb.collection(MOCK_ATTEMPTS)
+          .where('groupId', '==', cycleGroupId)
+          .where('uid', '==', ctx.caller.uid)
+          .get();
+        const mine = sibSnap.docs.map((d) => d.data() as any).filter((x) => String(x.status || '') === 'submitted');
+        acc = accumulateStudentAttempts(mine);
+        const dayCount = Number(attempt.cycleDayCount || 0) || 0;
+        cycleInfo = {
+          dayIndex: Number(attempt.cycleDay || 0) || null,
+          dayCount: dayCount || null,
+          daysDone: mine.length,
+          complete: dayCount > 0 && mine.length >= dayCount,
+        };
+      }
       const counts: Record<string, number> = (boardSnap.data() as any).scoreCounts || {};
-      const myScore = Number(attempt.scoreCorrect || 0);
+      const myScore = acc ? acc.correct : Number(attempt.scoreCorrect || 0);
       let higher = 0;
       for (const k of Object.keys(counts)) {
         const v = Number(k);
@@ -1411,7 +1678,12 @@ export function registerStudentMockRoutes(app: express.Express): void {
         date: mockId.slice(5),
         title: String(attempt.mockTitle || 'Mock'),
         examType: String(attempt.examType || ''),
-        score: {
+        score: acc ? {
+          correct: acc.correct,
+          questionCount: acc.questionCount,
+          scaled: acc.scoreScaled,
+          scale: acc.scoreScale || Number(attempt.scoreScale || 0),
+        } : {
           correct: myScore,
           questionCount: Number(attempt.questionCount || review.length),
           scaled: attempt.scoreScaled == null ? null : Number(attempt.scoreScaled),
@@ -1420,8 +1692,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
         rank: higher + 1,
         autoSubmitted: Boolean(attempt.autoSubmitted),
         timeSpentMs: Number(attempt.sortMs || 0),
-        perSubject: attempt.perSubject || [],
-        perTopic: attempt.perTopic || [],
+        perSubject: acc ? acc.perSubject : (attempt.perSubject || []),
+        perTopic: acc ? acc.perTopic : (attempt.perTopic || []),
+        cycle: cycleInfo,
         review,
       });
     } catch (error: any) {

@@ -23,7 +23,7 @@
 import { adminDb } from './firebaseAdmin';
 import { httpError } from './tenantService';
 import { MOCKS, MOCK_ATTEMPTS, MOCK_TALLY, MOCK_LEADERBOARDS, MOCK_KEYS, KeyItem, audit, lagosToday, bumpMockTally, readSettings, scheduleFromStored, scheduleOf, formatLagosClock, mockReleaseDueMs, MockSchedule } from './mockRoutes';
-import { markWithKey } from './studentMockRoutes';
+import { markWithKey, accumulateCycleRows, buildCycleStandings, rankFromCounts } from './studentMockRoutes';
 import { postAutoTos } from './chatAutoPosts';
 import { pushNotification } from './notificationRoutes';
 
@@ -91,6 +91,79 @@ async function releaseOne(mockId: string, mock: any, source: string, by?: string
     return Number.isFinite(deadline) && deadline > now;
   });
   if (stillLive) return 'deferred';
+
+  // Batch 912: a multi-day mock (every day's frozen child shares the draft's
+  // id as groupId) releases per day, and every day's release rebuilds the
+  // cycle's ACCUMULATED leaderboard: each student's total across the days
+  // they have sat, so the running result updates with every new day and
+  // stops updating once the cycle completes. Single-day mocks keep the old
+  // tally-driven path below, untouched.
+  const groupId = mock && mock.groupId ? String(mock.groupId) : '';
+  if (groupId && Array.isArray(mock.dates) && mock.dates.length > 1) {
+    const sibSnap = await adminDb.collection(MOCK_ATTEMPTS)
+      .where('groupId', '==', groupId)
+      .get();
+    const rows = accumulateCycleRows(sibSnap.docs.map((d) => d.data()));
+    const { entries, scoreCounts, totalAttempts } = buildCycleStandings(rows, TOP_ENTRIES);
+    const releasedAt = new Date().toISOString();
+    const cycleBatch = adminDb.batch();
+    cycleBatch.set(adminDb.collection(MOCK_LEADERBOARDS).doc(mockId), {
+      id: mockId,
+      mockId,
+      groupId,
+      examType: mock.examType || null,
+      mockDate: mock.date,
+      mockTitle: mock.title || '',
+      releasedAt,
+      totalAttempts,
+      entries,
+      scoreCounts,
+      lastEntryScore: entries.length ? entries[entries.length - 1].score : null,
+      cycle: true,
+    });
+    cycleBatch.update(adminDb.collection(MOCKS).doc(mockId), {
+      status: 'released' as const,
+      releasedAt,
+      releasedTotalAttempts: totalAttempts,
+      releasedEntries: entries.length,
+    });
+    await cycleBatch.commit();
+    // Rank every submitted attempt in the cycle with the student's
+    // accumulated standing (ties share a rank, matching the board), batched
+    // in chunks of 400 like the single-day rank write below.
+    try {
+      let rankBatch = adminDb.batch();
+      let rankN = 0;
+      for (const d of sibSnap.docs) {
+        const a = d.data() as any;
+        if (String(a.status || '') !== 'submitted') continue;
+        rankBatch.update(d.ref, { rankCorrect: rankFromCounts(scoreCounts, Number(a.scoreCorrect || 0)) });
+        rankN += 1;
+        if (rankN % 400 === 0) { await rankBatch.commit(); rankBatch = adminDb.batch(); }
+      }
+      if (rankN % 400 !== 0) await rankBatch.commit();
+    } catch (e: any) {
+      console.error(`[mockRelease] cycle rank write failed for ${mockId}:`, e?.message || e);
+    }
+    try {
+      const boardCentreId = String(mock.centreId || '').trim();
+      if (boardCentreId) {
+        await pushNotification({
+          centreId: boardCentreId,
+          type: 'leaderboard',
+          title: 'Leaderboard updated',
+          body: totalAttempts > 0
+            ? `Your mock results now stand at ${totalAttempts} student${totalAttempts === 1 ? '' : 's'} on the board. See where you rank.`
+            : 'The mock leaderboard is out. See where you rank.',
+        });
+      }
+    } catch (e: any) {
+      console.error(`[mockRelease] notification failed for ${mockId}:`, e?.message || e);
+    }
+    void audit({ area: 'mocks', action: 'release.cycle', mockId, source, by: by || null, totalAttempts, entries: entries.length });
+    void postAutoTos('resultsOut');
+    return 'released';
+  }
 
   // 2. Sum the tally shards: one equality query over tiny docs.
   const tallySnap = await adminDb.collection(MOCK_TALLY).where('mockId', '==', mockId).get();
