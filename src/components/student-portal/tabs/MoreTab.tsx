@@ -648,11 +648,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     });
   };
   // Extra ticks past the exam's cap are ignored (0 = no cap).
+  // Batch 308: a true toggle — tap a picked subject to remove it, tap an
+  // unpicked one to add it. A pinned compulsory subject still cannot be
+  // unticked, and the exam's cap still blocks extra picks (0 = no cap).
   const toggleAcadSubject = (name: string, sub: string, cap: number) => {
     setAcadPicks((prev) => prev.map((x) => {
       if (x.programmeName.toLowerCase() !== name.toLowerCase()) return x;
-      // Batch 307: a pinned compulsory subject cannot be unticked.
-      if (x.subjects.includes(sub) && isCompulsorySubject(name, sub)) return x;
+      const has = x.subjects.includes(sub);
+      if (has && isCompulsorySubject(name, sub)) return x;
+      if (has) return { ...x, subjects: x.subjects.filter((s) => s !== sub) };
       if (cap > 0 && x.subjects.length >= cap) return x;
       return { ...x, subjects: [...x.subjects, sub] };
     }));
@@ -1697,7 +1701,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 {acadEditing && centreProgrammeObjs.length > 0 ? (
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
                     <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Exam Programmes</span>
-                    <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then pick its subjects from the list under it. General subjects always show; the rest follow your department.</p>
+                    <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then tap its subjects: tap once to pick, tap again to remove. General subjects always show; the rest follow your department. Compulsory subjects stay locked.</p>
                     <div className="space-y-2">
                       {centreProgrammeObjs.map((p) => {
                         const keyName = p.name.toLowerCase();
@@ -1754,7 +1758,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                                           key={sub}
                                           type="button"
                                           onClick={() => { if (!isComp) toggleAcadSubject(p.name, sub, cap); }}
-                                          className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 transition-colors ${isComp ? 'bg-orange-50 border-orange-300 text-orange-700 cursor-not-allowed' : 'cursor-pointer bg-white border-slate-200 text-slate-700 hover:border-slate-400'}`}
+                                          className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 transition-colors ${isComp ? 'bg-orange-50 border-orange-300 text-orange-700 cursor-not-allowed' : on ? 'cursor-pointer bg-emerald-50 border-emerald-300 text-emerald-800' : 'cursor-pointer bg-white border-slate-200 text-slate-700 hover:border-slate-400'}`}
                                         >
                                           {on ? <Check className="w-3 h-3 text-emerald-600" /> : null}{sub}{isComp ? <span className="text-[9px] font-black uppercase tracking-wide">Compulsory</span> : null}
                                         </button>
@@ -1771,68 +1775,16 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   </div>
                 ) : null}
 
-                {/* Batch 125: Registered Subjects sits below the Exam
-                    Programmes card, where each ticked programme now carries its
-                    own subject dropdown. This card stays as the read-only
-                    summary of what is registered, one section per programme.
-                    Facilities without exam programmes keep the legacy subject
-                    popup. */}
-                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
-                  <div>
-                    <p className="text-sm font-black text-slate-900">Registered Subjects</p>
-                    {acadEditing && centreProgrammeObjs.length > 0 ? (
-                      <p className="text-[11px] text-slate-500 font-medium">Each ticked programme above lists its subjects out; tap the ones you sit.</p>
-                    ) : (
-                      <p className="text-[11px] text-slate-500 font-medium">
-                        {registeredNames.length === 0 ? 'None registered yet' : `${registeredNames.length} registered`}
-                      </p>
-                    )}
-                  </div>
-
-                  {acadEditing && centreProgrammeObjs.length > 0 ? (
-                    acadPicks.length === 0 ? (
-                      <p className="text-xs text-slate-500 font-medium leading-relaxed">Tick an exam programme above, then pick its subjects.</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {acadPicks.map((pk) => {
-                          const prog = centreProgrammeObjs.find((p: any) => String(p.name).toLowerCase() === pk.programmeName.toLowerCase());
-                          const cap = prog ? capForExam(prog.name) : 0;
-
-                          return (
-                            <div key={pk.programmeName} className="bg-white rounded-xl border border-slate-200 p-2.5">
-                              <div className="flex items-center justify-between mb-1.5">
-                                <span className="text-xs font-black text-slate-900">{pk.programmeName}</span>
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                                  {cap > 0 ? `${pk.subjects.length} / ${cap} selected` : `${pk.subjects.length} selected`}
-                                </span>
-                              </div>
-                              {pk.subjects.length === 0 ? (
-                                <p className="text-[10px] text-slate-400 italic">No subjects picked yet.</p>
-                              ) : (
-                                // Batch 245: this card lists the picked subjects
-                                // only, one after another in the order they were
-                                // picked, each removable with its X. The pool
-                                // above stays plain, so nothing reads as
-                                // pre-filled.
-                                <div className="flex flex-wrap gap-1.5">
-                                  {pk.subjects.map((sub: string) => (
-                                    <button
-                                      key={sub}
-                                      type="button"
-                                      onClick={() => toggleAcadSubject(pk.programmeName, sub, cap)}
-                                      className="px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 cursor-pointer bg-white border-slate-200 text-slate-700 hover:border-slate-400"
-                                    >
-                                      <X className="w-3 h-3 text-slate-400" />{sub}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )
-                  ) : centreProgrammeObjs.length > 0 && viewProgrammes.length > 0 ? (
+                {/* Batch 308: the Registered Subjects card is gone from the
+                    exam-programmes flow. The exam-programmes picker above is
+                    the only surface that adds or removes subjects: tap a
+                    subject to pick it, tap again to remove it, compulsory
+                    subjects stay locked. While editing nothing renders below;
+                    in view mode the saved picks still show beneath the
+                    programme chips. Facilities without exam programmes keep
+                    the legacy subject popup. */}
+                {acadEditing && centreProgrammeObjs.length > 0 ? null : centreProgrammeObjs.length > 0 && viewProgrammes.length > 0 ? (
+                  <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
                     // Batch 120 view: the programme tracks sit above their
                     // subject registries. Tapping a track shows the subjects
                     // the student registered for it; facilities without exam
@@ -1875,7 +1827,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         );
                       })()}
                     </div>
+                  </div>
                   ) : (
+                  <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
+                    <div>
+                      <p className="text-sm font-black text-slate-900">Registered Subjects</p>
+                      <p className="text-[11px] text-slate-500 font-medium">
+                        {registeredNames.length === 0 ? 'None registered yet' : `${registeredNames.length} registered`}
+                      </p>
+                    </div>
                     <>
                       {acadEditing && selectableCentreSubjects.length > 0 && (
                         <div className="flex justify-end">
@@ -1909,8 +1869,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         </div>
                       )}
                     </>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 {subjectsModal}
 

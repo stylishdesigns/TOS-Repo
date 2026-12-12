@@ -15,9 +15,9 @@ function ok(cond: boolean, msg: string) {
 const moreTab = read('../student-portal/tabs/MoreTab.tsx');
 ok(!moreTab.includes('acadOpenProgramme'), 'the subject-dropdown state is gone');
 ok(moreTab.includes('Pick your subjects'), 'each ticked programme lists its subjects out beneath it');
-ok(moreTab.includes("onClick={() => toggleAcadSubject(p.name, sub, cap)}"), 'the listed chips still wire the capped toggle');
-ok(moreTab.includes('Tick each programme you sit, then pick its subjects from the list under it.'), 'the card asks for picks from the list');
-ok(moreTab.includes('Each ticked programme above lists its subjects out; tap the ones you sit.'), 'the registered summary explains the listed-out layout');
+ok(moreTab.includes('onClick={() => { if (!isComp) toggleAcadSubject(p.name, sub, cap); }}'), 'the listed chips still wire the capped toggle');
+ok(moreTab.includes('Tick each programme you sit, then tap its subjects: tap once to pick, tap again to remove.'), 'the card asks for tap-to-toggle picks');
+ok(!moreTab.includes('Each ticked programme above lists its subjects out; tap the ones you sit.'), 'the registered summary card is gone from the exam-programmes flow');
 ok(moreTab.includes('>Registered Subjects<'), 'the read-only registered summary card stays as it is');
 ok(moreTab.includes('{on ? <Check className="w-3 h-3 text-emerald-600" /> : null}{sub}'), 'picked subjects carry the app check chip');
 ok(moreTab.includes('No subjects listed for this programme yet.'), 'a programme with no subjects still says so');

@@ -41,7 +41,7 @@ ok(!more.includes('Pick your department first.'), 'batch 245: the department car
 
 // ---- 4. the programme chip lists follow the department
 ok(
-  more.includes('.filter((s) => departmentAllows(s.departments || s.department, acadActiveDept))'),
+  more.includes(".filter((s) => departmentAllows(s.departments || s.department, acadActiveDept) || compulsoryForExam(p.name).some((n: string) => n.trim().toUpperCase() === String(s.name || '').trim().toUpperCase()))"),
   'batch 245: each programme\u2019s chip list filters through the department rule on the registry department'
 );
 ok(more.includes('General subjects always show; the rest follow your department.'), 'the pick hint says the rule');

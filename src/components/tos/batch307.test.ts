@@ -40,7 +40,7 @@ ok(reg.includes('{ ...s, compulsory: !s.compulsory }'), 'pinning toggles the fla
 ok(more.includes('compulsory: s?.compulsory === true'), 'the academic editor reads the pin from the registry');
 ok(more.includes('const compulsoryForExam = (name: string) =>'), 'the editor resolves an exam\'s compulsory names');
 ok(more.includes('return [...prev, { programmeId: \'\', programmeName: name, subjects: compulsoryForExam(name) }];'), 'ticking a programme auto-checks its compulsory subjects');
-ok(more.includes('if (x.subjects.includes(sub) && isCompulsorySubject(name, sub)) return x;'), 'a compulsory subject cannot be unticked');
+ok(more.includes('if (has && isCompulsorySubject(name, sub)) return x;'), 'a compulsory subject cannot be unticked');
 ok(more.includes('departmentAllows(s.departments || s.department, acadActiveDept) || compulsoryForExam(p.name).some((n: string) => n.trim().toUpperCase() === String(s.name || \'\').trim().toUpperCase())'), 'compulsory subjects show whatever department the student chose');
 ok(more.includes('if (!isComp) toggleAcadSubject(p.name, sub, cap)'), 'the chip click cannot remove a compulsory subject');
 ok(more.includes('>Compulsory</span>'), 'the compulsory chip labels the locked subject');
@@ -64,12 +64,12 @@ ok(signup.includes('}, [form.examToRegister, form.department, registryCompulsory
 // --- batch 306 stays intact ---
 ok(reg.includes('const targetsForExam = (ex: TosExamType): string[] => {'), 'the combined-card save resolver is untouched');
 
-// 6. No batch number beyond 307 exists yet.
-ok(existsSync('src/components/tos/batch307.test.ts') && !existsSync('src/components/tos/batch308.test.ts'), 'batch307 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 308 + i).some((n) => {
+// 6. No batch number beyond 308 exists yet.
+ok(existsSync('src/components/tos/batch308.test.ts') && !existsSync('src/components/tos/batch309.test.ts'), 'batch308 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 309 + i).some((n) => {
   const files = [n, n + 1, n + 2, n + 3, n + 4, n + 5].map((m) => `src/components/tos/batch${m}.test.ts`);
   return files.some((f) => existsSync(f));
-}), 'no batch number beyond 307 exists yet');
+}), 'no batch number beyond 308 exists yet');
 
 console.log(`batch307: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL: ' + f)); process.exit(1); }
