@@ -51,11 +51,11 @@ ok(b224.includes('/const unratedFinishedPile = React\\.useMemo/'), 'batch224 exp
 ok(!b184.includes('unratedFinishedToday.length') && !b224.includes('unratedFinishedToday =') && !b224.includes('/const unratedFinishedToday'), 'no renamed-name assertions are left in 184/224 (history notes may still name the old name)');
 ok(b48.includes("page.toLowerCase().includes('up to 5 students')"), 'batch48 reads the free cap case-insensitively');
 
-// 3. chain guards realigned to 910
+// 3. chain guards realigned to 911
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 910 yet'"), `${n}: ahead-guard moved to 910`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 911 yet'"), `${n}: ahead-guard moved to 911`);
 }
-ok(!existsSync(join(root, 'src/components/tos/batch910.test.ts')), 'no batch 910 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch911.test.ts')), 'no batch 911 yet');
 
 console.log(`batch909: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { failures.forEach((f) => console.log(`  FAIL: ${f}`)); process.exit(1); }
