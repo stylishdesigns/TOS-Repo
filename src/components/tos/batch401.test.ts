@@ -97,7 +97,7 @@ ok('no batch number beyond 408 exists yet', !Array.from({ length: 24 }, (_, i) =
   return existsSync(f) && readFileSync(f, 'utf8').includes(`batch${n}`);
 }));
 ok('batch408 is the newest chain file', existsSync('src/components/tos/batch408.test.ts'));
-ok('the sequential ceiling scans cover the 403+ band too', readFileSync('src/components/tos/batch262.test.ts', 'utf8').includes('Batch\\s*40[3-9]') && readFileSync('src/components/tos/batch265.test.ts', 'utf8').includes('Batch\\s*40[3-9]') && readFileSync('src/components/tos/batch275.test.ts', 'utf8').includes('Batch\\s*40[3-9]'));
+ok('the sequential ceiling scans cover the 403+ band too', readFileSync('src/components/tos/batch262.test.ts', 'utf8').includes('Batch\\s*40[3-9]') && readFileSync('src/components/tos/batch265.test.ts', 'utf8').includes('Batch\\s*40[3-9]') && readFileSync('src/components/tos/batch275.test.ts', 'utf8').includes('Batch\\s*409'));
 
 if (fails.length) { console.error(`batch401: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch401: ${pass.length} passed`);

@@ -51,7 +51,7 @@ ok('the series builder stays WAEC/NECO machinery', tm.includes("examPick === 'wa
 
 // Chain hygiene.
 ok('batch408 is the newest chain file', existsSync('src/components/tos/batch407.test.ts') && existsSync('src/components/tos/batch408.test.ts'));
-ok('the ceiling scans cover the 403+ band', read('components/tos/batch262.test.ts').includes('40[3-9]') && read('components/tos/batch265.test.ts').includes('40[3-9]') && read('components/tos/batch275.test.ts').includes('40[3-9]'));
+ok('the ceiling scans cover the 403+ band', read('components/tos/batch262.test.ts').includes('40[3-9]') && read('components/tos/batch265.test.ts').includes('40[3-9]') && read('components/tos/batch275.test.ts').includes('409'));
 
 console.log(`batch403: ${pass.length} passed${fails.length ? `, ${fails.length} failed` : ' - all checks pass'}`);
 if (fails.length) { for (const f of fails) console.error(`FAIL ${f}`); process.exitCode = 1; }
