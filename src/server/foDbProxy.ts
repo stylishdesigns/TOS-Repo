@@ -659,10 +659,15 @@ export function registerFoDbProxy(app: express.Express): void {
   // exams whose question types allow essays, the plan skips subjects that
   // already hold mock questions (their practice counts never block), and the
   // recount targets the mock stream alone.
+  // batch 409: skipMode:"none" opts into appending into subjects that
+  // already hold questions, so a one-topic top-up can land in a seeded
+  // subject; the default still protects seeded subjects.
   app.post("/api/internal/fs/qb-bulk-insert", async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const confirmed = body.confirm === "BULK-INSERT";
-    const skipMode: "practice" | "any" = body.skipMode === "any" ? "any" : "practice";
+    const skipModeRaw = String(body.skipMode ?? "").trim().toLowerCase();
+    const skipMode: "practice" | "any" | "none" =
+      skipModeRaw === "any" || skipModeRaw === "none" ? (skipModeRaw as "any" | "none") : "practice";
     const doRecount = body.recount !== false;
     // Batch 408: which bank the payload targets. Absent reads as practice so
     // older callers keep working.

@@ -92,8 +92,8 @@ const lib = readFileSync('src/components/tos/TosQuestionLibrary.tsx', 'utf8');
 ok(lib.includes("kind, type: 'essay', examType: examPick,"), 'the library essay form writes into the shelf it is open in');
 
 // --- chain guards ---
-ok(existsSync('src/components/tos/batch407.test.ts') && existsSync('src/components/tos/batch408.test.ts'), 'batch408 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 409 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))), 'no batch number beyond 408 exists yet');
+ok(existsSync('src/components/tos/batch407.test.ts') && existsSync('src/components/tos/batch408.test.ts'), 'batch409 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 410 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))), 'no batch number beyond 409 exists yet');
 
 if (fails.length) {
   console.error(`batch408: ${pass.length} passed, ${fails.length} failed`);

@@ -147,7 +147,7 @@ export const dedupeBulkItems = (items: BulkQuestionItem[]): { unique: BulkQuesti
 export const bulkPairKey = (examType: string, subject: string): string =>
   `${examType}||${subject.trim().toLowerCase()}`;
 
-export type BulkSkipMode = 'practice' | 'any';
+export type BulkSkipMode = 'practice' | 'any' | 'none';
 
 export interface BulkPairPlan {
   key: string;
@@ -176,7 +176,9 @@ export const planBulkPairs = (
       const mock = Number((counts as { mock?: number }).mock) || 0;
       // Batch 408: the mock shelf skips on its own mock counts, so subjects
       // holding only practice questions stay open for mock seeding.
-      const blocked = kind === 'mock' ? mock > 0 : skipMode === 'any' ? counts.any > 0 : counts.practice > 0;
+      // batch 409: skipMode "none" opts into appending into subjects that
+      // already hold questions; the other modes keep the seeded-subject guard.
+      const blocked = kind === 'mock' ? mock > 0 : skipMode === 'none' ? false : skipMode === 'any' ? counts.any > 0 : counts.practice > 0;
       grouped.set(key, {
         key,
         examType: item.examType,
