@@ -92,11 +92,11 @@ ok('the phone no longer promises tomorrow', !st.includes('Results drop tomorrow 
 ok('the closed copy names the window, not midnight', st.includes('The window closes at {fmtClock(status.windowEndsAt)}'));
 
 // 9. Chain guards: the 400s belong here, the sequential chain stays below.
-ok('no batch number beyond 407 exists yet', !Array.from({ length: 24 }, (_, i) => 408 + i).some((n) => {
+ok('no batch number beyond 408 exists yet', !Array.from({ length: 24 }, (_, i) => 409 + i).some((n) => {
   const f = join('src/components/tos', `batch${n}.test.ts`);
   return existsSync(f) && readFileSync(f, 'utf8').includes(`batch${n}`);
 }));
-ok('batch407 is the newest chain file', existsSync('src/components/tos/batch407.test.ts'));
+ok('batch408 is the newest chain file', existsSync('src/components/tos/batch408.test.ts'));
 ok('the sequential ceiling scans cover the 403+ band too', readFileSync('src/components/tos/batch262.test.ts', 'utf8').includes('Batch\\s*40[3-9]') && readFileSync('src/components/tos/batch265.test.ts', 'utf8').includes('Batch\\s*40[3-9]') && readFileSync('src/components/tos/batch275.test.ts', 'utf8').includes('Batch\\s*40[3-9]'));
 
 if (fails.length) { console.error(`batch401: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }

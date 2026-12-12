@@ -41,7 +41,7 @@ ok('the bank gate copy speaks essay', qb.includes('essay only, or both'));
 ok('the question-types modal note speaks essay', qb.includes('once the essay pipeline ships'));
 ok('the stored question-type value stays theory', tm.includes("examQType === 'theory'") && ql.includes("activeExamQType === 'theory'") && qb.includes("examQType(importDefaults.examType) === 'theory'"));
 
-ok('batch407 is the newest chain file', existsSync('src/components/tos/batch407.test.ts'));
+ok('batch408 is the newest chain file', existsSync('src/components/tos/batch408.test.ts'));
 
 if (fails.length) {
   console.error(`batch406: ${pass.length} passed, ${fails.length} failed`);

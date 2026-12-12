@@ -294,9 +294,11 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
       await api('/api/tos/questionbank/questions', {
         method: 'POST',
         body: {
-          kind: 'practice', type: 'essay', examType: examPick,
+          // Batch 408: the essay form writes into the shelf it is open in,
+          // so the mock bank can hold its own essay questions.
+          kind, type: 'essay', examType: examPick,
           subject: essayForm.subject, klass: '', topic: essayForm.topic,
-          year: null, difficulty: essayForm.difficulty,
+          year: null, difficulty: kind === 'mock' ? '' : essayForm.difficulty,
           text: essayForm.text, options: [], correct: '', explanation: '',
           markingGuide: essayForm.markingGuide, marks: m,
           use: essayForm.use,

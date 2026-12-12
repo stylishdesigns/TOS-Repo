@@ -47,8 +47,8 @@ check(routes.includes("code: 'essay-pending'"), 'readiness flags an essay part w
 check(routes.includes('Only the MCQ part builds into the paper until the essay pipeline ships.'), 'the readiness warning says what ships today');
 
 // --- chain guards ---
-check(existsSync('src/components/tos/batch406.test.ts') && existsSync('src/components/tos/batch407.test.ts'), 'batch407 is the newest chain file');
-check(!Array.from({ length: 24 }, (_, i) => 408 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))), 'no batch number beyond 407 exists yet');
+check(existsSync('src/components/tos/batch407.test.ts') && existsSync('src/components/tos/batch408.test.ts'), 'batch408 is the newest chain file');
+check(!Array.from({ length: 24 }, (_, i) => 409 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))), 'no batch number beyond 408 exists yet');
 
 if (fails.length) {
   console.error(`batch407: ${pass.length} passed, ${fails.length} failed`);

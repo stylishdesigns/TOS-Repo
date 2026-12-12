@@ -91,7 +91,7 @@ ok('the calendar hint explains the new rules', tm.includes('Two mocks may never 
 ok('the minute dropdown is padded even unpicked', clock.includes("String(m).padStart(2, '0') : ''"));
 ok('the clock dropdowns never fall back to browser styling', clock.includes("const sel = selectClassName || 'bg-slate-800"));
 
-ok('batch407 is the newest chain file', existsSync('src/components/tos/batch407.test.ts'));
+ok('batch408 is the newest chain file', existsSync('src/components/tos/batch408.test.ts'));
 
 if (fails.length) {
   console.error(`batch405: ${pass.length} passed, ${fails.length} failed`);

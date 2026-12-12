@@ -158,10 +158,8 @@ async function validateQuestion(body: any): Promise<ValidatedQuestion> {
   }
   const qtype = qtypeRaw as QuestionType;
   if (qtype === 'essay') {
-    // Essays serve practice and assessments; the daily mock stays objective.
-    if (kind !== 'practice') {
-      throw httpError(400, 'Essays serve practice and assessments. Save essay questions in the practice bank.');
-    }
+    // Batch 408: essays now serve the mock bank too, so a mock shelf can hold
+    // the essay questions its papers will draw once the essay pipeline ships.
     if (reg.questionType === 'mcq') {
       throw httpError(400, `${reg.key.toUpperCase()} is set to objective questions only. Switch it to Both in Question types before saving essay questions.`);
     }

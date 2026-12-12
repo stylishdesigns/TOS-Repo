@@ -585,11 +585,14 @@ async function pickRandom(subject: string, count: number, examKeys: string[]): P
     .where('subject', '==', subject)
     .where('examType', 'in', examKeys.slice(0, 10))
     .get();
-  if (snap.size > QB_SCAN_CAP) throw httpError(413, `Too many mock questions for "${subject}" to pick from; trim the bank.`);
-  if (snap.size < count) {
-    throw httpError(409, `Not enough published mock questions for "${subject}": ${snap.size} available, ${count} needed.`);
+  // Batch 408: the mock bank may now hold essay questions, but the paper
+  // stays objective until the essay pipeline ships, so essays never draw.
+  const eligible = snap.docs.filter((d) => String((d.data() as Record<string, unknown>).type || 'mcq') !== 'essay');
+  if (eligible.length > QB_SCAN_CAP) throw httpError(413, `Too many mock questions for "${subject}" to pick from; trim the bank.`);
+  if (eligible.length < count) {
+    throw httpError(409, `Not enough published mock questions for "${subject}": ${eligible.length} available, ${count} needed.`);
   }
-  const docs = shuffle(snap.docs).slice(0, count);
+  const docs = shuffle(eligible).slice(0, count);
   const paper: PaperQuestion[] = [];
   const key: KeyItem[] = [];
   for (const doc of docs) {
@@ -623,6 +626,9 @@ async function pickPicked(subject: string, ids: string[], examKeys: string[]): P
     const d = doc.data() as any;
     if (String(d.kind || '') !== 'mock' || String(d.status || '') !== 'published') {
       throw httpError(409, `Question ${id} is not a published mock question.`);
+    }
+    if (String(d.type || 'mcq') === 'essay') {
+      throw httpError(409, `Question ${id} is an essay question. Only the MCQ part builds into the paper until the essay pipeline ships.`);
     }
     if (String(d.subject || '') !== subject) {
       throw httpError(409, `Question ${id} belongs to "${String(d.subject || '')}", not "${subject}".`);

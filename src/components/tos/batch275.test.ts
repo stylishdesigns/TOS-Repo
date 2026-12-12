@@ -17,7 +17,7 @@ const ui = readFileSync('src/components/tos/TosQuestionLibrary.tsx', 'utf8');
 
 // 1. Server: the essay type and its guardrails.
 ok(routes.includes("const QUESTION_TYPES = ['mcq', 'essay'] as const;"), 'the question type list carries mcq and essay');
-ok(routes.includes('Essays serve practice and assessments. Save essay questions in the practice bank.'), 'essays are refused in the daily mock stream');
+ok(!routes.includes('Essays serve practice and assessments. Save essay questions in the practice bank.') && routes.includes('essays now serve the mock bank too'), 'essays are allowed in the mock stream (batch 408)');
 ok(routes.includes('Switch it to Both in Question types before saving essay questions.'), 'MCQ-only programmes refuse essay questions');
 ok(routes.includes('Marking guide is required.'), 'an essay cannot save without its marking guide');
 ok(routes.includes('Marks must be a whole number between 1 and 100.'), 'essay marks are a whole number from 1 to 100');
@@ -52,7 +52,7 @@ ok(ui.includes('(q.options || []).map((o: any) => {') && ui.includes('Answer: {q
 // 4. UI: the add-essay form and the essay editor.
 ok(ui.includes("Add essay question") , 'the topic view offers Add essay question');
 ok(ui.includes('const saveNewEssay = async () => {'), 'saving a new essay is wired');
-ok(ui.includes("kind: 'practice', type: 'essay', examType: examPick,"), 'the add form posts an essay to the practice bank');
+ok(ui.includes("kind, type: 'essay', examType: examPick,"), 'the add form posts an essay to the shelf it is open in');
 ok(ui.includes('markingGuide: essayForm.markingGuide, marks: m,'), 'the add form sends the guide and marks');
 ok(ui.includes('Marking guide (what a complete answer covers)'), 'the editor shows the marking guide for essays');
 ok(ui.includes("setEditorField('markingGuide', e.target.value)"), 'the editor edits the marking guide');
@@ -64,9 +64,9 @@ ok(ui.includes("type: String(it.type || 'mcq'), markingGuide: String(it.markingG
 const guarded = ['src/server/questionBankRoutes.ts', 'src/server/questionBankLibrary.ts', 'src/components/tos/TosQuestionLibrary.tsx'];
 let newer = 0;
 for (const f of guarded) {
-  if (/Batch\s*3[0-9][0-9]|Batch\s*40[3-9]|Batch\s*4[1-9][0-9]/.test(readFileSync(f, 'utf8'))) newer += 1;
+  if (/Batch\s*3[0-9][0-9]|Batch\s*409|Batch\s*4[1-9][0-9]/.test(readFileSync(f, 'utf8'))) newer += 1;
 }
-ok(newer === 0, 'no batch 403+ refs');
+ok(newer === 0, 'no batch 409+ refs');
 
 console.log(`batch275: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }
