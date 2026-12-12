@@ -32,7 +32,7 @@ import { ClassRatingSheet } from './classes/ClassRatingSheet';
 
 // Batch 224: parseTo24H moved to module scope. The slot helpers above it
 // (isFinished / isInSession / isNextUp / slotEndTime) call it, and the
-// unratedFinishedToday useMemo runs during render before this const used to
+// unratedFinishedPile useMemo runs during render before this const used to
 // initialise, so any student whose timetable carries a dated class crashed the
 // portal with "Cannot access 'parseTo24H' before initialization" (the
 // minified 'Ue' on the crash screen). A hoisted module function has no
@@ -210,8 +210,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
     return getLocalDateTime(slot.date, parseTo24H(parts[1]));
   };
 
-  const unratedFinishedToday = React.useMemo(() => {
-    return todayClasses
+  // Batch 908: the pile is no longer today-only. Every finished class the
+  // student has not rated stays here until they rate it - Monday's unrated
+  // class is still waiting on Saturday, newest class first. Dated slots are
+  // matched by date (past dates included); undated recurring slots keep the
+  // today-only rule because their slot id repeats every week, so a past
+  // occurrence cannot be told apart from the next one.
+  const unratedFinishedPile = React.useMemo(() => {
+    return activeTimetable
+      .filter((s) => (s.date ? s.date <= todayStr : s.day === todayName))
       .filter((s) => {
         const end = slotEndTime(s);
         return !!end && currentTime.getTime() > end.getTime();
@@ -219,7 +226,16 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
       .filter((s) => typeof ratingsMap[s.id] !== 'number')
       .sort((a, b) => (slotEndTime(b)?.getTime() || 0) - (slotEndTime(a)?.getTime() || 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [todayClasses, ratingsMap, currentTime]);
+  }, [activeTimetable, todayStr, todayName, ratingsMap, currentTime]);
+
+  // Batch 908: past-day rows carry the day they belong to, so the student
+  // can tell Monday's class from Tuesday's in the pile.
+  const pileDayLabel = (slot: TimetableSlot): string => {
+    const endLabel = `Ended ${formatClockLabel(parseTo24H((slot.time || '').split(' - ')[1] || ''))}`;
+    if (!slot.date || slot.date === todayStr) return endLabel;
+    const weekday = daysOfWeek[new Date(`${slot.date}T00:00:00`).getDay()] || slot.day || 'Earlier';
+    return `${weekday} · ${endLabel}`;
+  };
 
   const formatClockLabel = (t24: string): string => {
     const [h, m] = t24.split(':').map(Number);
@@ -528,20 +544,21 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
           </div>
         )}
 
-        {/* Batch 184: finished classes stack up here until each tutor is
-            rated; a rated class leaves the pile on its own. */}
-        {unratedFinishedToday.length > 0 && (
+        {/* Batch 184/908: finished classes stack up here until each tutor is
+            rated, past days included; a rated class leaves the pile on its
+            own, and Monday's class no longer vanishes on Tuesday. */}
+        {unratedFinishedPile.length > 0 && (
           <div className="mt-4 pt-3 border-t border-slate-100">
             <div className="flex items-center gap-1.5 mb-2.5">
               <Star className="w-3.5 h-3.5 fill-orange-600 text-orange-600" />
               <h5 className="text-[10px] font-black text-slate-900 uppercase tracking-wider">
-                {unratedFinishedToday.length === 1
+                {unratedFinishedPile.length === 1
                   ? 'Rate your last class'
-                  : `Rate your ${unratedFinishedToday.length} finished classes`}
+                  : `Rate your ${unratedFinishedPile.length} finished classes`}
               </h5>
             </div>
             <div className="space-y-2">
-              {unratedFinishedToday.map((slot) => (
+              {unratedFinishedPile.map((slot) => (
                 <button
                   key={slot.id}
                   type="button"
@@ -549,11 +566,16 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
                   className="w-full flex items-center justify-between gap-3 p-2.5 rounded-xl bg-orange-50 border border-orange-100 hover:bg-orange-100/70 transition-colors cursor-pointer active:scale-[0.99] text-left"
                 >
                   <span className="min-w-0">
-                    <span className="block text-[11px] font-black text-slate-900 truncate leading-tight">
-                      {slot.subject}{slot.topic ? ` · ${slot.topic}` : ''}
+                    <span className="block text-[11px] font-black text-slate-900 break-words leading-tight">
+                      {slot.subject}
                     </span>
+                    {slot.topic && (
+                      <span className="block text-[10px] font-bold text-slate-600 break-words leading-snug mt-0.5">
+                        {slot.topic}
+                      </span>
+                    )}
                     <span className="block text-[10px] text-slate-500 font-medium mt-0.5">
-                      Ended {formatClockLabel(parseTo24H((slot.time || '').split(' - ')[1] || ''))} • {slot.tutorName || 'Your tutor'}
+                      {pileDayLabel(slot)} • {slot.tutorName || 'Your tutor'}
                     </span>
                   </span>
                   <span className="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-orange-200 text-orange-700 font-extrabold text-[11px] flex items-center gap-1.5 shadow-2xs">
