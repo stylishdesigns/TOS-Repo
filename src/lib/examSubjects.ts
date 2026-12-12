@@ -13,6 +13,10 @@ export interface ExamSubject {
   name: string;
   department: SubjectDepartment;
   departments?: SubjectDepartment[];
+  // Batch 307: pinned compulsory. The TOS admin pins a subject compulsory
+  // for an exam; every student of that exam gets it auto-checked and locked
+  // in every subject picker, whatever department they choose.
+  compulsory?: boolean;
 }
 
 /** Longest registry lists (WAEC runs past 30 subjects) still fit whole. */
@@ -58,7 +62,8 @@ export const normalizeExamSubjects = (raw: unknown): ExamSubject[] => {
     // them; the single department field stays as the back-compat pointer
     // at the first tag, so older readers keep working.
     const departments = normalizeTagList(obj.departments, department);
-    out.push({ name, department: departments.includes(department) ? department : departments[0], departments });
+    const compulsory = obj.compulsory === true;
+    out.push({ name, department: departments.includes(department) ? department : departments[0], departments, ...(compulsory ? { compulsory: true } : {}) });
   }
   return out;
 };
@@ -251,4 +256,20 @@ export const registryDepartmentMap = (exams: unknown): Map<string, SubjectDepart
     }
   }
   return map;
+};
+
+/**
+ * Batch 307: the names pinned compulsory in an exam's subject list,
+ * uppercased into a set so pickers can match a student's subjects by name.
+ */
+export const compulsorySubjectNames = (subjects: unknown): Set<string> => {
+  const set = new Set<string>();
+  for (const s of Array.isArray(subjects) ? subjects : []) {
+    const obj = (s && typeof s === 'object' ? s : { name: s }) as Record<string, unknown>;
+    if (obj.compulsory === true) {
+      const name = String(obj.name ?? '').trim().toUpperCase();
+      if (name) set.add(name);
+    }
+  }
+  return set;
 };

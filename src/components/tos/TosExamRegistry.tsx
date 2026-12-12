@@ -271,6 +271,13 @@ const TosExamRegistry: React.FC = () => {
     }));
   };
 
+  // Batch 307: pin a subject compulsory for this exam. A pinned subject is
+  // auto-checked and locked in every student subject picker (self sign-up,
+  // admin enrolment, academic settings), whatever department they choose.
+  const draftToggleCompulsory = (ex: TosExamType, idx: number) => {
+    setSubjDrafts((d) => ({ ...d, [ex.id]: draftOf(ex).map((s, i) => (i === idx ? { ...s, compulsory: !s.compulsory } : s)) }));
+  };
+
   const draftRemove = (ex: TosExamType, idx: number) => {
     setSubjDrafts((d) => ({ ...d, [ex.id]: draftOf(ex).filter((_, i) => i !== idx) }));
   };
@@ -679,6 +686,13 @@ const TosExamRegistry: React.FC = () => {
                               </button>
                             );
                           })}
+                          <button
+                            onClick={() => draftToggleCompulsory(ex, i)}
+                            aria-label={`Subject ${i + 1} pin compulsory`}
+                            className={s.compulsory ? 'h-5 px-1.5 rounded-full bg-orange-500/30 border border-orange-400/70 text-[9px] font-bold text-orange-100' : 'h-5 px-1.5 rounded-full border border-white/15 text-[9px] font-bold text-slate-400 hover:border-white/30'}
+                          >
+                            {s.compulsory ? 'Compulsory' : 'Pin'}
+                          </button>
                         </div>
                       </div>
                     ))}

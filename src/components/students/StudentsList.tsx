@@ -42,6 +42,22 @@ export const StudentsList: React.FC = () => {
     return () => { alive = false; };
   }, []);
   const registryDept = useMemo(() => registryDepartmentMap(registryExams), [registryExams]);
+  // Batch 307: each exam's registry-pinned compulsory subject names, keyed by
+  // uppercased exam name; student pickers match subjects by uppercased name.
+  const registryCompulsory = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const e of registryExams) {
+      const names = (Array.isArray(e?.subjects) ? e.subjects : [])
+        .filter((sub: any) => sub?.compulsory === true)
+        .map((sub: any) => String(sub?.name || '').trim())
+        .filter(Boolean);
+      map.set(String(e?.name || '').trim().toUpperCase(), names);
+    }
+    return map;
+  }, [registryExams]);
+  const compulsoryForProgramme = (name: string) => registryCompulsory.get(String(name || '').trim().toUpperCase()) || [];
+  const isCompulsorySubject = (examName: string, sub: string) =>
+    compulsoryForProgramme(examName).some((n: string) => n.toUpperCase() === String(sub || '').trim().toUpperCase());
   // BATCH 116: the facility's fee packages price a multi-programme student.
   const packages = useProgrammePackages(activeCentreId);
   // Batch 94: the enrolment form matches the sign-up flow's branded controls,
@@ -127,13 +143,15 @@ export const StudentsList: React.FC = () => {
   const toggleProgramme = (p: any) => {
     setProgrammePicks((prev) => {
       if (prev.some((x) => x.programmeId === p.id)) return prev.filter((x) => x.programmeId !== p.id);
-      return [...prev, { programmeId: String(p.id || ''), programmeName: String(p.name || ''), subjects: [] }];
+      return [...prev, { programmeId: String(p.id || ''), programmeName: String(p.name || ''), subjects: compulsoryForProgramme(String(p.name || '')) }];
     });
   };
   // Extra ticks past the exam's cap are ignored (0 = no cap).
   const togglePickSubject = (programmeId: string, sub: string, cap: number) => {
     setProgrammePicks((prev) => prev.map((x) => {
       if (x.programmeId !== programmeId) return x;
+      // Batch 307: a pinned compulsory subject cannot be unticked.
+      if (x.subjects.includes(sub) && isCompulsorySubject(x.programmeName, sub)) return x;
       if (x.subjects.includes(sub)) return { ...x, subjects: x.subjects.filter((sm) => sm !== sub) };
       if (cap > 0 && x.subjects.length >= cap) return x;
       return { ...x, subjects: [...x.subjects, sub] };
@@ -863,7 +881,9 @@ export const StudentsList: React.FC = () => {
                   {programmes.filter((p: any) => p.status !== 'Archived').map((p: any) => {
                     const ticked = programmePicks.some((x) => x.programmeId === p.id);
                     const cap = capForProgramme(p.name);
-                    const pool = (Array.isArray(p.subjects) && p.subjects.length ? p.subjects : subjectOptions).map(String);
+                    // Batch 307: pinned compulsory names join the pool even
+                    // when the facility's list does not carry them yet.
+                    const pool = Array.from(new Set([...((Array.isArray(p.subjects) && p.subjects.length ? p.subjects : subjectOptions).map(String)), ...compulsoryForProgramme(String(p.name || ''))]));
                     const pick = programmePicks.find((x) => x.programmeId === p.id);
                     return (
                       <div key={p.id}>
@@ -880,17 +900,21 @@ export const StudentsList: React.FC = () => {
                         </label>
                         {ticked && (
                           <div className="mt-1 ml-6 bg-white border border-slate-200 rounded-lg p-2 max-h-32 overflow-y-auto space-y-1.5">
-                            {pool.map((sub: string) => (
-                              <label key={sub} className="flex items-center space-x-2 cursor-pointer group">
+                            {pool.map((sub: string) => {
+                              const isComp = isCompulsorySubject(String(p.name || ''), sub);
+                              return (
+                              <label key={sub} className={`flex items-center space-x-2 group ${isComp ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
                                 <input
                                   type="checkbox"
-                                  checked={!!pick?.subjects.includes(sub)}
+                                  checked={!!pick?.subjects.includes(sub) || isComp}
                                   onChange={() => togglePickSubject(String(p.id), sub, cap)}
+                                  disabled={isComp}
                                   className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
                                 />
-                                <span className="text-xs text-slate-700 group-hover:text-slate-900">{sub}</span>
+                                <span className="text-xs text-slate-700 group-hover:text-slate-900">{sub}{isComp ? <span className="ml-1 text-[9px] font-black uppercase tracking-wide text-orange-500">Compulsory</span> : null}</span>
                               </label>
-                            ))}
+                              );
+                            })}
                             {pool.length === 0 && (
                               <p className="text-[10px] text-slate-400 italic">No exam subjects registered yet. Add them in the Subjects section first.</p>
                             )}

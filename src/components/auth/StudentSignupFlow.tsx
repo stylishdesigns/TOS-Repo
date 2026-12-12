@@ -89,6 +89,10 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
   // The facility's registered subjects (Subjects Manager), fetched so the
   // subject picker lists only what the facility actually offers.
   const [centreSubjects, setCentreSubjects] = useState<{ name: string; department: string }[]>([]);
+  // Batch 307: the exam registry's pinned compulsory subjects, keyed by
+  // uppercased exam name. Every student of that exam gets them auto-checked
+  // and locked, whatever department they choose.
+  const [registryCompulsory, setRegistryCompulsory] = useState<Record<string, string[]>>({});
 
   // Countdown tick so the resend button wakes up on its own.
   useEffect(() => {
@@ -185,15 +189,50 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
     ];
   })();
 
+  // Load the exam registry's compulsory pins once.
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/public/exam-registry')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('registry load failed'))))
+      .then((d: any) => {
+        if (!alive || !Array.isArray(d.exams)) return;
+        const map: Record<string, string[]> = {};
+        for (const e of d.exams) {
+          map[String(e?.name || '').trim().toUpperCase()] = (Array.isArray(e?.subjects) ? e.subjects : [])
+            .filter((sub: any) => sub?.compulsory === true)
+            .map((sub: any) => String(sub?.name || '').trim())
+            .filter(Boolean);
+        }
+        setRegistryCompulsory(map);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const compulsoryForExam = (name: string) => registryCompulsory[String(name || '').trim().toUpperCase()] || [];
+  // Batch 307: the compulsory names stay checked when the exam or department
+  // changes (switching department clears the picks), and when the registry
+  // arrives after the student already picked an exam.
+  useEffect(() => {
+    const comp = compulsoryForExam(form.examToRegister);
+    if (!comp.length) return;
+    setForm((f) => {
+      const missing = comp.filter((n) => !f.selectedSubjects.includes(n));
+      return missing.length ? { ...f, selectedSubjects: [...f.selectedSubjects, ...missing] } : f;
+    });
+  }, [form.examToRegister, form.department, registryCompulsory]);
+  const isCompulsorySubject = (examName: string, sub: string) =>
+    compulsoryForExam(examName).some((n: string) => n.toUpperCase() === String(sub || '').trim().toUpperCase());
+
   // Subjects the student may pick: General subjects are open to everyone and
   // department-specific ones only to the student's chosen department. The
   // list is always the facility's own registered subjects, never hardcoded.
-  const selectableSubjects = (() =>
-    centreSubjects
+  // Batch 307: pinned compulsory names join the list whatever the department.
+  const selectableSubjects = (() => {
+    const deptNames = centreSubjects
       .filter((s) => departmentOpensSubject(s, form.department))
-      .map((s) => s.name)
-      .sort()
-  )();
+      .map((s) => s.name);
+    return Array.from(new Set([...deptNames, ...compulsoryForExam(form.examToRegister)])).sort();
+  })();
 
   const academicOk =
     form.examToRegister && form.department && form.selectedSubjects.length > 0 && form.courseOfStudy;
@@ -206,13 +245,16 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
   ];
   const pwOk = pwRules.every((r) => r.ok);
 
-  const toggleSubject = (s: string) =>
+  const toggleSubject = (s: string) => {
+    // Batch 307: a pinned compulsory subject cannot be unticked.
+    if (isCompulsorySubject(form.examToRegister, s)) return;
     setForm((f) => ({
       ...f,
       selectedSubjects: f.selectedSubjects.includes(s)
         ? f.selectedSubjects.filter((x) => x !== s)
         : [...f.selectedSubjects, s],
     }));
+  };
 
   const goNext = () => {
     setError('');
@@ -667,7 +709,7 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
               <label className={labelCls}>Exam type</label>
               <ModernSelect
                 value={form.examToRegister}
-                onChange={(v: any) => { setVal('examToRegister')(v); setForm((f) => ({ ...f, selectedSubjects: [] })); }}
+                onChange={(v: any) => { setVal('examToRegister')(v); setForm((f) => ({ ...f, selectedSubjects: compulsoryForExam(String(v || '')) })); }}
                 options={examOptions}
                 placeholder="Select exam"
               />
@@ -692,21 +734,23 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
                       <div className="grid grid-cols-2 gap-2">
                         {selectableSubjects.map((s) => {
                           const picked = form.selectedSubjects.includes(s);
+                          const isComp = isCompulsorySubject(form.examToRegister, s);
                           return (
                             <button
                               key={s}
                               type="button"
-                              onClick={() => toggleSubject(s)}
-                              className={`flex items-center space-x-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition-all ${picked ? '' : 'border-slate-200 bg-slate-50 text-slate-600'}`}
-                              style={picked ? { borderColor: brand, backgroundColor: `${brand}14`, color: brand } : undefined}
+                              onClick={() => { if (!isComp) toggleSubject(s); }}
+                              disabled={isComp}
+                              className={`flex items-center space-x-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition-all ${picked || isComp ? '' : 'border-slate-200 bg-slate-50 text-slate-600'} ${isComp ? 'cursor-not-allowed' : ''}`}
+                              style={picked || isComp ? { borderColor: brand, backgroundColor: `${brand}14`, color: brand } : undefined}
                             >
                               <span
                                 className="w-4 h-4 rounded-md border-2 flex items-center justify-center shrink-0"
-                                style={picked ? { borderColor: brand, backgroundColor: brand } : { borderColor: '#CBD5E1' }}
+                                style={picked || isComp ? { borderColor: brand, backgroundColor: brand } : { borderColor: '#CBD5E1' }}
                               >
-                                {picked && <Check className="w-3 h-3 text-white" />}
+                                {(picked || isComp) && <Check className="w-3 h-3 text-white" />}
                               </span>
-                              <span className="leading-tight">{s}</span>
+                              <span className="leading-tight">{s}{isComp ? <span className="ml-1 text-[9px] font-black uppercase tracking-wide">Compulsory</span> : null}</span>
                             </button>
                           );
                         })}

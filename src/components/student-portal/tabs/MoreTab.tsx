@@ -594,10 +594,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         setExamCaps(map);
         // Batch 245: carry each exam's subjects and their departments into
         // the editor, keyed by uppercase exam name.
-        const subjMap: Record<string, Array<{ name: string; department: string; departments?: string[] }>> = {};
+        const subjMap: Record<string, Array<{ name: string; department: string; departments?: string[]; compulsory?: boolean }>> = {};
         for (const e of d.exams) {
           subjMap[String(e.name || '').trim().toUpperCase()] = Array.isArray(e.subjects)
-            ? e.subjects.map((s: any) => ({ name: String(s?.name || ''), department: String(s?.department || ''), departments: Array.isArray(s?.departments) ? s.departments : undefined }))
+            ? e.subjects.map((s: any) => ({ name: String(s?.name || ''), department: String(s?.department || ''), departments: Array.isArray(s?.departments) ? s.departments : undefined, compulsory: s?.compulsory === true }))
             : [];
         }
         setExamRegistrySubjects(subjMap);
@@ -606,6 +606,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     return () => { alive = false; };
   }, []);
   const capForExam = (name: string) => examCaps[String(name || '').trim().toUpperCase()]?.maxSubjects || 0;
+  // Batch 307: the exam registry's pinned compulsory names for one exam,
+  // matched to a student's subjects by uppercased name everywhere below.
+  const compulsoryForExam = (name: string) =>
+    (examRegistrySubjects[String(name || '').trim().toUpperCase()] || [])
+      .filter((s: any) => s?.compulsory === true)
+      .map((s: any) => String(s?.name || ''))
+      .filter(Boolean);
+  const isCompulsorySubject = (examName: string, sub: string) =>
+    compulsoryForExam(examName).some((n: string) => n.trim().toUpperCase() === String(sub || '').trim().toUpperCase());
 
   const programmeTrackLabel = useMemo(() => {
     const wanted = (student.programmeName || '').trim().toLowerCase();
@@ -635,14 +644,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       if (prev.some((x) => x.programmeName.toLowerCase() === k)) {
         return prev.filter((x) => x.programmeName.toLowerCase() !== k);
       }
-      return [...prev, { programmeId: '', programmeName: name, subjects: [] }];
+      return [...prev, { programmeId: '', programmeName: name, subjects: compulsoryForExam(name) }];
     });
   };
   // Extra ticks past the exam's cap are ignored (0 = no cap).
   const toggleAcadSubject = (name: string, sub: string, cap: number) => {
     setAcadPicks((prev) => prev.map((x) => {
       if (x.programmeName.toLowerCase() !== name.toLowerCase()) return x;
-      if (x.subjects.includes(sub)) return { ...x, subjects: x.subjects.filter((sm) => sm !== sub) };
+      // Batch 307: a pinned compulsory subject cannot be unticked.
+      if (x.subjects.includes(sub) && isCompulsorySubject(name, sub)) return x;
       if (cap > 0 && x.subjects.length >= cap) return x;
       return { ...x, subjects: [...x.subjects, sub] };
     }));
@@ -1734,18 +1744,19 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                                   </div>
                                   <div className="flex flex-wrap gap-1.5">
                                     {poolSubjects
-                                      .filter((s) => departmentAllows(s.departments || s.department, acadActiveDept))
+                                      .filter((s) => departmentAllows(s.departments || s.department, acadActiveDept) || compulsoryForExam(p.name).some((n: string) => n.trim().toUpperCase() === String(s.name || '').trim().toUpperCase()))
                                       .map((s) => {
                                       const sub = s.name;
-                                      const on = Boolean(pick && pick.subjects.includes(sub));
+                                      const isComp = compulsoryForExam(p.name).some((n: string) => n.trim().toUpperCase() === String(sub || '').trim().toUpperCase());
+                                      const on = Boolean(pick && pick.subjects.includes(sub)) || isComp;
                                       return (
                                         <button
                                           key={sub}
                                           type="button"
-                                          onClick={() => toggleAcadSubject(p.name, sub, cap)}
-                                          className="px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors bg-white border-slate-200 text-slate-700 hover:border-slate-400"
+                                          onClick={() => { if (!isComp) toggleAcadSubject(p.name, sub, cap); }}
+                                          className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 transition-colors ${isComp ? 'bg-orange-50 border-orange-300 text-orange-700 cursor-not-allowed' : 'cursor-pointer bg-white border-slate-200 text-slate-700 hover:border-slate-400'}`}
                                         >
-                                          {on ? <Check className="w-3 h-3 text-emerald-600" /> : null}{sub}
+                                          {on ? <Check className="w-3 h-3 text-emerald-600" /> : null}{sub}{isComp ? <span className="text-[9px] font-black uppercase tracking-wide">Compulsory</span> : null}
                                         </button>
                                       );
                                     })}
