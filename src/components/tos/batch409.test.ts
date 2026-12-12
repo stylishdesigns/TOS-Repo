@@ -46,6 +46,7 @@ const lib = readFileSync('src/lib/qbBulk.ts', 'utf8');
 ok(lib.includes("BulkSkipMode = 'practice' | 'any' | 'none'"), 'the plan mode type carries none');
 ok(lib.includes("skipMode === 'none' ? false"), 'the none mode never blocks');
 ok(!/Batch\s*3[0-9][0-9]|Batch\s*409|Batch\s*4[1-9][0-9]/.test(lib + route), 'the guarded horizon wording stays out of the touched sources');
+ok(route.includes('if (key === "waec_neco") continue;'), 'the legacy waec_neco shared-pool tag passes the registry gate');
 
 // chain: batch409 is the newest file, nothing beyond it exists
 ok(existsSync('src/components/tos/batch409.test.ts'), 'batch409 exists');

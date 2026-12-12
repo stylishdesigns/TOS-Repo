@@ -698,6 +698,9 @@ export function registerFoDbProxy(app: express.Express): void {
       const examSnap = await adminDb.collection("examTypes").get();
       const wanted = Array.from(new Set(unique.map((q) => q.examType)));
       for (const key of wanted) {
+        // The legacy shared pool tag serves WAEC and NECO from one bank; it
+        // is not a registered exam programme of its own.
+        if (key === "waec_neco") continue;
         const hit = examSnap.docs.find((d) => mapKey((d.data() as any)?.name || d.id) === key);
         if (!hit) return reject(res, 400, `Exam "${key}" is not registered. Register it under Exams first.`);
         const qt = String((hit.data() as any)?.questionType || "mcq").trim().toLowerCase();
