@@ -424,7 +424,6 @@ export const StudentLogin: React.FC<StudentLoginProps> = ({ onSuccess }) => {
                   value={resetCode}
                   onChange={(e) => { setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setResetError(''); }}
                   onKeyDown={(e) => { if (e.key === 'Enter') continueToNewPass(); }}
-                  placeholder="000000"
                   className="w-full text-center text-2xl font-black tracking-[0.4em] bg-slate-50 border border-slate-200 focus:border-orange-500 rounded-xl px-4 py-3.5 text-slate-900 placeholder:text-slate-300 outline-none transition-colors"
                 />
                 <button

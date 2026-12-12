@@ -364,7 +364,6 @@ export const TosAdminLogin: React.FC<TosAdminLoginProps> = ({ onBack }) => {
                 value={resetCode}
                 onChange={(e) => { setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(null); }}
                 onKeyDown={(e) => { if (e.key === 'Enter') continueToNewPass(); }}
-                placeholder="000000"
                 className="w-full text-center text-2xl font-black tracking-[0.4em] bg-slate-950/60 border border-white/10 focus:border-indigo-500/60 rounded-xl px-4 py-3.5 text-white placeholder:text-slate-600 outline-none transition-colors"
               />
               {errorBox}

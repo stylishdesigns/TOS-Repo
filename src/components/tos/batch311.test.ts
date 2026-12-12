@@ -81,8 +81,8 @@ ok(portal.includes('Enter the email on your account.'), 'the email step explains
 ok(student.includes('Forgot password?'), 'the student card keeps its own Forgot password? link');
 
 // --- chain guard ---
-ok(existsSync('src/components/tos/batch311.test.ts') && !existsSync('src/components/tos/batch312.test.ts'), 'batch311 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 312 + i).some((n) => {
+ok(existsSync('src/components/tos/batch312.test.ts') && !existsSync('src/components/tos/batch313.test.ts'), 'batch312 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 313 + i).some((n) => {
   const files = [
     `src/components/tos/batch${n}.test.ts`,
     `src/lib/batch${n}.test.ts`,
@@ -90,7 +90,7 @@ ok(!Array.from({ length: 24 }, (_, i) => 312 + i).some((n) => {
     `src/components/tos/batch${n}.ts`,
   ];
   return files.some((f) => existsSync(f));
-}), 'no batch number beyond 311 exists yet');
+}), 'no batch number beyond 312 exists yet');
 
 console.log(`batch311: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((m) => console.log('  FAIL: ' + m)); process.exit(1); }

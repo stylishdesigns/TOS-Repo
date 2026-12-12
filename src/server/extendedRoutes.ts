@@ -3002,11 +3002,15 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     try {
       user = await adminAuth.getUserByEmail(email);
     } catch {
-      return res.status(404).json({ error: 'No platform admin account uses that email.' });
+      // Batch 312: an unknown email answers the same success shape with no
+      // code written and nothing mailed, so this endpoint never reveals
+      // whether an account exists. Only a malformed email is refused.
+      return res.json({ success: true, delivered: false });
     }
     const claims = (user.customClaims || {}) as Record<string, any>;
     if (claims.tos !== true) {
-      return res.status(404).json({ error: 'No platform admin account uses that email.' });
+      // Batch 312: same uniform answer for a non-admin account.
+      return res.json({ success: true, delivered: false });
     }
     const ref = adminDb.collection('otpCodes').doc(`tosreset-${email}`);
     const existing = await ref.get().catch(() => null);
@@ -3108,18 +3112,23 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     try {
       user = await adminAuth.getUserByEmail(email);
     } catch {
-      return res.status(404).json({ error: 'No student account uses that email.' });
+      // Batch 312: an unknown email answers the same success shape with no
+      // code written and nothing mailed, so this endpoint never reveals
+      // whether an account exists. Only a malformed email is refused.
+      return res.json({ success: true, delivered: false });
     }
     const claims = (user.customClaims || {}) as Record<string, any>;
     if (claims.tos === true) {
-      return res.status(404).json({ error: 'No student account uses that email.' });
+      // Batch 312: same uniform answer for a platform-admin email.
+      return res.json({ success: true, delivered: false });
     }
     // Batch 311: students docs are keyed by uid, so try the direct read
     // first and fall back to the uid-field query.
     const stuDirect = await adminDb.collection('students').doc(user.uid).get().catch(() => null);
     const stuSnap = stuDirect && stuDirect.exists ? stuDirect : await adminDb.collection('students').where('uid', '==', user.uid).limit(1).get().catch(() => null);
     if (!stuSnap || stuSnap.empty) {
-      return res.status(404).json({ error: 'No student account uses that email.' });
+      // Batch 312: same uniform answer for an email with no student doc.
+      return res.json({ success: true, delivered: false });
     }
     const stu = stuSnap.docs[0].data() as any;
     let centreName = 'Tutorial OS';
@@ -3249,15 +3258,20 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     try {
       user = await adminAuth.getUserByEmail(email);
     } catch {
-      return res.status(404).json({ error: 'No account uses that email.' });
+      // Batch 312: an unknown email answers the same success shape with no
+      // code written and nothing mailed, so this endpoint never reveals
+      // whether an account exists. Only a malformed email is refused.
+      return res.json({ success: true, delivered: false });
     }
     const claims = (user.customClaims || {}) as Record<string, any>;
     if (claims.tos === true) {
-      return res.status(404).json({ error: 'No account uses that email.' });
+      // Batch 312: same uniform answer for a platform-admin email.
+      return res.json({ success: true, delivered: false });
     }
     const holder = await resolvePortalAccount(user.uid);
     if (!holder) {
-      return res.status(404).json({ error: 'No account uses that email.' });
+      // Batch 312: same uniform answer for an email with no portal doc.
+      return res.json({ success: true, delivered: false });
     }
     let centreName = 'Tutorial OS';
     const centreId = String(holder.data?.centreId || '');
