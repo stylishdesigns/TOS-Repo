@@ -5,7 +5,7 @@ import {
   RefreshCw, Send, Ban, CheckCircle2, PlayCircle, Check, Plus,
   ArrowUpRight, UserRound, BookOpen, CalendarDays, Copy, HelpCircle, Sparkles,
   AlertTriangle, X, ChevronRight, MessageSquare, Globe, Trash2, Settings, FileText,
-  PanelLeftClose, PanelLeftOpen, Share2, MonitorPlay, Shapes,
+  PanelLeftClose, PanelLeftOpen, Share2, MonitorPlay, Shapes, GraduationCap,
 } from 'lucide-react';
 import {
   api, fmtDate, fmtDateTime, LEAD_STATUS_LABELS, STATUS_STYLES, Json,
@@ -515,10 +515,9 @@ const SettingsTab: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Batch 134: the exam registry lives in Settings now, at the top, so
-          the registered exams and each exam's subject list editor are easy to
-          find. */}
-      <TosExamRegistry />
+      {/* Batch 306: the exam registry moved out of Settings into its own
+          Subjects sidebar section, so the registered exams and each exam's
+          subject list editor sit in one clear place. */}
       <Card title="Seat policy">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <Field label="Paid seats for facilities not on trial">
@@ -1058,12 +1057,12 @@ const AccountTab: React.FC = () => {
   );
 };
 
-// N2: the sidebar groups its items into Business / Content / Settings / System. The
+// N2: the sidebar groups its items into Business / Subjects / Content / Settings / System. The
 // same nav array and groups drive the desktop sidebar and the phone panel:
 // on phones the sections sit by the side exactly as arranged on the desktop,
 // with a collapse button that closes the panel and a round button that
 // brings it back.
-const GROUPS = ['Business', 'Content', 'Settings', 'System'] as const;
+const GROUPS = ['Business', 'Subjects', 'Content', 'Settings', 'System'] as const;
 
 // ---------------------------------------------------------------------------
 // BATCH 27: UPGRADE REQUESTS
@@ -1262,6 +1261,7 @@ const TABS = [
   { id: 'plans', label: 'Plans', mlabel: 'Plans', icon: Wallet, group: 'Business' },
   { id: 'upgrades', label: 'Upgrade Requests', mlabel: 'Upgrades', icon: FileText, group: 'Business' },
   { id: 'proposals', label: 'Proposals', mlabel: 'Proposals', icon: Share2, group: 'Business' },
+  { id: 'subjects', label: 'Subjects', mlabel: 'Subjects', icon: GraduationCap, group: 'Subjects' },
   { id: 'settings', label: 'Settings', mlabel: 'Settings', icon: Settings, group: 'Settings' },
   { id: 'questions', label: 'Question Bank', mlabel: 'Bank', icon: BookOpen, group: 'Content' },
   { id: 'mocks', label: 'Mocks', mlabel: 'Mocks', icon: CalendarDays, group: 'Content' },
@@ -1659,6 +1659,7 @@ export const TosPortal: React.FC = () => {
             {tab === 'upgrades' && 'Facilities that paid for seats and are waiting on your word. Approving creates their seats and emails them.'}
             {tab === 'proposals' && 'Generate a partnership proposal link or PDF for any facility, addressed to them by name.'}
             {tab === 'settings' && 'Seat policy, payment account, platform settings and AI credits. Saved values are enforced live and checked on the server.'}
+            {tab === 'subjects' && "The exams TOS runs and each exam's subject list facilities pick from."}
             {tab === 'questions' && 'Two separate banks: Practice and Mock. Pick one on the hub to work in.'}
             {tab === 'mocks' && "One mock a day for every facility's students. Create, freeze and manage them from here."}
             {tab === 'videos' && 'YouTube lesson videos for students. Add a link, preview and watch it here, and every facility\'s Resources shows it.'}
@@ -1687,6 +1688,7 @@ export const TosPortal: React.FC = () => {
         {tab === 'upgrades' && <UpgradeRequestsTab />}
         {tab === 'proposals' && <ProposalsTab />}
         {tab === 'settings' && <SettingsTab />}
+        {tab === 'subjects' && <TosExamRegistry />}
         {tab === 'audit' && <AuditTab />}
         {tab === 'team' && <TeamTab />}
         {tab === 'account' && <AccountTab />}

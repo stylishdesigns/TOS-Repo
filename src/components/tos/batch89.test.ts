@@ -18,7 +18,8 @@ const chat = fs.readFileSync('src/components/tutor-ai/TutorAiChat.tsx', 'utf8');
 check('dark AI response text is white and bold', /aiText: 'text-white font-bold'/.test(chat));
 
 const tos = fs.readFileSync('src/components/tos/TosPortal.tsx', 'utf8');
-check('the sidebar has a Settings group', tos.includes("['Business', 'Content', 'Settings', 'System']"));
+check('the sidebar has its Settings group', tos.includes("['Business', 'Subjects', 'Content', 'Settings', 'System']"));
+check('the sidebar has a Subjects group', tos.includes("['Business', 'Subjects', 'Content', 'Settings', 'System']"));
 check('the Settings tab sits in the Settings group', /id: 'settings'.*group: 'Settings'/.test(tos));
 check('Facility types sits in the Settings group', /id: 'ftypes'.*group: 'Settings'/.test(tos));
 check('the AI credits card has the per-message cost field', tos.includes('config.tutorAiCostMessage ?? 1'));

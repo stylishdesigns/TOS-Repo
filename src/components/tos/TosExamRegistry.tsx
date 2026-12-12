@@ -190,6 +190,20 @@ const TosExamRegistry: React.FC = () => {
     }
   };
 
+  // Batch 306: the combined card's saves PATCHed the bare ids waec and neco,
+  // which are not the registry docs' real ids (those carry the exam- prefix),
+  // so every combined-card save died with 404 "That exam is not registered."
+  // while JAMB's own save worked. Resolve the two docs' real ids from the
+  // loaded list, by normalised id or name, and fall back to the card's own id.
+  const targetsForExam = (ex: TosExamType): string[] => {
+    if (String(ex.name).toUpperCase() !== 'WAEC & NECO') return [ex.id];
+    const ids = exams
+      .filter((x) => ['waec', 'neco'].includes(String(x.id || '').toLowerCase().replace(/^exam-/, '')) || ['WAEC', 'NECO'].includes(String(x.name || '').toUpperCase()))
+      .map((x) => String(x.id || ''))
+      .filter(Boolean);
+    return ids.length ? Array.from(new Set(ids)) : [ex.id];
+  };
+
   // BATCH 114: save the subject caps for one exam.
   const saveCaps = async (ex: TosExamType) => {
     if (!capDrafts[ex.id]) return;
@@ -203,7 +217,8 @@ const TosExamRegistry: React.FC = () => {
     setCapBusy(ex.id);
     try {
       // Batch 249: the combined card keeps both docs' caps in step.
-      const targets = String(ex.name).toUpperCase() === 'WAEC & NECO' ? ['waec', 'neco'] : [ex.id];
+      // Batch 306: targets resolve to the docs' real ids (see targetsForExam).
+      const targets = targetsForExam(ex);
       for (const target of targets) {
         const d: any = await api(`/api/tos/exam-types/${encodeURIComponent(target)}`, { method: 'PATCH', body: { minSubjects: min, maxSubjects: max } });
         if (d?.exam) setExams((list) => list.map((x) => (x.id === target ? { ...x, ...(d.exam as TosExamType) } : x)));
@@ -266,7 +281,8 @@ const TosExamRegistry: React.FC = () => {
     try {
       const subjects = normalizeExamSubjects(draftOf(ex));
       // Batch 249: the combined WAEC & NECO card writes both registry docs.
-      const targets = String(ex.name).toUpperCase() === 'WAEC & NECO' ? ['waec', 'neco'] : [ex.id];
+      // Batch 306: targets resolve to the docs' real ids (see targetsForExam).
+      const targets = targetsForExam(ex);
       for (const target of targets) {
         const d: any = await api(`/api/tos/exam-types/${encodeURIComponent(target)}`, { method: 'PATCH', body: { subjects } });
         if (d?.exam) setExams((list) => list.map((x) => (x.id === target ? { ...x, ...(d.exam as TosExamType) } : x)));

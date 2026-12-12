@@ -53,7 +53,10 @@ ok('lib: chip pick uses chipKey', lib.includes('pickExam(chipKey)'));
 // TosExamRegistry: one combined card writing both registry docs
 ok('reg: client import', reg.includes("from '../../lib/examRegistryClient'"));
 ok('reg: rows collapsed', reg.includes('collapseWaecNecoChips'));
-ok('reg: save hits both docs', (reg.match(/'WAEC & NECO' \? \['waec', 'neco'\] : \[ex.id\]/g) || []).length >= 2);
+// Batch 306: the saves resolve the docs' real ids through targetsForExam;
+// the bare waec/neco ids they used to PATCH were never real doc ids, so
+// every combined-card save died with 404 "That exam is not registered."
+ok('reg: save hits both docs', (reg.match(/const targets = targetsForExam\(ex\);/g) || []).length >= 2 && !reg.includes("['waec', 'neco'] : [ex.id]"));
 ok('reg: merged card, no remove', reg.includes("=== 'WAEC & NECO' ? ("));
 
 // SettingsView: Exam Programmes under Facility Identity
