@@ -615,6 +615,11 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
   const [data, setData] = useState<Json | null>(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<'all' | 'wrong'>('all');
+  // Batch 320: the subject toggles sit at the top of the result page, so
+  // a JAMB paper's four subjects review one at a time instead of stacking
+  // every subject's questions in one page. Tapping the active chip again
+  // puts every subject back.
+  const [subject, setSubject] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
       const r = await api(`/api/student/mock/result?mockId=${encodeURIComponent(mockId)}`);
@@ -650,7 +655,16 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
 
   // Batch 319: an essay sits in To learn only once its marks are in and fall
   // short of full marks; an unmarked essay is neither right nor wrong yet.
-  const rows = data.review.filter((r: Json) => (filter === 'all' ? true : r.isCorrect === false));
+  // Batch 320: the paper's subjects, in the order they were sat.
+  const subjectList: string[] = (() => {
+    const seen: string[] = [];
+    for (const r of data.review as Json[]) {
+      const sub = String(r.subject || '');
+      if (sub && !seen.includes(sub)) seen.push(sub);
+    }
+    return seen;
+  })();
+  const rows = data.review.filter((r: Json) => (subject ? String(r.subject || '') === subject : true) && (filter === 'all' ? true : r.isCorrect === false));
   const pct = data.score.scale === 100;
   return (
     <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} pb-10`}>
@@ -696,6 +710,24 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
       )}
 
       <div className="px-4 py-4 space-y-4">
+        {subjectList.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
+            {subjectList.map((sub) => {
+              const on = subject === sub;
+              const n = (data.review as Json[]).filter((r: Json) => String(r.subject || '') === sub).length;
+              return (
+                <button
+                  key={sub}
+                  type="button"
+                  onClick={() => setSubject(on ? null : sub)}
+                  className={`shrink-0 min-h-[36px] px-3.5 rounded-full text-xs font-black border-2 transition-colors cursor-pointer ${on ? 'bg-orange-600 border-orange-600 text-white' : dark ? 'border-slate-600 bg-slate-800 text-slate-300' : 'border-slate-200 bg-white text-slate-600'}`}
+                >
+                  {sub} · {n}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className={`flex p-1 rounded-xl ${dark ? 'bg-slate-800/60' : 'bg-slate-200/60'}`}>
           <button onClick={() => setFilter('all')} className={`flex-1 min-h-[40px] rounded-lg text-sm font-black ${filter === 'all' ? (dark ? 'bg-slate-900 text-orange-400 shadow-sm' : 'bg-white text-orange-600 shadow-sm') : (dark ? 'text-slate-400' : 'text-slate-500')}`}>All {data.review.length}</button>
           <button onClick={() => setFilter('wrong')} className={`flex-1 min-h-[40px] rounded-lg text-sm font-black ${filter === 'wrong' ? (dark ? 'bg-slate-900 text-orange-400 shadow-sm' : 'bg-white text-orange-600 shadow-sm') : (dark ? 'text-slate-400' : 'text-slate-500')}`}>
@@ -792,6 +824,93 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
 };
 
 // ---------------------------------------------------------------------------
+// Batch 320: the date determiner's calendar. The day strip and the
+// leaderboard read one day at a time with arrows; tapping the date itself
+// now opens this branded calendar sheet, so a student can jump to a past
+// or coming week without tapping through the days. Same family as the
+// platform's branded date picker (no native controls, brand colour), its
+// own shape: a bottom sheet with a month grid, built for reading days, not
+// filling a form.
+// ---------------------------------------------------------------------------
+
+const CAL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const CAL_WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const calKey = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+const MockCalendarSheet: React.FC<{
+  value: string;
+  today: string;
+  minDate: string;
+  maxDate: string;
+  onPick: (d: string) => void;
+  onClose: () => void;
+}> = ({ value, today, minDate, maxDate, onPick, onClose }) => {
+  const { bgTheme } = useApp();
+  const dark = bgTheme === 'dark';
+  const [ym, setYm] = useState(() => {
+    const parts = String(value || today).split('-').map(Number);
+    return { y: parts[0] || new Date().getFullYear(), m: (parts[1] || 1) - 1 };
+  });
+  const cells: Array<string | null> = useMemo(() => {
+    const lead = new Date(Date.UTC(ym.y, ym.m, 1)).getUTCDay();
+    const days = new Date(Date.UTC(ym.y, ym.m + 1, 0)).getUTCDate();
+    const out: Array<string | null> = [];
+    for (let i = 0; i < lead; i++) out.push(null);
+    for (let d = 1; d <= days; d++) out.push(calKey(ym.y, ym.m, d));
+    while (out.length % 7 !== 0) out.push(null);
+    return out;
+  }, [ym]);
+  const blocked = (d: string) => (minDate && d < minDate) || (maxDate && d > maxDate);
+  const moveMonth = (delta: number) => setYm(({ y, m }) => {
+    const t = new Date(Date.UTC(y, m + delta, 1));
+    return { y: t.getUTCFullYear(), m: t.getUTCMonth() };
+  });
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-end justify-center sm:p-4" onClick={onClose}>
+      <style>{'@keyframes tosCalUp{from{transform:translateY(56px);opacity:0}to{transform:translateY(0);opacity:1}}'}</style>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`${dark ? 'bg-slate-900 border border-slate-700' : 'bg-white'} rounded-t-3xl sm:rounded-3xl max-w-md w-full p-5 pb-7 shadow-2xl`}
+        style={{ animation: 'tosCalUp 0.22s ease-out' }}
+      >
+        <div className="flex items-center justify-between mb-3">
+          <button type="button" onClick={() => moveMonth(-1)} aria-label="Earlier month" className={`w-10 h-10 rounded-xl ${dark ? 'bg-slate-800' : 'bg-slate-100'} flex items-center justify-center cursor-pointer`}>
+            <ChevronLeft className="w-5 h-5 text-slate-500" />
+          </button>
+          <div className="text-center">
+            <p className="text-xs font-black uppercase tracking-widest text-slate-400">Pick a day</p>
+            <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>{CAL_MONTHS[ym.m] || ''} {ym.y}</p>
+          </div>
+          <button type="button" onClick={() => moveMonth(1)} aria-label="Later month" className={`w-10 h-10 rounded-xl ${dark ? 'bg-slate-800' : 'bg-slate-100'} flex items-center justify-center cursor-pointer`}>
+            <ChevronRight className="w-5 h-5 text-slate-500" />
+          </button>
+        </div>
+        <div className="grid grid-cols-7 gap-1 mb-1">
+          {CAL_WEEKDAYS.map((w, i) => (
+            <span key={i} className="text-center text-[10px] font-black uppercase text-slate-400">{w}</span>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-1">
+          {cells.map((d, i) => d === null ? (
+            <span key={`x${i}`} />
+          ) : (
+            <button
+              key={d}
+              type="button"
+              disabled={Boolean(blocked(d))}
+              onClick={() => { onPick(d); onClose(); }}
+              className={`h-10 rounded-xl text-sm font-bold flex items-center justify-center ${d === value ? 'bg-orange-600 text-white' : blocked(d) ? 'text-slate-300' : dark ? 'text-slate-200 hover:bg-slate-800' : 'text-slate-700 hover:bg-orange-50'} ${d === today && d !== value ? 'ring-1 ring-orange-400' : ''}`}
+            >
+              {Number(d.slice(8))}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // The tab itself.
 // ---------------------------------------------------------------------------
 export const StudentMockTab: React.FC<{
@@ -808,6 +927,15 @@ export const StudentMockTab: React.FC<{
   const dark = bgTheme === 'dark';
   const [tab, setTab] = useState<'day' | 'board'>(initialTab === 'board' ? 'board' : 'day');
   const [status, setStatus] = useState<Json | null>(null);
+  // Batch 320: the exam-programme pick. A student sitting more than one
+  // exam programme picks the programme first; the fetch scopes the whole
+  // payload (today's mock, the week strip, the subjects, the cap) to it,
+  // so each programme's mocks are sat and read separately.
+  const [progName, setProgName] = useState('');
+  // The programme in effect: an explicit pick wins, else the programme
+  // today's unscoped mock actually matched (the server names it), so the
+  // chip shows active and the day strip scopes without a second fetch.
+  const activeProg = progName || (typeof status?.programmeMatched === 'string' ? status.programmeMatched : '');
   const [statusErr, setStatusErr] = useState('');
   const [loading, setLoading] = useState(true);
   const [dayOffset, setDayOffset] = useState(0);
@@ -820,6 +948,9 @@ export const StudentMockTab: React.FC<{
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState('');
   const [rulesOpen, setRulesOpen] = useState(false);
+  // Batch 320: the date determiners' calendar sheets.
+  const [dayCalOpen, setDayCalOpen] = useState(false);
+  const [boardCalOpen, setBoardCalOpen] = useState(false);
   // Batch 911: the subjects this student picked for the attempt. The server
   // owns the visible list (the registered combination) and the cap; the
   // card only asks when there is a real choice to make.
@@ -831,12 +962,13 @@ export const StudentMockTab: React.FC<{
   const loadStatus = useCallback(async () => {
     setLoading(true); setStatusErr('');
     try {
-      const r = await api('/api/student/mock/status');
+      // Batch 320: the picked programme rides the fetch.
+      const r = await api(`/api/student/mock/status${progName ? `?programme=${encodeURIComponent(progName)}` : ''}`);
       skewRef.current = Date.parse(r.serverNow) - Date.now();
       setStatus(r);
     } catch (e: any) { setStatusErr(e.message || 'Could not load your mock status.'); }
     finally { setLoading(false); }
-  }, []);
+  }, [progName]);
 
   useEffect(() => { loadStatus(); }, [loadStatus]);
 
@@ -846,7 +978,9 @@ export const StudentMockTab: React.FC<{
   sessionActiveRef.current = onSessionActiveChange;
   useEffect(() => {
     onHideBottomNav?.(Boolean(exam || reviewId));
-    sessionActiveRef.current?.(Boolean(exam));
+    // Batch 320: the result page stands the toggle down too - while the
+    // student reads their outcome, the Mock | Leaderboard toggle goes.
+    sessionActiveRef.current?.(Boolean(exam || reviewId));
     return () => {
       onHideBottomNav?.(false);
       sessionActiveRef.current?.(false);
@@ -902,11 +1036,11 @@ export const StudentMockTab: React.FC<{
     if (tab !== 'day' || dayOffset === 0 || !selectedDate) { setDayInfo(null); setDayErr(''); return undefined; }
     let dead = false;
     setDayInfo(null); setDayErr('');
-    api(`/api/student/mock/status?date=${selectedDate}`)
+    api(`/api/student/mock/status?date=${selectedDate}${activeProg ? `&programme=${encodeURIComponent(activeProg)}` : ''}`)
       .then((r) => { if (!dead) setDayInfo(r); })
       .catch((e: any) => { if (!dead) setDayErr(e.message || 'Could not load that day.'); });
     return () => { dead = true; };
-  }, [tab, dayOffset, selectedDate]);
+  }, [tab, dayOffset, selectedDate, activeProg]);
 
   const start = async (picked?: string[], mode?: string) => {
     setStarting(true); setNotice('');
@@ -955,6 +1089,8 @@ export const StudentMockTab: React.FC<{
 
   const today = status?.today || '';
   const unseen = status?.unseen || null;
+  // Batch 320: the picker's rows: the student's registered exam programmes.
+  const progOptions: Array<{ name: string }> = Array.isArray(status?.programmes) ? status.programmes : [];
 
   return (
     <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'}`}>
@@ -973,12 +1109,19 @@ export const StudentMockTab: React.FC<{
             >
               <ChevronLeft className="w-5 h-5 text-slate-600" />
             </button>
-            <div className="flex-1 text-center min-w-0">
+            {/* Batch 320: the date itself opens the branded calendar, so a
+                student can jump weeks instead of tapping through the days. */}
+            <button
+              type="button"
+              onClick={() => setDayCalOpen(true)}
+              aria-label="Pick a date"
+              className="flex-1 text-center min-w-0 cursor-pointer"
+            >
               <p className="text-xs font-black uppercase tracking-widest text-slate-400">
                 {dayOffset === 0 ? 'Today' : dayOffset > 0 ? 'Coming up' : 'Past'}
               </p>
               <p className="text-sm font-black text-slate-900 truncate">{selectedDate ? fmtDay(selectedDate) : '...'}</p>
-            </div>
+            </button>
             <button
               onClick={() => setDayOffset((n) => Math.min(62, n + 1))}
               disabled={dayOffset >= 62}
@@ -987,6 +1130,33 @@ export const StudentMockTab: React.FC<{
             >
               <ChevronRight className="w-5 h-5 text-slate-600" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Batch 320: the exam programmes come first. A student sitting more
+          than one exam programme picks the programme before any subject,
+          and everything below is that programme's own paper. */}
+      {tab === 'day' && status && progOptions.length > 1 && (
+        <div className="px-4 pt-3 max-w-lg mx-auto">
+          <div className={`${dark ? 'bg-slate-800/90 border border-slate-700' : 'bg-white border border-[#E2E8F0]'} rounded-[14px] shadow-2xs px-4 py-3`}>
+            <p className="text-xs font-black uppercase tracking-widest text-slate-400">Your exam programmes</p>
+            <div className="flex gap-2 flex-wrap mt-2">
+              {progOptions.map((p) => {
+                const on = Boolean(p.name) && activeProg === p.name;
+                return (
+                  <button
+                    key={p.name}
+                    type="button"
+                    onClick={() => setProgName(p.name)}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-black border-2 transition-colors cursor-pointer ${on ? 'bg-orange-600 border-orange-600 text-white' : dark ? 'border-slate-600 bg-slate-800 text-slate-300' : 'border-slate-200 bg-white text-slate-600'}`}
+                  >
+                    {p.name}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-slate-500 mt-2">Pick the exam programme whose mock you want. Each programme's mocks are sat and marked separately.</p>
           </div>
         </div>
       )}
@@ -1301,7 +1471,9 @@ export const StudentMockTab: React.FC<{
                 >
                   <ChevronLeft className="w-5 h-5 text-slate-600" />
                 </button>
-                <p className="text-sm font-black text-slate-900">{fmtDay(boardDate || status.today)}</p>
+                <button type="button" onClick={() => setBoardCalOpen(true)} aria-label="Pick a date" className="text-sm font-black text-slate-900 cursor-pointer">
+                  {fmtDay(boardDate || status.today)}
+                </button>
                 <button
                   disabled={(boardDate || status.today) >= status.today}
                   onClick={() => { const d = boardDate || status.today; const next = shiftDate(d, 1); setBoardDate(next); loadBoard(next); }}
@@ -1388,6 +1560,31 @@ export const StudentMockTab: React.FC<{
               </button>
             </div>
           </div>
+        )}
+
+        {/* Batch 320: the date determiners' calendar sheets. The day strip
+            jumps inside the server's 62-day range; the leaderboard reaches
+            a year back and never offers a future day, because a board has
+            no scores yet. */}
+        {dayCalOpen && status && (
+          <MockCalendarSheet
+            value={selectedDate}
+            today={String(status.today || '')}
+            minDate={status.today ? shiftDate(String(status.today), -62) : ''}
+            maxDate={status.today ? shiftDate(String(status.today), 62) : ''}
+            onPick={(d) => setDayOffset(Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${status.today}T12:00:00Z`)) / 86400000))}
+            onClose={() => setDayCalOpen(false)}
+          />
+        )}
+        {boardCalOpen && status && (
+          <MockCalendarSheet
+            value={boardDate || String(status.today || '')}
+            today={String(status.today || '')}
+            minDate={status.today ? shiftDate(String(status.today), -366) : ''}
+            maxDate={String(status.today || '')}
+            onPick={(d) => { setBoardDate(d); loadBoard(d); }}
+            onClose={() => setBoardCalOpen(false)}
+          />
         )}
       </div>
     </div>

@@ -27,7 +27,7 @@ ok(cw.includes('{!mockSessionActive && <div className="px-4 pt-3 max-w-lg mx-aut
 ok(cw.includes('onSessionActiveChange={setMockSessionActive}'), 'the toggle state is wired to the mock tab');
 ok(cw.includes('facility name above stays'), 'the facility name is untouched by the guard');
 ok(sm.includes('onSessionActiveChange?: (active: boolean) => void;'), 'the mock tab accepts the session guard');
-ok(sm.includes('sessionActiveRef.current?.(Boolean(exam));'), 'the exam screen raises the guard');
+ok(sm.includes('sessionActiveRef.current?.(Boolean(exam || reviewId));'), 'the exam screen and the result page raise the guard (batch 320 widened it)');
 ok(sm.includes('sessionActiveRef.current?.(false);'), 'leaving the exam restores the toggle');
 
 // 2. The flag button is gone totally.

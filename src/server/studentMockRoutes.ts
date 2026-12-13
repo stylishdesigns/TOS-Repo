@@ -2,7 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
-import { centreMockGate } from './examProgrammeGate';
+import { centreMockGate, examMatchesProgramme } from './examProgrammeGate';
 import { postMockOpenOnce } from './chatAutoPosts';
 import { Caller, effectiveStatus, getBillingDoc, getPlatformConfig, httpError, listActiveMembershipsForUser, requireMembership } from './tenantService';
 import {
@@ -609,6 +609,17 @@ export function visibleMockSubjects(mock: any, programmes: unknown, onDate?: str
   return open.length > 0 ? open : all;
 }
 
+/** Batch 320: the registered exam programme a picker name points at,
+ *  matched on the stored name or id. */
+function resolveStudentProgramme(
+  programmes: StudentContext['programmes'],
+  name: string,
+): StudentContext['programmes'][number] | null {
+  const want = name.trim().toLowerCase();
+  return programmes.find((p) => String(p.programmeName || '').trim().toLowerCase() === want
+    || String(p.programmeId || '').trim().toLowerCase() === want) || null;
+}
+
 /** "Subjects per mock" per programme: the JAMB block's subjectCount for the
  *  multi-subject programmes, the WAEC/NECO block's for single-paper exams. */
 export function mockSubjectCap(examType: string, settings: MockSettings): number {
@@ -772,13 +783,20 @@ export function rankFromCounts(scoreCounts: Record<string, number>, score: numbe
 // served by the main status route; this covers past and upcoming days: what
 // was scheduled, whether the student took it, and the released result.
 // ---------------------------------------------------------------------------
-async function dayStatus(res: express.Response, ctx: StudentContext, date: string, today: string): Promise<unknown> {
+async function dayStatus(
+  res: express.Response,
+  ctx: StudentContext,
+  date: string,
+  today: string,
+  qProgRaw = '',
+  qProg: StudentContext['programmes'][number] | null = null,
+): Promise<unknown> {
   try {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw httpError(400, 'That date is not valid.');
     const diff = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000);
     if (Math.abs(diff) > 62) throw httpError(400, 'That date is out of range.');
 
-    const cacheKey = `status:${ctx.caller.uid}:${date}`;
+    const cacheKey = `status:${ctx.caller.uid}:${date}:${qProg ? qProgRaw : 'all'}`;
     const cached = cacheGet(cacheKey);
     if (cached) return res.json(cached);
 
@@ -792,7 +810,10 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
     // Batch 56: a day's mock only shows as upcoming when the facility's exam
     // programmes include this mock's exam. Past days keep attempt-based state,
     // so results a student already sat stay visible.
-    const allowed = usable && (!ctx.mockGate || ctx.mockGate(String(m.examType || '')));
+    // Batch 320: the pick scopes upcoming days too - the programme picker
+    // decides what "upcoming" means for the student reading it.
+    const allowed = usable && (!ctx.mockGate || ctx.mockGate(String(m.examType || '')))
+      && (!qProg || examMatchesProgramme(String(m.examType || ''), qProg));
     const mock = usable && allowed ? {
       id: `mock-${date}`,
       title: String(m.title || ''),
@@ -806,7 +827,9 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
 
     let state = 'no_mock';
     if (diff > 0 && allowed) state = 'upcoming';
-    else if (diff < 0 && usable) state = a && String(a.status) === 'submitted' ? 'submitted' : 'missed';
+    // Batch 320: a picked programme reads only its own programme's day,
+    // so another programme's mock day answers as no mock for it.
+    else if (diff < 0 && usable && (!qProg || examMatchesProgramme(String(m.examType || ''), qProg))) state = a && String(a.status) === 'submitted' ? 'submitted' : 'missed';
 
     const released = state === 'submitted' && Boolean(
       (m && String(m.status) === 'released')
@@ -1043,8 +1066,16 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const ctx = await requireStudent(req);
       const today = lagosToday();
       const qDate = String((req.query as any)?.date || '');
-      if (qDate && qDate !== today) return dayStatus(res, ctx, qDate, today);
-      const cacheKey = `status:${ctx.caller.uid}:${today}`;
+      // Batch 320: the exam-programme picker. A student sitting more than
+      // one exam programme picks the programme first, and everything this
+      // route answers (today's mock, the week strip, the subjects and the
+      // cap) scopes to that one programme, so each programme's mocks are
+      // sat and read separately and never mix.
+      const qProgRaw = String((req.query as any)?.programme || '').trim().slice(0, 80);
+      const qProg = qProgRaw ? resolveStudentProgramme(ctx.programmes, qProgRaw) : null;
+      if (qProgRaw && !qProg) throw httpError(400, 'That is not one of your exam programmes.');
+      if (qDate && qDate !== today) return dayStatus(res, ctx, qDate, today, qProgRaw, qProg);
+      const cacheKey = `status:${ctx.caller.uid}:${today}:${qProg ? qProgRaw : 'all'}`;
       const cached = cacheGet(cacheKey);
       if (cached) return res.json(cached);
 
@@ -1072,7 +1103,13 @@ export function registerStudentMockRoutes(app: express.Express): void {
         }));
       // Batch 56: the facility's exam programmes decide which mocks its
       // students see. A centre with none recorded sees everything.
-      const week = ctx.mockGate ? weekAll.filter((m) => ctx.mockGate!(String(m.examType || ''))) : weekAll;
+      // Batch 56: the facility's exam programmes decide which mocks its
+      // students see. A centre with none recorded sees everything.
+      // Batch 320: a picked programme scopes the week strip too, so the
+      // week's dots and the next-mock date only ever show that
+      // programme's own mocks.
+      const week = (ctx.mockGate ? weekAll.filter((m) => ctx.mockGate!(String(m.examType || ''))) : weekAll)
+        .filter((m) => !qProg || examMatchesProgramme(String(m.examType || ''), qProg));
       const todayMock = week.find((m) => m.date === today) || null;
       const nextMock = week.find((m) => m.date !== today && ['scheduled', 'live'].includes(String(m.status))) || null;
 
@@ -1205,7 +1242,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // "Subjects per mock" cap they pick within. The app asks them to
       // choose before the timer starts; the server still validates at start.
       const selectables = todayMock
-        ? visibleMockSubjects(todayMock, ctx.programmes, today).map((name) => ({
+        ? visibleMockSubjects(todayMock, qProg ? [qProg] : ctx.programmes, today).map((name) => ({
             subject: name,
             questions: selectedQuestionCount(todayMock, [name]),
           }))
@@ -1257,6 +1294,17 @@ export function registerStudentMockRoutes(app: express.Express): void {
         cycleTotal,
         nextMockDate: nextMock ? nextMock.date : null,
         week,
+        // Batch 320: the picker's rows (the student's registered exam
+        // programmes, names only) and the programme the unscoped default
+        // actually matched, so the app shows the right chip active without
+        // a second fetch.
+        programmes: ctx.programmes.map((p) => ({ name: String(p.programmeName || p.programmeId || '').trim() })),
+        programmeMatched: (() => {
+          if (!todayMock) return null;
+          if (qProg) return qProgRaw;
+          const hit = ctx.programmes.find((p) => examMatchesProgramme(String(todayMock.examType || ''), p));
+          return hit ? String(hit.programmeName || hit.programmeId || '').trim() : null;
+        })(),
         username,
         unseen,
       };
@@ -1678,6 +1726,16 @@ export function registerStudentMockRoutes(app: express.Express): void {
       if (ctx.mockGate && !ctx.mockGate(String(mock.examType || ''))) {
         throw httpError(404, 'There is no mock today for your facility.');
       }
+      // Batch 320: the programme the picker chose owns this attempt. A
+      // picked programme the day's mock does not serve fails loudly, and
+      // the subjects scope to that programme's own registered list, so two
+      // programmes' data never mix in one attempt.
+      const qProgRaw = String((req.body as any)?.programme || '').trim().slice(0, 80);
+      const qProg = qProgRaw ? resolveStudentProgramme(ctx.programmes, qProgRaw) : null;
+      if (qProgRaw && !qProg) throw httpError(400, 'That is not one of your exam programmes.');
+      if (qProg && !examMatchesProgramme(String(mock.examType || ''), qProg)) {
+        throw httpError(409, `Today's mock is not a ${qProgRaw} mock. Pick the day it sits.`);
+      }
       // A mockId in the body is ignored on purpose: the route can only ever
       // open today's mock, so no future or past paper is reachable at all.
       const durationMs = Number(mock.durationMinutes || 0) * 60 * 1000;
@@ -1703,7 +1761,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // subject) takes every subject open to it, which is the behaviour this
       // batch replaces.
       const multiDay = mockDatesOf(mock).length > 1;
-      const selectables = visibleMockSubjects(mock, ctx.programmes, today);
+      const selectables = visibleMockSubjects(mock, qProg ? [qProg] : ctx.programmes, today);
       const cap = mockSubjectCap(String(mock.examType || ''), settings);
       const rawSel = Array.isArray((req.body as any)?.selectedSubjects) ? (req.body as any).selectedSubjects : null;
       let selected: string[];

@@ -25,6 +25,36 @@ export function programmesForMockExam(examType: unknown): string[] {
 
 /** The predicate for one centre, or null when the centre records no
  * programmes and therefore sees everything. */
+/**
+ * Batch 320: does one exam programme own a mock's exam type? The student
+ * programme picker asks this every time a student sitting more than one
+ * programme opens the mock tab: the day's mock belongs to exactly one exam
+ * programme, and the pick scopes everything (the week strip, the subjects,
+ * the subject cap, the start) to that one programme, so each programme's
+ * mocks are sat and read separately and never mix. The rule mirrors the
+ * client's matchesStudentProgrammes (examCountdown, batch 918), which itself
+ * mirrors the batch-184 candidate rule: the shared legacy key answers for
+ * both halves (only 'waec_neco' expands), and a programme that names its
+ * exam with extras ('JAMB 5 Months') still matches. A blank side never
+ * matches, so a mock without an exam type matches nothing.
+ */
+export function examMatchesProgramme(examType: unknown, programme: unknown): boolean {
+  const norm = (v: unknown): string =>
+    String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const expand = (key: string): string[] => (key === 'waec_neco' ? ['waec', 'neco', 'waec_neco'] : [key]);
+  const examKeys = expand(norm(examType));
+  if (!examKeys[0]) return false;
+  const p = (programme && typeof programme === 'object')
+    ? (programme as { programmeId?: unknown; programmeName?: unknown; name?: unknown })
+    : {};
+  const ids = [p.programmeId, p.programmeName, p.name].map((x) => norm(x)).filter(Boolean);
+  return ids.some((id) => {
+    const cand = expand(id);
+    if (cand.some((k) => examKeys.includes(k))) return true;
+    return examKeys.some((k) => id === k || id.startsWith(`${k}_`) || id.endsWith(`_${k}`));
+  });
+}
+
 export function centreMockGate(audienceTypes: unknown): ((examType: string) => boolean) | null {
   const list = Array.isArray(audienceTypes)
     ? (audienceTypes as unknown[]).map((t) => String(t).trim().toLowerCase()).filter(Boolean)
