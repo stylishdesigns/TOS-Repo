@@ -74,8 +74,8 @@ ok(srv.includes('if (pqUpdate) Object.assign(update, pqUpdate);'), 'the clock sa
 ok(srv.includes('pqMode: attemptData.pqMode ?? null,'), 'the start response carries the clock');
 
 // 5. Chain hygiene.
-ok(!existsSync(join(root, 'src/components/tos/batch919.test.ts')), 'no batch 919 yet');
-ok(readFileSync(join(root, 'src/components/tos/batch915.test.ts'), 'utf8').includes('no batch 919 yet'), 'batch915 guards batch 919 now');
+ok(!existsSync(join(root, 'src/components/tos/batch920.test.ts')), 'no batch 920 yet');
+ok(readFileSync(join(root, 'src/components/tos/batch915.test.ts'), 'utf8').includes('no batch 920 yet'), 'batch915 guards batch 920 now');
 
 const total = passed + failures.length;
 console.log(`batch916: ${passed} passed, ${failures.length} failed`);

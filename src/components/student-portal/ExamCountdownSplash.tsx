@@ -1,14 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../tos/tosShared';
 import { useApp } from '../../context/AppContext';
-import { countdownRows, markShownDay, readShownDay, todayKey, daysUntil, type CountdownRow } from './examCountdown';
+import { countdownRows, markShownDay, readShownDay, todayKey, type CountdownRow } from './examCountdown';
 
-// Batch 918: the exam countdown splash. The first thing a student sees when
-// they open the app each day: a FULL-SCREEN sheet, by the user's ruling, that
-// covers the whole app and lists every exam they registered for, each with
-// the days left until its papers begin. It shows once a day, from 8:00 AM on
-// the device's clock, and a swipe down or the Got it button keeps it away
-// until the next morning, when the days have ticked down.
+// Batch 919: the exam countdown splash now speaks to the student and only
+// the student. The admin-facing furniture is gone: no daily-rhythm badge,
+// no closing-instruction line, no dismiss button, no header title.
+// What stays is the information itself: the facility's name small at the
+// top, and one centered block per exam the student registered for - the
+// exam name and its start date on top, the days-left number huge in the
+// middle, and "days to go" beneath it. A single exam centers alone on the
+// page; two or three stack and the whole group centers, the digits
+// stepping down a size so everything fits. The once-a-day rhythm (from
+// 8:00 AM on the device clock), the quiet single fetch and the
+// swipe-down-to-put-it-away gesture are unchanged from batch 918.
 
 interface Props { programmes: unknown; enabled: boolean; }
 
@@ -89,9 +94,10 @@ export const ExamCountdownSplash: React.FC<Props> = ({ programmes, enabled }) =>
 
   if (!open || !rows || rows.length === 0) return null;
   const shell = dark ? 'bg-slate-900 text-white' : 'bg-white text-slate-900';
-  const card = dark ? 'border-slate-700' : 'border-slate-200';
   const sub = dark ? 'text-slate-400' : 'text-slate-500';
   const faint = dark ? 'text-slate-500' : 'text-slate-400';
+  const divider = dark ? 'bg-slate-700' : 'bg-slate-200';
+  const digit = rows.length === 1 ? 'text-8xl' : rows.length === 2 ? 'text-7xl' : 'text-6xl';
   return (
     <div
       className="fixed inset-0 z-[90]"
@@ -99,48 +105,34 @@ export const ExamCountdownSplash: React.FC<Props> = ({ programmes, enabled }) =>
       onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}
     >
       <div
-        className={`absolute inset-x-0 top-0 bottom-0 ${shell} flex flex-col overflow-hidden`}
+        className={`absolute inset-0 ${shell} flex flex-col overflow-hidden`}
         style={{ transform: `translateY(${dragY}px)`, transition: dragStart.current == null ? 'transform .25s ease' : 'none' }}
       >
-        <div
-          className="px-6 pt-6 pb-5 shrink-0 text-white"
-          style={{ background: `linear-gradient(135deg, ${accent}, color-mix(in oklab, ${accent} 72%, black))` }}
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] opacity-80">{centreName || 'Your facility'}</p>
-              <h2 className="text-xl font-black mt-1">Exam countdown</h2>
-            </div>
-            <span className="text-[10px] font-black uppercase tracking-wider bg-white/15 rounded-full px-3 py-1 shrink-0">Once a day</span>
-          </div>
-          <p className="text-xs opacity-80 mt-2">Every exam you registered for, in days. Swipe down or tap Got it.</p>
+        <div className="shrink-0 pt-6 text-center">
+          <p className="text-[10px] font-black uppercase tracking-[0.2em]" style={{ color: accent }}>
+            {centreName || 'Your facility'}
+          </p>
         </div>
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3">
-          {rows.map((r) => (
-            <div key={r.name} className={`rounded-2xl border ${card} p-4 flex items-center justify-between gap-3`}>
-              <div>
-                <p className="text-base font-black">{r.name}</p>
-                <p className={`text-xs ${sub} mt-0.5`}>Starts {fmtDate(r.date)}</p>
-                {r.days === 0 && (
-                  <span className="inline-block mt-2 text-[10px] font-black uppercase tracking-wider text-white rounded-full px-2.5 py-1" style={{ background: accent }}>
-                    Your papers start today
-                  </span>
+        <div className="flex-1 flex flex-col items-center justify-center px-8">
+          {rows.map((r, i) => (
+            <React.Fragment key={r.name}>
+              {i > 0 && <div className={`h-px w-14 ${divider} my-6`} />}
+              <div className="text-center">
+                <p className="text-xl font-black tracking-tight">{r.name}</p>
+                <p className={`text-xs ${sub} mt-1`}>Starts {fmtDate(r.date)}</p>
+                {r.days === 0 ? (
+                  <p className="mt-5 text-lg font-black" style={{ color: accent }}>Your papers start today</p>
+                ) : (
+                  <>
+                    <p className={`${digit} font-black leading-none mt-5`} style={{ color: accent, fontVariantNumeric: 'tabular-nums' }}>{r.days}</p>
+                    <p className={`text-[10px] font-black uppercase tracking-[0.25em] ${faint} mt-3`}>days to go</p>
+                  </>
                 )}
               </div>
-              {r.days > 0 && (
-                <div className="text-right shrink-0">
-                  <p className="text-4xl font-black leading-none">{r.days}</p>
-                  <p className={`text-[10px] font-black uppercase tracking-wider ${faint} mt-1`}>days to go</p>
-                </div>
-              )}
-            </div>
+            </React.Fragment>
           ))}
         </div>
-        <div className={`px-6 pb-6 pt-3 shrink-0 border-t ${card}`}>
-          <button type="button" onClick={close} className="w-full rounded-full py-3 text-sm font-black text-white" style={{ background: accent }}>
-            Got it
-          </button>
-        </div>
+        <div className="h-10 shrink-0" />
       </div>
     </div>
   );
