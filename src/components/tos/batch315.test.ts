@@ -58,7 +58,7 @@ ok(!mockRoutes.split("app.post('/api/tos/mocks/series'")[1].includes('assertComp
 // 6. Regressions held.
 const cbt = readFileSync('src/components/student-portal/tabs/CbtTab.tsx', 'utf8');
 ok((cbt.match(/matchesDept && matchesSubjects/g) || []).length === 5, 'batch 314 subjects-only rule still stands');
-ok(existsSync('src/components/tos/batch317.test.ts') && !existsSync('src/components/tos/batch318.test.ts'), 'batch317 is the newest chain file');
+ok(existsSync('src/components/tos/batch318.test.ts') && !existsSync('src/components/tos/batch319.test.ts'), 'batch318 is the newest chain file');
 
 if (fails.length) { console.error(`batch315: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch315: ${pass} passed`);

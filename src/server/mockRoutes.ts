@@ -10,7 +10,8 @@ import { compulsorySubjectNames } from '../lib/examSubjects';
  * TOS Mocks (Prompt M, piece M2): the data model and the TOS-only management
  * routes. Mocks are owned entirely by Tutorial OS: centres, admins and tutors
  * cannot create, edit, see inside or use them. Questions come only from the
- * question bank's mock stream (kind: 'mock', published only).
+ * question bank: MCQs from the mock stream (kind: 'mock', published
+ * only); the essay part draws from the shared practice bank (batch 317).
  *
  * The security spine (agreed in M1): before results are released, a paper
  * reaches a student's device WITHOUT its answers. The frozen paper holds
@@ -598,6 +599,10 @@ interface PaperQuestion {
   text: string;
   options: string[];
   imageLink: string;
+  // The essay part rides the same frozen paper: no options, a typed answer,
+  // and the essay's own total the AI marker needs.
+  type?: 'mcq' | 'essay';
+  marks?: number;
 }
 
 export interface KeyItem {
@@ -606,6 +611,11 @@ export interface KeyItem {
   explanation: string;
   subject: string;
   topic: string;
+  // Essay rows carry their total and marking guide for the AI marker; the
+  // MCQ key never reads them.
+  type?: 'mcq' | 'essay';
+  marks?: number;
+  markingGuide?: string;
 }
 
 
@@ -633,8 +643,8 @@ async function pickRandom(subject: string, count: number, examKeys: string[]): P
     .where('subject', '==', subject)
     .where('examType', 'in', examKeys.slice(0, 10))
     .get();
-  // Batch 408: the mock bank may now hold essay questions, but the paper
-  // stays objective until the essay pipeline ships, so essays never draw.
+  // The mock bank stays MCQ-only: essays draw from the shared practice bank
+  // (pickEssays below), so the objective draw here never touches them.
   const eligible = snap.docs.filter((d) => String((d.data() as Record<string, unknown>).type || 'mcq') !== 'essay');
   if (eligible.length > QB_SCAN_CAP) throw httpError(413, `Too many mock questions for "${subject}" to pick from; trim the bank.`);
   if (eligible.length < count) {
@@ -665,6 +675,60 @@ async function pickRandom(subject: string, count: number, examKeys: string[]): P
   return { paper: shuffle(paper), key };
 }
 
+// Batch 317: the essay part draws from the SHARED practice bank, never a
+// second mock bank (the user's ruling). Published practice essays marked
+// use=both or use=practice serve the mock; assessment-only essays stay in
+// assessments. The freeze pulls them once, so the paper carries the essays
+// and the key carries each essay's total and marking guide for the AI marker.
+async function pickEssays(subject: string, count: number, examKeys: string[]): Promise<{ paper: PaperQuestion[]; key: KeyItem[] }> {
+  if (count < 1) return { paper: [], key: [] };
+  const snap = await adminDb
+    .collection(QB_QUESTIONS)
+    .where('kind', '==', 'practice')
+    .where('type', '==', 'essay')
+    .where('status', '==', 'published')
+    .where('subject', '==', subject)
+    .where('examType', 'in', examKeys.slice(0, 10))
+    .get();
+  const eligible = snap.docs.filter((d) => {
+    const use = String((d.data() as Record<string, unknown>).use || 'both');
+    return use !== 'assessment';
+  });
+  if (eligible.length > QB_SCAN_CAP) throw httpError(413, `Too many essay questions for "${subject}" to pick from; trim the bank.`);
+  if (eligible.length < count) {
+    throw httpError(409, `Not enough published essay questions in the practice bank for "${subject}": ${eligible.length} available, ${count} needed.`);
+  }
+  const docs = shuffle(eligible).slice(0, count);
+  const paper: PaperQuestion[] = [];
+  const key: KeyItem[] = [];
+  for (const doc of docs) {
+    const d = doc.data() as any;
+    const marks = Number(d.marks) > 0 ? Number(d.marks) : 20;
+    paper.push({
+      id: doc.id,
+      subject: String(d.subject || subject),
+      topic: String(d.topic || ''),
+      year: typeof d.year === 'number' ? d.year : null,
+      text: String(d.text || ''),
+      options: [],
+      imageLink: String(d.imageLink || ''),
+      type: 'essay',
+      marks,
+    });
+    key.push({
+      id: doc.id,
+      correct: '',
+      explanation: '',
+      subject: String(d.subject || subject),
+      topic: String(d.topic || ''),
+      type: 'essay',
+      marks,
+      markingGuide: String(d.markingGuide || ''),
+    });
+  }
+  return { paper: shuffle(paper), key };
+}
+
 async function pickPicked(subject: string, ids: string[], examKeys: string[]): Promise<{ paper: PaperQuestion[]; key: KeyItem[] }> {
   const paper: PaperQuestion[] = [];
   const key: KeyItem[] = [];
@@ -676,7 +740,7 @@ async function pickPicked(subject: string, ids: string[], examKeys: string[]): P
       throw httpError(409, `Question ${id} is not a published mock question.`);
     }
     if (String(d.type || 'mcq') === 'essay') {
-      throw httpError(409, `Question ${id} is an essay question. Only the MCQ part builds into the paper until the essay pipeline ships.`);
+      throw httpError(409, `Question ${id} is an essay question. Hand-picked ids stay tied to the MCQ part; the essay part draws from the practice bank.`);
     }
     if (String(d.subject || '') !== subject) {
       throw httpError(409, `Question ${id} belongs to "${String(d.subject || '')}", not "${subject}".`);
@@ -1262,6 +1326,7 @@ export function registerMockRoutes(app: express.Express): void {
       const { settings } = await readSettings();
       const warnings: Array<{ level: 'warn' | 'error'; code: string; message: string }> = [];
       const counts: Record<string, number> = {};
+      const essayCounts: Record<string, number> = {};
       if (mock.status !== 'draft') {
         warnings.push({ level: 'warn', code: 'status', message: `This mock is ${mock.status}; readiness matters for Drafts.` });
       }
@@ -1293,16 +1358,32 @@ export function registerMockRoutes(app: express.Express): void {
         } else if (mock.questionSource !== 'picked' && available < Math.ceil(s.count * 1.2)) {
           warnings.push({ level: 'warn', code: 'low-margin', message: `"${s.subject}" has only ${available - s.count} spare questions beyond the ${s.count} needed.` });
         }
+        // Batch 317: the essay part draws from the shared practice bank, so
+        // readiness counts it there too.
+        const essayCount = Number(s.essay) || 0;
+        if (essayCount > 0) {
+          const essayAgg = await adminDb
+            .collection(QB_QUESTIONS)
+            .where('kind', '==', 'practice')
+            .where('type', '==', 'essay')
+            .where('status', '==', 'published')
+            .where('subject', '==', s.subject)
+            .where('examType', 'in', examKeys.slice(0, 10))
+            .count()
+            .get();
+          const essayAvailable = essayAgg.data().count;
+          essayCounts[s.subject] = essayAvailable;
+          if (essayAvailable < essayCount) {
+            warnings.push({ level: 'error', code: 'not-enough-essays', message: `"${s.subject}" has only ${essayAvailable} published essay questions in the practice bank but the mock needs ${essayCount}.` });
+          } else if (essayAvailable < Math.ceil(essayCount * 1.2)) {
+            warnings.push({ level: 'warn', code: 'low-essay-margin', message: `"${s.subject}" has only ${essayAvailable - essayCount} spare essay questions beyond the ${essayCount} needed.` });
+          }
+        }
       }
       if (examCandidateKeysOf(String(mock.examType || 'jamb')) && mock.examQuestionType === 'theory') {
         warnings.push({ level: 'error', code: 'exam-theory-only', message: `${String(mock.examType)} is set to essay questions only. The essay pipeline is still being built, so its mock bank has no auto-markable questions yet; switch the exam to MCQ or Both in Question types.` });
       }
-      // Batch 407: an essay part on a subject waits for the essay paper
-      // pipeline; only the MCQ part builds into the paper until then.
-      if (subjects.some((s) => (Number((s as any).essay) || 0) > 0)) {
-        warnings.push({ level: 'warn', code: 'essay-pending', message: 'This mock sets essay questions. Only the MCQ part builds into the paper until the essay pipeline ships.' });
-      }
-      res.json({ ok: true, ready: !warnings.some((w) => w.level === 'error'), warnings, counts, examQuestionType: mock.examQuestionType || 'mcq' });
+      res.json({ ok: true, ready: !warnings.some((w) => w.level === 'error'), warnings, counts, essayCounts, examQuestionType: mock.examQuestionType || 'mcq' });
     } catch (error: any) {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       console.error('[mocks] readiness failed:', error?.message || error);
@@ -1437,14 +1518,22 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
         const paper: PaperQuestion[] = [];
         const key: KeyItem[] = [];
         for (const s of daySubjects) {
-          const picked =
+          const mcq =
             mock.questionSource === 'picked'
               ? await pickPicked(s.subject, (s.questionIds || []).slice(0, QUESTION_IDS_MAX), examKeys)
               : await pickRandom(s.subject, s.count, examKeys);
-          paper.push(...picked.paper);
-          key.push(...picked.key);
+          paper.push(...mcq.paper);
+          key.push(...mcq.key);
+          // Batch 317: the essay part draws from the shared practice bank at
+          // freeze, picked mocks included (hand-picked ids stay MCQ-only).
+          const essayCount = Number(s.essay) || 0;
+          if (essayCount > 0) {
+            const essays = await pickEssays(s.subject, essayCount, examKeys);
+            paper.push(...essays.paper);
+            key.push(...essays.key);
+          }
         }
-        const expected = daySubjects.reduce((sum, s) => sum + s.count, 0);
+        const expected = daySubjects.reduce((sum, s) => sum + s.count + (Number(s.essay) || 0), 0);
         if (paper.length !== expected) {
           throw httpError(409, `Freeze built ${paper.length} questions for ${d} but the mock declares ${expected}. Nothing was written.`);
         }

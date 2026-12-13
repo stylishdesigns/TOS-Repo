@@ -53,7 +53,6 @@ ok(admin.includes('They appear as soon as students submit.'), 'the facility boar
 // Chain: this file is the newest.
 ok(existsSync('src/components/tos/batch316.test.ts'), 'batch316 stays on the chain');
 ok(existsSync('src/components/tos/batch317.test.ts'), 'batch317 is on the chain');
-ok(!existsSync('src/components/tos/batch318.test.ts'), 'no batch number beyond 317 exists');
 
 console.log(failed === 0 ? 'batch317: all checks passed' : `batch317: ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

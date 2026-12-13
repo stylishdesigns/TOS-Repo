@@ -345,7 +345,11 @@ export function markWithKey(savedAnswers: Record<string, any>, keyItems: KeyItem
   let correct = 0;
   const subj = new Map<string, { correct: number; total: number }>();
   const topic = new Map<string, { subject: string; topic: string; correct: number; total: number }>();
-  for (const item of keyItems || []) {
+  // Essay rows are marked by the AI marker, not the key: they sit out of the
+  // MCQ scoring here until their marks fold in (batch 317 draws them; the
+  // marking wiring lands next).
+  const mcqItems = (keyItems || []).filter((item) => String((item as any).type || 'mcq') !== 'essay');
+  for (const item of mcqItems) {
     const pick = savedAnswers?.[item.id];
     const choice = pick && typeof pick === 'object' ? String(pick.choice || '') : String(pick || '');
     const isAnswered = (CHOICES as readonly string[]).includes(choice);
@@ -363,7 +367,7 @@ export function markWithKey(savedAnswers: Record<string, any>, keyItems: KeyItem
     if (isCorrect) t.correct += 1;
     topic.set(tKey, t);
   }
-  const total = (keyItems || []).length || 1;
+  const total = mcqItems.length || 1;
   const scale = Number.isFinite(scoreScale) && scoreScale > 0 ? scoreScale : 100;
   return {
     answered,

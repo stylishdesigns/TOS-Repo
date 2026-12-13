@@ -43,8 +43,8 @@ check(routes.includes('{ subject, count: mcq, essay }'), 'the stored spec carrie
 check(routes.includes('questionSource, dates, exam.questionType'), 'the create route passes the exam\'s question type');
 check(routes.includes("String(mock.examQuestionType || 'both')"), 'the edit route passes the stored question type');
 check(routes.includes('total += mcq + essay;'), 'the total cap counts both parts');
-check(routes.includes("code: 'essay-pending'"), 'readiness flags an essay part waiting for the pipeline');
-check(routes.includes('Only the MCQ part builds into the paper until the essay pipeline ships.'), 'the readiness warning says what ships today');
+check(routes.includes("code: 'not-enough-essays'"), 'readiness blocks a short practice-bank essay supply');
+check(routes.includes('essayCounts'), 'readiness reports essay availability per subject');
 
 // --- chain guards ---
 check(existsSync('src/components/tos/batch407.test.ts') && existsSync('src/components/tos/batch408.test.ts'), 'batch409 is the newest chain file');
