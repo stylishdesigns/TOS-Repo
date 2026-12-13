@@ -62,7 +62,7 @@ ok(smr.includes('const higher = rankFromCounts(counts, myScore) - 1;'), 'the lea
 
 // 7. the release sweep builds the accumulated board per day
 ok(rel.includes("accumulateCycleRows, buildCycleStandings, rankFromCounts"), 'the sweep imports the accumulation helpers');
-ok(rel.includes("if (groupId && Array.isArray(mock.dates) && mock.dates.length > 1) {"), 'the sweep branches on a multi-day cycle');
+ok(rel.includes('const isCycle = Boolean(groupId && Array.isArray(mock.dates) && mock.dates.length > 1);') && rel.includes('if (isCycle) {'), 'the sweep branches on a multi-day cycle (batch 319: the flag now carries the essay-sweep gate too)');
 ok(rel.includes("action: 'release.cycle'"), 'the sweep audits the cycle release');
 ok(rel.includes('cycleBatch.update(adminDb.collection(MOCKS).doc(mockId)'), 'each day still flips its own status to released');
 ok(rel.includes('rankFromCounts(scoreCounts, Number(a.scoreCorrect || 0))'), 'every attempt carries the accumulated standing');

@@ -19,7 +19,7 @@ const mr = readFileSync(join(root, 'src/server/mockRoutes.ts'), 'utf8');
 const tab = readFileSync(join(root, 'src/components/student-portal/tabs/StudentMockTab.tsx'), 'utf8');
 
 // 1. the helpers exist and carry the combination rule
-ok(smr.includes('export function normSubject'), 'normSubject helper exported');
+ok(readFileSync(join(root, 'src/server/mockEssayMath.ts'), 'utf8').includes('export function normSubject'), 'normSubject helper exported (batch 319 moved it to the Firebase-free essay math module)');
 ok(smr.includes('export function visibleMockSubjects'), 'visibleMockSubjects helper exported');
 ok(smr.includes('export function mockSubjectCap'), 'mockSubjectCap helper exported');
 ok(smr.includes('export function selectedQuestionCount'), 'selectedQuestionCount helper exported');

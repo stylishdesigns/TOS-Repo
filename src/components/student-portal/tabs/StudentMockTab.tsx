@@ -2,8 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   ChevronLeft, ChevronRight, Clock, Timer, Play, Trophy,
   CheckCircle2, XCircle, LayoutGrid, Check, AlertTriangle, Hourglass,
-  CalendarX2, X, Send, Medal, BookOpen,
-} from 'lucide-react';
+  CalendarX2, X, Send, Medal, BookOpen, PencilLine } from 'lucide-react';
 import { api } from '../../tos/tosShared';
 // Batch 316: the per-question clock's shared math (one definition, two
 // readers: the phone and the server routes agree on every rule).
@@ -189,7 +188,7 @@ const MockExam: React.FC<{
   const remaining = deadline - nowMs;
 
   const q = paper.questions[order[idx]];
-  const answeredCount = Object.values(answers).filter((a: Json) => a && a.choice).length;
+  const answeredCount = Object.values(answers).filter((a: Json) => a && (a.choice || (a as any).text)).length;
   // Batch 316: the per-question countdown and its blink yardstick.
   const pqLeftMs = pq ? Math.max(0, pq.deadlineMs - nowMs) : 0;
   const pqWarn = Boolean(pq) && pqLeftMs <= PQ_BLINK_FRACTION * pq!.bankTotalMs;
@@ -203,14 +202,6 @@ const MockExam: React.FC<{
   // the question the student was on. When the per-question auto-next timer
   // mode arrives it advances through here too, so a resume lands on the
   // question the auto-advance has reached.
-  const go = useCallback((i: number) => {
-    const max = Math.max(0, paper.questions.length - 1);
-    const c = Math.max(0, Math.min(i, max));
-    posRef.current = c;
-    setIdx(c);
-    mirror(answersRef.current);
-  }, [paper.questions.length, mirror]);
-
   // Batch 916: the position ref follows the question wherever it moves, so
   // the clock's own advances keep the saved position honest too.
   useEffect(() => { posRef.current = idx; }, [idx]);
@@ -230,7 +221,7 @@ const MockExam: React.FC<{
       await api('/api/student/mock/save', {
         method: 'POST',
         body: {
-          changes: batch.map(([qid, a]) => ({ qid, choice: a.choice || '', flag: Boolean(a.flag), ts: a.ts })),
+          changes: batch.map(([qid, a]) => ({ qid, choice: a.choice || '', ...(a.text !== undefined ? { text: a.text || '' } : {}), flag: Boolean(a.flag), ts: a.ts })),
           ...(sendPq ? { pq: { index: pqNow!.index, bankMs: Math.round(pqNow!.bankMs), bankTotalMs: Math.round(pqNow!.bankTotalMs) } } : {}),
           // Batch 916: the position rides along with every save, so the
           // server can hand a Classic resume the right question.
@@ -262,6 +253,43 @@ const MockExam: React.FC<{
     mirror(updated);
     if (pendingRef.current.size >= 5) void flush(); else scheduleFlush();
   }, [mirror, flush, scheduleFlush, skew]);
+  // Batch 319: essays answer with text, not choices. The draft lives on the
+  // phone while the student types and rides the next save batch on a short
+  // debounce, so typing never floods the server with a batch per keystroke.
+  const qIsEssay = Boolean(q && String((q as any).type || 'mcq') === 'essay');
+  const hasEssays = paper.questions.some((x: Json) => String((x as any).type || 'mcq') === 'essay');
+  const essayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const essayDraftRef = useRef<{ qid: string; text: string } | null>(null);
+  const [essayDraftQid, setEssayDraftQid] = useState<string | null>(null);
+  const [essayDraft, setEssayDraft] = useState('');
+  const essayValue = essayDraftQid === q?.id ? essayDraft : String((answers[q?.id || ''] as any)?.text || '');
+  const flushEssayDraft = useCallback(() => {
+    if (essayTimerRef.current) { clearTimeout(essayTimerRef.current); essayTimerRef.current = null; }
+    const d = essayDraftRef.current;
+    if (d) {
+      essayDraftRef.current = null;
+      setEssayDraftQid(null);
+      setEssayDraft('');
+      record(d.qid, { text: d.text });
+    }
+  }, [record]);
+  const onEssayChange = useCallback((qid: string, text: string) => {
+    setEssayDraftQid(qid);
+    setEssayDraft(text);
+    essayDraftRef.current = { qid, text };
+    if (essayTimerRef.current) clearTimeout(essayTimerRef.current);
+    essayTimerRef.current = setTimeout(() => { essayTimerRef.current = null; flushEssayDraft(); }, 900);
+  }, [flushEssayDraft]);
+  const go = useCallback((i: number) => {
+    // Batch 319: leaving a question lands its typed draft in the save batch.
+    if (essayDraftRef.current) flushEssayDraft();
+    const max = Math.max(0, paper.questions.length - 1);
+    const c = Math.max(0, Math.min(i, max));
+    posRef.current = c;
+    setIdx(c);
+    mirror(answersRef.current);
+  }, [paper.questions.length, mirror, flushEssayDraft]);
+
 
   // One-time merge: answers saved on this phone but never synced (offline).
   useEffect(() => {
@@ -273,7 +301,7 @@ const MockExam: React.FC<{
     if (local?.answers) {
       Object.entries(local.answers as Record<string, Json>).forEach(([qid, a]) => {
         const s = server[qid];
-        if (a?.ts && (!s || Number(a.ts) > Number(s.ts || 0))) changes.push({ qid, choice: a.choice || '', flag: Boolean(a.flag), ts: a.ts });
+        if (a?.ts && (!s || Number(a.ts) > Number(s.ts || 0))) changes.push({ qid, choice: a.choice || '', ...(a.text !== undefined ? { text: a.text || '' } : {}), flag: Boolean(a.flag), ts: a.ts });
       });
     }
     if (changes.length > 0) {
@@ -304,6 +332,8 @@ const MockExam: React.FC<{
     submittedRef.current = true;
     setSubmitting(true);
     if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+    // Batch 319: whatever is typed rides the submit's last batch.
+    if (essayDraftRef.current) flushEssayDraft();
     await flush(true);
     try {
       await api('/api/student/mock/submit', { method: 'POST', body: {} });
@@ -316,7 +346,7 @@ const MockExam: React.FC<{
     }
     try { localStorage.removeItem(LS_KEY(paper.mockId)); } catch { /* storage off */ }
     onDone();
-  }, [flush, onDone, paper.mockId]);
+  }, [flush, flushEssayDraft, onDone, paper.mockId]);
 
   // Time up: hand the submit to the server, which marks it auto-submitted.
   useEffect(() => {
@@ -449,22 +479,39 @@ const MockExam: React.FC<{
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
           <MathText text={q.text} className="text-[17px] font-black text-slate-900 leading-relaxed" />
         </div>
-        <div className="space-y-3">
-          {(q.options || []).map((opt: string, i: number) => {
-            const letter = LETTERS[i];
-            const chosen = answers[q.id]?.choice === letter;
-            return (
-              <button
-                key={letter}
-                onClick={() => pick(letter)}
-                className={`w-full min-h-[56px] px-4 py-3 rounded-2xl border-2 text-left flex items-center gap-3 transition-all ${chosen ? 'border-orange-600 bg-orange-50' : 'border-slate-200 bg-white'}`}
-              >
-                <span className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center font-black text-sm ${chosen ? 'bg-orange-600 text-white' : 'bg-slate-100 text-slate-500'}`}>{letter}</span>
-                <MathText text={cleanOptionText(opt)} className="flex-1 text-[15px] font-bold text-slate-900" />
-              </button>
-            );
-          })}
-        </div>
+        {qIsEssay ? (
+          <div className="bg-white rounded-3xl border-2 border-slate-200 focus-within:border-orange-600 p-4">
+            <textarea
+              value={essayValue}
+              maxLength={8000}
+              onChange={(e) => onEssayChange(q.id, e.target.value)}
+              onBlur={flushEssayDraft}
+              placeholder="Type your answer here..."
+              className="w-full min-h-[220px] text-[15px] font-medium text-slate-900 leading-relaxed outline-none resize-y bg-transparent placeholder:text-slate-400"
+            />
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+              <span className="text-[11px] font-black uppercase tracking-wide text-orange-600">{Number((q as any).marks) > 0 ? `${(q as any).marks} marks` : 'Essay'}</span>
+              <span className="text-[11px] font-bold text-slate-400">{essayValue.length}/8000</span>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {(q.options || []).map((opt: string, i: number) => {
+              const letter = LETTERS[i];
+              const chosen = answers[q.id]?.choice === letter;
+              return (
+                <button
+                  key={letter}
+                  onClick={() => pick(letter)}
+                  className={`w-full min-h-[56px] px-4 py-3 rounded-2xl border-2 text-left flex items-center gap-3 transition-all ${chosen ? 'border-orange-600 bg-orange-50' : 'border-slate-200 bg-white'}`}
+                >
+                  <span className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center font-black text-sm ${chosen ? 'bg-orange-600 text-white' : 'bg-slate-100 text-slate-500'}`}>{letter}</span>
+                  <MathText text={cleanOptionText(opt)} className="flex-1 text-[15px] font-bold text-slate-900" />
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Footer nav */}
@@ -519,13 +566,14 @@ const MockExam: React.FC<{
                 // Batch 316: the clock's future is locked out of the grid;
                 // in One chance the taken questions are gone too.
                 const locked = pq ? i > pq.index || (pqMode === 'one_chance' && i < pq.index) : false;
+                const done = Boolean(a?.choice || (a as any)?.text);
                 return (
                   <button
                     key={i}
                     disabled={locked}
                     title={locked ? (i > pq!.index ? 'Opens when the clock reaches it' : 'Gone with the clock') : undefined}
                     onClick={() => { if (!locked) { go(i); setGrid(false); } }}
-                    className={`min-h-[44px] rounded-xl font-black text-sm ${i === idx ? 'bg-orange-600 text-white' : locked ? 'bg-slate-100 text-slate-300' : a?.choice ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
+                    className={`min-h-[44px] rounded-xl font-black text-sm ${i === idx ? 'bg-orange-600 text-white' : locked ? 'bg-slate-100 text-slate-300' : done ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
                   >
                     {i + 1}
                   </button>
@@ -542,7 +590,7 @@ const MockExam: React.FC<{
           <div className="w-full max-w-sm bg-white rounded-3xl p-6 space-y-4">
             <h3 className="text-lg font-black text-slate-900">Submit your mock?</h3>
             <p className="text-sm text-slate-500 leading-relaxed">
-              You answered {answeredCount} of {paper.questions.length}. {release?.mode === 'unfixed' ? 'Your result appears as soon as you submit.' : release?.at ? `Results are released at ${fmtClock(release.at)}.` : 'Results are released at the time your facility set.'}
+              You answered {answeredCount} of {paper.questions.length}. {release?.mode === 'unfixed' ? (hasEssays ? 'Your objective score appears as soon as you submit; the essay part lands when marking finishes.' : 'Your result appears as soon as you submit.') : release?.at ? `Results are released at ${fmtClock(release.at)}.` : 'Results are released at the time your facility set.'}
             </p>
             <button onClick={doSubmit} disabled={submitting} className="w-full min-h-[52px] rounded-2xl bg-orange-600 text-white font-black text-sm uppercase tracking-widest">
               {submitting ? 'Submitting...' : 'Yes, submit now'}
@@ -567,7 +615,13 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
   const [data, setData] = useState<Json | null>(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<'all' | 'wrong'>('all');
-
+  const load = useCallback(async () => {
+    try {
+      const r = await api(`/api/student/mock/result?mockId=${encodeURIComponent(mockId)}`);
+      setData(r);
+      setError('');
+    } catch (e: any) { setError(e.message || 'Could not load your result.'); }
+  }, [mockId]);
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -594,7 +648,9 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
     return <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} p-4`}><div className="h-32 rounded-3xl bg-slate-200/60 animate-pulse" /></div>;
   }
 
-  const rows = data.review.filter((r: Json) => (filter === 'all' ? true : !r.isCorrect));
+  // Batch 319: an essay sits in To learn only once its marks are in and fall
+  // short of full marks; an unmarked essay is neither right nor wrong yet.
+  const rows = data.review.filter((r: Json) => (filter === 'all' ? true : r.isCorrect === false));
   const pct = data.score.scale === 100;
   return (
     <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} pb-10`}>
@@ -621,11 +677,29 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
         )}
       </div>
 
+      {/* Batch 319: the essay part marks in the background. A static notice,
+          never a timer: reopening the result (or one tap here) brings the
+          marks in. */}
+      {data.essay?.pending && (
+        <div className="mx-4 mb-3 rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3">
+          <PencilLine className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="text-sm font-black text-amber-900">Essay part being marked</p>
+            <p className="text-xs font-bold text-amber-800/80 mt-0.5 leading-relaxed">
+              Your objective score shows now. The essay marks land here when marking finishes.
+            </p>
+            <button onClick={() => void load()} className="mt-2 min-h-[36px] px-4 rounded-xl bg-amber-600 text-white text-xs font-black uppercase tracking-wide active:scale-95">
+              Check again
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="px-4 py-4 space-y-4">
         <div className={`flex p-1 rounded-xl ${dark ? 'bg-slate-800/60' : 'bg-slate-200/60'}`}>
           <button onClick={() => setFilter('all')} className={`flex-1 min-h-[40px] rounded-lg text-sm font-black ${filter === 'all' ? (dark ? 'bg-slate-900 text-orange-400 shadow-sm' : 'bg-white text-orange-600 shadow-sm') : (dark ? 'text-slate-400' : 'text-slate-500')}`}>All {data.review.length}</button>
           <button onClick={() => setFilter('wrong')} className={`flex-1 min-h-[40px] rounded-lg text-sm font-black ${filter === 'wrong' ? (dark ? 'bg-slate-900 text-orange-400 shadow-sm' : 'bg-white text-orange-600 shadow-sm') : (dark ? 'text-slate-400' : 'text-slate-500')}`}>
-            To learn {data.review.filter((r: Json) => !r.isCorrect).length}
+            To learn {data.review.filter((r: Json) => r.isCorrect === false).length}
           </button>
         </div>
 
@@ -641,15 +715,51 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
           <div key={r.id} className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
             <div className="flex items-center justify-between">
               <p className="text-sm font-black text-slate-900">Question {r.n} of {data.review.length}</p>
-              <span className={`px-3 py-1 rounded-full text-xs font-black ${r.isCorrect ? 'bg-emerald-100 text-emerald-700' : r.yourChoice ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>
-                {r.isCorrect ? '✓ Correct' : r.yourChoice ? '✗ Wrong' : 'Not answered'}
-              </span>
+              {r.type === 'essay' ? (
+                <span className={`px-3 py-1 rounded-full text-xs font-black ${r.marksAwarded != null ? (r.marksAwarded >= r.marks ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700') : 'bg-amber-100 text-amber-700'}`}>
+                  {r.marksAwarded != null ? `${r.marksAwarded} / ${r.marks} marks` : 'Being marked'}
+                </span>
+              ) : (
+                <span className={`px-3 py-1 rounded-full text-xs font-black ${r.isCorrect ? 'bg-emerald-100 text-emerald-700' : r.yourChoice ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>
+                  {r.isCorrect ? '✓ Correct' : r.yourChoice ? '✗ Wrong' : 'Not answered'}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded-md bg-orange-50 text-orange-600 text-[11px] font-black uppercase">{r.subject}</span>
               {r.topic && <span className="text-[11px] font-bold text-slate-400 uppercase">{r.topic}</span>}
             </div>
             <MathText text={r.text} className="text-[16px] font-black text-slate-900 leading-relaxed" />
+            {r.type === 'essay' ? (
+              <div className="space-y-3">
+                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
+                  <p className="text-[11px] font-black uppercase text-slate-400 mb-1">Your answer</p>
+                  <p className="text-[15px] text-slate-700 leading-relaxed whitespace-pre-wrap">{r.yourAnswer || 'Nothing was submitted.'}</p>
+                </div>
+                {r.marksAwarded != null ? (
+                  <>
+                    {r.feedback && (
+                      <div className="rounded-2xl bg-orange-50 border border-orange-100 p-4">
+                        <p className="text-[15px] text-slate-700 leading-relaxed"><span className="font-black text-slate-900">Marker's note: </span>{r.feedback}</p>
+                      </div>
+                    )}
+                    {(r.missedPoints || []).length > 0 && (
+                      <div className="rounded-2xl bg-rose-50 border border-rose-100 p-4">
+                        <p className="text-[11px] font-black uppercase text-rose-500 mb-1">What to add next time</p>
+                        <ul className="list-disc list-inside space-y-0.5">
+                          {r.missedPoints.map((m: string, i: number) => <li key={i} className="text-[14px] text-slate-700 font-medium">{m}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-center gap-2">
+                    <PencilLine className="w-4 h-4 text-amber-600 shrink-0" />
+                    <p className="text-sm font-bold text-amber-900">This essay is being marked. Its marks land here when they are in.</p>
+                  </div>
+                )}
+              </div>
+            ) : (
             <div className="space-y-2">
               {(r.options || []).map((opt: string, i: number) => {
                 const letter = LETTERS[i];
@@ -668,6 +778,7 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
                 );
               })}
             </div>
+            )}
             {r.explanation && (
               <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
                 <p className="text-[15px] text-slate-700 leading-relaxed"><span className="font-black text-slate-900">Why: </span>{r.explanation}</p>

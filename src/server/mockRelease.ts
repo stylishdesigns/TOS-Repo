@@ -23,7 +23,7 @@
 import { adminDb } from './firebaseAdmin';
 import { httpError } from './tenantService';
 import { MOCKS, MOCK_ATTEMPTS, MOCK_TALLY, MOCK_LEADERBOARDS, MOCK_KEYS, KeyItem, audit, lagosToday, bumpMockTally, readSettings, scheduleFromStored, scheduleOf, formatLagosClock, mockReleaseDueMs, MockSchedule } from './mockRoutes';
-import { markWithKey, accumulateCycleRows, buildCycleStandings, rankFromCounts } from './studentMockRoutes';
+import { markWithKey, accumulateCycleRows, buildCycleStandings, rankFromCounts, normSubject, essayAttemptFields, markPendingMockEssays } from './studentMockRoutes';
 import { postAutoTos } from './chatAutoPosts';
 import { pushNotification } from './notificationRoutes';
 
@@ -67,8 +67,43 @@ async function releaseOne(mockId: string, mock: any, source: string, by?: string
       const a = d.data() as any;
       const deadline = Date.parse(String(a.deadline || ''));
       const started = Date.parse(String(a.startedAt || '')) || deadline;
-      const mark = markWithKey(a.savedAnswers || {}, keyItems, Number(a.scoreScale || 100));
+      // Batch 911 applies here too: only the subjects this attempt picked
+      // are marked, so a subject the student never took never counts.
+      const picked = Array.isArray(a.selectedSubjects) && a.selectedSubjects.length > 0
+        ? (a.selectedSubjects as unknown[]).map((s: unknown) => normSubject(s))
+        : null;
+      const scopedKey = picked ? keyItems.filter((k: KeyItem) => picked.includes(normSubject(k.subject))) : keyItems;
+      const mark = markWithKey(a.savedAnswers || {}, scopedKey, Number(a.scoreScale || 100));
+      // Batch 319: the essay part rides the auto-submit the same way it
+      // rides a hand submit - MCQ marks over the full marks total until the
+      // AI marker returns, then its marks fold in.
+      const essay = essayAttemptFields(scopedKey, a.savedAnswers || {});
+      const mcqCount = scopedKey.length - essay.essayRows.length;
+      const hasEssays = essay.essayRows.length > 0;
+      const scale = Number(a.scoreScale || 100);
+      const marksTotal = mcqCount + essay.essayTotal;
       const submittedAt = new Date().toISOString();
+      const essayUpdate: Record<string, any> = {};
+      if (hasEssays) {
+        essayUpdate.mcqCount = mcqCount;
+        essayUpdate.mcqScore = mark.correct;
+        essayUpdate.weightMarks = marksTotal;
+        essayUpdate.essayTotal = essay.essayTotal;
+        essayUpdate.essayAnswered = essay.essayAnswered;
+        essayUpdate.essayPending = essay.anyText;
+        if (essay.anyText) {
+          essayUpdate.essayMarking = 'pending';
+          essayUpdate.essayMarked = false;
+          essayUpdate.essayScore = 0;
+          essayUpdate.essayGrades = [];
+        } else {
+          essayUpdate.essayMarking = 'done';
+          essayUpdate.essayMarked = true;
+          essayUpdate.essayMarkedAt = submittedAt;
+          essayUpdate.essayScore = 0;
+          essayUpdate.essayGrades = essay.zeroGrades;
+        }
+      }
       await d.ref.update({
         status: 'submitted',
         submittedAt,
@@ -76,10 +111,11 @@ async function releaseOne(mockId: string, mock: any, source: string, by?: string
         autoSubmitted: true,
         score: { answered: mark.answered, correct: mark.correct },
         scoreCorrect: mark.correct,
-        scoreScaled: mark.scoreScaled,
+        scoreScaled: hasEssays ? Math.round((mark.correct / Math.max(1, marksTotal)) * scale) : mark.scoreScaled,
         perSubject: mark.perSubject,
         perTopic: mark.perTopic,
         sortMs: Math.max(0, deadline - started),
+        ...essayUpdate,
       });
       await bumpMockTally(mockId, mark.correct, Number(a.tallyShards || 1));
     }
@@ -92,14 +128,23 @@ async function releaseOne(mockId: string, mock: any, source: string, by?: string
   });
   if (stillLive) return 'deferred';
 
+  // Batch 319: essays mark with the AI marker after submit. Before any board
+  // is written, every attempt still waiting on its essay marks gets its
+  // marking retried (a bounded batch per pass); anything left outstanding
+  // defers this release to the next hourly pass, so a released board always
+  // carries final scores.
+  const groupId = mock && mock.groupId ? String(mock.groupId) : '';
+  const isCycle = Boolean(groupId && Array.isArray(mock.dates) && mock.dates.length > 1);
+  const essaySweep = isCycle ? await markPendingMockEssays({ groupId, cap: 6 }) : await markPendingMockEssays({ mockId, cap: 6 });
+  if (essaySweep.remaining > 0) return 'deferred';
+
   // Batch 912: a multi-day mock (every day's frozen child shares the draft's
   // id as groupId) releases per day, and every day's release rebuilds the
   // cycle's ACCUMULATED leaderboard: each student's total across the days
   // they have sat, so the running result updates with every new day and
   // stops updating once the cycle completes. Single-day mocks keep the old
   // tally-driven path below, untouched.
-  const groupId = mock && mock.groupId ? String(mock.groupId) : '';
-  if (groupId && Array.isArray(mock.dates) && mock.dates.length > 1) {
+  if (isCycle) {
     const sibSnap = await adminDb.collection(MOCK_ATTEMPTS)
       .where('groupId', '==', groupId)
       .get();

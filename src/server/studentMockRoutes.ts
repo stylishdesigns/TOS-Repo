@@ -31,6 +31,12 @@ import {
 // Batch 316: the per-question clock's shared math (one definition, two
 // readers: the phone and these routes agree on every rule).
 import { pqStart } from '../lib/mockTimer';
+import { markEssays, MarkedLeafGrade, MarkingItem } from './essayMarking';
+import { normSubject, essayAttemptFields, foldEssayMarks, EssayGradeRow } from './mockEssayMath';
+// Batch 319: the essay math lives in mockEssayMath.ts (Firebase-free, so
+// the batch tests unit-test it); the routes re-export what the release
+// sweep and older imports read.
+export { normSubject, essayAttemptFields, foldEssayMarks } from './mockEssayMath';
 
 /**
  * Student Mock (Prompt S, piece S2): the student-facing half of the TOS
@@ -379,6 +385,197 @@ export function markWithKey(savedAnswers: Record<string, any>, keyItems: KeyItem
 }
 
 // ---------------------------------------------------------------------------
+// Batch 319: essay marking wiring. The mock's essay rows sit out of the MCQ
+// key mark (markWithKey above) and are marked by the same AI marker practice
+// uses (essayMarking.ts). At submit the attempt records the essay part's
+// shape (total, answered count); the marking runs right after submit in the
+// background, and when it lands the attempt's score folds the essay marks
+// in, the tally gains them, and an Immediate programme's live board is
+// rebuilt from the final score. The hourly release sweep retries anything
+// still unmarked before it releases, so results never hang on one AI round
+// trip and a released board always carries final scores.
+// ---------------------------------------------------------------------------
+const ESSAY_MARK_RETRIES = 5;
+const ESSAY_ITEMS_PER_CALL = 15;
+
+/** The marking request for one attempt's essays: stem and guide come from the
+ *  frozen paper and the key, the student's answer from their saved work.
+ *  Each essay is one item with one total (the bank's essays carry a single
+ *  mark, no per-part marks), so the marker returns one grade per essay. */
+async function buildMockMarkingItems(mockId: string, essayRows: KeyItem[], savedAnswers: Record<string, any>, examType: string): Promise<MarkingItem[]> {
+  if (essayRows.length === 0) return [];
+  const paperSnap = await adminDb.collection(MOCK_PAPERS).doc(mockId).get();
+  const paperRows = ((paperSnap.data() as any)?.questions || []) as any[];
+  const textById = new Map<string, string>(paperRows.map((q) => [String(q.id), String(q.text || '')]));
+  return essayRows.map((k, i) => {
+    const stem = (textById.get(String(k.id)) || '').slice(0, 4000);
+    const marks = Number(k.marks) > 0 ? Number(k.marks) : 20;
+    return {
+      questionIndex: i,
+      stem,
+      subject: String(k.subject || 'General').slice(0, 120),
+      topic: String(k.topic || '').slice(0, 160),
+      targetExam: String(examType || 'Standard').slice(0, 60),
+      totalEssayMarks: marks,
+      essayMarks: marks,
+      leaves: [{
+        key: 'essay',
+        question: stem.slice(0, 2000),
+        modelAnswer: String(k.markingGuide || '').slice(0, 8000),
+        maxMarks: marks,
+        studentAnswer: String(savedAnswers?.[String(k.id)]?.text || '').slice(0, 8000),
+      }],
+    };
+  });
+}
+
+/** Mark one attempt's essays with the AI marker and fold the marks into its
+ *  score. Claims the attempt in a transaction first, so a submit-path mark
+ *  and a sweep retry can never run twice on the same attempt. On failure the
+ *  attempt goes back to the retry queue (the release sweep picks it up). */
+async function markMockEssayAttempt(mockId: string, uid: string): Promise<void> {
+  const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${mockId}__${uid}`);
+  const claimed = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(attemptRef);
+    if (!snap.exists) return false;
+    const a = snap.data() as any;
+    if (String(a.status || '') !== 'submitted') return false;
+    const attempts = Number(a.essayMarkAttempts || 0);
+    if (attempts >= ESSAY_MARK_RETRIES) return false;
+    const state = String(a.essayMarking || '');
+    const staleRunning = state === 'running' && Date.now() - (Date.parse(String(a.essayMarkingAt || '')) || 0) > 10 * 60 * 1000;
+    if (state !== 'pending' && state !== 'failed' && !staleRunning) return false;
+    tx.update(attemptRef, { essayMarking: 'running', essayMarkingAt: new Date().toISOString() });
+    return true;
+  });
+  if (!claimed) return;
+  try {
+    const a = ((await attemptRef.get()).data() || {}) as any;
+    const keySnap = await adminDb.collection(MOCK_KEYS).doc(mockId).get();
+    const allKey = ((keySnap.data() as any)?.items || []) as KeyItem[];
+    const picked = Array.isArray(a.selectedSubjects) && a.selectedSubjects.length > 0
+      ? (a.selectedSubjects as unknown[]).map((s: unknown) => normSubject(s))
+      : null;
+    const scopedKey = picked ? allKey.filter((k) => picked.includes(normSubject(k.subject))) : allKey;
+    const essayRows = scopedKey.filter((k) => String((k as any).type || 'mcq') === 'essay');
+    const saved = a.savedAnswers || {};
+    const mockSnap = await adminDb.collection(MOCKS).doc(mockId).get();
+    const mock = mockSnap.exists ? (mockSnap.data() as any) : null;
+    const fields = essayAttemptFields(scopedKey, saved);
+    if (essayRows.length === 0 || !fields.anyText) {
+      // Nothing to send the marker: score the essays zero in place.
+      await attemptRef.update({
+        essayMarking: 'done',
+        essayMarked: true,
+        essayMarkedAt: new Date().toISOString(),
+        essayScore: 0,
+        essayGrades: fields.zeroGrades,
+      });
+      return;
+    }
+    const items = await buildMockMarkingItems(mockId, essayRows, saved, String(mock?.examType || ''));
+    let grades: MarkedLeafGrade[] = [];
+    for (let i = 0; i < items.length; i += ESSAY_ITEMS_PER_CALL) {
+      // One AI round trip per chunk; the items carry their paper-wide index,
+      // so the grades map back onto the essay rows regardless of chunking.
+      grades = grades.concat(await markEssays(items.slice(i, i + ESSAY_ITEMS_PER_CALL)));
+    }
+    const byIdx = new Map<number, MarkedLeafGrade>(grades.map((g) => [g.questionIndex, g]));
+    const gradeRows: EssayGradeRow[] = essayRows.map((k, i) => {
+      const g = byIdx.get(i);
+      if (!g) throw new Error(`essay ${i} came back unmarked`);
+      const marks = Number(k.marks) > 0 ? Number(k.marks) : 20;
+      return {
+        id: String(k.id),
+        marksAwarded: Math.max(0, Math.min(marks, Number(g.marksAwarded) || 0)),
+        essayMarks: marks,
+        feedback: String(g.feedback || ''),
+        missedPoints: Array.isArray(g.missedPoints) ? g.missedPoints.slice(0, 3) : [],
+      };
+    });
+    const fold = foldEssayMarks(
+      { answered: Number(a.score?.answered || 0), correct: Number(a.mcqScore ?? a.score?.correct ?? 0), perSubject: a.perSubject || [], perTopic: a.perTopic || [] },
+      gradeRows,
+      essayRows,
+      Number(a.mcqCount || 0),
+      fields.essayAnswered,
+      Number(a.scoreScale || 100),
+    );
+    await attemptRef.update({
+      essayMarking: 'done',
+      essayMarked: true,
+      essayMarkedAt: new Date().toISOString(),
+      essayScore: fold.essayScore,
+      essayGrades: gradeRows,
+      score: { answered: fold.answered, correct: fold.combined },
+      scoreCorrect: fold.combined,
+      scoreScaled: fold.scaled,
+      weightMarks: fold.weightMarks,
+      perSubject: fold.perSubject,
+      perTopic: fold.perTopic,
+    });
+    await bumpMockTally(mockId, fold.essayScore, Number(a.tallyShards || 1));
+    // Immediate programmes show the result the moment it is final: rebuild
+    // the live board from the full score, the same idempotent rebuild the
+    // sweep runs at window close.
+    const sched = scheduleFromStored(mock?.schedule, 6, 0);
+    if (sched.resultsMode === 'unfixed') {
+      const meta = {
+        examType: String(mock?.examType || '') || null,
+        mockTitle: String(mock?.title || ''),
+        mockDate: String(mock?.date || mockId.slice(5)),
+      };
+      const groupId = mock && mock.groupId ? String(mock.groupId) : '';
+      if (groupId && Array.isArray(mock?.dates) && mock.dates.length > 1) {
+        await releaseCycleLive(groupId, mockId, meta);
+      } else {
+        const { scoreCounts } = await rebuildDayBoard(mockId, meta);
+        let higher = 0;
+        for (const k of Object.keys(scoreCounts)) {
+          const v = Number(k);
+          if (v > fold.combined) higher += Number(scoreCounts[k] || 0);
+        }
+        await attemptRef.update({ rankCorrect: higher + 1 });
+      }
+    }
+  } catch (error: any) {
+    await attemptRef.update({ essayMarking: 'failed', essayMarkAttempts: FieldValue.increment(1) }).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** The sweep's retry: mark every still-unmarked essay attempt of one mock
+ *  (or of a whole cycle), a bounded batch per pass. Returns how many are
+ *  still outstanding so a release can wait for the next hourly pass. */
+export async function markPendingMockEssays(opts: { mockId?: string; groupId?: string; cap?: number }): Promise<{ marked: number; remaining: number }> {
+  const cap = Math.max(1, Math.min(12, Number(opts?.cap) || 6));
+  let query = adminDb.collection(MOCK_ATTEMPTS) as any;
+  if (opts?.groupId) query = query.where('groupId', '==', opts.groupId);
+  else if (opts?.mockId) query = query.where('mockId', '==', opts.mockId);
+  else return { marked: 0, remaining: 0 };
+  const snap = await query.where('essayPending', '==', true).limit(60).get();
+  const pending = snap.docs
+    .map((d) => ({ ref: d.ref, a: d.data() as any }))
+    .filter((r) => String(r.a.status || '') === 'submitted')
+    .filter((r) => Number(r.a.essayMarkAttempts || 0) < ESSAY_MARK_RETRIES)
+    .filter((r) => {
+      const state = String(r.a.essayMarking || '');
+      if (state === 'pending' || state === 'failed') return true;
+      return state === 'running' && Date.now() - (Date.parse(String(r.a.essayMarkingAt || '')) || 0) > 10 * 60 * 1000;
+    });
+  let marked = 0;
+  for (const r of pending.slice(0, cap)) {
+    try {
+      await markMockEssayAttempt(String(r.a.mockId || ''), String(r.a.uid || ''));
+      marked += 1;
+    } catch (e: any) {
+      console.error(`[student-mock] sweep essay marking failed for ${String(r.a.mockId || '')}__${String(r.a.uid || '')}:`, e?.message || e);
+    }
+  }
+  return { marked, remaining: Math.max(0, pending.length - marked) };
+}
+
+// ---------------------------------------------------------------------------
 // Batch 911: the student attempt side of the mock redesign. "Subjects per
 // mock" now caps how many subjects a student SELECTS when starting an
 // attempt, and the student's registered subject combination (academic
@@ -386,11 +583,6 @@ export function markWithKey(savedAnswers: Record<string, any>, keyItems: KeyItem
 // them. The mock's own subject list stays whatever the admin set; the
 // paper and the marking key follow the selection.
 // ---------------------------------------------------------------------------
-
-/** Case-insensitive subject key, so admin wording never blocks a match. */
-export function normSubject(s: unknown): string {
-  return String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-}
 
 /** The subjects of this mock that are open to this student on a given day:
  *  the mock's own subjects, narrowed to that day's subjects on a multi-day
@@ -482,7 +674,10 @@ export function accumulateStudentAttempts(attempts: unknown[]): AccumulatedResul
     if (!row || String(row.status || '') !== 'submitted') continue;
     answered += Number(row.score?.answered ?? 0) || 0;
     correct += Number(row.scoreCorrect ?? row.score?.correct ?? 0) || 0;
-    const qc = Number(row.questionCount ?? 0) || 0;
+    // Batch 319: a paper with essays weighs by its marks total (MCQs one
+    // mark each, essays their own totals), recorded as weightMarks; older
+    // and MCQ-only rows keep their question count.
+    const qc = Number(row.weightMarks ?? row.questionCount ?? 0) || 0;
     questionCount += qc;
     const sc = Number(row.scoreScale || 0);
     if (sc > 0) scale = sc;
@@ -738,6 +933,55 @@ async function releaseCycleLive(groupId: string, boardMockId: string, a: {
     if (n % 400 === 0) { await batch.commit(); batch = adminDb.batch(); }
   }
   if (n % 400 !== 0) await batch.commit();
+}
+
+// Batch 319: rebuild a single-day board from the tally shards and the
+// attempts, without touching the mock's own status. The essay marking's
+// live rebuild uses it: the score the submit put on the board was the MCQ
+// interim, and the essay marks fold in here once marking lands. Idempotent,
+// like every other board write: the next release (or the sweep) rebuilds it
+// again.
+async function rebuildDayBoard(mockId: string, meta: { examType: string | null; mockTitle: string; mockDate: string }): Promise<{ scoreCounts: Record<string, number> }> {
+  const tallySnap = await adminDb.collection(MOCK_TALLY).where('mockId', '==', mockId).get();
+  const scoreCounts: Record<string, number> = {};
+  for (const doc of tallySnap.docs) {
+    const d = doc.data() as any;
+    const score = Number(d.score);
+    if (!Number.isFinite(score)) continue;
+    const k = String(score);
+    scoreCounts[k] = (scoreCounts[k] || 0) + (Number(d.count) || 0);
+  }
+  const totalAttempts = Object.values(scoreCounts).reduce((x: number, y: number) => x + y, 0);
+  const topSnap = await adminDb.collection(MOCK_ATTEMPTS)
+    .where('mockId', '==', mockId)
+    .orderBy('scoreCorrect', 'desc')
+    .limit(LIVE_TOP_ENTRIES)
+    .get();
+  const rows = topSnap.docs
+    .map((d) => d.data() as any)
+    .filter((d) => String(d.status || '') === 'submitted')
+    .map((d) => ({ username: String(d.username || ''), score: Number(d.scoreCorrect) || 0, sortMs: Number(d.sortMs) || 0 }));
+  rows.sort((x, y) => (y.score - x.score) || (x.sortMs - y.sortMs));
+  const entries: Array<{ rank: number; username: string; score: number; sortMs: number }> = [];
+  rows.forEach((e, i) => {
+    const rank = i > 0 && rows[i - 1].score === e.score ? entries[i - 1].rank : i + 1;
+    entries.push({ rank, username: e.username, score: e.score, sortMs: e.sortMs });
+  });
+  const prevSnap = await adminDb.collection(MOCK_LEADERBOARDS).doc(mockId).get();
+  const prev = prevSnap.exists ? (prevSnap.data() as any) : null;
+  await adminDb.collection(MOCK_LEADERBOARDS).doc(mockId).set({
+    id: mockId,
+    mockId,
+    examType: meta.examType ?? prev?.examType ?? null,
+    mockDate: meta.mockDate || prev?.mockDate || null,
+    mockTitle: meta.mockTitle || prev?.mockTitle || '',
+    releasedAt: prev?.releasedAt || new Date().toISOString(),
+    totalAttempts,
+    entries,
+    scoreCounts,
+    lastEntryScore: entries.length ? entries[entries.length - 1].score : null,
+  }, { merge: true });
+  return { scoreCounts };
 }
 
 async function releaseAttemptLive(mockId: string, a: {
@@ -1228,6 +1472,10 @@ export function registerStudentMockRoutes(app: express.Express): void {
           questions: questions.map((q: any) => ({
             id: q.id, subject: q.subject, topic: q.topic, year: q.year ?? null,
             text: q.text, options: q.options || [], imageLink: q.imageLink || '',
+            // Batch 319: essays answer with a typed answer, not choices, and
+            // carry their own marks for the exam screen's chip.
+            type: String(q.type || 'mcq'),
+            marks: String(q.type || 'mcq') === 'essay' ? (Number(q.marks) > 0 ? Number(q.marks) : 20) : null,
           })),
         },
       });
@@ -1652,6 +1900,11 @@ export function registerStudentMockRoutes(app: express.Express): void {
           throw httpError(400, 'An answer choice in the batch looks wrong.');
         }
         if (c.flag !== undefined && typeof c.flag !== 'boolean') throw httpError(400, 'A flag in the batch looks wrong.');
+        // Batch 319: essays answer with text, not a choice. Empty clears the
+        // answer; the cap matches what the marker reads.
+        if (c.text !== undefined && (typeof c.text !== 'string' || c.text.length > 8000)) {
+          throw httpError(400, 'An essay answer in the batch is too long.');
+        }
       }
       // Batch 916: the exam screen sends its current question position with
       // every save, so a resume opens on the question the student was on.
@@ -1721,6 +1974,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
           flag: c.flag === undefined ? Boolean(prev.flag) : Boolean(c.flag),
           ts: Number.isFinite(Number(c.ts)) ? Number(c.ts) : nowMs,
         };
+        // Batch 319: the essay text rides the same saved row; sent only when
+        // the change carries one, so MCQ batches never touch it.
+        if (c.text !== undefined) update[key].text = String(c.text || '');
       }
       if (pqUpdate) Object.assign(update, pqUpdate);
       await attemptRef.update(update);
@@ -1772,8 +2028,41 @@ export function registerStudentMockRoutes(app: express.Express): void {
           : null;
         const scopedKey = picked ? keyItems.filter((k: KeyItem) => picked.includes(normSubject(k.subject))) : keyItems;
         const mark = markWithKey(attempt.savedAnswers || {}, scopedKey, Number(attempt.scoreScale || 100));
+        // Batch 319: the essay part rides the same paper. Until the AI marker
+        // returns, the score stands on the MCQ marks over the full marks
+        // total (essays carry their own totals, so a blank essay is already
+        // its own zero); when marking lands the marks fold in.
+        const essay = essayAttemptFields(scopedKey, attempt.savedAnswers || {});
+        const mcqCount = scopedKey.length - essay.essayRows.length;
+        const hasEssays = essay.essayRows.length > 0;
+        const scale = Number(attempt.scoreScale || 100);
+        const marksTotal = mcqCount + essay.essayTotal;
+        const interimScaled = hasEssays ? Math.round((mark.correct / Math.max(1, marksTotal)) * scale) : mark.scoreScaled;
         const started = Date.parse(String(attempt.startedAt || '')) || nowMs;
         const submittedAt = new Date(nowMs).toISOString();
+        const essayUpdate: Record<string, any> = {};
+        if (hasEssays) {
+          essayUpdate.mcqCount = mcqCount;
+          essayUpdate.mcqScore = mark.correct;
+          essayUpdate.weightMarks = marksTotal;
+          essayUpdate.essayTotal = essay.essayTotal;
+          essayUpdate.essayAnswered = essay.essayAnswered;
+          essayUpdate.essayPending = essay.anyText;
+          if (essay.anyText) {
+            essayUpdate.essayMarking = 'pending';
+            essayUpdate.essayMarked = false;
+            essayUpdate.essayScore = 0;
+            essayUpdate.essayGrades = [];
+          } else {
+            // Nothing typed anywhere: the essay part is its own zero, no AI
+            // round trip needed.
+            essayUpdate.essayMarking = 'done';
+            essayUpdate.essayMarked = true;
+            essayUpdate.essayMarkedAt = submittedAt;
+            essayUpdate.essayScore = 0;
+            essayUpdate.essayGrades = essay.zeroGrades;
+          }
+        }
         tx.update(attemptRef, {
           status: 'submitted',
           submittedAt,
@@ -1781,12 +2070,13 @@ export function registerStudentMockRoutes(app: express.Express): void {
           autoSubmitted,
           score: { answered: mark.answered, correct: mark.correct },
           scoreCorrect: mark.correct,
-          scoreScaled: mark.scoreScaled,
+          scoreScaled: interimScaled,
           perSubject: mark.perSubject,
           perTopic: mark.perTopic,
           // Time used, capped at the deadline: a late auto-submit never shows
           // more time spent than the student actually had.
           sortMs: Math.max(0, Math.min(nowMs - started, Number.isFinite(deadline) ? deadline - started : nowMs - started)),
+          ...essayUpdate,
         });
         return {
           already: false, submittedAt, autoSubmitted,
@@ -1794,6 +2084,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           tallyShards: Number(attempt.tallyShards || 1), mockId,
           username: String(attempt.username || ''), mockTitle: String(attempt.mockTitle || 'Mock'),
           groupId: attempt.groupId ? String(attempt.groupId) : '',
+          essayPending: hasEssays && essay.anyText,
         };
       });
       cacheClearFor(ctx.caller.uid);
@@ -1830,6 +2121,13 @@ export function registerStudentMockRoutes(app: express.Express): void {
           } catch (e: any) {
             console.error('[student-mock] immediate release failed:', e?.message || e);
           }
+        }
+        if (receipt.essayPending) {
+          // The essay part marks in the background; the sweep retries it if
+          // the AI round trip fails, so a result never hangs on one call.
+          markMockEssayAttempt(mockId, ctx.caller.uid).catch((e: any) => {
+            console.error(`[student-mock] essay marking failed for ${mockId}__${ctx.caller.uid}:`, e?.message || e);
+          });
         }
         void audit({ area: 'student-mock', action: 'submit', mockId, studentId: ctx.studentId, autoSubmitted: receipt.autoSubmitted, correct: receipt.scoreCorrect, by: ctx.caller.uid });
       }
@@ -1971,8 +2269,41 @@ export function registerStudentMockRoutes(app: express.Express): void {
         (((keySnap.data() as any)?.items || []) as any[]).map((k) => [String(k.id), k]),
       );
       const saved = attempt.savedAnswers || {};
+      // Batch 319: the essay part rides the same review. Its grade rows come
+      // from the attempt (empty until marking lands), and an essay never
+      // shows choices: it shows the typed answer and the marks.
+      const essayGradesById = new Map<string, any>(
+        (Array.isArray(attempt.essayGrades) ? attempt.essayGrades : []).map((g: any) => [String(g.id), g]),
+      );
+      const essayTotalStored = Number(attempt.essayTotal || 0);
+      const essayPending = essayTotalStored > 0 && !Boolean(attempt.essayMarked);
       const review = questions.map((q, i) => {
         const k = keyById.get(String(q.id));
+        if (String(q.type || 'mcq') === 'essay') {
+          const g = essayGradesById.get(String(q.id));
+          return {
+            n: i + 1,
+            id: String(q.id),
+            subject: String(q.subject || ''),
+            topic: String(q.topic || ''),
+            year: q.year ?? null,
+            text: String(q.text || ''),
+            options: [] as string[],
+            imageLink: String(q.imageLink || ''),
+            type: 'essay' as const,
+            marks: Number(q.marks) > 0 ? Number(q.marks) : 20,
+            yourAnswer: String(saved[q.id]?.text || ''),
+            marksAwarded: g ? Number(g.marksAwarded) : null,
+            feedback: g ? String(g.feedback || '') : '',
+            missedPoints: g && Array.isArray(g.missedPoints) ? g.missedPoints.slice(0, 3) : [],
+            yourChoice: null as string | null,
+            correctChoice: '',
+            // Full marks is the essay's "correct"; until marked it is neither.
+            isCorrect: g ? Number(g.marksAwarded) >= (Number(q.marks) > 0 ? Number(q.marks) : 20) : null,
+            explanation: '',
+            flagged: Boolean(saved[q.id]?.flag),
+          };
+        }
         const your = saved[q.id] ? String(saved[q.id].choice || '') : null;
         const correct = k ? String(k.correct || '') : '';
         return {
@@ -1984,6 +2315,12 @@ export function registerStudentMockRoutes(app: express.Express): void {
           text: String(q.text || ''),
           options: (q.options || []).map((o: any) => String(o)),
           imageLink: String(q.imageLink || ''),
+          type: 'mcq' as const,
+          marks: null as number | null,
+          yourAnswer: '',
+          marksAwarded: null as number | null,
+          feedback: '',
+          missedPoints: [] as string[],
           yourChoice: your,
           correctChoice: correct,
           isCorrect: your != null && your !== '' && your === correct,
@@ -2036,13 +2373,22 @@ export function registerStudentMockRoutes(app: express.Express): void {
           scale: acc.scoreScale || Number(attempt.scoreScale || 0),
         } : {
           correct: myScore,
-          questionCount: Number(attempt.questionCount || review.length),
+          // Batch 319: a paper with essays is scored in marks (MCQs one mark
+          // each, essays their own totals); the question count stays the
+          // paper's question count for the exam screen.
+          questionCount: Number(attempt.weightMarks || attempt.questionCount || review.length),
           scaled: attempt.scoreScaled == null ? null : Number(attempt.scoreScaled),
           scale: Number(attempt.scoreScale || 0),
         },
         rank: higher + 1,
         autoSubmitted: Boolean(attempt.autoSubmitted),
         timeSpentMs: Number(attempt.sortMs || 0),
+        essay: essayTotalStored > 0 ? {
+          total: essayTotalStored,
+          score: Number(attempt.essayScore || 0),
+          answered: Number(attempt.essayAnswered || 0),
+          pending: essayPending,
+        } : null,
         perSubject: acc ? acc.perSubject : (attempt.perSubject || []),
         perTopic: acc ? acc.perTopic : (attempt.perTopic || []),
         cycle: cycleInfo,
