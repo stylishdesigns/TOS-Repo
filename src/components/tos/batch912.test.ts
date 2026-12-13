@@ -74,9 +74,9 @@ ok(tab.includes('Final result across ${data.cycle.daysDone} day'), 'the result v
 ok(tab.includes('Cycle total so far:'), 'the date strip shows the cycle total so far');
 
 // 9. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch917.test.ts')), 'no batch 917 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch918.test.ts')), 'no batch 918 yet');
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908', 'batch909', 'batch910', 'batch911']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 917 yet'"), `${n}: ahead-guard moved to 913`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 918 yet'"), `${n}: ahead-guard moved to 913`);
 }
 
 if (failures.length) {

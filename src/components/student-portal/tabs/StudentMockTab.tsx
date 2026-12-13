@@ -1156,18 +1156,43 @@ export const StudentMockTab: React.FC<{
                 </div>
               )}
 
+              {/* Batch 917: the result lives on the today card too, the
+                  moment it is out. Before that, the waiting copy stays. */}
               {status.state === 'submitted' && (
                 <div className="mt-4 text-center py-6">
-                  <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
-                  <p className="text-base font-black text-slate-900">Done for today</p>
-                  <p className="text-sm text-slate-500 mt-1">
-                    {status.resultsMode === 'unfixed'
-                      ? `Your result appears the moment your paper is marked${status.attempt?.autoSubmitted ? ' (you were auto-submitted at time-up)' : ''}.`
-                      : `Your score is already marked${status.attempt?.autoSubmitted ? ' (you were auto-submitted at time-up)' : ''}.`}
-                  </p>
-                  {status.resultsMode !== 'unfixed' && status.releaseAt ? (
-                    <p className="text-sm font-bold text-orange-600 mt-2">Results are released at {fmtClock(String(status.releaseAt))}</p>
-                  ) : null}
+                  {status.released && status.result ? (
+                    <div className="space-y-3">
+                      <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto" />
+                      <div className="flex items-baseline justify-center gap-2">
+                        <span className="text-4xl font-black text-slate-900">{status.result.scoreScaled ?? '-'}</span>
+                        <span className="text-sm font-bold text-slate-400">{status.result.scoreScale === 100 ? '%' : `/ ${status.result.scoreScale || ''}`}</span>
+                      </div>
+                      <p className="text-sm text-slate-500 font-medium">
+                        {status.result.scoreCorrect} of {status.result.questionCount} correct{status.result.rank ? `, rank ${status.result.rank}` : ''}
+                      </p>
+                      {status.cycleTotal && (
+                        <p className="text-xs font-bold text-slate-400">
+                          Cycle total so far: {status.cycleTotal.correct} of {status.cycleTotal.questionCount} correct after {status.cycleTotal.daysDone} day{status.cycleTotal.daysDone === 1 ? '' : 's'}
+                        </p>
+                      )}
+                      <button onClick={() => openReview(String(status.mock?.id || ''))} className="w-full min-h-[52px] rounded-2xl bg-orange-600 text-white font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2">
+                        <Check className="w-5 h-5" /> See your answers
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
+                      <p className="text-base font-black text-slate-900">Done for today</p>
+                      <p className="text-sm text-slate-500 mt-1">
+                        {status.resultsMode === 'unfixed'
+                          ? `Your result appears the moment your paper is marked${status.attempt?.autoSubmitted ? ' (you were auto-submitted at time-up)' : ''}.`
+                          : `Your score is already marked${status.attempt?.autoSubmitted ? ' (you were auto-submitted at time-up)' : ''}.`}
+                      </p>
+                      {status.resultsMode !== 'unfixed' && status.releaseAt ? (
+                        <p className="text-sm font-bold text-orange-600 mt-2">Results are released at {fmtClock(String(status.releaseAt))}</p>
+                      ) : null}
+                    </>
+                  )}
                 </div>
               )}
 

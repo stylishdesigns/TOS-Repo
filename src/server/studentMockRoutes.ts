@@ -1160,6 +1160,46 @@ export function registerStudentMockRoutes(app: express.Express): void {
         ? new Date(mockReleaseDueMs(today, sched)).toISOString()
         : null;
 
+      // Batch 917: the today card can state the result the moment it is
+      // out. Same rule as the day route: the mock's own release, the
+      // attempt's rank, or its release time. The score rides the response,
+      // so the card shows it the way a past day's card already does.
+      const released = Boolean(attempt && String(attempt.status) === 'submitted' && (
+        (todayMock && String(todayMock.status) === 'released')
+        || attempt.rankCorrect != null
+        || (attempt.releasesAt && now >= Date.parse(String(attempt.releasesAt)))
+      ));
+      let result: { scoreCorrect: number; questionCount: number; scoreScaled: number | null; scoreScale: number; rank: number | null } | null = null;
+      let cycleTotal: { correct: number; questionCount: number; daysDone: number; dayCount: number | null; dayIndex: number | null } | null = null;
+      if (released && attempt) {
+        result = {
+          scoreCorrect: Number(attempt.scoreCorrect || 0),
+          questionCount: Number(attempt.questionCount || 0),
+          scoreScaled: attempt.scoreScaled == null ? null : Number(attempt.scoreScaled),
+          scoreScale: Number(attempt.scoreScale || 0),
+          rank: attempt.rankCorrect == null ? null : Number(attempt.rankCorrect),
+        };
+        // Batch 912: on a multi-day mock the today card carries the running
+        // total through today, the same accumulating figure the day strip
+        // and the leaderboard read.
+        if (attempt.groupId) {
+          const sib = await adminDb.collection(MOCK_ATTEMPTS)
+            .where('groupId', '==', String(attempt.groupId))
+            .where('uid', '==', ctx.caller.uid)
+            .get();
+          const mine = sib.docs.map((d) => d.data() as any)
+            .filter((x) => String(x.status || '') === 'submitted' && String(x.mockId || '').slice(5) <= today);
+          const acc = accumulateStudentAttempts(mine);
+          cycleTotal = {
+            correct: acc.correct,
+            questionCount: acc.questionCount,
+            daysDone: mine.length,
+            dayCount: Number(attempt.cycleDayCount || 0) || null,
+            dayIndex: Number(attempt.cycleDay || 0) || null,
+          };
+        }
+      }
+
       // Batch 911: the subjects open to THIS student today (their registered
       // combination, and only the day's subjects on a multi-day mock) and the
       // "Subjects per mock" cap they pick within. The app asks them to
@@ -1212,6 +1252,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
         windowEndsAt: todayMock ? new Date(windowEnd).toISOString() : null,
         resultsMode,
         releaseAt,
+        released,
+        result,
+        cycleTotal,
         nextMockDate: nextMock ? nextMock.date : null,
         week,
         username,
