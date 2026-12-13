@@ -927,9 +927,10 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
           durationMinutes: Number(s.jamb.durationMinutes),
           scoreScale: Number(s.jamb.scoreScale),
           subjectCount: Number(s.jamb.subjectCount),
+          perQuestionSeconds: s.jamb.perQuestionSeconds === '' || s.jamb.perQuestionSeconds == null ? 0 : Number(s.jamb.perQuestionSeconds),
           schedule: scheduleBody(s.jamb),
         },
-        waecNeco: { durationMinutes: Number(s.waecNeco.durationMinutes), scoreScale: Number(s.waecNeco.scoreScale), schedule: scheduleBody(s.waecNeco) },
+        waecNeco: { durationMinutes: Number(s.waecNeco.durationMinutes), scoreScale: Number(s.waecNeco.scoreScale), perQuestionSeconds: s.waecNeco.perQuestionSeconds === '' || s.waecNeco.perQuestionSeconds == null ? 0 : Number(s.waecNeco.perQuestionSeconds), schedule: scheduleBody(s.waecNeco) },
         compulsorySubjects: String(s.compulsorySubjectsText || '').split(',').map((x: string) => x.trim()).filter(Boolean),
         releaseHourLagos: Number(s.releaseHourLagos),
         releaseMinuteLagos: Number(s.releaseMinuteLagos),
@@ -1032,8 +1033,10 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
             {pick('Duration', `${blockKey}.durationMinutes`, Array.from({ length: 24 }, (_, i) => (i + 1) * 15), (v) => `${v} minutes`)}
             {blockKey === 'jamb' ? num('Score scale (total marks)', 'jamb.scoreScale', 20, 2000) : num('Score scale (%)', 'waecNeco.scoreScale', 10, 1000)}
             {pick('Subjects per mock', `${blockKey}.subjectCount`, Array.from({ length: 12 }, (_, i) => i + 1), (v) => `${v} subject${v === 1 ? '' : 's'}`)}
+            {num('Seconds per question', `${blockKey}.perQuestionSeconds`, 0, 600)}
           </div>
           <p className="text-[11px] text-slate-500">Every subject a mock takes is picked when the mock is created, with its own question count and exam day. Per-student compulsory subjects arrive with the student-records build.</p>
+          <p className="text-[11px] text-slate-500">Seconds per question turns on the per-question clock: every question must be answered in that time, the clock takes it when it runs out and the next one opens, and seconds saved carry forward. Students then pick Classic, Flexible or One chance before they start. Leave 0 for the single countdown over the whole paper.</p>
         </div>
         <div className="space-y-2">
           {groupLabel('Daily schedule \u2014 when the day runs')}

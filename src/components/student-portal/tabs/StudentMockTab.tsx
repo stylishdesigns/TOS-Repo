@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  ChevronLeft, ChevronRight, Clock, Flag, Play, Trophy,
+  ChevronLeft, ChevronRight, Clock, Timer, Flag, Play, Trophy,
   CheckCircle2, XCircle, LayoutGrid, Check, AlertTriangle, Hourglass,
   CalendarX2, X, Send, Medal, BookOpen,
 } from 'lucide-react';
 import { api } from '../../tos/tosShared';
+// Batch 316: the per-question clock's shared math (one definition, two
+// readers: the phone and the server routes agree on every rule).
+import { PqState, pqAdvance, pqCatchUp, PQ_BLINK_FRACTION } from '../../../lib/mockTimer';
 import { MathText, cleanOptionText } from '../../common/MathText';
 import { useApp } from '../../../context/AppContext';
 import type { Student } from '../../../types';
@@ -99,13 +102,34 @@ const MockExam: React.FC<{
   const dark = bgTheme === 'dark';
   const skew = useRef(Date.parse(data.serverNow) - Date.now()).current;
   const order = useMemo(() => seededOrder(paper.questions.length, attempt.shuffleSeed), [paper.questions.length, attempt.shuffleSeed]);
+  // Batch 316: the per-question clock. TOS may set seconds per question; a
+  // mock style (Flexible or One chance) then runs that clock. Its state
+  // rides the attempt, so a reload resumes the same pointer, and the
+  // catch-up below advances it if time kept running while the app was
+  // closed.
+  const pqSeconds = Number(attempt.pqSeconds || 0);
+  const pqOn = pqSeconds > 0 && Boolean(attempt.pqMode);
+  const pqMode: 'flexible' | 'one_chance' = pqOn ? (String(attempt.pqMode) as 'flexible' | 'one_chance') : 'flexible';
+  const lastIdx = paper.questions.length - 1;
+  const initialPq: PqState | null = pqOn ? {
+    index: Math.min(Math.max(0, Number(attempt.pqIndex ?? 0) || 0), lastIdx),
+    deadlineMs: Date.parse(attempt.pqDeadline || '') || 0,
+    bankMs: Number(attempt.pqBankMs || 0) || pqSeconds * 1000,
+    bankTotalMs: Number(attempt.pqBankTotalMs || 0) || pqSeconds * 1000,
+  } : null;
   const [answers, setAnswers] = useState<Record<string, Json>>(() => ({ ...(attempt.savedAnswers || {}) }));
-  const [idx, setIdx] = useState(0);
+  const [idx, setIdx] = useState(() => (initialPq ? initialPq.index : 0));
   const [nowMs, setNowMs] = useState(() => Date.now() + skew);
   const [grid, setGrid] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState<'idle' | 'saving' | 'saved' | 'offline'>('idle');
   const [submitting, setSubmitting] = useState(false);
+  const [pq, setPq] = useState<PqState | null>(initialPq);
+  const pqRef = useRef<PqState | null>(initialPq);
+  pqRef.current = pq;
+  const idxRef = useRef(idx);
+  idxRef.current = idx;
+  const pqDirtyRef = useRef(false);
   const pendingRef = useRef<Map<string, Json>>(new Map());
   const answersRef = useRef(answers);
   answersRef.current = answers;
@@ -118,6 +142,9 @@ const MockExam: React.FC<{
 
   const q = paper.questions[order[idx]];
   const answeredCount = Object.values(answers).filter((a: Json) => a && a.choice).length;
+  // Batch 316: the per-question countdown and its blink yardstick.
+  const pqLeftMs = pq ? Math.max(0, pq.deadlineMs - nowMs) : 0;
+  const pqWarn = Boolean(pq) && pqLeftMs <= PQ_BLINK_FRACTION * pq!.bankTotalMs;
 
   const mirror = useCallback((next: Record<string, Json>) => {
     try { localStorage.setItem(LS_KEY(paper.mockId), JSON.stringify({ answers: next, at: Date.now() + skew })); } catch { /* storage off */ }
@@ -126,19 +153,28 @@ const MockExam: React.FC<{
   const flush = useCallback(async (force = false) => {
     if (submittedRef.current) return;
     const batch = Array.from(pendingRef.current.entries());
-    if (batch.length === 0) { if (force) setSaving('saved'); return; }
+    // Batch 316: the per-question pointer rides with the batch whenever it
+    // moved, so a crash never leaves the clock behind.
+    const pqNow = pqRef.current;
+    const sendPq = pqDirtyRef.current && Boolean(pqNow);
+    if (batch.length === 0 && !sendPq) { if (force) setSaving('saved'); return; }
     pendingRef.current = new Map();
+    pqDirtyRef.current = false;
     setSaving('saving');
     try {
       await api('/api/student/mock/save', {
         method: 'POST',
-        body: { changes: batch.map(([qid, a]) => ({ qid, choice: a.choice || '', flag: Boolean(a.flag), ts: a.ts })) },
+        body: {
+          changes: batch.map(([qid, a]) => ({ qid, choice: a.choice || '', flag: Boolean(a.flag), ts: a.ts })),
+          ...(sendPq ? { pq: { index: pqNow!.index, bankMs: Math.round(pqNow!.bankMs), bankTotalMs: Math.round(pqNow!.bankTotalMs) } } : {}),
+        },
       });
       setSaving('saved');
     } catch {
       // Put the changes back so the next flush tries again; the phone copy
       // already has them.
       batch.forEach(([qid, a]) => pendingRef.current.set(qid, a));
+      if (sendPq) pqDirtyRef.current = true;
       setSaving('offline');
     }
   }, []);
@@ -210,29 +246,92 @@ const MockExam: React.FC<{
     if (remaining <= 0 && !submitting && !submittedRef.current) void doSubmit();
   }, [remaining, submitting, doSubmit]);
 
+  // Batch 316: move the per-question pointer. The question the clock was
+  // on is taken as-is (its saved answer, or blank) and the next one opens
+  // with its own seconds plus whatever was left; the last question's zero
+  // submits the whole exam. pushView=false keeps the student's page when
+  // they were reviewing another question (Flexible).
+  const advancePq = useCallback((leftoverMs: number, pushView = true) => {
+    const cur = pqRef.current;
+    if (!cur || submittedRef.current) return;
+    if (cur.index >= lastIdx) { void doSubmit(); return; }
+    const next = pqAdvance(cur, pqSeconds * 1000, Date.now() + skew, leftoverMs);
+    pqRef.current = next;
+    pqDirtyRef.current = true;
+    setPq(next);
+    if (pushView) setIdx(next.index);
+    void flush(true);
+  }, [lastIdx, pqSeconds, skew, doSubmit, flush]);
+
+  // The per-question clock: expiry takes the current question wherever the
+  // student is looking (Flexible) or moves the runner forward (One chance,
+  // where the view always rides the pointer).
+  useEffect(() => {
+    if (!pq || submitting || submittedRef.current) return;
+    if (pq.deadlineMs <= nowMs) advancePq(0, idxRef.current === pqRef.current!.index);
+  }, [pq, nowMs, submitting, advancePq]);
+
+  // Catch-up after a reload: the clock kept running while the app was
+  // closed. Expired questions are taken with fresh banks until the paper
+  // runs out; the pointer lands on the question the clock is on.
+  useEffect(() => {
+    const cur = pqRef.current;
+    if (!cur) return;
+    const { state, expired } = pqCatchUp(Date.now() + skew, cur, lastIdx, pqSeconds * 1000);
+    if (expired) { void doSubmit(); return; }
+    if (state.index !== cur.index || state.deadlineMs !== cur.deadlineMs) {
+      pqRef.current = state;
+      pqDirtyRef.current = true;
+      setPq(state);
+      setIdx(state.index);
+      void flush(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const pick = (letter: string) => record(q.id, { choice: answers[q.id]?.choice === letter ? '' : letter });
   const toggleFlag = () => record(q.id, { flag: !answers[q.id]?.flag });
 
   return (
     <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} flex flex-col`}>
+      <style>{'@keyframes tosPqBlink{0%,100%{opacity:1}50%{opacity:.35}}.tos-pq-blink{animation:tosPqBlink 1s ease-in-out infinite}'}</style>
       {/* Header: back, timer, save state */}
       <div className="sticky top-0 z-20 bg-orange-600 text-white px-4 pt-3 pb-4 rounded-b-3xl">
         <div className="flex items-center justify-between">
           <button onClick={onExit} className="w-11 h-11 rounded-xl bg-black/10 flex items-center justify-center active:scale-95" aria-label="Leave the mock">
             <ChevronLeft className="w-6 h-6" />
           </button>
-          <div className={`flex items-center gap-1.5 px-4 py-2 rounded-xl font-black text-lg ${remaining < 60_000 ? 'bg-rose-600' : 'bg-black/10'}`}>
-            <Clock className="w-5 h-5" />
-            {mmss(remaining)}
-          </div>
+          {pq ? (
+            <div className="flex flex-col items-center">
+              <div className={`flex items-center gap-1.5 px-4 py-2 rounded-xl font-black text-lg ${pqWarn ? 'bg-rose-600 tos-pq-blink' : 'bg-black/10'}`}>
+                <Timer className="w-5 h-5" />
+                {mmss(pqLeftMs)}
+              </div>
+              <span className={`mt-1 flex items-center gap-1 text-[11px] font-bold ${remaining < 60_000 ? 'text-rose-200' : 'text-white/60'}`}>
+                <Clock className="w-3 h-3" /> Exam {mmss(remaining)}
+              </span>
+            </div>
+          ) : (
+            <div className={`flex items-center gap-1.5 px-4 py-2 rounded-xl font-black text-lg ${remaining < 60_000 ? 'bg-rose-600' : 'bg-black/10'}`}>
+              <Clock className="w-5 h-5" />
+              {mmss(remaining)}
+            </div>
+          )}
           <div className="w-11 h-11 flex items-center justify-center" aria-hidden>
             {saving === 'saving' && <Clock className="w-5 h-5 text-white/70 animate-pulse" />}
             {saving === 'saved' && <Check className="w-5 h-5 text-emerald-300" />}
             {saving === 'offline' && <AlertTriangle className="w-5 h-5 text-amber-300" />}
           </div>
         </div>
-        <div className="mt-3 flex items-center justify-between">
-          <p className="text-[13px] font-bold text-white/90">Question {idx + 1} of {paper.questions.length}</p>
+        <div className="mt-3 flex items-center justify-between gap-2">
+          {pq && idx !== pq.index ? (
+            <button onClick={() => { void flush(); setIdx(pq.index); }} className="flex items-center gap-1.5 min-h-[32px] px-3 rounded-xl bg-black/20 active:scale-95">
+              <span className="text-[13px] font-bold text-white/90">Now on Q{pq.index + 1} · {paper.questions[order[pq.index]].subject}</span>
+              <ChevronRight className="w-4 h-4 text-white/80" />
+            </button>
+          ) : (
+            <p className="text-[13px] font-bold text-white/90">Question {idx + 1} of {paper.questions.length}</p>
+          )}
           <p className="text-[13px] font-bold text-white/90">{answeredCount} answered</p>
         </div>
         <div className="mt-2 h-1.5 rounded-full bg-black/10 overflow-hidden">
@@ -275,7 +374,7 @@ const MockExam: React.FC<{
         <div className="flex items-center gap-3">
           <button
             onClick={() => { void flush(); setIdx((v) => Math.max(0, v - 1)); }}
-            disabled={idx === 0}
+            disabled={idx === 0 || (pq && pqMode === 'one_chance')}
             className="min-h-[48px] px-4 rounded-2xl bg-slate-100 text-slate-600 font-black text-sm disabled:opacity-40 flex items-center gap-1"
           >
             <ChevronLeft className="w-4 h-4" /> Prev
@@ -285,7 +384,16 @@ const MockExam: React.FC<{
           </button>
           {idx < paper.questions.length - 1 ? (
             <button
-              onClick={() => { void flush(); setIdx((v) => Math.min(paper.questions.length - 1, v + 1)); }}
+              onClick={() => {
+                void flush();
+                const cur = pqRef.current;
+                if (cur && idx === cur.index) {
+                  // On the clock's question: moving on banks the seconds left.
+                  advancePq(Math.max(0, cur.deadlineMs - (Date.now() + skew)));
+                  return;
+                }
+                setIdx((v) => Math.min(cur ? cur.index : paper.questions.length - 1, v + 1));
+              }}
               className="flex-1 min-h-[48px] rounded-2xl bg-orange-600 text-white font-black text-sm flex items-center justify-center gap-1"
             >
               Next <ChevronRight className="w-4 h-4" />
@@ -310,11 +418,16 @@ const MockExam: React.FC<{
               {paper.questions.map((_: Json, i: number) => {
                 const qid = paper.questions[order[i]].id;
                 const a = answers[qid];
+                // Batch 316: the clock's future is locked out of the grid;
+                // in One chance the taken questions are gone too.
+                const locked = pq ? i > pq.index || (pqMode === 'one_chance' && i < pq.index) : false;
                 return (
                   <button
                     key={i}
-                    onClick={() => { setIdx(i); setGrid(false); }}
-                    className={`min-h-[44px] rounded-xl font-black text-sm ${i === idx ? 'bg-orange-600 text-white' : a?.choice ? 'bg-emerald-100 text-emerald-700' : a?.flag ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'}`}
+                    disabled={locked}
+                    title={locked ? (i > pq!.index ? 'Opens when the clock reaches it' : 'Gone with the clock') : undefined}
+                    onClick={() => { if (!locked) { setIdx(i); setGrid(false); } }}
+                    className={`min-h-[44px] rounded-xl font-black text-sm ${i === idx ? 'bg-orange-600 text-white' : locked ? 'bg-slate-100 text-slate-300' : a?.choice ? 'bg-emerald-100 text-emerald-700' : a?.flag ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'}`}
                   >
                     {i + 1}
                   </button>
@@ -539,6 +652,16 @@ export const StudentMockTab: React.FC<{
     : [];
   const subjectCap = Number(status?.mock?.subjectCap || 0);
   const needsPick = selectables.length > 1 && subjectCap > 0;
+  // Batch 316: the mock style. TOS may set seconds per question; the
+  // student then picks Classic (the single countdown), Flexible or One
+  // chance before they start, with Classic preselected so nobody is
+  // pushed into the new clock.
+  const pqSeconds = Number(status?.mock?.perQuestionSeconds || 0);
+  const [mockMode, setMockMode] = useState<'classic' | 'flexible' | 'one_chance' | ''>('');
+  useEffect(() => {
+    setMockMode((cur) => (pqSeconds > 0 ? (cur || 'classic') : ''));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pqSeconds]);
   useEffect(() => {
     if (!needsPick) { setPicks([]); return; }
     setPicks(selectables.length <= subjectCap ? selectables.map((s: any) => String(s.subject)) : []);
@@ -558,13 +681,18 @@ export const StudentMockTab: React.FC<{
     return () => { dead = true; };
   }, [tab, dayOffset, selectedDate]);
 
-  const start = async (picked?: string[]) => {
+  const start = async (picked?: string[], mode?: string) => {
     setStarting(true); setNotice('');
     try {
       // Batch 911: the picked subjects ride to the server, which owns the
       // visible list and the cap. No pick (resume, single-subject mocks,
       // older app bundles) takes everything open to the student.
-      const body = picked && picked.length > 0 ? { selectedSubjects: picked } : {};
+      // Batch 316: the picked subjects ride to the server, which owns the
+      // visible list and the cap; the mock style rides along when the
+      // programme set seconds per question (Classic needs none).
+      const body: Json = {};
+      if (picked && picked.length > 0) body.selectedSubjects = picked;
+      if (mode) body.mode = mode;
       const r = await api('/api/student/mock/start', { method: 'POST', body });
       // Start returns a short-lived paper link, not the paper. Fetch it at
       // once; on a slow phone the 10-minute link can expire, so starting
@@ -750,10 +878,36 @@ export const StudentMockTab: React.FC<{
                           </p>
                         </div>
                       )}
+                      {pqSeconds > 0 && (
+                        <div className="rounded-2xl border-2 border-slate-100 bg-slate-50/70 p-4 space-y-2">
+                          <p className="text-sm font-black text-slate-900">Pick your mock style</p>
+                          {([
+                            { key: 'classic', name: 'Classic', desc: 'One countdown for the whole paper. Move around freely and answer in any order.' },
+                            { key: 'flexible', name: 'Flexible', desc: `A clock on every question (${pqSeconds}s each). Saved seconds carry forward, and you can go back and change answers.` },
+                            { key: 'one_chance', name: 'One chance', desc: `A clock on every question (${pqSeconds}s each). Once the clock takes a question, it is gone. Decide fast.` },
+                          ] as const).map((o) => {
+                            const on = mockMode === o.key;
+                            return (
+                              <button key={o.key} type="button"
+                                onClick={() => setMockMode(o.key)}
+                                className={`w-full flex items-start justify-between gap-3 rounded-xl px-3 py-2.5 text-left border-2 transition-colors ${on ? 'border-orange-500 bg-orange-50' : 'border-slate-200 bg-white'}`}>
+                                <span className="min-w-0">
+                                  <span className="block text-sm font-black text-slate-900">{o.name}</span>
+                                  <span className="block text-xs text-slate-500 leading-relaxed mt-0.5">{o.desc}</span>
+                                </span>
+                                <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${on ? 'border-orange-600' : 'border-slate-300 bg-white'}`}>
+                                  {on && <span className="w-2.5 h-2.5 rounded-full bg-orange-600" />}
+                                </span>
+                              </button>
+                            );
+                          })}
+                          <p className="text-xs text-slate-500">TOS set {pqSeconds} seconds for every question. Classic keeps the single countdown for the whole paper.</p>
+                        </div>
+                      )}
                       {notice && <p className="text-sm font-bold text-rose-600">{notice}</p>}
                       <button
                         onClick={() => setRulesOpen(true)}
-                        disabled={starting || (needsPick && picks.length === 0)}
+                        disabled={starting || (needsPick && picks.length === 0) || (pqSeconds > 0 && !mockMode)}
                         className={`w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 ${starting || (needsPick && picks.length === 0) ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}`}
                       >
                         <Play className="w-5 h-5" /> {starting ? 'Opening...' : 'Start the mock'}
@@ -969,8 +1123,8 @@ export const StudentMockTab: React.FC<{
                 ))}
               </ol>
               <button
-                onClick={() => start(picks)}
-                disabled={starting || (needsPick && picks.length === 0)}
+                onClick={() => start(picks, mockMode || undefined)}
+                disabled={starting || (needsPick && picks.length === 0) || (pqSeconds > 0 && !mockMode)}
                 className={`w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 ${starting ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}`}
               >
                 <Play className="w-5 h-5" /> {starting ? 'Opening...' : "I've read the rules, start"}

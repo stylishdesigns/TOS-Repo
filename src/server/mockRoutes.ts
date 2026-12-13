@@ -101,8 +101,8 @@ const DEFAULT_SCHEDULE = {
   resultsMode: 'fixed' as const,
 };
 const DEFAULT_SETTINGS = {
-  jamb: { durationMinutes: 120, compulsorySubject: 'English', compulsoryCount: 60, otherCount: 40, subjectCount: 4, scoreScale: 400, schedule: { ...DEFAULT_SCHEDULE } },
-  waecNeco: { durationMinutes: 90, scoreScale: 100, subjectCount: 12, schedule: { ...DEFAULT_SCHEDULE } },
+  jamb: { durationMinutes: 120, compulsorySubject: 'English', compulsoryCount: 60, otherCount: 40, subjectCount: 4, scoreScale: 400, perQuestionSeconds: 0, schedule: { ...DEFAULT_SCHEDULE } },
+  waecNeco: { durationMinutes: 90, scoreScale: 100, subjectCount: 12, perQuestionSeconds: 0, schedule: { ...DEFAULT_SCHEDULE } },
   compulsorySubjects: ['English', 'Mathematics', 'Civic Education'],
   releaseHourLagos: 6,
   releaseMinuteLagos: 0,
@@ -395,8 +395,8 @@ export interface MockSchedule {
 }
 
 export interface MockSettings {
-  jamb: { durationMinutes: number; compulsorySubject: string; compulsoryCount: number; otherCount: number; subjectCount: number; scoreScale: number; schedule: MockSchedule };
-  waecNeco: { durationMinutes: number; scoreScale: number; subjectCount: number; schedule: MockSchedule };
+  jamb: { durationMinutes: number; compulsorySubject: string; compulsoryCount: number; otherCount: number; subjectCount: number; scoreScale: number; perQuestionSeconds: number; schedule: MockSchedule };
+  waecNeco: { durationMinutes: number; scoreScale: number; subjectCount: number; perQuestionSeconds: number; schedule: MockSchedule };
   compulsorySubjects: string[];
   releaseHourLagos: number;
   releaseMinuteLagos: number;
@@ -521,6 +521,14 @@ function validateSchedule(raw: any, label: string): MockSchedule {
   };
 }
 
+// Batch 316: the per-question clock. 0 (or empty) keeps the classic
+// single-countdown mock; 5 to 600 seconds turns the per-question mode on.
+function perQuestionSeconds(v: unknown, prevV: number | undefined, label: string): number {
+  if (v === undefined || v === null || v === '') return Number(prevV ?? 0);
+  if (Number(v) === 0) return 0;
+  return intIn(v, 5, 600, label);
+}
+
 function validateSettingsBody(body: any, prev?: MockSettings): MockSettings {
   const jamb = body?.jamb || {};
   const waecNeco = body?.waecNeco || {};
@@ -548,6 +556,7 @@ function validateSettingsBody(body: any, prev?: MockSettings): MockSettings {
         : Number(prev?.jamb?.otherCount ?? DEFAULT_SETTINGS.jamb.otherCount),
       subjectCount: intIn(jamb.subjectCount, 1, SUBJECTS_MAX, 'JAMB subject count'),
       scoreScale: intIn(jamb.scoreScale, 20, 2000, 'JAMB score scale'),
+      perQuestionSeconds: perQuestionSeconds(jamb.perQuestionSeconds, prev?.jamb?.perQuestionSeconds, 'JAMB seconds per question'),
       schedule: validateSchedule(jamb.schedule, 'JAMB'),
     },
     waecNeco: {
@@ -560,6 +569,7 @@ function validateSettingsBody(body: any, prev?: MockSettings): MockSettings {
       subjectCount: Number.isInteger(waecNeco.subjectCount)
         ? intIn(waecNeco.subjectCount, 1, SUBJECTS_MAX, 'WAEC/NECO subject count')
         : Number(prev?.waecNeco?.subjectCount ?? DEFAULT_SETTINGS.waecNeco.subjectCount),
+      perQuestionSeconds: perQuestionSeconds(waecNeco.perQuestionSeconds, prev?.waecNeco?.perQuestionSeconds, 'WAEC/NECO seconds per question'),
       schedule: validateSchedule(waecNeco.schedule, 'WAEC/NECO'),
     },
     compulsorySubjects: names,
@@ -1406,6 +1416,10 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       const singlePaper = isSinglePaperExam(String(mock.examType || ''));
       const durationMinutes = singlePaper ? settings.waecNeco.durationMinutes : settings.jamb.durationMinutes;
       const scoreScale = singlePaper ? settings.waecNeco.scoreScale : settings.jamb.scoreScale;
+      // Batch 316: the per-question clock freezes with the paper like every
+      // other value the mock needs; changing settings never alters a
+      // scheduled mock.
+      const perQuestionSeconds = singlePaper ? settings.waecNeco.perQuestionSeconds : settings.jamb.perQuestionSeconds;
       // Batch 401: the programme's daily schedule freezes with the paper, so
       // a scheduled mock keeps its own window and results time even if the
       // settings change later. Mocks frozen before this batch carry no
@@ -1487,6 +1501,7 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
           durationMinutes,
           questionCount: paper.length,
           scoreScale,
+          perQuestionSeconds,
           schedule,
           tallyShards: settings.tallyShards,
           createdAt: mock.createdAt || nowIso,

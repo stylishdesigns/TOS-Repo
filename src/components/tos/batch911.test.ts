@@ -51,7 +51,7 @@ ok(smr.split('markWithKey(').length >= 2, 'marking still runs through markWithKe
 
 // 6. mockRoutes: the cap is per programme and persists for WAEC/NECO
 ok(mr.includes('export const SUBJECTS_MAX'), 'SUBJECTS_MAX is exported for the attempt cap');
-ok(mr.includes('waecNeco: { durationMinutes: number; scoreScale: number; subjectCount: number; schedule: MockSchedule }'), 'MockSettings declares the WAEC/NECO subject cap');
+ok(mr.includes('waecNeco: { durationMinutes: number; scoreScale: number; subjectCount: number; perQuestionSeconds: number; schedule: MockSchedule }'), 'MockSettings declares the WAEC/NECO subject cap');
 ok(mr.includes('subjectCount: 12,'), 'the WAEC/NECO default subject cap is 12');
 ok(mr.includes("'WAEC/NECO subject count'"), 'the settings save validates the WAEC/NECO subject cap');
 ok(mr.includes('?? DEFAULT_SETTINGS.waecNeco.subjectCount'), 'older stored settings keep working (legacy ride-along)');
@@ -62,7 +62,7 @@ ok(mr.includes('governs the student'), 'the creation comment records the new mea
 // 7. the student app asks before the timer starts
 ok(tab.includes('Pick your subjects'), 'the selection card has its heading');
 ok(tab.includes('picked'), 'the card counts the picks against the cap');
-ok(tab.includes('selectedSubjects: picked'), 'Start sends the picked subjects');
+ok(tab.includes('body.selectedSubjects = picked;'), 'Start sends the picked subjects');
 ok(tab.includes('needsPick && picks.length === 0'), 'Start waits until at least one subject is picked');
 ok(tab.includes('Only the subjects you registered for show here.'), 'the card explains the combination rule');
 ok(tab.includes('selectables.length <= subjectCap'), 'a list within the cap comes pre-picked');

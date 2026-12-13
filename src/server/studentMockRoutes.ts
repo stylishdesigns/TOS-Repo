@@ -28,6 +28,9 @@ import {
   programmeScheduleKey,
   SUBJECTS_MAX,
 } from './mockRoutes';
+// Batch 316: the per-question clock's shared math (one definition, two
+// readers: the phone and these routes agree on every rule).
+import { pqStart } from '../lib/mockTimer';
 
 /**
  * Student Mock (Prompt S, piece S2): the student-facing half of the TOS
@@ -598,6 +601,7 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
       subjects: (m.subjects || []).map((x: any) => String(x.subject || x)),
       questionCount: Number(m.questionCount || 0),
       durationMinutes: Number(m.durationMinutes || 0),
+      perQuestionSeconds: Math.max(0, Number(m.perQuestionSeconds || 0)),
       status: String(m.status),
     } : null;
 
@@ -810,6 +814,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
         .map((m) => ({
           id: m.id, date: m.date, title: m.title, examType: m.examType, status: m.status,
           durationMinutes: m.durationMinutes, subjects: m.subjects, questionCount: m.questionCount,
+          // Batch 316: the per-question clock rides the week row so the
+          // today card can show the style picker.
+          perQuestionSeconds: Math.max(0, Number(m.perQuestionSeconds || 0)),
           schedule: (m as any).schedule || null,
         }));
       // Batch 56: the facility's exam programmes decide which mocks its
@@ -933,6 +940,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           selectableSubjects: selectables,
           subjectCap,
           durationMinutes: todayMock.durationMinutes,
+          perQuestionSeconds: Math.max(0, Number(todayMock.perQuestionSeconds || 0)),
           questionCount: todayMock.questionCount,
           status: todayMock.status,
           cycle: cycleBadge,
@@ -1405,6 +1413,14 @@ export function registerStudentMockRoutes(app: express.Express): void {
         selected = selectables;
       }
 
+      // Batch 316: the per-question clock. A programme may set seconds per
+      // question; when it does, the student picks a mock style before the
+      // timer starts: Classic (the single countdown), Flexible or One
+      // chance. Classic needs no clock; a timer style seeds question 1.
+      const pqSeconds = Math.max(0, Number(mock.perQuestionSeconds || 0));
+      const pqModeIn = String((req.body as any)?.mode || '').trim().toLowerCase();
+      const pqInit = pqSeconds > 0 && ['flexible', 'one_chance'].includes(pqModeIn) ? pqStart(pqSeconds * 1000, now) : null;
+
       const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${mockId}__${ctx.caller.uid}`);
       let created = false;
       const attemptData = await adminDb.runTransaction(async (tx) => {
@@ -1415,6 +1431,10 @@ export function registerStudentMockRoutes(app: express.Express): void {
           return a;
         }
         created = true;
+        // Batch 316: the style gate lives on the created path only; resuming
+        // an attempt carries its own mode and needs no fresh answer.
+        if (pqSeconds > 0 && !['classic', 'flexible', 'one_chance'].includes(pqModeIn)) throw httpError(400, 'Pick a mock style first: Classic, Flexible or One chance.');
+        if (pqSeconds === 0 && pqModeIn && pqModeIn !== 'classic') throw httpError(400, 'This mock has no per-question clock.');
         const startedAt = new Date(now).toISOString();
         const attempt = {
           id: `${mockId}__${ctx.caller.uid}`,
@@ -1439,6 +1459,24 @@ export function registerStudentMockRoutes(app: express.Express): void {
           selectedSubjects: selected,
           tallyShards: Number(mock.tallyShards || 1),
           scoreScale: Number(mock.scoreScale || 100),
+          // Batch 316: the per-question clock rides the attempt so a reload
+          // resumes the same pointer. Classic (or no seconds set) carries
+          // none of it: the single countdown stays the whole exam.
+          ...(pqInit ? {
+            pqMode: pqModeIn as 'flexible' | 'one_chance',
+            pqSeconds,
+            pqIndex: pqInit.index,
+            pqBankMs: pqInit.bankMs,
+            pqBankTotalMs: pqInit.bankTotalMs,
+            pqDeadline: new Date(pqInit.deadlineMs).toISOString(),
+          } : {
+            pqMode: null as string | null,
+            pqSeconds: 0,
+            pqIndex: null as number | null,
+            pqBankMs: null as number | null,
+            pqBankTotalMs: null as number | null,
+            pqDeadline: null as string | null,
+          }),
           // Batch 912: multi-day cycle linkage. A multi-day mock freezes one
           // child mock per day and every child shares the draft's id as its
           // groupId, so the attempt records which cycle it belongs to, which
@@ -1474,6 +1512,13 @@ export function registerStudentMockRoutes(app: express.Express): void {
           shuffleSeed: attemptData.shuffleSeed,
           savedAnswers: attemptData.savedAnswers || {},
           scoreScale: attemptData.scoreScale,
+          // Batch 316: the clock the attempt runs, if any.
+          pqMode: attemptData.pqMode ?? null,
+          pqSeconds: Number(attemptData.pqSeconds || 0),
+          pqIndex: attemptData.pqIndex ?? null,
+          pqBankMs: attemptData.pqBankMs ?? null,
+          pqBankTotalMs: attemptData.pqBankTotalMs ?? null,
+          pqDeadline: attemptData.pqDeadline ?? null,
         },
         paper: {
           mockId,
@@ -1560,7 +1605,10 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const raw = JSON.stringify(req.body || {});
       if (raw.length > SAVE_PAYLOAD_MAX) throw httpError(413, 'That batch is too large.');
       const changes = Array.isArray(req.body?.changes) ? req.body.changes : null;
-      if (!changes || changes.length < 1) throw httpError(400, 'No changes in the batch.');
+      // Batch 316: the per-question clock rides with the batch (checked
+      // below); a save may carry answers, the clock, or both.
+      const pqRaw = req.body?.pq && typeof req.body.pq === 'object' ? req.body.pq : null;
+      if ((!changes || changes.length < 1) && !pqRaw) throw httpError(400, 'No changes in the batch.');
       if (changes.length > SAVE_BATCH_MAX) throw httpError(400, `A batch holds at most ${SAVE_BATCH_MAX} answers.`);
       for (const c of changes) {
         if (!c || !QID_RE.test(String(c.qid || ''))) throw httpError(400, 'A question id in the batch looks wrong.');
@@ -1590,6 +1638,28 @@ export function registerStudentMockRoutes(app: express.Express): void {
         // submits what was last saved.
         return res.json({ ok: true, ignored: true, reason: 'deadline', serverNow });
       }
+      // Batch 316: the phone reports where the pointer sits and how much
+      // time it left on the question; the server owns the clock, so the
+      // new deadline is stamped from the server's own now, never the
+      // phone's, and every field is bounded.
+      let pqUpdate: Record<string, any> | null = null;
+      if (pqRaw) {
+        const pqSec = Number(attempt.pqSeconds || 0);
+        if (pqSec <= 0) throw httpError(400, 'This mock has no per-question clock.');
+        const idx = Number(pqRaw.index);
+        if (!Number.isInteger(idx) || idx < 0 || idx > Math.max(0, Number(attempt.questionCount || 1) - 1)) throw httpError(400, 'That question position is out of range.');
+        const capMs = pqSec * 1000 * (idx + 1) + 2000;
+        const bankMs = Number(pqRaw.bankMs);
+        if (!Number.isFinite(bankMs) || bankMs < 0 || bankMs > capMs) throw httpError(400, 'The per-question time looks wrong.');
+        const totalMs = Number(pqRaw.bankTotalMs);
+        if (!Number.isFinite(totalMs) || totalMs < pqSec * 1000 || totalMs > capMs) throw httpError(400, 'The per-question time looks wrong.');
+        pqUpdate = {
+          pqIndex: idx,
+          pqBankMs: Math.round(bankMs),
+          pqBankTotalMs: Math.round(totalMs),
+          pqDeadline: new Date(nowMs + Math.round(bankMs)).toISOString(),
+        };
+      }
       const update: Record<string, any> = { lastSavedAt: serverNow };
       for (const c of changes) {
         const key = `savedAnswers.${String(c.qid)}`;
@@ -1600,6 +1670,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           ts: Number.isFinite(Number(c.ts)) ? Number(c.ts) : nowMs,
         };
       }
+      if (pqUpdate) Object.assign(update, pqUpdate);
       await attemptRef.update(update);
       void audit({ area: 'student-mock', action: 'save', mockId, studentId: ctx.studentId, changed: changes.length, by: ctx.caller.uid });
       cacheClearFor(ctx.caller.uid);
