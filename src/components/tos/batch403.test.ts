@@ -42,12 +42,12 @@ ok('the All-exams escape hatch is gone from the mocks tab', !tm.includes('All ex
 ok('no programme picked shows the picker gate alone', tm.includes('Choose an exam programme'));
 ok('the calendar lists only the picked programme', tm.includes('const scopedByDate') && tm.includes('UpcomingMocks byDate={scopedByDate}'));
 ok('the today banner follows the picked programme', tm.includes('{!scopedByDate[today] && ('));
-ok('the sub-tab memory accepts leaderboard', tm.includes("v === 'series' || v === 'settings' || v === 'leaderboard'"));
+ok('the sub-tab memory no longer accepts series', tm.includes("v === 'settings' || v === 'leaderboard'") && !tm.includes("'series'"));
 
 // Settings and series scoping.
 ok('settings edit one programme at a time through the uniform block', tm.includes('SettingsPanel: React.FC<{ examKey: string }>') && tm.includes("const blockKey = examKey === 'jamb' ? 'jamb' : 'waecNeco';"));
 ok('the settings card says which programme is being edited', tm.includes('Switch the exam picker above to edit another'));
-ok('the series builder stays WAEC/NECO machinery', tm.includes("examPick === 'waec_neco' ? ("));
+ok('the series builder is gone from the mocks tab', !tm.includes('Series builder') && !tm.includes('series builder'));
 
 // Chain hygiene.
 ok('batch408 is the newest chain file', existsSync('src/components/tos/batch407.test.ts') && existsSync('src/components/tos/batch408.test.ts'));

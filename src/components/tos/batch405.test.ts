@@ -77,7 +77,7 @@ ok('a failed immediate release never fails the submit', smr.includes('[student-m
 ok('the release-day choice left the settings', !tm.includes('Results release day') && !tm.includes("releaseDay('jamb.schedule.resultsNextDay')"));
 ok('results release the morning after, forced on the server', routes.includes('resultsNextDay: true,') && !routes.includes("results next day must be yes or no."));
 ok('the series card left the settings', !tm.includes('Series and results') && !tm.includes('Compulsory subjects for the series builder'));
-ok('the fallback results card stays', tm.includes('Fallback results release at') && !tm.includes('Tally storage'));
+ok('the fallback results card left the settings', !tm.includes('Fallback results release at') && !tm.includes('Tally storage'));
 ok('both programmes keep the honest limits note', tm.includes('Every subject a mock takes is picked when the mock is created, with its own question count and exam day.'));
 
 // The detail and tab surfaces speak the new shape.

@@ -83,7 +83,7 @@ ok('the uniform block runs its times on the platform clock', ['`${blockKey}.sche
 ok('the release day left the settings; the morning after is forced', !tm.includes('The morning after') && !tm.includes('releaseDay('));
 ok('the setter reaches three-level paths', tm.includes('schedule paths go three deep'));
 ok('the save body carries both schedules', tm.includes('scheduleBody(s.jamb)') && tm.includes('scheduleBody(s.waecNeco)'));
-ok('the legacy fields are labelled as the fallback', tm.includes("'Fallback results release at'"));
+ok('the legacy fallback fields are gone from the console', !tm.includes("'Fallback results release at'"));
 ok('the stale 6:00 am copy is gone from the console', !tm.includes('Results release automatically at 6:00 a.m. Lagos'));
 
 // 8. The student phone copy follows the programme.

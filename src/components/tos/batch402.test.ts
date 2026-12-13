@@ -35,7 +35,7 @@ ok('the card imports the clock (as the popup, batch 404)', tm.includes("import {
 ok('the browser hour boxes are gone from the settings', !tm.includes('Attempts open at (hour)') && !tm.includes('Window closes at (hour)') && !tm.includes('Results release at (hour)') && !tm.includes('(minute)'));
 ok('the uniform block is split into Mock structure and Daily schedule', tm.split("groupLabel('Mock structure").length - 1 === 1 && tm.split("groupLabel('Daily schedule").length - 1 === 1);
 ok('all three programme schedule times run on the clock', ['`${blockKey}.schedule.windowStartHourLagos`', '`${blockKey}.schedule.windowEndHourLagos`', '`${blockKey}.schedule.resultsHourLagos`'].every((k) => tm.includes(k)));
-ok('the fallback results time runs on the clock too', tm.includes("clock('Fallback results release at', 'releaseHourLagos', 'releaseMinuteLagos')"));
+ok('the fallback results clock is gone from the settings', !tm.includes('Fallback results release at'));
 ok('counts stay countable (attempts per day x1)', tm.split("'Attempts per day'").length - 1 === 1);
 ok('the release day left the settings; the morning after is forced', !tm.includes('The morning after') && !tm.includes('releaseDay('));
 ok('the 24-hour-input note is gone, the Lagos-time note stays', !tm.includes('Times are Lagos, 24-hour') && tm.split('Times are Lagos time').length - 1 === 1);
@@ -44,7 +44,7 @@ ok('the structure fields survive the reorganise', tm.includes("'Duration', `${bl
 
 // 3. The mock dates run on the platform calendar.
 ok('no browser date input is left in the mocks tab', !tm.includes('type="date"'));
-ok('the calendar and the mock form both use branded date pickers', tm.split('<BrandDatePicker').length - 1 === 1 && tm.includes('<BrandMultiDatePicker') && tm.includes('minDate={todayStr()}'));
+ok('the calendar and the mock form both use branded date pickers', !tm.includes('<BrandDatePicker') && tm.includes('<BrandMultiDatePicker') && tm.includes('minDate={todayStr()}'));
 ok('the calendar gained minDate without losing maxDate', dp.includes('minDate?: string') && dp.includes('maxDate?: string') && dp.includes('dayTooEarly'));
 ok('the dark console fields get a dark-canvas trigger variant', dp.includes('dark?: boolean') && dp.includes('bg-slate-950/60'));
 
@@ -56,7 +56,7 @@ ok('the values still travel through to24h/to12h', att.includes('value={to24h(tim
 
 // 5. Guards realigned for this batch.
 const b401 = read('components/tos/batch401.test.ts');
-ok('batch401 follows the restructured card', b401.includes('the uniform block runs its times on the platform clock') && b401.includes("'Fallback results release at'"));
+ok('batch401 follows the restructured card', b401.includes('the uniform block runs its times on the platform clock') && b401.includes('the legacy fallback fields are gone from the console'));
 ok('batch401 ceiling moved to the 409+ band', b401.includes('410 + i') && !b401.includes('402 + i'));
 ok('batch80 now guards the clock being back', read('components/tos/batch80.test.ts').includes('attendance timing runs on the branded dropdown clock'));
 ok('the ceiling scans moved to 409+', read('components/tos/batch262.test.ts').includes('40[3-9]') && read('components/tos/batch265.test.ts').includes('40[3-9]') && read('components/tos/batch275.test.ts').includes('409'));

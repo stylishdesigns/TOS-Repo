@@ -5,7 +5,6 @@ import {
 } from 'lucide-react';
 import { api, Card, Field, inputCls, btnPrimary, btnGhost, fmtDateTime } from './tosShared';
 import { BrandTimePopup } from '../ui/BrandTimePopup';
-import { BrandDatePicker } from '../ui/BrandDatePicker';
 import { BrandMultiDatePicker } from '../ui/BrandMultiDatePicker';
 import { compulsorySubjectNames } from '../../lib/examSubjects';
 
@@ -19,7 +18,7 @@ import { compulsorySubjectNames } from '../../lib/examSubjects';
  * Guard rails mirrored from the server:
  *  - the mock date is the document id, so one mock per day is structural;
  *  - only Drafts can be edited; Scheduled mocks are frozen;
- *  - scheduling runs the readiness check first and needs the word SCHEDULE;
+ *  - scheduling runs the readiness check first and goes through in one press;
  *  - cancelling needs the word CANCEL and only works on Drafts and
  *    Scheduled mocks;
  *  - the frozen paper shows questions and options only: the marking key is
@@ -428,7 +427,7 @@ const PaperPreview: React.FC<{ mockId: string }> = ({ mockId }) => {
 
 // MB2: the three-step workflow strip shown on every mock panel, with the
 // current step highlighted. Step 2 is the Mock Bank's Publish tab (the bank
-// ships no public file); step 3 is the typed SCHEDULE freeze.
+// ships no public file); step 3 is the one-press Schedule freeze.
 const WORKFLOW_STEPS = ['Draft', 'Publish', 'Scheduled (students can take it)'];
 const WorkflowStrip: React.FC<{ active: number }> = ({ active }) => (
   <div className="space-y-1.5">
@@ -476,7 +475,7 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
   const [loadError, setLoadError] = useState('');
   const [readiness, setReadiness] = useState<Json | null>(null);
   const [checking, setChecking] = useState(false);
-  const [confirming, setConfirming] = useState<'' | 'schedule' | 'cancel' | 'release' | 'void'>('');
+  const [confirming, setConfirming] = useState<'' | 'cancel' | 'release' | 'void'>('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [showPaper, setShowPaper] = useState(false);
@@ -504,22 +503,23 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
     finally { setChecking(false); }
   };
 
-  // MB2: the Schedule button is always visible on a draft. Pressing it runs
-  // the readiness check first (when it has not run yet) and jumps straight to
-  // the typed SCHEDULE confirmation when the check passes. When the check
-  // fails, the warnings show in red and the button stays disabled with the
-  // reason beside it until a fresh check passes.
+  // MB2, batch 915: the Schedule button is always visible on a draft and
+  // schedules in one press. Pressing it runs the readiness check first (when
+  // it has not run yet) and schedules straight away when the check passes,
+  // with no typed confirmation. When the check fails, the warnings show in
+  // red and the button stays disabled with the reason beside it until a
+  // fresh check passes.
   const scheduleFromDraft = async () => {
     setScheduleBlock('');
     if (!readiness) {
       const r = await runReadiness();
       if (!r) return;
-      if (r.ready) { setConfirming('schedule'); return; }
+      if (r.ready) { await schedule(); return; }
       const errs = (r.warnings || []).filter((w: Json) => w.level === 'error');
       setScheduleBlock(errs[0]?.message || 'Readiness found problems. Fix them, then check readiness again.');
       return;
     }
-    if (readiness.ready) setConfirming('schedule');
+    if (readiness.ready) await schedule();
   };
 
   const schedule = async () => {
@@ -638,11 +638,9 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
             <div className="space-y-2">
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => setEditing(true)} className={btnGhost}>Edit draft</button>
-                {confirming !== 'schedule' && (
-                  <button onClick={scheduleFromDraft} disabled={checking || Boolean(readiness && !ready)} className={btnPrimary}>
-                    {checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarDays className="w-4 h-4" />} Schedule this mock
-                  </button>
-                )}
+                <button onClick={scheduleFromDraft} disabled={checking || Boolean(readiness && !ready)} className={btnPrimary}>
+                  {checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarDays className="w-4 h-4" />} Schedule this mock
+                </button>
                 <button onClick={runReadiness} disabled={checking} className={btnGhost}>
                   {checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4 text-orange-400" />} Check readiness
                 </button>
@@ -671,10 +669,6 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
 
           {isDraft && readiness && !ready && (
             <p className="text-xs text-slate-500">Fix the red items, then check readiness again before scheduling.</p>
-          )}
-
-          {isDraft && confirming === 'schedule' && (
-            <TypedConfirm word="SCHEDULE" label="Schedule" busy={busy} onConfirm={schedule} onCancel={() => setConfirming('')} />
           )}
 
           {confirming === 'cancel' && (
@@ -747,188 +741,6 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
 
           {notice && <p className="text-sm text-orange-300">{notice}</p>}
         </>
-      )}
-    </div>
-  );
-};
-
-// ---------------------------------------------------------------------------
-// Series builder: plan a WAEC/NECO series (one single-subject paper per date,
-// twice a month, every compulsory subject covered), preview it, then create
-// the drafts with a typed confirm. The compulsory subjects come from the
-// server's settings; extra subjects are typed here.
-// ---------------------------------------------------------------------------
-const SeriesPanel: React.FC<{ onCreated: () => void }> = ({ onCreated }) => {
-  const [compulsory, setCompulsory] = useState<string[]>([]);
-  const [start, setStart] = useState('');
-  const [day1, setDay1] = useState('');
-  const [day2, setDay2] = useState('');
-  const [months, setMonths] = useState('');
-  const [count, setCount] = useState('');
-  const [titlePrefix, setTitlePrefix] = useState('');
-  const [extras, setExtras] = useState<string[]>([]);
-  const [preview, setPreview] = useState<Json | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [result, setResult] = useState<Json | null>(null);
-
-  useEffect(() => {
-    api('/api/tos/mocks/settings')
-      .then((r) => setCompulsory(r.settings.compulsorySubjects || []))
-      .catch(() => setCompulsory([]));
-  }, []);
-
-  // Extra subjects beyond the compulsory ones also pick from what the mock
-  // bank has published, minus the subjects already in the rotation.
-  const [publishedSubjects, setPublishedSubjects] = useState<Array<{ label: string; published: number }>>([]);
-  useEffect(() => {
-    let alive = true;
-    api('/api/tos/questionbank/tree?kind=mock').then((r: any) => {
-      if (!alive) return;
-      const list = ((r.subjects || []) as any[])
-        .filter((x) => Number(x?.byStatus?.published) > 0)
-        .map((x) => ({ label: String(x.label || x.key), published: Number(x.byStatus.published) || 0 }))
-        .sort((a, b) => a.label.localeCompare(b.label));
-      setPublishedSubjects(list);
-    }).catch(() => { /* typed fallback stays */ });
-    return () => { alive = false; };
-  }, []);
-  const extraOptions = (current: string) =>
-    publishedSubjects
-      .map((x) => x.label)
-      .filter((l) => !compulsory.some((c) => sameSubject(c, l)))
-      .concat(current && !publishedSubjects.some((x) => x.label === current) ? [current] : []);
-
-  const body = () => ({
-    start,
-    cadenceDays: [Number(day1), Number(day2)],
-    months: Number(months),
-    count: Number(count),
-    subjects: [...compulsory, ...extras],
-    titlePrefix,
-  });
-
-  const formReady = () =>
-    /^\d{4}-\d{2}-\d{2}$/.test(start) && Number(day1) >= 1 && Number(day1) <= 28
-    && Number(day2) >= 1 && Number(day2) <= 28 && Number(day1) !== Number(day2)
-    && Number(months) >= 1 && Number(months) <= 12
-    && Number.isInteger(Number(count)) && Number(count) >= 1;
-
-  const runPreview = async () => {
-    setBusy(true); setError(''); setPreview(null); setResult(null);
-    try { setPreview(await api('/api/tos/mocks/series/preview', { method: 'POST', body: body() })); }
-    catch (e: any) { setError(e.message); }
-    finally { setBusy(false); }
-  };
-
-  const runCreate = async () => {
-    setBusy(true); setError('');
-    try {
-      const r = await api('/api/tos/mocks/series', { method: 'POST', body: { ...body(), confirm: 'CREATE SERIES' } });
-      setResult(r); setPreview(null); onCreated();
-    } catch (e: any) { setError(e.message); }
-    finally { setBusy(false); }
-  };
-
-  return (
-    <div className="space-y-4">
-      {!result && (
-        <>
-          <p className="text-xs text-slate-400">
-            One paper per date, two dates a month, cycling through subjects. Compulsory subjects
-            {' '}({compulsory.join(', ') || 'from settings'}) are included automatically; add any others below.
-          </p>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="First paper date">
-              <BrandDatePicker value={start} onChange={setStart} minDate={todayStr()} dark ariaLabel="First paper date" />
-            </Field>
-            <Field label="Months">
-              <input className={inputCls} value={months} inputMode="numeric" onChange={(e) => setMonths(e.target.value.replace(/[^0-9]/g, ''))} placeholder="1-12" />
-            </Field>
-            <Field label="Papers on day of month">
-              <div className="flex gap-2">
-                <input className={inputCls} value={day1} inputMode="numeric" onChange={(e) => setDay1(e.target.value.replace(/[^0-9]/g, ''))} placeholder="e.g. 7" />
-                <input className={inputCls} value={day2} inputMode="numeric" onChange={(e) => setDay2(e.target.value.replace(/[^0-9]/g, ''))} placeholder="e.g. 21" />
-              </div>
-            </Field>
-            <Field label="Questions per paper">
-              <input className={inputCls} value={count} inputMode="numeric" onChange={(e) => setCount(e.target.value.replace(/[^0-9]/g, ''))} placeholder="e.g. 40" />
-            </Field>
-          </div>
-          <Field label="Title (optional prefix; the subject name is added)">
-            <input className={inputCls} value={titlePrefix} onChange={(e) => setTitlePrefix(e.target.value)} placeholder="e.g. WAEC series" maxLength={80} />
-          </Field>
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Extra subjects beyond the compulsory ones</span>
-              <button type="button" onClick={() => setExtras([...extras, ''])} className="text-xs font-bold text-orange-300 hover:text-orange-200 inline-flex items-center gap-1">
-                <Plus className="w-3.5 h-3.5" /> Add
-              </button>
-            </div>
-            <div className="space-y-2">
-              {extras.map((x, i) => (
-                <div key={i} className="flex gap-2">
-                  {publishedSubjects.length > 0 ? (
-                    <select className={inputCls} value={x} onChange={(e) => setExtras(extras.map((v, j) => (j === i ? e.target.value : v)))}>
-                      <option value="">Select subject</option>
-                      {extraOptions(x).map((label) => {
-                        const info = publishedSubjects.find((s2) => s2.label === label);
-                        return <option key={label} value={label}>{label}{info ? ` (${info.published} published)` : ''}</option>;
-                      })}
-                    </select>
-                  ) : (
-                    <input className={inputCls} value={x} onChange={(e) => setExtras(extras.map((v, j) => (j === i ? e.target.value : v)))} placeholder="Subject name" maxLength={80} />
-                  )}
-                  <button type="button" onClick={() => setExtras(extras.filter((_, j) => j !== i))} className="shrink-0 px-2 text-slate-500 hover:text-rose-300" aria-label="Remove subject"><Trash2 className="w-4 h-4" /></button>
-                </div>
-              ))}
-              {extras.length === 0 && <p className="text-xs text-slate-500">None added; the series cycles the compulsory subjects only.</p>}
-            </div>
-          </div>
-          <button onClick={runPreview} disabled={busy || !formReady()} className={btnPrimary}>
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarDays className="w-4 h-4" />} Preview the series
-          </button>
-
-          {error && <p className="text-rose-300 text-sm">{error}</p>}
-
-          {preview && (
-            <Card title={`Review · ${preview.total} papers · ${preview.firstDate} to ${preview.lastDate}`}>
-              <div className="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
-                {preview.plan.map((p: Json) => (
-                  <div key={p.date} className="flex items-center justify-between gap-2 bg-slate-950/40 border border-white/5 rounded-xl px-3 py-2">
-                    <span className="text-sm text-white">{p.date} · {p.subject}</span>
-                    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-lg border ${p.existing && p.existing !== 'cancelled' ? 'bg-amber-500/15 text-amber-300 border-amber-400/30' : 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30'}`}>
-                      {p.existing === 'cancelled' ? 'Reuse cancelled slot' : p.existing ? `Skip: ${p.existing} mock there` : 'Will create'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <p className="text-xs text-slate-500 mt-3">Dates with a live mock are skipped and reported; a cancelled slot is reused. Nothing is written until you confirm.</p>
-              <div className="mt-3">
-                <TypedConfirm word="CREATE SERIES" label="Create drafts" busy={busy} onConfirm={runCreate} onCancel={() => setPreview(null)} />
-              </div>
-            </Card>
-          )}
-        </>
-      )}
-      {result && (
-        <div className="space-y-3">
-          <p className="text-sm text-emerald-300 inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> {result.created.length} of {result.total} drafts created.</p>
-          {(result.skipped || []).length > 0 && (
-            <div className="space-y-1">
-              <p className="text-xs font-bold uppercase tracking-wider text-amber-300">Skipped</p>
-              {result.skipped.map((s: Json) => <p key={s.date} className="text-xs text-slate-400">{s.date}: {s.reason}</p>)}
-            </div>
-          )}
-          {(result.failed || []).length > 0 && (
-            <div className="space-y-1">
-              <p className="text-xs font-bold uppercase tracking-wider text-rose-300">Failed</p>
-              {result.failed.map((f: Json) => <p key={f.date} className="text-xs text-slate-400">{f.date}: {f.error}</p>)}
-            </div>
-          )}
-          <p className="text-xs text-slate-500">Run the builder again with the same dates to fill in any skipped or failed ones; nothing is written twice.</p>
-          <button onClick={() => { setResult(null); }} className={btnGhost}>Build another series</button>
-        </div>
       )}
     </div>
   );
@@ -1246,13 +1058,6 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
         );
       })()}
 
-      <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Fallback results</p>
-        <div className="space-y-2">
-          {clock('Fallback results release at', 'releaseHourLagos', 'releaseMinuteLagos')}
-          <p className="text-[11px] text-slate-500">Used where a programme has no schedule of its own yet. Timezone stays Africa/Lagos. Every mock copies what it needs when it is scheduled, so changing these never alters a Scheduled mock.</p>
-        </div>
-      </div>
       <button onClick={save} disabled={busy} className={btnPrimary}>{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Save settings</button>
       {notice && <p className="text-sm text-orange-300">{notice}</p>}
       {error && <p className="text-sm text-rose-300">{error}</p>}
@@ -1468,7 +1273,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
   // N2: the Mocks screen carries three tabs; the last one is remembered on
   // this device. A refresh still never closes an open panel.
   const [subTab, setSubTabState] = useState<string>(() => {
-    try { const v = localStorage.getItem('TOS_mocks_subtab'); return v === 'series' || v === 'settings' || v === 'leaderboard' ? v : 'calendar'; } catch { return 'calendar'; }
+    try { const v = localStorage.getItem('TOS_mocks_subtab'); return v === 'settings' || v === 'leaderboard' ? v : 'calendar'; } catch { return 'calendar'; }
   });
   const setSubTab = (s: string) => {
     setSubTabState(s);
@@ -1579,7 +1384,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     return (
       <div className="space-y-5">
         <Card title="Choose an exam programme">
-          <p className="text-xs text-slate-400 mb-3">Everything on this tab follows the picked programme: its calendar, series builder, leaderboard and settings.</p>
+          <p className="text-xs text-slate-400 mb-3">Everything on this tab follows the picked programme: its calendar, leaderboard and settings.</p>
           <div className="grid sm:grid-cols-2 gap-3">
             {exams.map((e) => (
               <button key={e.id} type="button" onClick={() => setExamPick(examKeyOf(e.name))}
@@ -1598,7 +1403,6 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
 
   const MOCK_SUBS = [
     { id: 'calendar', label: 'Calendar' },
-    { id: 'series', label: 'Series builder' },
     { id: 'leaderboard', label: 'Leaderboard' },
     { id: 'settings', label: 'Settings' },
   ] as const;
@@ -1626,7 +1430,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
           ? examNotice
           : examPick
             ? `${EXAM_LABELS[examPick] || examPick}: ${qTypeLabelOf(examQTypeOf(examPick))}. Pick the exam before setting a mock up; its subjects and question types follow it.`
-            : 'Everything below follows the picked programme: its calendar, series builder, leaderboard and settings.'}
+            : 'Everything below follows the picked programme: its calendar, leaderboard and settings.'}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <button onClick={() => createOn(todayStr())} className={btnPrimary} disabled={!examPick} title={examPick ? 'New mock' : 'Choose an exam first'}>
@@ -1721,18 +1525,6 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
             )}
           </div>
         </div>
-      )}
-      {subTab === 'series' && (
-        examPick === 'waec_neco' ? (
-          <Card title="WAEC/NECO series builder">
-            <p className="text-xs text-slate-400 mb-3">Creates a draft WAEC/NECO paper on a repeating pair of days each month. Preview the plan first; nothing is written until you confirm.</p>
-            <SeriesPanel onCreated={load} />
-          </Card>
-        ) : (
-          <Card title="Series builder">
-            <p className="text-xs text-slate-400">The series builder plans WAEC/NECO papers. Switch the exam picker above to WAEC/NECO to use it.</p>
-          </Card>
-        )
       )}
       {subTab === 'leaderboard' && (
         <Card title="Leaderboard">

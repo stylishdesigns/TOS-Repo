@@ -26,8 +26,8 @@ const ql = read('components/tos/TosQuestionLibrary.tsx');
 
 ok('the Tally storage card is gone from the mock settings', !tm.includes('Tally storage'));
 ok('the save body no longer sends tallyShards', !tm.includes('tallyShards: Number(s.tallyShards)'));
-ok('the fallback results clock stays on its card', tm.includes("'Fallback results release at', 'releaseHourLagos', 'releaseMinuteLagos'"));
-ok('the fallback card keeps its timezone note', tm.includes('Timezone stays Africa/Lagos'));
+ok('the fallback results clock is gone from its card', !tm.includes("'Fallback results release at', 'releaseHourLagos', 'releaseMinuteLagos'"));
+ok('the fallback card and its timezone note are gone', !tm.includes('Timezone stays Africa/Lagos'));
 ok('the server keeps tally shards as a legacy value', routes.includes('Number(prev?.tallyShards ?? DEFAULT_SETTINGS.tallyShards)'));
 ok('the server still caps a caller-sent shard count', routes.includes("intIn(body.tallyShards, 1, 8, 'Tally shards')"));
 
