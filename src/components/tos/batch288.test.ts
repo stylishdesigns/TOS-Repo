@@ -115,7 +115,7 @@ const pa = readFileSync('src/components/student-portal/tabs/PracticeAnalytics.ts
 ok(pa.includes('essayAnswers: hit.essayAnswers') && pa.includes('essayMarks: hit.essayMarks') && pa.includes('essayMaxMarks: typeof hit.essayMaxMarks'), 'the Analytics review passes the essays through');
 
 // 5. Chain placement: batch 289 is the newest test in the chain (batch 288 realigned).
-ok(!Array.from({ length: 24 }, (_, i) => 317 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 318 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
 }), 'no batch number beyond 312 exists yet');
 

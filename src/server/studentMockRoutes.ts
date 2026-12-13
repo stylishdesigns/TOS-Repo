@@ -618,9 +618,11 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
     const { settings } = await readSettings();
     // Batch 401: the mock's own frozen schedule answers first.
     const sched = scheduleFromStored(m?.schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
-    const releaseAt = new Date(
-      mockReleaseDueMs(date, sched),
-    ).toISOString();
+    // Batch 317: unfixed programmes release on submit, so no drop time.
+    const resultsMode = sched.resultsMode === 'unfixed' ? 'unfixed' : 'fixed';
+    const releaseAt = resultsMode === 'fixed'
+      ? new Date(mockReleaseDueMs(date, sched)).toISOString()
+      : null;
 
     // Batch 912: a past day of a multi-day cycle also reports the running
     // total through that day (each day added to the previous ones), so the
@@ -663,6 +665,7 @@ async function dayStatus(res: express.Response, ctx: StudentContext, date: strin
         rank: a.rankCorrect == null ? null : Number(a.rankCorrect),
       } : null,
       cycleTotal,
+      resultsMode,
       releaseAt,
     };
     if (statusCache.size >= STATUS_CACHE_MAX) statusCache.clear();
@@ -899,10 +902,14 @@ export function registerStudentMockRoutes(app: express.Express): void {
 
       // Lagos results time from the programme's own schedule (Batch 401):
       // same day or the next day, at the hour the programme set.
-      const releaseAt = sched
-        ? new Date(
-            mockReleaseDueMs(today, sched)
-          ).toISOString()
+      // Batch 317: the student sees the truth. A fixed programme states
+      // its own results time; an unfixed programme releases each result
+      // the moment the student submits (Batch 405), so it shows no drop
+      // time at all - the old value here was the attempt window's end,
+      // which read as a countdown to results that never waited.
+      const resultsMode = sched?.resultsMode === 'unfixed' ? 'unfixed' : 'fixed';
+      const releaseAt = sched && resultsMode === 'fixed'
+        ? new Date(mockReleaseDueMs(today, sched)).toISOString()
         : null;
 
       // Batch 911: the subjects open to THIS student today (their registered
@@ -955,6 +962,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         cutoffAt: todayMock ? new Date(windowEnd - Number(todayMock.durationMinutes || 0) * 60 * 1000).toISOString() : null,
         opensAt: todayMock ? new Date(windowStart).toISOString() : null,
         windowEndsAt: todayMock ? new Date(windowEnd).toISOString() : null,
+        resultsMode,
         releaseAt,
         nextMockDate: nextMock ? nextMock.date : null,
         week,
@@ -1144,7 +1152,12 @@ export function registerStudentMockRoutes(app: express.Express): void {
             durationMinutes: Number(m.durationMinutes || 0),
             questionCount: Number(m.questionCount || 0),
             subjects: (Array.isArray(m.subjects) ? m.subjects : []).map((s: any) => String(s?.subject || '')),
-            releaseAt: new Date(mockReleaseDueMs(String(m.date), sched)).toISOString(),
+            // Batch 317: the facility card states the truth too: unfixed
+            // programmes release each result the moment the student submits.
+            resultsMode: sched.resultsMode === 'unfixed' ? 'unfixed' : 'fixed',
+            releaseAt: sched.resultsMode === 'unfixed'
+              ? null
+              : new Date(mockReleaseDueMs(String(m.date), sched)).toISOString(),
             cycle: ds.length > 1 ? { dayIndex: ds.indexOf(String(m.date)) + 1, dayCount: ds.length } : null,
             paperAvailable: String(m.date) <= today,
           };
@@ -1243,13 +1256,18 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const ds = mockDatesOf(mock);
       const cycle = ds.length > 1 ? { dayIndex: ds.indexOf(date) + 1, dayCount: ds.length } : null;
       const sched = scheduleFromStored((mock as any).schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
-      const releaseAt = new Date(mockReleaseDueMs(date, sched)).toISOString();
+      // Batch 317: unfixed programmes release on submit; the board view says so.
+      const resultsMode = sched.resultsMode === 'unfixed' ? 'unfixed' : 'fixed';
+      const releaseAt = resultsMode === 'fixed'
+        ? new Date(mockReleaseDueMs(date, sched)).toISOString()
+        : null;
       const boardSnap = await adminDb.collection(MOCK_LEADERBOARDS).doc(mockId).get();
       if (!boardSnap.exists) {
         return res.json({
           ok: true, date, released: false,
           mockTitle: String(mock.title || 'Mock'),
           examType: String(mock.examType || ''),
+          resultsMode,
           releaseAt, totalAttempts: 0, cycle, entries: [],
         });
       }
@@ -1282,6 +1300,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         ok: true, date, released: true,
         mockTitle: String(board.mockTitle || mock.title || 'Mock'),
         examType: String(board.examType || mock.examType || ''),
+        resultsMode,
         releaseAt,
         totalAttempts: Number(board.totalAttempts || 0),
         cycle,
@@ -1505,6 +1524,15 @@ export function registerStudentMockRoutes(app: express.Express): void {
         ok: true,
         serverNow: new Date().toISOString(),
         created,
+        // Batch 317: the exam screen states the release rule the programme
+        // actually runs: fixed states its time, unfixed says the result
+        // appears the moment the student submits.
+        release: {
+          mode: sched.resultsMode === 'unfixed' ? 'unfixed' : 'fixed',
+          at: sched.resultsMode === 'unfixed'
+            ? null
+            : new Date(mockReleaseDueMs(today, sched)).toISOString(),
+        },
         attempt: {
           status: attemptData.status,
           startedAt: attemptData.startedAt,

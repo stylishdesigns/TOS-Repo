@@ -64,7 +64,7 @@ ok(!proxy.includes('window.confirm') && !routes.includes('window.confirm'), 'no 
 ok(server.includes('registerFoDbProxy(app)'), 'the proxy family stays mounted');
 
 // 4. Chain placement: batch 281 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 317 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 318 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
 }), 'no batch number beyond 312 exists yet');
 

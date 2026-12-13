@@ -17,7 +17,8 @@ import { api } from '../tos/tosShared';
 type MockDay = {
   id: string; date: string; title: string; examType: string; status: string;
   durationMinutes: number; questionCount: number; subjects: string[];
-  releaseAt: string;
+  resultsMode: string;
+  releaseAt: string | null;
   cycle: { dayIndex: number; dayCount: number } | null;
   paperAvailable: boolean;
 };
@@ -31,7 +32,8 @@ type AdminPaper = {
 
 type AdminBoard = {
   date: string; released: boolean; mockTitle: string; examType: string;
-  releaseAt?: string; totalAttempts: number;
+  resultsMode?: string;
+  releaseAt?: string | null; totalAttempts: number;
   cycle: { dayIndex: number; dayCount: number } | null;
   entries: Array<{ rank: number; username: string; score: number }>;
 };
@@ -260,7 +262,7 @@ export const AdminCbtMockTab: React.FC = () => {
               <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {day.durationMinutes} min</span>
             )}
             {day.questionCount > 0 && <span>{day.questionCount} questions</span>}
-            <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> Results drop {clockOf(day.releaseAt)}</span>
+            <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {day.resultsMode === 'unfixed' ? 'Results appear as soon as students submit' : `Results drop ${clockOf(String(day.releaseAt || ''))}`}</span>
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {(paper && paper !== 'none'
@@ -309,7 +311,9 @@ export const AdminCbtMockTab: React.FC = () => {
             <div className="text-center py-6">
               <Clock className="w-7 h-7 text-slate-300 mx-auto" />
               <p className="mt-2 text-sm font-bold text-slate-700">Results are not out yet</p>
-              {board.releaseAt && <p className="mt-1 text-xs text-slate-500">They drop at {clockOf(board.releaseAt)}.</p>}
+              {board.resultsMode === 'unfixed'
+                ? <p className="mt-1 text-xs text-slate-500">They appear as soon as students submit.</p>
+                : (board.releaseAt && <p className="mt-1 text-xs text-slate-500">They drop at {clockOf(board.releaseAt)}.</p>)}
             </div>
           ) : (
             <>

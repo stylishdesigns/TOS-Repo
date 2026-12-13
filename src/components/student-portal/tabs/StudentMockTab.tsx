@@ -96,7 +96,10 @@ const MockExam: React.FC<{
   data: Json;
   onDone: () => void;
   onExit: () => void;
-}> = ({ data, onDone, onExit }) => {
+  // Batch 317: the programme's real release rule, so the confirm states
+  // the truth instead of a hardcoded time.
+  release?: { mode: string; at: string | null };
+}> = ({ data, onDone, onExit, release }) => {
   const { paper, attempt } = data;
   const { bgTheme } = useApp();
   const dark = bgTheme === 'dark';
@@ -399,7 +402,7 @@ const MockExam: React.FC<{
               Next <ChevronRight className="w-4 h-4" />
             </button>
           ) : (
-            <button onClick={() => setConfirming(true)} className="flex-1 min-h-[48px] rounded-2xl bg-emerald-600 text-white font-black text-sm flex items-center justify-center gap-2">
+            <button onClick={() => setConfirming(true)} className="flex-1 min-h-[48px] rounded-2xl bg-orange-600 text-white font-black text-sm flex items-center justify-center gap-2">
               <Send className="w-4 h-4" /> Submit
             </button>
           )}
@@ -444,9 +447,9 @@ const MockExam: React.FC<{
           <div className="w-full max-w-sm bg-white rounded-3xl p-6 space-y-4">
             <h3 className="text-lg font-black text-slate-900">Submit your mock?</h3>
             <p className="text-sm text-slate-500 leading-relaxed">
-              You answered {answeredCount} of {paper.questions.length}. Your score is marked immediately but stays hidden until results are released at 6:00 am tomorrow.
+              You answered {answeredCount} of {paper.questions.length}. {release?.mode === 'unfixed' ? 'Your result appears as soon as you submit.' : release?.at ? `Results are released at ${fmtClock(release.at)}.` : 'Results are released at the time your facility set.'}
             </p>
-            <button onClick={doSubmit} disabled={submitting} className="w-full min-h-[52px] rounded-2xl bg-emerald-600 text-white font-black text-sm uppercase tracking-widest">
+            <button onClick={doSubmit} disabled={submitting} className="w-full min-h-[52px] rounded-2xl bg-orange-600 text-white font-black text-sm uppercase tracking-widest">
               {submitting ? 'Submitting...' : 'Yes, submit now'}
             </button>
             <button onClick={() => setConfirming(false)} className="w-full min-h-[52px] rounded-2xl bg-slate-100 text-slate-600 font-black text-sm uppercase tracking-widest">
@@ -662,6 +665,14 @@ export const StudentMockTab: React.FC<{
     setMockMode((cur) => (pqSeconds > 0 ? (cur || 'classic') : ''));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pqSeconds]);
+
+  // Batch 317: the rules sheet states the programme's real release rule
+  // instead of a hardcoded time, and never calls results hidden.
+  const releaseRule = status?.resultsMode === 'unfixed'
+    ? 'Your result appears as soon as you submit: scores, answers and the leaderboard show then too.'
+    : status?.releaseAt
+      ? `Results are released at ${fmtClock(String(status.releaseAt))}: scores, answers and the leaderboard show then.`
+      : 'Results are released at the time your facility set: scores, answers and the leaderboard show then.';
   useEffect(() => {
     if (!needsPick) { setPicks([]); return; }
     setPicks(selectables.length <= subjectCap ? selectables.map((s: any) => String(s.subject)) : []);
@@ -723,7 +734,8 @@ export const StudentMockTab: React.FC<{
   const openReview = (mockId: string) => setReviewId(mockId);
 
   if (reviewId) return <ReviewScreen mockId={reviewId} onBack={() => { setReviewId(null); loadStatus(); }} />;
-  if (exam) return <MockExam data={exam} onDone={examDone} onExit={examExit} />;
+  // Batch 317: the exam screen states the programme's real release rule.
+  if (exam) return <MockExam data={exam} onDone={examDone} onExit={examExit} release={status ? { mode: String(status.resultsMode || 'fixed'), at: status.releaseAt || null } : undefined} />;
 
   const today = status?.today || '';
   const unseen = status?.unseen || null;
@@ -933,9 +945,13 @@ export const StudentMockTab: React.FC<{
                   <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
                   <p className="text-base font-black text-slate-900">Done for today</p>
                   <p className="text-sm text-slate-500 mt-1">
-                    Your score is already marked but hidden until results are released{status.attempt?.autoSubmitted ? ' (you were auto-submitted at time-up)' : ''}.
+                    {status.resultsMode === 'unfixed'
+                      ? `Your result appears the moment your paper is marked${status.attempt?.autoSubmitted ? ' (you were auto-submitted at time-up)' : ''}.`
+                      : `Your score is already marked${status.attempt?.autoSubmitted ? ' (you were auto-submitted at time-up)' : ''}.`}
                   </p>
-                  <p className="text-sm font-bold text-orange-600 mt-2">Results drop at {fmtClock(status.releaseAt)}</p>
+                  {status.resultsMode !== 'unfixed' && status.releaseAt ? (
+                    <p className="text-sm font-bold text-orange-600 mt-2">Results are released at {fmtClock(String(status.releaseAt))}</p>
+                  ) : null}
                 </div>
               )}
 
@@ -1016,7 +1032,7 @@ export const StudentMockTab: React.FC<{
                   <div className="text-center py-6">
                     <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
                     <p className="text-base font-black text-slate-900">Marked, waiting on release</p>
-                    <p className="text-sm text-slate-500 mt-1">Results drop {fmtClock(dayInfo.releaseAt)}.</p>
+                    <p className="text-sm text-slate-500 mt-1">{dayInfo.resultsMode === 'unfixed' ? 'Results appear as soon as each student submits.' : `Results are released at ${fmtClock(String(dayInfo.releaseAt || ''))}.`}</p>
                   </div>
                 )}
                 {dayInfo.state === 'missed' && (
@@ -1114,7 +1130,7 @@ export const StudentMockTab: React.FC<{
                   'The clock runs on our servers: once you start, time keeps running even if you close the app.',
                   'Finish before midnight. Starting closes at the cutoff time shown on your mock.',
                   'Your answers save by themselves as you go, so stepping away for a moment is safe.',
-                  'Scores, answers and the leaderboard stay hidden until results drop at 6:00 am the next morning.',
+                  releaseRule,
                 ].map((rule, i) => (
                   <li key={i} className="flex items-start gap-3">
                     <span className="w-6 h-6 rounded-full bg-orange-100 text-orange-600 text-xs font-black flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
