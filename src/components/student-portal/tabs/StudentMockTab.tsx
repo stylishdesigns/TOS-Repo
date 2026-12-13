@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  ChevronLeft, ChevronRight, Clock, Timer, Flag, Play, Trophy,
+  ChevronLeft, ChevronRight, Clock, Timer, Play, Trophy,
   CheckCircle2, XCircle, LayoutGrid, Check, AlertTriangle, Hourglass,
   CalendarX2, X, Send, Medal, BookOpen,
 } from 'lucide-react';
@@ -26,22 +26,41 @@ type Json = any;
 
 const LS_KEY = (mockId: string) => `tos_mock_answers_${mockId}`;
 
-/** Deterministic shuffle so a resumed attempt shows the same question order. */
-function seededOrder(count: number, seed: number): number[] {
+/** Deterministic rng so a resumed attempt shows the same question order. */
+function mulberry(seed: number): () => number {
   let s = Number(seed) >>> 0;
-  const rand = () => {
+  return () => {
     s = (s + 0x6d2b79f5) >>> 0;
     let t = s;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const arr = Array.from({ length: count }, (_, i) => i);
-  for (let i = arr.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rand() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
+}
+
+/** Batch 916: the subjects never mix. Every question sits inside its own
+ * subject's block, and the seeded shuffle runs inside each block only, so
+ * the paper stays unpredictable without scrambling subjects together. */
+function groupedOrder(questions: Json[], seed: number): number[] {
+  const bySubject = new Map<string, number[]>();
+  questions.forEach((q: Json, i: number) => {
+    const s = String(q?.subject || 'General');
+    if (!bySubject.has(s)) bySubject.set(s, []);
+    bySubject.get(s)!.push(i);
+  });
+  const out: number[] = [];
+  let block = 0;
+  for (const list of bySubject.values()) {
+    const chunk = list.slice();
+    const rand = mulberry(((Number(seed) >>> 0) + Math.imul(block + 1, 0x9e3779b9)) >>> 0);
+    for (let i = chunk.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(rand() * (i + 1));
+      [chunk[i], chunk[j]] = [chunk[j], chunk[i]];
+    }
+    out.push(...chunk);
+    block += 1;
   }
-  return arr;
+  return out;
 }
 
 const fmtDay = (ymd: string) => (ymd ? new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '');
@@ -104,7 +123,20 @@ const MockExam: React.FC<{
   const { bgTheme } = useApp();
   const dark = bgTheme === 'dark';
   const skew = useRef(Date.parse(data.serverNow) - Date.now()).current;
-  const order = useMemo(() => seededOrder(paper.questions.length, attempt.shuffleSeed), [paper.questions.length, attempt.shuffleSeed]);
+  // Batch 916: subjects sit in their own blocks; the seeded shuffle runs
+  // inside each subject only, never across subjects.
+  const order = useMemo(() => groupedOrder(paper.questions, attempt.shuffleSeed), [paper.questions, attempt.shuffleSeed]);
+  // The subject blocks of the exam order: one chip per subject.
+  const blocks = useMemo(() => {
+    const list: { subject: string; start: number; end: number }[] = [];
+    order.forEach((qi: number, pos: number) => {
+      const s = String(paper.questions[qi]?.subject || 'General');
+      const last = list[list.length - 1];
+      if (last && last.subject === s) last.end = pos;
+      else list.push({ subject: s, start: pos, end: pos });
+    });
+    return list;
+  }, [order, paper.questions]);
   // Batch 316: the per-question clock. TOS may set seconds per question; a
   // mock style (Flexible or One chance) then runs that clock. Its state
   // rides the attempt, so a reload resumes the same pointer, and the
@@ -121,7 +153,17 @@ const MockExam: React.FC<{
     bankTotalMs: Number(attempt.pqBankTotalMs || 0) || pqSeconds * 1000,
   } : null;
   const [answers, setAnswers] = useState<Record<string, Json>>(() => ({ ...(attempt.savedAnswers || {}) }));
-  const [idx, setIdx] = useState(() => (initialPq ? initialPq.index : 0));
+  // Batch 916: in a per-question mode the clock's pointer decides the
+  // opening question (the catch-up below advances it when time kept running
+  // while the app was closed); in Classic the resume opens on the question
+  // the student was on. The server holds that last saved position, and this
+  // phone's own copy can be fresher and corrects it in the merge below.
+  const [idx, setIdx] = useState(() => {
+    if (initialPq) return initialPq.index;
+    const n = Number(attempt.currentIndex);
+    const max = Math.max(0, paper.questions.length - 1);
+    return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), max) : 0;
+  });
   const [nowMs, setNowMs] = useState(() => Date.now() + skew);
   const [grid, setGrid] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -139,6 +181,9 @@ const MockExam: React.FC<{
   const submittedRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Batch 916: the freshest question position, so every save and this
+  // phone's mirror carries where the student is.
+  const posRef = useRef(idx);
 
   const deadline = Date.parse(attempt.deadline);
   const remaining = deadline - nowMs;
@@ -150,8 +195,25 @@ const MockExam: React.FC<{
   const pqWarn = Boolean(pq) && pqLeftMs <= PQ_BLINK_FRACTION * pq!.bankTotalMs;
 
   const mirror = useCallback((next: Record<string, Json>) => {
-    try { localStorage.setItem(LS_KEY(paper.mockId), JSON.stringify({ answers: next, at: Date.now() + skew })); } catch { /* storage off */ }
+    try { localStorage.setItem(LS_KEY(paper.mockId), JSON.stringify({ answers: next, at: Date.now() + skew, idx: posRef.current })); } catch { /* storage off */ }
   }, [paper.mockId, skew]);
+
+  // Batch 916: the one way to move. Updates the state, the fresh-position
+  // ref and this phone's mirror together, so a leave-and-resume lands on
+  // the question the student was on. When the per-question auto-next timer
+  // mode arrives it advances through here too, so a resume lands on the
+  // question the auto-advance has reached.
+  const go = useCallback((i: number) => {
+    const max = Math.max(0, paper.questions.length - 1);
+    const c = Math.max(0, Math.min(i, max));
+    posRef.current = c;
+    setIdx(c);
+    mirror(answersRef.current);
+  }, [paper.questions.length, mirror]);
+
+  // Batch 916: the position ref follows the question wherever it moves, so
+  // the clock's own advances keep the saved position honest too.
+  useEffect(() => { posRef.current = idx; }, [idx]);
 
   const flush = useCallback(async (force = false) => {
     if (submittedRef.current) return;
@@ -170,6 +232,9 @@ const MockExam: React.FC<{
         body: {
           changes: batch.map(([qid, a]) => ({ qid, choice: a.choice || '', flag: Boolean(a.flag), ts: a.ts })),
           ...(sendPq ? { pq: { index: pqNow!.index, bankMs: Math.round(pqNow!.bankMs), bankTotalMs: Math.round(pqNow!.bankTotalMs) } } : {}),
+          // Batch 916: the position rides along with every save, so the
+          // server can hand a Classic resume the right question.
+          currentIndex: posRef.current,
         },
       });
       setSaving('saved');
@@ -214,6 +279,15 @@ const MockExam: React.FC<{
     if (changes.length > 0) {
       pendingRef.current = new Map(changes.map((c) => [c.qid, c]));
       void flush();
+    }
+    // Batch 916: this phone's own copy holds the freshest position, so a
+    // Classic resume opens on the question the student was on. In the
+    // per-question modes the clock's own pointer wins.
+    if (Number.isFinite(Number(local?.idx)) && Number(local.idx) >= 0 && !pqOn) {
+      const max = Math.max(0, paper.questions.length - 1);
+      const c = Math.min(Math.floor(Number(local.idx)), max);
+      posRef.current = c;
+      setIdx(c);
     }
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -293,7 +367,6 @@ const MockExam: React.FC<{
   }, []);
 
   const pick = (letter: string) => record(q.id, { choice: answers[q.id]?.choice === letter ? '' : letter });
-  const toggleFlag = () => record(q.id, { flag: !answers[q.id]?.flag });
 
   return (
     <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} flex flex-col`}>
@@ -340,16 +413,38 @@ const MockExam: React.FC<{
         <div className="mt-2 h-1.5 rounded-full bg-black/10 overflow-hidden">
           <div className="h-full bg-white rounded-full transition-all" style={{ width: `${(answeredCount / Math.max(1, paper.questions.length)) * 100}%` }} />
         </div>
+        {/* Batch 916: one toggle per subject the student is writing. The
+            questions of a subject sit together, so the chips walk the paper
+            subject by subject; one subject shows its one chip. The clock's
+            rules still hold: a chip ahead of it waits, and in One chance
+            the taken questions are gone. */}
+        <div className="mt-3 flex gap-2 overflow-x-auto pb-0.5 -mx-1 px-1">
+          {blocks.map((b) => {
+            const on = q?.subject === b.subject;
+            const locked = Boolean(pq && (pqMode === 'one_chance' || b.start > pq.index));
+            return (
+              <button
+                key={b.subject}
+                type="button"
+                disabled={locked}
+                title={locked ? (pqMode === 'one_chance' ? 'Gone with the clock' : 'Opens when the clock reaches it') : undefined}
+                onClick={() => {
+                  const cur = pqRef.current;
+                  if (cur) go(Math.min(b.start, cur.index)); else go(b.start);
+                }}
+                className={`shrink-0 min-h-[36px] px-3 rounded-xl text-[11px] font-black uppercase tracking-wide ${on ? 'bg-white text-orange-600' : locked ? 'bg-black/10 text-white/40' : 'bg-black/10 text-white/80'}`}
+              >
+                {b.subject}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Question */}
       <div className="flex-1 px-4 py-5 space-y-4">
         <div className="flex items-center justify-between">
           <span className="px-3 py-1.5 rounded-lg bg-orange-100 text-orange-600 text-xs font-black uppercase tracking-wide">{q.subject}</span>
-          <button onClick={toggleFlag} className={`flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl text-sm font-black ${answers[q.id]?.flag ? 'bg-amber-100 text-amber-700' : 'text-slate-400'}`}>
-            <Flag className="w-4 h-4" />
-            {answers[q.id]?.flag ? 'Flagged' : 'Flag'}
-          </button>
         </div>
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
           <MathText text={q.text} className="text-[17px] font-black text-slate-900 leading-relaxed" />
@@ -376,7 +471,7 @@ const MockExam: React.FC<{
       <div className="sticky bottom-0 bg-white border-t border-slate-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center gap-3">
           <button
-            onClick={() => { void flush(); setIdx((v) => Math.max(0, v - 1)); }}
+            onClick={() => { void flush(); go(idx - 1); }}
             disabled={idx === 0 || (pq && pqMode === 'one_chance')}
             className="min-h-[48px] px-4 rounded-2xl bg-slate-100 text-slate-600 font-black text-sm disabled:opacity-40 flex items-center gap-1"
           >
@@ -395,7 +490,7 @@ const MockExam: React.FC<{
                   advancePq(Math.max(0, cur.deadlineMs - (Date.now() + skew)));
                   return;
                 }
-                setIdx((v) => Math.min(cur ? cur.index : paper.questions.length - 1, v + 1));
+                go(Math.min(cur ? cur.index : paper.questions.length - 1, idx + 1));
               }}
               className="flex-1 min-h-[48px] rounded-2xl bg-orange-600 text-white font-black text-sm flex items-center justify-center gap-1"
             >
@@ -429,8 +524,8 @@ const MockExam: React.FC<{
                     key={i}
                     disabled={locked}
                     title={locked ? (i > pq!.index ? 'Opens when the clock reaches it' : 'Gone with the clock') : undefined}
-                    onClick={() => { if (!locked) { setIdx(i); setGrid(false); } }}
-                    className={`min-h-[44px] rounded-xl font-black text-sm ${i === idx ? 'bg-orange-600 text-white' : locked ? 'bg-slate-100 text-slate-300' : a?.choice ? 'bg-emerald-100 text-emerald-700' : a?.flag ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'}`}
+                    onClick={() => { if (!locked) { go(i); setGrid(false); } }}
+                    className={`min-h-[44px] rounded-xl font-black text-sm ${i === idx ? 'bg-orange-600 text-white' : locked ? 'bg-slate-100 text-slate-300' : a?.choice ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
                   >
                     {i + 1}
                   </button>
@@ -553,7 +648,6 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded-md bg-orange-50 text-orange-600 text-[11px] font-black uppercase">{r.subject}</span>
               {r.topic && <span className="text-[11px] font-bold text-slate-400 uppercase">{r.topic}</span>}
-              {r.flagged && <span className="text-[11px] font-bold text-amber-600 flex items-center gap-1"><Flag className="w-3 h-3" /> flagged</span>}
             </div>
             <MathText text={r.text} className="text-[16px] font-black text-slate-900 leading-relaxed" />
             <div className="space-y-2">
@@ -593,9 +687,12 @@ export const StudentMockTab: React.FC<{
   initialTab?: 'today' | 'past' | 'board';
   onHideBottomNav?: (hide: boolean) => void;
   onGoToProfile?: () => void;
+  // Batch 916: while the exam screen is up the CBT tab's Mock | Leaderboard
+  // toggle stands down, the same guard the practice tab already has.
+  onSessionActiveChange?: (active: boolean) => void;
   // Batch 117: the student record drives the per-programme subject gate.
   student?: Student | null;
-}> = ({ initialTab, onHideBottomNav, onGoToProfile, student }) => {
+}> = ({ initialTab, onHideBottomNav, onGoToProfile, onSessionActiveChange, student }) => {
   const { bgTheme } = useApp();
   const dark = bgTheme === 'dark';
   const [tab, setTab] = useState<'day' | 'board'>(initialTab === 'board' ? 'board' : 'day');
@@ -632,9 +729,17 @@ export const StudentMockTab: React.FC<{
 
   useEffect(() => { loadStatus(); }, [loadStatus]);
 
+  // Batch 916: the toggle guard reads through a ref so the callback stays
+  // stable across renders.
+  const sessionActiveRef = useRef(onSessionActiveChange);
+  sessionActiveRef.current = onSessionActiveChange;
   useEffect(() => {
     onHideBottomNav?.(Boolean(exam || reviewId));
-    return () => onHideBottomNav?.(false);
+    sessionActiveRef.current?.(Boolean(exam));
+    return () => {
+      onHideBottomNav?.(false);
+      sessionActiveRef.current?.(false);
+    };
   }, [exam, reviewId, onHideBottomNav]);
 
   const loadBoard = useCallback(async (date: string) => {

@@ -1547,6 +1547,10 @@ export function registerStudentMockRoutes(app: express.Express): void {
           pqBankMs: attemptData.pqBankMs ?? null,
           pqBankTotalMs: attemptData.pqBankTotalMs ?? null,
           pqDeadline: attemptData.pqDeadline ?? null,
+          // Batch 916: the question the student was on when they left, so a
+          // Classic resume opens there. In Flexible or One chance the
+          // clock's own pointer decides the resume question instead.
+          currentIndex: Number.isFinite(Number(attemptData.currentIndex)) ? Number(attemptData.currentIndex) : 0,
         },
         paper: {
           mockId,
@@ -1645,6 +1649,15 @@ export function registerStudentMockRoutes(app: express.Express): void {
         }
         if (c.flag !== undefined && typeof c.flag !== 'boolean') throw httpError(400, 'A flag in the batch looks wrong.');
       }
+      // Batch 916: the exam screen sends its current question position with
+      // every save, so a resume opens on the question the student was on.
+      const rawPos = req.body?.currentIndex;
+      let currentIndex: number | null = null;
+      if (rawPos !== undefined && rawPos !== null) {
+        const n = Number(rawPos);
+        if (!Number.isInteger(n) || n < 0 || n > 100_000) throw httpError(400, 'The question position looks wrong.');
+        currentIndex = n;
+      }
       // In-instance throttle: free, and the payload cap carries the rest.
       const nowMs = Date.now();
       const hits = (saveHits.get(ctx.caller.uid) || []).filter((t) => nowMs - t < 60_000);
@@ -1688,7 +1701,14 @@ export function registerStudentMockRoutes(app: express.Express): void {
           pqDeadline: new Date(nowMs + Math.round(bankMs)).toISOString(),
         };
       }
+      // Batch 916: a stale screen never parks a position past the paper;
+      // it clamps to the last question instead of erroring.
+      if (currentIndex !== null) {
+        const qc = Number(attempt.questionCount || 0);
+        if (qc > 0 && currentIndex >= qc) currentIndex = Math.max(0, qc - 1);
+      }
       const update: Record<string, any> = { lastSavedAt: serverNow };
+      if (currentIndex !== null) update.currentIndex = currentIndex;
       for (const c of changes) {
         const key = `savedAnswers.${String(c.qid)}`;
         const prev = attempt.savedAnswers?.[String(c.qid)] || {};
