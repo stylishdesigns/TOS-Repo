@@ -109,6 +109,10 @@ const DEFAULT_SETTINGS = {
   releaseMinuteLagos: 0,
   timezone: 'Africa/Lagos',
   tallyShards: 4,
+  // Batch 918: the exam countdown ships pre-filled with the 2027 sittings
+  // the user gave: JAMB Mar 15, NECO Apr 1, WAEC May 11. Every other exam
+  // stays Not set until TOS fills it. A stored doc overwrites these.
+  examDates: { JAMB: '2027-03-15', NECO: '2027-04-01', WAEC: '2027-05-11' } as Record<string, string | null>,
 };
 
 function getCaller(req: express.Request): Caller {
@@ -403,6 +407,9 @@ export interface MockSettings {
   releaseMinuteLagos: number;
   timezone: string;
   tallyShards: number;
+  // Batch 918: the exam countdown calendar. Keyed by the exam's registry
+  // name: the day its papers begin, or null while TOS has not set one.
+  examDates: Record<string, string | null>;
 }
 
 let settingsCache: { at: number; value: { settings: MockSettings; stored: boolean } } | null = null;
@@ -426,6 +433,10 @@ export async function readSettings(): Promise<{ settings: MockSettings; stored: 
     releaseMinuteLagos: Number.isInteger(d?.releaseMinuteLagos) ? d.releaseMinuteLagos : DEFAULT_SETTINGS.releaseMinuteLagos,
     timezone: typeof d?.timezone === 'string' && d.timezone ? d.timezone : DEFAULT_SETTINGS.timezone,
     tallyShards: Number.isInteger(d?.tallyShards) ? d.tallyShards : DEFAULT_SETTINGS.tallyShards,
+    // Batch 918: the countdown dates ride the same doc. A stored value wins
+    // over the default, a stored null keeps the exam off the countdown, and
+    // junk entries drop to the default.
+    examDates: mergeExamDates(d?.examDates),
   };
   const value = { settings, stored: true };
   settingsCache = { at: Date.now(), value };
@@ -583,8 +594,68 @@ function validateSettingsBody(body: any, prev?: MockSettings): MockSettings {
     tallyShards: Number.isInteger(body?.tallyShards)
       ? intIn(body.tallyShards, 1, 8, 'Tally shards')
       : Number(prev?.tallyShards ?? DEFAULT_SETTINGS.tallyShards),
+    // Batch 918: the exam countdown dates travel in the same body. Absent
+    // rides along as the stored value (else the defaults) so older callers
+    // that never send the block keep their dates.
+    examDates: validateExamDatesBody(body?.examDates, prev),
   };
   return settings;
+}
+
+// ---------------------------------------------------------------------------
+// Batch 918: the exam countdown. One date per exam programme in the registry,
+// the day its papers begin, TOS-owned like every mock setting. The student
+// app turns the exams a student registered for into a once-a-day countdown.
+// ---------------------------------------------------------------------------
+
+export function isExamDate(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [y, m, d] = v.split('-').map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+// The tolerant read: valid YYYY-MM-DD values and deliberate nulls (Not set)
+// ride through, junk drops so a bad write can never break the countdown.
+export function mergeExamDates(raw: unknown): Record<string, string | null> {
+  const out: Record<string, string | null> = { ...DEFAULT_SETTINGS.examDates };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const name = String(k ?? '').trim();
+    if (!name || name.length > 40) continue;
+    if (v === null) { out[name] = null; continue; }
+    if (isExamDate(v)) out[name] = v;
+  }
+  return out;
+}
+
+// The strict write: the settings POST either sends a clean map or omits the
+// block; anything malformed fails loudly instead of quietly corrupting.
+function validateExamDatesBody(raw: unknown, prev?: MockSettings): Record<string, string | null> {
+  if (raw == null) return prev?.examDates ? mergeExamDates(prev.examDates) : { ...DEFAULT_SETTINGS.examDates };
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw httpError(400, 'Exam start dates must be a list of exam names with dates.');
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length > 40) throw httpError(400, 'Too many exam start dates.');
+  const out: Record<string, string | null> = {};
+  for (const [k, v] of entries) {
+    const name = String(k ?? '').trim();
+    if (!name || name.length > 40) throw httpError(400, 'Each exam name must be 1 to 40 characters.');
+    if (v === null || v === '') { out[name] = null; continue; }
+    if (!isExamDate(v)) throw httpError(400, 'Each exam start date must be a real date (YYYY-MM-DD).');
+    out[name] = v as string;
+  }
+  return out;
+}
+
+// The student-facing countdown list: every exam with a start date, soonest
+// first. Days-only math lives on the student device against its own clock.
+export function countdownExams(settings: MockSettings): Array<{ name: string; date: string }> {
+  const rows: Array<{ name: string; date: string }> = [];
+  for (const [name, date] of Object.entries(settings.examDates || {})) {
+    if (isExamDate(date)) rows.push({ name, date });
+  }
+  return rows.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }
 
 // ---------------------------------------------------------------------------
@@ -895,6 +966,21 @@ async function findStudentUsernameDocs(studentId: string) {
 }
 
 export function registerMockRoutes(app: express.Express): void {
+  // Batch 918: the exam countdown, read-only and public like the exam
+  // registry. Every exam with a start date rides out; the student app turns
+  // the ones the student registered for into the once-a-day splash. Reads
+  // nothing per-facility and writes nothing.
+  app.get('/api/public/exam-countdown', async (req, res) => {
+    try {
+      const { settings } = await readSettings();
+      res.set('Cache-Control', 'no-store');
+      res.json({ ok: true, exams: countdownExams(settings) });
+    } catch (error: any) {
+      console.error('[mocks] exam countdown read failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not load the exam countdown.' });
+    }
+  });
+
   // Settings: read (defaults served when nothing is stored yet; a GET never
   // writes) and replace with validation.
   app.get('/api/tos/mocks/settings', async (req, res) => {

@@ -17,6 +17,7 @@ import { ChatTab } from './tabs/ChatTab';
 import { StatusScreen } from './tabs/StatusTab';
 import TutorAiChat from '../tutor-ai/TutorAiChat';
 import { CbtTabWrapper } from './tabs/CbtTabWrapper';
+import { ExamCountdownSplash } from './ExamCountdownSplash';
 import { MoreTab } from './tabs/MoreTab';
 import { ActionSheetModal, ActionSheetItem } from './tabs/ActionSheetModal';
 import { StudentResult } from '../../types';
@@ -698,6 +699,15 @@ export const StudentPortal: React.FC = () => {
 
   return (
     <div className={`h-[100dvh] overflow-hidden ${bgTheme === 'dark' ? 'tos-canvas-dark bg-[#0B1220]' : 'bg-slate-50'} flex flex-col justify-between selection:bg-orange-500 selection:text-white sm:h-auto sm:min-h-screen sm:overflow-visible`}>
+      {/* Batch 918: the once-a-day exam countdown splash. Students only: it
+          never covers an assessment (hideBottomNav), the seat gate or a
+          parent's view, and it shows itself once a day from 8:00 AM. */}
+      {!isAdmin && profileGate === 'ok' && !needSeat && portalMode === 'student' && (
+        <ExamCountdownSplash
+          enabled={!hideBottomNav}
+          programmes={(activeStudent as any)?.programmes}
+        />
+      )}
       {/* Access gate: server-stamped live banner replaces the app while the
           facility admin has this student switched off */}
       {/* Seat gate: sign-in works but no seat has been granted yet (batch 96) */}

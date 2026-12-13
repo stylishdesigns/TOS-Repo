@@ -6,6 +6,7 @@ import {
 import { api, Card, Field, inputCls, btnPrimary, btnGhost, fmtDateTime } from './tosShared';
 import { BrandTimePopup } from '../ui/BrandTimePopup';
 import { BrandMultiDatePicker } from '../ui/BrandMultiDatePicker';
+import { BrandDatePicker } from '../ui/BrandDatePicker';
 import { compulsorySubjectNames } from '../../lib/examSubjects';
 
 /**
@@ -863,6 +864,10 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  // Batch 918: the countdown block names every exam in the registry, so the
+  // settings card lists a date field per exam, pre-filled where TOS shipped
+  // a date and Not set elsewhere.
+  const exams = useExamRegistry();
 
   // Subject choices come from the mock bank itself, so settings name subjects
   // the same way the bank does. Typed inputs remain only as a fallback when
@@ -934,6 +939,8 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
         compulsorySubjects: String(s.compulsorySubjectsText || '').split(',').map((x: string) => x.trim()).filter(Boolean),
         releaseHourLagos: Number(s.releaseHourLagos),
         releaseMinuteLagos: Number(s.releaseMinuteLagos),
+        // Batch 918: the exam countdown calendar rides the same save.
+        examDates: s.examDates && typeof s.examDates === 'object' ? s.examDates : {},
       };
       const r = await api('/api/tos/mocks/settings', { method: 'POST', body });
       setS({ ...r.settings, compulsorySubjectsText: (r.settings?.compulsorySubjects || []).join(', ') });
@@ -1061,6 +1068,27 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
         );
       })()}
 
+      {/* Batch 918: the exam countdown calendar. One date per exam in the
+          registry: the day its papers begin. Students registered for an exam
+          see its countdown once a day from 8:00 AM until that day. */}
+      <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
+        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Exam start dates \u2014 the day each exam's papers begin</p>
+        <div className="space-y-2">
+          {exams.length === 0 && <p className="text-[11px] text-slate-500">Loading the exam registry\u2026</p>}
+          {exams.map((e) => (
+            <div key={e.id} className="flex items-center justify-between gap-3">
+              <span className="text-sm text-slate-200">{e.name}</span>
+              <BrandDatePicker
+                ariaLabel={`Start date for ${e.name}`}
+                dark
+                value={typeof getv(`examDates.${e.name}`) === 'string' ? String(getv(`examDates.${e.name}`)) : ''}
+                onChange={(v) => set(`examDates.${e.name}`, v || null)}
+              />
+            </div>
+          ))}
+        </div>
+        <p className="text-[11px] text-slate-500">Students registered for an exam see its countdown once a day from 8:00 AM until that day. JAMB, NECO and WAEC come pre-filled; clearing a field takes that exam's countdown down.</p>
+      </div>
       <button onClick={save} disabled={busy} className={btnPrimary}>{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Save settings</button>
       {notice && <p className="text-sm text-orange-300">{notice}</p>}
       {error && <p className="text-sm text-rose-300">{error}</p>}
