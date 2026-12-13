@@ -39,8 +39,8 @@ ok(!detail.includes('text-[10px] text-orange-700 font-bold">'), 'no unblocked no
 ok(detail.includes('{programmeCount} exam programmes priced together'), 'the priced-together note still reads as before, on its own line');
 
 // --- chain guard: no batch number beyond 312 exists yet ---
-ok(existsSync('src/components/tos/batch314.test.ts') && !existsSync('src/components/tos/batch315.test.ts'), 'batch314 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 315 + i).some((n) => {
+ok(existsSync('src/components/tos/batch315.test.ts') && !existsSync('src/components/tos/batch316.test.ts'), 'batch315 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 316 + i).some((n) => {
   const files = [
     `src/components/tos/batch${n}.test.ts`,
     `src/lib/batch${n}.test.ts`,

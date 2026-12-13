@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CalendarDays, ChevronLeft, ChevronRight, HelpCircle, Loader2, Plus, Trash2,
+  CalendarDays, ChevronLeft, ChevronRight, Loader2, Plus, Trash2,
   AlertTriangle, CheckCircle2, FileText, RefreshCw, Rocket, Trophy, X,
 } from 'lucide-react';
 import { api, Card, Field, inputCls, btnPrimary, btnGhost, fmtDateTime } from './tosShared';
 import { BrandTimePopup } from '../ui/BrandTimePopup';
 import { BrandDatePicker } from '../ui/BrandDatePicker';
 import { BrandMultiDatePicker } from '../ui/BrandMultiDatePicker';
+import { compulsorySubjectNames } from '../../lib/examSubjects';
 
 /**
  * TOS Mocks tab (Prompt M, piece M3): the mock calendar plus create and edit
@@ -58,17 +59,32 @@ export const examCandidateKeysOf = (key: string): string[] => {
   return [key];
 };
 
+// Batch 315: the subjects the TOS admin pinned compulsory on an exam read
+// from the registry. A mock for that programme must always carry them, so
+// the picker pre-selects and locks them and only the other subjects move.
+export const compulsorySubjectsForExam = (exams: RegistryExam[], key: string): string[] => {
+  const fam = examCandidateKeysOf(key);
+  const out: string[] = [];
+  for (const e of exams) {
+    if (!fam.includes(examKeyOf(e.name))) continue;
+    for (const name of compulsorySubjectNames(e.subjects)) {
+      if (!out.some((x) => sameSubject(x, name))) out.push(name);
+    }
+  }
+  return out;
+};
+
 export const qTypeLabelOf = (t: string): string =>
   t === 'mcq' ? 'MCQ only' : t === 'theory' ? 'Essay only' : 'MCQ + essay';
 
-interface RegistryExam { id: string; name: string; questionType: string; }
+interface RegistryExam { id: string; name: string; questionType: string; subjects: unknown[]; }
 export const useExamRegistry = (): RegistryExam[] => {
   const [exams, setExams] = useState<RegistryExam[]>([]);
   useEffect(() => {
     let alive = true;
     api('/api/tos/exam-types').then((r: any) => {
       if (!alive) return;
-      const list = ((r.exams || []) as any[]).map((e) => ({ id: String(e.id), name: String(e.name), questionType: String(e.questionType || 'both') }));
+      const list = ((r.exams || []) as any[]).map((e) => ({ id: String(e.id), name: String(e.name), questionType: String(e.questionType || 'both'), subjects: Array.isArray(e.subjects) ? e.subjects : [] }));
       setExams(list);
       for (const e of list) EXAM_LABELS[examKeyOf(e.name)] = e.name;
     }).catch(() => { /* the legacy labels still work */ });
@@ -105,7 +121,7 @@ const sameSubject = (a: unknown, b: unknown): boolean => {
   return x === y || x.includes(y) || y.includes(x);
 };
 
-interface SubjectRow { subject: string; questions: string; essay: string; date: string; }
+interface SubjectRow { subject: string; questions: string; essay: string; date: string; compulsory?: boolean; }
 
 const emptyForm = (examType: string): { title: string; examType: string; rows: SubjectRow[] } => ({
   title: '', examType, rows: [{ subject: '', questions: '', essay: '', date: '' }],
@@ -194,6 +210,21 @@ const MockForm: React.FC<{
   };
 
   const examQType = exams.find((e) => examKeyOf(e.name) === examType)?.questionType || '';
+  // Batch 315: the exam programme's compulsory subjects come pre-selected and
+  // locked. They prepend themselves as locked rows the admin cannot untick or
+  // rename; the admin adds every other subject around them.
+  const compulsory = useMemo(
+    () => compulsorySubjectsForExam(exams, examType),
+    [exams, examType],
+  );
+  useEffect(() => {
+    if (compulsory.length === 0) return;
+    setRows((cur) => {
+      const missing = compulsory.filter((name) => !cur.some((r) => sameSubject(r.subject, name)));
+      if (missing.length === 0) return cur;
+      return [...missing.map((name) => ({ subject: name, questions: '', essay: '', date: '', compulsory: true })), ...cur];
+    });
+  }, [compulsory]);
   // Batch 407: only subjects with a name carry counts; the two editor cards
   // below the subject rows list these.
   const namedRows = rows.map((r, i) => ({ r, i })).filter((x) => x.r.subject.trim().length > 0);
@@ -277,13 +308,18 @@ const MockForm: React.FC<{
           {rows.map((r, i) => (
             <div key={i} className="space-y-1">
               <div className="flex gap-2">
-                {subjectField(i, r)}
+                {r.compulsory ? (
+                  <div className={`${inputCls} flex-1 min-w-0 w-auto flex items-center justify-between gap-2 border-orange-500/40 bg-orange-500/10`} aria-label={`${r.subject}, compulsory`}>
+                    <span className="text-sm font-bold text-orange-200 truncate">{r.subject}</span>
+                    <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-orange-500/25 border border-orange-400/50 text-[9px] font-black uppercase tracking-wider text-orange-100">Compulsory</span>
+                  </div>
+                ) : subjectField(i, r)}
                 <select className={`${inputCls} shrink-0`} style={{ width: '9.5rem' }} value={r.date}
                   onChange={(e) => setRow(i, { date: e.target.value })} aria-label="Exam day" disabled={dates.length === 0}>
                   <option value="">Exam day</option>
                   {dates.map((d) => <option key={d} value={d}>{dateLabel(d)}</option>)}
                 </select>
-                {rows.length > 1 && (
+                {rows.length > 1 && !r.compulsory && (
                   <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} className="shrink-0 px-2 text-slate-500 hover:text-rose-300" aria-label="Remove subject">
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -292,7 +328,7 @@ const MockForm: React.FC<{
               {subjectHint(r.subject) && <p className="text-[11px] text-slate-500">{subjectHint(r.subject)}</p>}
             </div>
           ))}
-          <p className="text-xs text-slate-500">Pick every day the mock runs first; each subject then attaches to one of those days.</p>
+          <p className="text-xs text-slate-500">Pick every day the mock runs first; each subject then attaches to one of those days.{compulsory.length > 0 ? ' The compulsory subjects are locked in; add the others around them.' : ''}</p>
         </div>
       </div>
       {/* Batch 407: the MCQ part and the essay part are worked separately.
@@ -1166,11 +1202,15 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
   return (
     <div className="space-y-4">
       {!stored && <p className="text-xs text-amber-300">Nothing stored yet: these are the platform defaults. Saving makes them yours.</p>}
-      <p className="text-xs text-slate-500">Editing {EXAM_LABELS[examKey] || examKey} only. Switch the exam picker above to edit another programme's settings.</p>
+      <p className="text-xs text-slate-500">
+        {examKey === 'jamb'
+          ? 'Editing JAMB only. Switch the exam picker above to edit another programme\'s settings.'
+          : 'WAEC and NECO share one settings block: what you set here runs both programmes. Students and facilities still see WAEC and NECO as separate exams.'}
+      </p>
       {(() => {
         const blockKey = examKey === 'jamb' ? 'jamb' : 'waecNeco';
         const blk = getv(blockKey) || {};
-        const blkLabel = `${EXAM_LABELS[examKey] || examKey} mock`;
+        const blkLabel = examKey === 'jamb' ? 'JAMB mock' : 'WAEC & NECO mock (shared settings)';
         return (
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{blkLabel}</p>
@@ -1415,49 +1455,6 @@ const UpcomingMocks: React.FC<{
   );
 };
 
-// MB2: the Mocks screen guide, same style as the Question Bank guide.
-const MocksGuidePanel: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-950 lg:bg-slate-950/80 lg:flex lg:justify-end" onClick={onClose}>
-      <div className="w-full lg:max-w-[480px] h-full bg-slate-950 border-l border-slate-800 overflow-y-auto p-5 lg:p-6 space-y-5" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <p className="text-lg font-black text-white">How this works</p>
-          <button onClick={onClose} aria-label="Close the guide" className="p-2 rounded-lg text-slate-400 hover:text-white min-h-[44px] min-w-[44px]"><X className="w-5 h-5" /></button>
-        </div>
-        <div className="space-y-2">
-          <p className="text-sm font-bold text-orange-300">One mock a day</p>
-          <p className="text-sm text-slate-300">Students get one mock per day, built from the Mock Bank. Scheduling freezes the questions and builds the private paper; results come out at each programme's results time (by default 06:00 the next morning).</p>
-        </div>
-        <div className="space-y-2">
-          <p className="text-sm font-bold text-orange-300">Order of work</p>
-          <ol className="text-sm text-slate-300 space-y-1.5 list-decimal list-inside">
-            <li>Create a draft: the New mock button, or tap a free day on the calendar.</li>
-            <li>Publish the Mock Bank so its questions go live (Question Bank, Mock Bank, Publish tab). No public file is written; papers stay private.</li>
-            <li>Open the draft and press Schedule this mock. It checks readiness first, then asks you to type SCHEDULE to freeze the paper.</li>
-          </ol>
-        </div>
-        <div className="space-y-2">
-          <p className="text-sm font-bold text-orange-300">What the states mean</p>
-          <ul className="text-sm text-slate-300 space-y-1.5">
-            <li><span className="font-bold text-white">Draft:</span> editable, not visible to students.</li>
-            <li><span className="font-bold text-white">Scheduled:</span> frozen, appears for students on its date.</li>
-            <li><span className="font-bold text-white">Live:</span> the mock day is open.</li>
-            <li><span className="font-bold text-white">Results out:</span> released at the programme's results time, by default 06:00 the morning after.</li>
-          </ul>
-        </div>
-        <button onClick={() => { try { localStorage.setItem('TOS_mocks_guide_seen', '1'); } catch { /* storage unavailable */ } onClose(); }} className={btnPrimary}>Got it, don&apos;t show this again</button>
-        <p className="text-[11px] text-slate-500">The (?) button at the top of the Mocks screen brings this back at any time.</p>
-      </div>
-    </div>
-  );
-};
 
 // MB2: the last create-open signal this device has handled (survives remounts).
 let mocksCreateHandled = -1;
@@ -1479,7 +1476,6 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
   };
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
-  const [guideOpen, setGuideOpen] = useState(false);
 
   // Batch 60: the exam picker is the first screen on this tab, and a mock
   // cannot be set up until a specific exam is picked. The registry also
@@ -1514,9 +1510,6 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     return () => { window.removeEventListener('keydown', onKey); window.clearTimeout(t); };
   }, [panel, creating]);
 
-  useEffect(() => {
-    try { if (!localStorage.getItem('TOS_mocks_guide_seen')) setGuideOpen(true); } catch { /* storage unavailable */ }
-  }, []);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -1598,7 +1591,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
             {exams.length === 0 && <p className="text-xs text-slate-500">Loading exams…</p>}
           </div>
         </Card>
-        <MocksGuidePanel open={guideOpen} onClose={() => setGuideOpen(false)} />
+
       </div>
     );
   }
@@ -1638,10 +1631,6 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
       <div className="flex flex-wrap items-center gap-2">
         <button onClick={() => createOn(todayStr())} className={btnPrimary} disabled={!examPick} title={examPick ? 'New mock' : 'Choose an exam first'}>
           <Plus className="w-4 h-4" /> New mock
-        </button>
-        <button onClick={() => setGuideOpen(true)} aria-label="How this works" title="How this works"
-          className="p-2.5 rounded-xl border border-slate-700/60 text-slate-300 hover:text-white min-h-[44px] min-w-[44px]">
-          <HelpCircle className="w-4 h-4" />
         </button>
       </div>
       {!scopedByDate[today] && (
@@ -1755,7 +1744,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
           <SettingsPanel examKey={examPick} />
         </Card>
       )}
-      <MocksGuidePanel open={guideOpen} onClose={() => setGuideOpen(false)} />
+
     </div>
   );
 };

@@ -45,8 +45,8 @@ ok(reg.includes('{draftOf(ex).map((s, i) => ('), 'the editor rows still render f
 ok(reg.includes("aria-label={`Subject ${i + 1} tag ${d}`}"), 'the department tag buttons are untouched');
 
 // 6. No batch number beyond 312 exists yet.
-ok(existsSync('src/components/tos/batch314.test.ts') && !existsSync('src/components/tos/batch315.test.ts'), 'batch314 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 315 + i).some((n) => {
+ok(existsSync('src/components/tos/batch315.test.ts') && !existsSync('src/components/tos/batch316.test.ts'), 'batch315 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 316 + i).some((n) => {
   const files = [n, n + 1, n + 2, n + 3, n + 4, n + 5].map((m) => `src/components/tos/batch${m}.test.ts`);
   return files.some((f) => existsSync(f));
 }), 'no batch number beyond 312 exists yet');

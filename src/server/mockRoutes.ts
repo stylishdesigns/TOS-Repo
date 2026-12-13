@@ -3,6 +3,8 @@ import { FieldValue, WriteBatch } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
 import { Caller, httpError } from './tenantService';
 import * as crypto from 'crypto';
+// Batch 315: the registry's compulsory subject pins gate every mock save.
+import { compulsorySubjectNames } from '../lib/examSubjects';
 
 /**
  * TOS Mocks (Prompt M, piece M2): the data model and the TOS-only management
@@ -140,8 +142,8 @@ export function lagosToday(): string {
 // Batch 60: exams come from the registry. The legacy jamb and waec_neco
 // pipeline keys keep working when the registry has no match yet, so mocks
 // made before this change stay readable and editable.
-let examRegistryCache: { at: number; exams: Array<{ key: string; name: string; questionType: string }> } | null = null;
-async function loadExamRegistry(): Promise<Array<{ key: string; name: string; questionType: string }>> {
+let examRegistryCache: { at: number; exams: Array<{ key: string; name: string; questionType: string; subjects: unknown }> } | null = null;
+async function loadExamRegistry(): Promise<Array<{ key: string; name: string; questionType: string; subjects: unknown }>> {
   if (examRegistryCache && Date.now() - examRegistryCache.at < 60_000) return examRegistryCache.exams;
   const snap = await adminDb.collection('examTypes').get();
   const exams = snap.docs
@@ -149,7 +151,7 @@ async function loadExamRegistry(): Promise<Array<{ key: string; name: string; qu
       const x = d.data() as any;
       const name = String(x?.name || d.id.replace(/^exam-/, ''));
       const qt = String(x?.questionType || 'mcq').trim().toLowerCase();
-      return { key: examKeyOf(name), name, questionType: ['mcq', 'theory', 'both'].includes(qt) ? qt : 'mcq' };
+      return { key: examKeyOf(name), name, questionType: ['mcq', 'theory', 'both'].includes(qt) ? qt : 'mcq', subjects: Array.isArray(x?.subjects) ? x.subjects : [] };
     })
     .filter((e) => e.key);
   examRegistryCache = { at: Date.now(), exams };
@@ -166,6 +168,30 @@ function examCandidateKeysOf(key: string): string[] {
   if (key === 'waec_neco') return ['waec', 'neco', 'waec_neco'];
   if (key === 'waec' || key === 'neco') return [key, 'waec_neco'];
   return [key];
+}
+
+// Batch 315: the subjects the TOS admin pinned compulsory on an exam live in
+// the registry. Every mock for that programme must carry them, so a stale
+// page or a hand-built request cannot slip a mock past the pins.
+async function assertCompulsorySubjects(examKey: string, subjects: Array<{ subject: unknown }>): Promise<void> {
+  const fam = examCandidateKeysOf(examKey);
+  const exams = await loadExamRegistry();
+  const norm = (x: unknown) => String(x ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const missing: string[] = [];
+  for (const e of exams) {
+    if (!fam.includes(e.key)) continue;
+    for (const name of compulsorySubjectNames(e.subjects)) {
+      const n = norm(name);
+      if (!n) continue;
+      const hit = subjects.some((s) => { const h = norm(s?.subject); return h === n || h.includes(n) || n.includes(h); });
+      if (hit) continue;
+      if (!missing.some((m) => norm(m) === n)) missing.push(String(name));
+    }
+  }
+  if (missing.length > 0) {
+    const label = exams.find((e) => fam.includes(e.key))?.name || examKey;
+    throw httpError(400, `This mock is missing the compulsory subjects for ${label}: ${missing.join(', ')}. Every ${label} mock must include them.`);
+  }
 }
 
 // Exams that are one paper on one date take exactly one subject, as WAEC and
@@ -1032,6 +1058,8 @@ export function registerMockRoutes(app: express.Express): void {
       // Batch 407: the exam's own question type gates the essay part - an
       // exam that takes MCQ only refuses essay counts here.
       const subjects = parseSubjects(body.subjects, settings, examType, questionSource, dates, exam.questionType);
+      // Batch 315: the registry's compulsory pins ride every create.
+      await assertCompulsorySubjects(examType, subjects);
       if (exam.questionType === 'theory') {
         throw httpError(400, `${exam.name} takes essay questions only. The essay pipeline is still being built, so its mock paper cannot be built yet; switch the exam to MCQ or Both in Question types first.`);
       }
@@ -1097,6 +1125,8 @@ export function registerMockRoutes(app: express.Express): void {
         const dates = parseMockDates(body.dates !== undefined ? body.dates : (mock.dates ?? mock.date));
         const questionSource = body.questionSource === undefined ? 'random' as const : parseQuestionSource(body.questionSource);
         const subjects = parseSubjects(body.subjects ?? mock.subjects, settings, examType, questionSource, dates, String(mock.examQuestionType || 'both'));
+        // Batch 315: the registry's compulsory pins ride every edit too.
+        await assertCompulsorySubjects(examType, subjects);
         if (questionSource === 'picked') rejectDuplicateIds(subjects);
         await assertMockDatesFree(dates, id, mock.title);
         tx.update(ref, {
