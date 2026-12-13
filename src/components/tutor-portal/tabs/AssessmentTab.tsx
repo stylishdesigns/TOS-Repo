@@ -1618,6 +1618,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                               }}
                               accent="var(--brand, #EA580C)"
                               ariaLabel="Start window date"
+                              minDate={new Date().toLocaleDateString('en-CA')}
                             />
                             <ModernSelect
                               label="Time"
@@ -1641,6 +1642,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                               }}
                               accent="var(--brand, #EA580C)"
                               ariaLabel="End window date"
+                              minDate={new Date().toLocaleDateString('en-CA')}
                             />
                             <ModernSelect
                               label="Time"

@@ -121,6 +121,10 @@ const AppDateTimePicker: React.FC<{
     const d = now.getFullYear() === year && now.getMonth() === month ? now.getDate() : 1;
     return `${year}-${pad2(month + 1)}-${pad2(d)}`;
   };
+  // Batch 914: past days grey out and cannot be picked - an assessment
+  // window can only start today or later, so the day grid floors at today.
+  const dayPast = (d: number) =>
+    new Date(year, month, d) < new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
   const pickDay = (d: number) => onChange(`${year}-${pad2(month + 1)}-${pad2(d)}T${pad2(selHour ?? 8)}:${pad2(selMin ?? 0)}`);
   const pickTime = (h: number, m: number) => onChange(`${dayForTime()}T${pad2(h)}:${pad2(m)}`);
   const shown = valid
@@ -158,12 +162,14 @@ const AppDateTimePicker: React.FC<{
             {Array.from({ length: totalDays }).map((_, i) => {
               const d = i + 1;
               const isSel = selDay === d && selMonth === month && selYear === year;
+              const past = dayPast(d);
               return (
                 <button
                   key={d}
                   type="button"
+                  disabled={past}
                   onClick={() => pickDay(d)}
-                  className={`h-7 rounded-lg text-[10px] font-bold transition-colors ${isSel ? 'bg-orange-600 text-white' : 'text-slate-700 hover:bg-orange-50'}`}
+                  className={`h-7 rounded-lg text-[10px] font-bold transition-colors ${isSel ? 'bg-orange-600 text-white' : past ? 'text-slate-300 cursor-not-allowed' : 'text-slate-700 hover:bg-orange-50'}`}
                 >
                   {d}
                 </button>

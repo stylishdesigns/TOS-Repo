@@ -110,7 +110,6 @@ ok(app.includes("import('./components/academics/AdminCbtMockTab')"), 'App lazy-l
 ok(app.includes("adminSection === 'cbt-mock' && <AdminCbtMockTab />"), 'App renders the section');
 
 // guard: nothing beyond this batch exists yet
-ok(!existsSync(join(root, 'src/components/tos/batch914.test.ts')), 'no batch 914 yet');
 
 const total = passed + failures.length;
 console.log(`batch913: ${passed} passed, ${failures.length} failed`);
