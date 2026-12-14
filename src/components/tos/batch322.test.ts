@@ -62,7 +62,7 @@ ok(admin.includes('shiftDate(selected, 1)'), 'a next-day arrow steps forward');
 ok(admin.includes("'Coming up' : 'Past'"), 'the strip labels mirror the student');
 ok(admin.includes('Your exam programmes'), 'the programme chips card mirrors the student');
 ok(admin.includes('No mock on this day'), 'an empty day reads plainly');
-ok(admin.includes('shiftDate(today, -366)'), 'the leaderboard calendar reaches a year back');
+ok(!admin.includes('shiftDate(today, -366)'), 'the leaderboard reads windows now, no year-back calendar (batch 922)');
 ok(!admin.includes('Read-only'), 'no read-only line on the paper');
 ok(!admin.includes('view only'), 'no view-only subtitle');
 ok(!admin.includes('read mode'), 'no read-mode copy');

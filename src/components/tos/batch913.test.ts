@@ -83,7 +83,7 @@ ok(boardBlock.includes('totalAttempts: Number(board.totalAttempts || 0)'), 'the 
 ok(existsSync(join(root, 'src/components/academics/AdminCbtMockTab.tsx')), 'AdminCbtMockTab exists');
 ok(tab.includes('api(`/api/admin/mock/section?${q.toString()}`)'), 'the tab loads the section');
 ok(tab.includes("api(`/api/admin/mock/paper?centreId="), 'the tab loads the paper');
-ok(tab.includes("api(`/api/admin/mock/leaderboard?centreId="), 'the tab loads the leaderboard');
+ok(tab.includes('api(`/api/admin/mock/leaderboard?${q.toString()}`)'), 'the tab loads the leaderboard (batch 922 builds it from the window pick)');
 ok(!tab.includes("/api/student/mock"), 'the tab never touches the student attempt flow');
 ok(tab.includes('CBT mock') && tab.includes('Leaderboard') && tab.includes("setMode('leaderboard')"), 'the two toggles read CBT mock and Leaderboard');
 ok(tab.includes('const PaperView') && !tab.includes('Read-only'), 'the paper view carries no read-only copy (batch 322)');

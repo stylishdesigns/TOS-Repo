@@ -41,6 +41,8 @@ type AdminBoard = {
   resultsMode?: string;
   releaseAt?: string | null; totalAttempts: number;
   cycle: { dayIndex: number; dayCount: number } | null;
+  // Batch 922: window boards carry their band so the caption reads it.
+  start?: string; end?: string; window?: string;
   entries: Array<{ rank: number; username: string; score: number; avatar?: string | null }>;
 };
 
@@ -209,6 +211,9 @@ export const AdminCbtMockTab: React.FC = () => {
   const [paperBusy, setPaperBusy] = useState(false);
   const [boardMap, setBoardMap] = useState<Record<string, AdminBoard>>({});
   const [boardBusy, setBoardBusy] = useState(false);
+  // Batch 922: the leaderboard's window pick, Daily | Weekly | Monthly,
+  // the active pill white on the soft track like the student board's.
+  const [boardWindow, setBoardWindow] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [showPaper, setShowPaper] = useState(false);
 
   const loadSection = useCallback(async (pick: string) => {
@@ -269,28 +274,36 @@ export const AdminCbtMockTab: React.FC = () => {
     }
   }, [activeCentreId, paperMap, paperBusy]);
 
-  const loadBoard = useCallback(async (date: string) => {
-    if (!activeCentreId || !date || boardMap[date] || boardBusy) return;
+  // Batch 922: the board loads per window and programme, not per date: the
+  // date strip belongs to the mock view alone now. Daily lands on the
+  // newest released day for the programme; Weekly and Monthly rebuild the
+  // window and rank the facility's own students among themselves.
+  const boardKey = `${boardWindow}|${progName || ''}`;
+  const loadBoard = useCallback(async () => {
+    if (!activeCentreId || boardMap[boardKey] || boardBusy) return;
     setBoardBusy(true);
     try {
-      const out: any = await api(`/api/admin/mock/leaderboard?centreId=${encodeURIComponent(activeCentreId)}&date=${encodeURIComponent(date)}`);
-      if (out?.ok) setBoardMap((m) => ({ ...m, [date]: out as AdminBoard }));
+      const q = new URLSearchParams({ centreId: activeCentreId });
+      if (boardWindow !== 'daily') q.set('window', boardWindow);
+      if (progName) q.set('programme', progName);
+      const out: any = await api(`/api/admin/mock/leaderboard?${q.toString()}`);
+      if (out?.ok) setBoardMap((m) => ({ ...m, [boardKey]: out as AdminBoard }));
     } catch (e: any) {
       addToast({ type: 'error', title: 'CBT mock', description: e?.message || 'Could not load the leaderboard.' });
     } finally {
       setBoardBusy(false);
     }
-  }, [activeCentreId, boardMap, boardBusy]);
+  }, [activeCentreId, boardWindow, progName, boardKey, boardMap, boardBusy]);
 
   useEffect(() => {
-    if (mode === 'leaderboard' && day?.date) loadBoard(day.date);
-  }, [mode, day?.date, loadBoard]);
+    if (mode === 'leaderboard') loadBoard();
+  }, [mode, boardKey, loadBoard]);
 
   if (!activeCentreId) return null;
 
   const pill = statusPill(day?.status || '');
   const paper = selected ? paperMap[selected] : undefined;
-  const board = selected ? boardMap[selected] : undefined;
+  const board = mode === 'leaderboard' ? boardMap[boardKey] : undefined;
   const programmes = section?.programmes || [];
 
   return (
@@ -329,7 +342,10 @@ export const AdminCbtMockTab: React.FC = () => {
       </div>
 
       {/* Batch 322: the day strip mirrors the student's - previous and next
-          day arrows around a date block that opens the branded calendar. */}
+          day arrows around a date block that opens the branded calendar.
+          Batch 922: the mock view's strip alone; the leaderboard reads
+          windows now. */}
+      {mode === 'mock' && (
       <div className="bg-white rounded-3xl border border-slate-200 p-4">
         <div className="flex items-center gap-2">
           <button
@@ -358,6 +374,7 @@ export const AdminCbtMockTab: React.FC = () => {
           </button>
         </div>
       </div>
+      )}
 
       {/* Batch 322: the exam programmes the facility signed up for, one chip
           each like the student's picker. Tapping the active chip clears the
@@ -390,7 +407,7 @@ export const AdminCbtMockTab: React.FC = () => {
       )}
 
       {/* No mock on the picked day */}
-      {!day && (
+      {!day && mode === 'mock' && (
         <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center">
           <CalendarDays className="w-7 h-7 text-slate-300 mx-auto" />
           <p className="mt-2 text-sm font-bold text-slate-700">No mock on this day</p>
@@ -460,17 +477,66 @@ export const AdminCbtMockTab: React.FC = () => {
       )}
 
       {/* The day's board */}
-      {day && mode === 'leaderboard' && (
+      {mode === 'leaderboard' && (
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
+          {/* Batch 922: the window pills replace the leaderboard's date
+              strip; the facility's exam programmes sit above them, and the
+              active pill is white on the soft track like the student's. */}
+          {programmes.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto pb-1 mb-2">
+              {programmes.map((p) => {
+                const on = progName === p;
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => { setProgName(p); void loadSection(p); }}
+                    className={`shrink-0 min-h-[32px] px-3 rounded-full text-xs font-black border-2 transition-colors cursor-pointer ${on ? 'text-white border-transparent' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}
+                    style={on ? { background: 'var(--brand, #0f172a)' } : undefined}
+                  >
+                    {p}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="flex p-1.5 bg-slate-100 rounded-2xl">
+            {(['daily', 'weekly', 'monthly'] as const).map((w) => (
+              <button
+                key={w}
+                type="button"
+                onClick={() => setBoardWindow(w)}
+                className={`flex-1 min-w-[96px] py-2.5 text-sm font-black rounded-xl transition-all cursor-pointer ${boardWindow === w ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+              >
+                {w === 'daily' ? 'Daily' : w === 'weekly' ? 'Weekly' : 'Monthly'}
+              </button>
+            ))}
+          </div>
+          {board && (
+            <p className="text-center text-xs font-bold text-slate-400 mt-1">
+              {boardWindow === 'daily'
+                ? (board.date === today ? `Today · ${fmtDay(board.date)}` : fmtDay(board.date))
+                : `${boardWindow === 'weekly' ? 'Last 7 days' : 'Last 30 days'} · ${fmtDay(String(board.start || ''))} – ${fmtDay(String(board.end || ''))}`}
+            </p>
+          )}
           {!board ? (
             <p className="text-sm text-slate-500">{boardBusy ? 'Loading…' : 'Pick a day to see the board.'}</p>
           ) : !board.released ? (
             <div className="text-center py-6">
               <Clock className="w-7 h-7 text-slate-300 mx-auto" />
-              <p className="mt-2 text-sm font-bold text-slate-700">Results are not out yet</p>
-              {board.resultsMode === 'unfixed'
-                ? <p className="mt-1 text-xs text-slate-500">They are released immediately.</p>
-                : (board.releaseAt && <p className="mt-1 text-xs text-slate-500">They drop at {clockOf(board.releaseAt)}.</p>)}
+              {boardWindow === 'daily' ? (
+                <>
+                  <p className="mt-2 text-sm font-bold text-slate-700">Results are not out yet</p>
+                  {board.resultsMode === 'unfixed'
+                    ? <p className="mt-1 text-xs text-slate-500">They are released immediately.</p>
+                    : (board.releaseAt && <p className="mt-1 text-xs text-slate-500">They drop at {clockOf(board.releaseAt)}.</p>)}
+                </>
+              ) : (
+                <>
+                  <p className="mt-2 text-sm font-bold text-slate-700">Nothing released yet</p>
+                  <p className="mt-1 text-xs text-slate-500">Boards appear here as each mock passes its release time.</p>
+                </>
+              )}
             </div>
           ) : (
             <>
@@ -518,8 +584,8 @@ export const AdminCbtMockTab: React.FC = () => {
         <AdminCalSheet
           value={selected}
           today={today}
-          minDate={mode === 'leaderboard' ? (today ? shiftDate(today, -366) : '') : minDate}
-          maxDate={mode === 'leaderboard' ? today : maxDate}
+          minDate={minDate}
+          maxDate={maxDate}
           onPick={(d) => { setSelected(d); setShowPaper(false); }}
           onClose={() => setCalOpen(false)}
         />

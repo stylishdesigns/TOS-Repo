@@ -1134,6 +1134,174 @@ async function releaseAttemptLive(mockId: string, a: {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Batch 922: leaderboard windows. The daily board keeps its per-day shape;
+// weekly and monthly boards are rebuilt from the attempts themselves, so
+// each student contributes the first attempt they submitted on every
+// distinct mock day inside the window (a retake is practice and never
+// enters; a cycle's days each carry their own first attempt and sum
+// together exactly the way the cycle board ranks them). Only released
+// attempts enter: the release stamps rankCorrect on every attempt, or a
+// live-released attempt carries releasesAt that has passed. The window is
+// one range read over the attempts' own id lane (mock ids are
+// mock-YYYY-MM-DD, so the window is a lexicographic band on mockId and
+// needs no new index), then all ranking happens in memory.
+// ---------------------------------------------------------------------------
+const BOARD_WINDOW_DAYS: Record<'weekly' | 'monthly', number> = { weekly: 7, monthly: 30 };
+
+function windowStart(endDay: string, window: 'weekly' | 'monthly'): string {
+  return dateAddDays(endDay, -(BOARD_WINDOW_DAYS[window] - 1));
+}
+
+function attemptReleased(a: any, nowMs: number): boolean {
+  if (a.rankCorrect != null) return true;
+  const rel = a.releasesAt ? Date.parse(String(a.releasesAt)) : NaN;
+  return Number.isFinite(rel) && nowMs >= rel;
+}
+
+interface WindowBoard {
+  window: 'weekly' | 'monthly';
+  start: string;
+  end: string;
+  entries: Array<{ rank: number; username: string; score: number; sortMs: number; uid?: string; centreId?: string; avatar?: string }>;
+  scoreCounts: Record<string, number>;
+  totalAttempts: number;
+  released: boolean;
+  me: { rank: number; score: number; username: string; avatar?: string; uid?: string } | null;
+}
+
+async function buildWindowBoard(
+  window: 'weekly' | 'monthly',
+  opts: { endDay?: string; programme?: string; centreId?: string; meUid?: string },
+): Promise<WindowBoard> {
+  const nowMs = Date.now();
+  const end = opts.endDay || lagosToday();
+  const start = windowStart(end, window);
+  const snap = await adminDb.collection(MOCK_ATTEMPTS)
+    .where('mockId', '>=', `mock-${start}`)
+    .where('mockId', '<=', `mock-${end}\uf8ff`)
+    .get();
+  // First attempt per mock day per student: the earliest submitted attempt
+  // on each day is the score the day remembers; a retake never enters.
+  const firstBy = new Map<string, Map<string, { score: number; at: string }>>();
+  const who = new Map<string, { username: string; uid?: string; centreId?: string; avatar?: string }>();
+  let released = false;
+  for (const d of snap.docs) {
+    const a = d.data() as any;
+    if (String(a.status || '') !== 'submitted') continue;
+    if (!attemptReleased(a, nowMs)) continue;
+    released = true;
+    if (opts.programme && !examMatchesProgramme(String(a.examType || ''), opts.programme)) continue;
+    if (opts.centreId && String(a.centreId || '') !== opts.centreId) continue;
+    const key = String(a.uid || '').trim() || `name:${String(a.username || '').trim()}`;
+    const mockId = String(a.mockId || d.id || '').trim();
+    if (!key || key === 'name:' || !mockId) continue;
+    const at = String(a.submittedAt || '');
+    const score = Number(a.scoreCorrect || 0) || 0;
+    let perMock = firstBy.get(key);
+    if (!perMock) { perMock = new Map(); firstBy.set(key, perMock); }
+    const cur = perMock.get(mockId);
+    if (!cur || (at && (!cur.at || at < cur.at))) perMock.set(mockId, { score, at });
+    const info = who.get(key) || {
+      username: '',
+      uid: String(a.uid || '').slice(0, 64) || undefined,
+      centreId: String(a.centreId || '').slice(0, 64) || undefined,
+      avatar: '',
+    };
+    if (!info.username) info.username = String(a.username || '');
+    if (!info.avatar && typeof a.avatar === 'string' && a.avatar) info.avatar = a.avatar.slice(0, 2000);
+    who.set(key, info);
+  }
+  // One row per student across the window: their first attempts summed,
+  // ranked score-desc with ties sharing a rank, top 100 on the board and
+  // the full histogram kept for own-rank math.
+  const rows: Array<{ username: string; score: number; sortMs: number; uid?: string; centreId?: string; avatar?: string }> = [];
+  for (const [key, perMock] of firstBy) {
+    let score = 0;
+    for (const f of perMock.values()) score += f.score;
+    const info = who.get(key);
+    rows.push({ username: info?.username || '', score, sortMs: 0, uid: info?.uid, centreId: info?.centreId, avatar: info?.avatar || undefined });
+  }
+  // A facility board ranks the facility's own students among themselves.
+  const scope = opts.centreId ? rows.filter((r) => String(r.centreId || '') === opts.centreId) : rows;
+  const standings = buildCycleStandings(scope, LIVE_TOP_ENTRIES);
+  let me: WindowBoard['me'] = null;
+  if (opts.meUid) {
+    const mine = firstBy.get(String(opts.meUid));
+    if (mine) {
+      let score = 0;
+      for (const f of mine.values()) score += f.score;
+      const info = who.get(String(opts.meUid));
+      me = {
+        rank: rankFromCounts(standings.scoreCounts, score),
+        score,
+        username: info?.username || '',
+        avatar: info?.avatar || undefined,
+        uid: String(opts.meUid).slice(0, 64),
+      };
+    }
+  }
+  return { window, start, end, entries: standings.entries, scoreCounts: standings.scoreCounts, totalAttempts: standings.totalAttempts, released, me };
+}
+
+// Batch 922: window rows keep the same face rules as the daily board: the
+// picture rides the attempt, and older attempts fall back to the students
+// record in one chunked pass. Reads only; nothing writes.
+async function fillWindowFaces(board: WindowBoard): Promise<void> {
+  const need = [...new Set(board.entries.filter((e) => e.uid && !e.avatar).map((e) => e.uid as string))];
+  if (board.me?.uid && !board.me.avatar) need.push(board.me.uid);
+  if (need.length === 0) return;
+  const lookups: Record<string, string> = {};
+  for (let i = 0; i < need.length; i += 10) {
+    const chunk = need.slice(i, i + 10);
+    const ps = await adminDb.collection('students').where('uid', 'in', chunk).get();
+    ps.forEach((d) => {
+      const data = d.data() as any;
+      const uid = String(data?.uid || '');
+      const av = typeof data?.avatar === 'string' ? String(data.avatar).slice(0, 2000) : '';
+      if (uid && av) lookups[uid] = av;
+    });
+  }
+  for (const e of board.entries) {
+    if (!e.avatar && e.uid && lookups[e.uid]) e.avatar = lookups[e.uid];
+  }
+  if (board.me?.uid && !board.me.avatar && lookups[board.me.uid]) board.me.avatar = lookups[board.me.uid];
+}
+
+// Batch 922: the day a leaderboard lands on when no date is asked for: the
+// newest day whose board exists (a board only appears when its results are
+// released) and whose exam matches the programme asked for. Scanned from
+// today backwards over the boards collection, chunked so a long quiet
+// stretch costs a handful of reads, and cached five minutes so a burst of
+// taps does not rescan.
+const boardDayCache = new Map<string, { day: string | null; at: number }>();
+const BOARD_DAY_CACHE_MS = 5 * 60 * 1000;
+const BOARD_DAY_SCAN_LIMIT = 62;
+
+async function latestReleasedBoardDay(programme: string): Promise<string | null> {
+  const cacheKey = programme || '';
+  const hit = boardDayCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < BOARD_DAY_CACHE_MS) return hit.day;
+  const today = lagosToday();
+  let found: string | null = null;
+  for (let i = 0; i <= BOARD_DAY_SCAN_LIMIT && !found; i += 14) {
+    const days: string[] = [];
+    for (let j = i; j < i + 14 && j <= BOARD_DAY_SCAN_LIMIT; j++) days.push(dateAddDays(today, -j));
+    const snaps = await adminDb.getAll(...days.map((d) => adminDb.collection(MOCK_LEADERBOARDS).doc(`mock-${d}`)));
+    for (let k = 0; k < snaps.length; k++) {
+      const snap = snaps[k] as any;
+      if (!snap || !snap.exists) continue;
+      const b = snap.data() as any;
+      if (programme && !examMatchesProgramme(String(b.examType || ''), programme)) continue;
+      found = days[k];
+      break;
+    }
+  }
+  boardDayCache.set(cacheKey, { day: found, at: Date.now() });
+  if (boardDayCache.size > 32) boardDayCache.clear();
+  return found;
+}
+
 export function registerStudentMockRoutes(app: express.Express): void {
   // -----------------------------------------------------------------------
   // GET status: everything the Today tab needs, in one call.
@@ -1667,17 +1835,37 @@ export function registerStudentMockRoutes(app: express.Express): void {
     }
   });
 
-  // GET leaderboard?centreId=&date=: the day's board holding ONLY the
-  // facility's own students. The rows come from the attempts (they carry
-  // centreId, never trusted from the request), the ranks come from the full
-  // histogram, so a centre sees its students' real positions on the full
-  // board. On a multi-day cycle the accumulated scores are used, exactly
-  // what the students see. Filters for the board arrive in a later batch.
+  // GET leaderboard?centreId=&window=&programme=: the board holding ONLY
+  // the facility's own students. Daily keeps the day board; the rows come
+  // from the attempts (they carry centreId, never trusted from the
+  // request), the ranks come from the full histogram, so a centre sees its
+  // students' real positions on the full board. On a multi-day cycle the
+  // accumulated scores are used, exactly what the students see. Weekly and
+  // Monthly rebuild the window from the first attempts and rank the
+  // facility's own students among themselves.
   app.get('/api/admin/mock/leaderboard', async (req, res) => {
     try {
       const ctx = await requireMockAdmin(req, String((req.query as any)?.centreId || ''));
+      // Batch 922: the window pick mirrors the student board's. Daily keeps
+      // the day board and lands on the newest released day for the
+      // programme asked for; Weekly and Monthly rebuild the window and rank
+      // the facility's own students among themselves.
+      const window = ['weekly', 'monthly'].includes(String((req.query as any)?.window || ''))
+        ? (String((req.query as any)?.window) as 'weekly' | 'monthly')
+        : 'daily';
+      const programme = String((req.query as any)?.programme || '').slice(0, 120);
+      if (window !== 'daily') {
+        const win = await buildWindowBoard(window, { programme, centreId: ctx.centreId });
+        await fillWindowFaces(win);
+        return res.json({
+          ok: true, window,
+          date: win.end, start: win.start, end: win.end,
+          released: win.released,
+          entries: win.entries, totalAttempts: win.totalAttempts,
+        });
+      }
       const qDate = String((req.query as any)?.date || '');
-      const date = /^\d{4}-\d{2}-\d{2}$/.test(qDate) ? qDate : dateAddDays(lagosToday(), -1);
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(qDate) ? qDate : (await latestReleasedBoardDay(programme)) || dateAddDays(lagosToday(), -1);
       const mockId = `mock-${date}`;
       const { settings } = await readSettings();
       const mockSnap = await adminDb.collection(MOCKS).doc(mockId).get();
@@ -1748,7 +1936,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         if (!e.avatar && e.uid && lookups[e.uid]) e.avatar = lookups[e.uid];
       }
       res.json({
-        ok: true, date, released: true,
+        ok: true, date, released: true, window: 'daily',
         mockTitle: String(board.mockTitle || mock.title || 'Mock'),
         examType: String(board.examType || mock.examType || ''),
         resultsMode,
@@ -2409,9 +2597,27 @@ export function registerStudentMockRoutes(app: express.Express): void {
   app.get('/api/student/mock/leaderboard', async (req, res) => {
     try {
       await requireStudent(req);
+      // Batch 922: the window pick. Daily keeps the day board; Weekly and
+      // Monthly rebuild the window from the first attempts. With no date
+      // given, Daily lands on the newest day whose results are released
+      // for the programme asked for.
+      const window = ['weekly', 'monthly'].includes(String(req.query.window || ''))
+        ? (String(req.query.window) as 'weekly' | 'monthly')
+        : 'daily';
+      const programme = String(req.query.programme || '').slice(0, 120);
+      if (window !== 'daily') {
+        const win = await buildWindowBoard(window, { programme, meUid: String((req as any).caller.uid || '') });
+        await fillWindowFaces(win);
+        return res.json({
+          ok: true, window,
+          date: win.end, start: win.start, end: win.end,
+          released: win.released,
+          entries: win.entries, me: win.me, totalAttempts: win.totalAttempts,
+        });
+      }
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || ''))
         ? String(req.query.date)
-        : dateAddDays(lagosToday(), -1);
+        : (await latestReleasedBoardDay(programme)) || dateAddDays(lagosToday(), -1);
       const mockId = `mock-${date}`;
       const boardSnap = await adminDb.collection(MOCK_LEADERBOARDS).doc(mockId).get();
       if (!boardSnap.exists) {
@@ -2517,7 +2723,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         }
       }
       res.json({
-        ok: true, date, released: true,
+        ok: true, date, released: true, window: 'daily',
         mockTitle: String(board.mockTitle || 'Mock'),
         examType: String(board.examType || ''),
         totalAttempts: Number(board.totalAttempts || 0),

@@ -940,15 +940,17 @@ export const StudentMockTab: React.FC<{
   const [dayInfo, setDayInfo] = useState<Json | null>(null);
   const [dayErr, setDayErr] = useState('');
   const [board, setBoard] = useState<Json | null>(null);
-  const [boardDate, setBoardDate] = useState<string | null>(null);
+  // Batch 922: the leaderboard window pick. Daily, Weekly, Monthly replace
+  // the date strip; the active pill is white on the soft track.
+  const [boardWindow, setBoardWindow] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [exam, setExam] = useState<Json | null>(null);
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState('');
   const [rulesOpen, setRulesOpen] = useState(false);
-  // Batch 320: the date determiners' calendar sheets.
+  // Batch 320: the mock day's calendar sheet. The leaderboard needs none:
+  // Batch 922 replaced its date strip with the window pills.
   const [dayCalOpen, setDayCalOpen] = useState(false);
-  const [boardCalOpen, setBoardCalOpen] = useState(false);
   // Batch 911: the subjects this student picked for the attempt. The server
   // owns the visible list (the registered combination) and the cap; the
   // card only asks when there is a real choice to make.
@@ -985,11 +987,17 @@ export const StudentMockTab: React.FC<{
     };
   }, [exam, reviewId, onHideBottomNav]);
 
-  const loadBoard = useCallback(async (date: string) => {
+  // Batch 922: the board fetch carries the window and the programme. Daily
+  // lands on the newest released day for that programme; Weekly covers the
+  // last 7 days, Monthly the last 30.
+  const loadBoard = useCallback(async () => {
     setBoard(null);
-    try { const r = await api(`/api/student/mock/leaderboard?date=${date}`); setBoard(r); }
-    catch { setBoard({ ok: true, date, released: false, entries: [], me: null }); }
-  }, []);
+    const q = new URLSearchParams();
+    if (boardWindow !== 'daily') q.set('window', boardWindow);
+    if (activeProg) q.set('programme', activeProg);
+    try { const r = await api(`/api/student/mock/leaderboard?${q.toString()}`); setBoard(r); }
+    catch { setBoard({ ok: true, window: boardWindow, released: false, entries: [], me: null }); }
+  }, [boardWindow, activeProg]);
 
   // Batch 920: the card behind a tapped leaderboard name. The board hands
   // over the student's uid (and their picture); older entries carry the
@@ -1028,8 +1036,8 @@ export const StudentMockTab: React.FC<{
   }, [card]);
 
   useEffect(() => {
-    if (tab === 'board' && board === null && status?.today) loadBoard(boardDate || status.today);
-  }, [tab, board, boardDate, status?.today, loadBoard]);
+    if (tab === 'board' && board === null) loadBoard();
+  }, [tab, board, loadBoard]);
 
   // Batch 911: what this student can pick for today's mock and how many
   // they may take ("Subjects per mock"). A list within the cap arrives
@@ -1499,32 +1507,61 @@ export const StudentMockTab: React.FC<{
         {/* ------------------------------------------------ LEADERBOARD ---- */}
         {!loading && !statusErr && tab === 'board' && (
           <>
-            {status?.today && (
-              <div className="flex items-center justify-between bg-white rounded-2xl border border-slate-200 px-3 py-2">
-                <button
-                  onClick={() => { const d = boardDate || status.today; const next = shiftDate(d, -1); setBoardDate(next); loadBoard(next); }}
-                  className="w-11 h-11 rounded-xl bg-slate-100 flex items-center justify-center" aria-label="Earlier day"
-                >
-                  <ChevronLeft className="w-5 h-5 text-slate-600" />
-                </button>
-                <button type="button" onClick={() => setBoardCalOpen(true)} aria-label="Pick a date" className="text-sm font-black text-slate-900 cursor-pointer">
-                  {fmtDay(boardDate || status.today)}
-                </button>
-                <button
-                  disabled={(boardDate || status.today) >= status.today}
-                  onClick={() => { const d = boardDate || status.today; const next = shiftDate(d, 1); setBoardDate(next); loadBoard(next); }}
-                  className="w-11 h-11 rounded-xl bg-slate-100 flex items-center justify-center disabled:opacity-40" aria-label="Later day"
-                >
-                  <ChevronRight className="w-5 h-5 text-slate-600" />
-                </button>
+            {/* Batch 922: the window pills replace the date strip. The exam
+                chips sit above only when this student sits more than one
+                programme, the same gate the mock section's chips use, and
+                the active pill is white on the soft track. */}
+            {progOptions.length > 1 && (
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {progOptions.map((p) => {
+                  const on = Boolean(p.name) && activeProg === p.name;
+                  return (
+                    <button
+                      key={p.name}
+                      type="button"
+                      onClick={() => setProgName(p.name)}
+                      className={`shrink-0 min-h-[36px] px-3.5 rounded-full text-xs font-black border-2 transition-colors cursor-pointer ${on ? 'bg-orange-600 border-orange-600 text-white' : dark ? 'border-slate-600 bg-slate-800 text-slate-300' : 'border-slate-200 bg-white text-slate-600'}`}
+                    >
+                      {p.name}
+                    </button>
+                  );
+                })}
               </div>
+            )}
+            <div className={`flex p-1.5 rounded-2xl ${dark ? 'bg-slate-800' : 'bg-slate-100'}`}>
+              {(['daily', 'weekly', 'monthly'] as const).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => setBoardWindow(w)}
+                  className={`flex-1 min-w-[96px] py-2.5 text-sm font-black rounded-xl transition-all cursor-pointer ${boardWindow === w ? 'bg-white text-slate-900 shadow-sm' : dark ? 'text-slate-400 hover:text-slate-200' : 'text-slate-500 hover:text-slate-700'}`}
+                >
+                  {w === 'daily' ? 'Daily' : w === 'weekly' ? 'Weekly' : 'Monthly'}
+                </button>
+              ))}
+            </div>
+            {board && typeof board.date === 'string' && (
+              <p className="text-center text-xs font-bold text-slate-400">
+                {boardWindow === 'daily'
+                  ? (board.date === status?.today ? `Today · ${fmtDay(board.date)}` : fmtDay(board.date))
+                  : `${boardWindow === 'weekly' ? 'Last 7 days' : 'Last 30 days'} · ${fmtDay(String(board.start || ''))} – ${fmtDay(String(board.end || ''))}`}
+              </p>
             )}
             {board === null && <div className="h-60 rounded-3xl bg-slate-200/60 animate-pulse" />}
             {board !== null && !board.released && (
               <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center">
                 <Trophy className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-                <p className="text-base font-black text-slate-900">Nothing released for this day</p>
-                <p className="text-sm text-slate-500 mt-1">Results and the leaderboard drop at 6:00 am the morning after a mock.</p>
+                {boardWindow === 'daily' ? (
+                  <>
+                    <p className="text-base font-black text-slate-900">Nothing released for this day</p>
+                    <p className="text-sm text-slate-500 mt-1">Results and the leaderboard drop at 6:00 am the morning after a mock.</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-base font-black text-slate-900">Nothing released yet</p>
+                    <p className="text-sm text-slate-500 mt-1">Boards appear here as each mock passes its release time.</p>
+                  </>
+                )}
               </div>
             )}
             {board !== null && board.released && (
@@ -1565,7 +1602,7 @@ export const StudentMockTab: React.FC<{
                   </div>
                 )}
                 <p className="text-center text-xs font-bold text-slate-400 pt-1">
-                  Top 100 shown. Ranks update daily at 6:00 am.
+                  {boardWindow === 'daily' ? 'Top 100 shown. Ranks update daily at 6:00 am.' : 'Top 100 shown.'}
                 </p>
               </div>
             )}
@@ -1684,16 +1721,6 @@ export const StudentMockTab: React.FC<{
             maxDate={status.today ? shiftDate(String(status.today), 62) : ''}
             onPick={(d) => setDayOffset(Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${status.today}T12:00:00Z`)) / 86400000))}
             onClose={() => setDayCalOpen(false)}
-          />
-        )}
-        {boardCalOpen && status && (
-          <MockCalendarSheet
-            value={boardDate || String(status.today || '')}
-            today={String(status.today || '')}
-            minDate={status.today ? shiftDate(String(status.today), -366) : ''}
-            maxDate={String(status.today || '')}
-            onPick={(d) => { setBoardDate(d); loadBoard(d); }}
-            onClose={() => setBoardCalOpen(false)}
           />
         )}
       </div>
