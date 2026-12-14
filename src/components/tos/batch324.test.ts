@@ -51,8 +51,8 @@ ok(t83.includes("'cms-editor', 'branches', 'admissions']));"), 'the batch83 pin 
 
 // 5. The section renders per the mockup.
 ok(mgr.includes('Free Facility'), 'the plan chip reads Free Facility');
-ok(mgr.includes('Add your first branch'), 'the empty state offers the first branch');
-ok(mgr.includes('becomes home for every student and staff member'), 'the empty state explains the default-home rule');
+ok(!mgr.includes('Add your first branch'), 'no manual first-branch card: activation creates branch one (batch 325 rework)');
+ok(!mgr.includes('becomes home for every student and staff member'), 'the old empty-state copy is gone (batch 325 rework)');
 ok(mgr.includes('Starts on the Free plan'), 'the add tile names the free start');
 ok(mgr.includes('shrinkImage(file, 320)'), 'the logo goes through the shared image shrinker');
 ok(mgr.includes('ACCENTS'), 'accent swatches come from the shared palette');
@@ -64,7 +64,7 @@ ok(mgr.includes('defaultBranchId'), 'the default-home rule lives in the section'
 // 6. Wired into the portal.
 ok(app.includes("import('./components/branches/BranchesManager')"), 'App lazy-loads the Branches section');
 ok(app.includes("adminSection === 'branches' && <BranchesManager />"), 'App renders Branches');
-ok(sidebar.includes("{ id: 'branches', label: 'Branches', icon: Building2 }"), 'the sidebar lists Branches');
+ok(sidebar.includes("centreBranchCreation ? [{ id: 'branches' as AdminSection, label: 'Branches', icon: Building2 }] : []"), 'the sidebar lists Branches only when the TOS admin granted it');
 
 // 7. The public website shows locations only when branches exist.
 ok(site.includes('branches.length > 0 && ('), 'the campuses section is guarded');

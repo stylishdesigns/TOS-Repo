@@ -90,7 +90,7 @@ ok(student.includes('isCorrect: g ? Number(g.marksAwarded) >= (Number(q.marks) >
 
 // 7. The chain moved.
 ok(existsSync('src/components/tos/batch319.test.ts'), 'batch319 exists');
-ok(readFileSync('src/components/tos/batch292.test.ts', 'utf8').includes("'batch324 is the newest chain file'"), 'the chain guard moved to batch 319');
+ok(readFileSync('src/components/tos/batch292.test.ts', 'utf8').includes("'batch325 is the newest chain file'"), 'the chain guard moved to batch 319');
 
 console.log(`batch319: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { console.log(fails.map((m) => 'FAIL: ' + m).join('\n')); process.exit(1); }

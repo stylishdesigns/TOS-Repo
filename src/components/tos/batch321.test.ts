@@ -54,8 +54,8 @@ ok(vids.includes("favSort === 'newest' ? { background: 'var(--brand, #EA580C)' }
 ok(vids.includes("dark ? 'bg-slate-800 text-slate-400 hover:bg-slate-700'"), 'the inactive chip keeps its dark-mode shade');
 
 // 5. Chain guards.
-ok(existsSync('src/components/tos/batch324.test.ts'), 'batch 323 exists');
-ok(!existsSync('src/components/tos/batch325.test.ts'), 'batch324 is the newest chain file');
+ok(existsSync('src/components/tos/batch325.test.ts'), 'batch 325 exists');
+ok(!existsSync('src/components/tos/batch326.test.ts'), 'batch325 is the newest chain file');
 
 console.log(`batch321: ${pass} passed, ${fails.length} failed`);
 if (fails.length) {

@@ -252,6 +252,29 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
           </div>
         </Card>
 
+        {/* Batch 325: branch creation is granted per facility by the TOS
+            admin, on the facility's request. Off: the facility sees no
+            Branches section at all. On: the Branches section shows on their
+            dashboard the moment it is granted, and disappears the moment it
+            is removed. The flag is written server-side on the centre record. */}
+        <Card title="Branch creation">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-64">
+              <p className="text-sm text-slate-300">Grant this facility the power to create branches.</p>
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                Facilities request branch creation specially. Off, the facility sees no Branches section at all.
+                On, the Branches section appears on their dashboard right away; removing it hides the section again.
+              </p>
+            </div>
+            <button
+              onClick={() => doAction('set-branch-creation', { branchCreation: !(centre as any).branchCreation })}
+              disabled={busy === 'set-branch-creation'}
+              className={centre.branchCreation ? btnPrimary : btnGhost}
+            >
+              {busy === 'set-branch-creation' ? <Loader2 className="w-4 h-4 animate-spin" /> : centre.branchCreation ? 'Granted' : 'Not granted'}
+            </button>
+          </div>
+        </Card>
         <Card title="Access code">
           <div className="space-y-3">
             <div className="flex items-center gap-3">

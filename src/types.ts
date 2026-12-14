@@ -647,6 +647,8 @@ export interface Centre {
   createdAt: string;
   accessCode?: string;
   facilityPolicy?: string; // batch 143: the facility's own policy text, shown in the student More tab
+  /** Batch 325: branch creation is granted per facility by the TOS admin only, on the facility's request. Server-side flag: the facility's dashboard follows it live. */
+  branchCreation?: boolean;
 }
 
 export interface CentreBilling {

@@ -40,6 +40,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
     students,
     tutors,
     branches,
+    centreBranchCreation,
     activeUser,
     setViewMode,
     centreName,
@@ -95,9 +96,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
     {
       title: 'SETTINGS',
       items: [
-        // Batch 324: Branches sits in the settings group; Super Admin and
-        // Facility Admin see it (roleAccess).
-        { id: 'branches', label: 'Branches', icon: Building2 },
+        // Batch 325: the TOS admin grants branch creation per facility, on
+        // the facility's request. Without the grant no facility sees this
+        // section at all; with it, roleAccess still governs who may open it
+        // (Super Admin and Facility Admin).
+        ...(centreBranchCreation ? [{ id: 'branches' as AdminSection, label: 'Branches', icon: Building2 }] : []),
         { id: 'staff-roles', label: 'Staff & Roles', icon: Shield },
         { id: 'settings', label: 'Facility Settings', icon: Settings },
       ],

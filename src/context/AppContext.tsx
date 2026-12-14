@@ -208,6 +208,10 @@ interface AppContextType {
 
   branches: Branch[];
   addBranch: (branch: Omit<Branch, 'id' | 'studentCount'>) => void;
+  /** Batch 325: the TOS admin's per-facility grant, read live from the centre record. */
+  centreBranchCreation: boolean;
+  /** Batch 325: activating branch creation turns the facility's current setup into branch one. */
+  activateBranches: () => Promise<void>;
   updateBranch: (id: string, branch: Partial<Branch>) => void;
 
   cms: CMSContent;
@@ -1056,6 +1060,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (typeof document !== 'undefined') { try { applyAccentToRoot(a); } catch { /* no DOM */ } }
   };
 
+  // Batch 325: branch creation is granted per facility by the TOS admin on
+  // the facility's request. The centre document carries the flag; the
+  // listener below keeps it live, so the Branches section appears the moment
+  // it is granted and disappears the moment it is removed.
+  const [centreBranchCreation, setCentreBranchCreationState] = useState(false);
+
   // Batch 226: live brand accent on every portal. The facility settings save
   // writes accentColor straight onto the centre document, so a listener on that
   // document pushes every change into the same brandAccent state all portals
@@ -1066,6 +1076,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const centreDocRef = doc(db, 'centres', activeCentreId);
     const unsubAccent = onSnapshot(centreDocRef, (snap) => {
       const d = snap.data() as any;
+      setCentreBranchCreationState(!!d?.branchCreation);
       const a = String(d?.accentColor || '').trim();
       if (/^#[0-9a-fA-F]{6}$/.test(a)) {
         applyBrandAccent(a);
@@ -2189,6 +2200,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       logActivity({
         title: `Branch Established: ${branchData.name}`,
         subtitle: branchData.address ? `Address: ${branchData.address}` : 'New branch added',
+        category: 'Schools',
+        type: 'success',
+      });
+    } catch (e) {
+      handleFirestoreError(e, OperationType.CREATE, 'branches');
+    }
+  };
+
+  // Batch 325: activating branch creation turns the facility's current setup
+  // into branch one, as the owner ruled on 14 Dec 2026. Branch one IS the
+  // facility, so it carries the facility's own name, logo and accent, and
+  // every existing student and tutor is tagged to it. The Add-a-branch
+  // button only appears after this has run.
+  const activateBranches = async () => {
+    try {
+      if (!activeCentreId) throw new Error('Select your facility before activating branches.');
+      if (branches.length > 0) return;
+      const centreSnap = await getDoc(doc(db, 'centres', activeCentreId));
+      const cd = (centreSnap.data() || {}) as any;
+      const id = `branch-${Date.now()}`;
+      const accent = /^#[0-9a-fA-F]{6}$/.test(String(cd.accentColor || '')) ? String(cd.accentColor) : '';
+      const branchOne: Branch = {
+        id,
+        centreId: activeCentreId,
+        name: String(cd.name || settings.centreName || 'Branch one'),
+        address: settings.address || '',
+        state: settings.state || '',
+        ...(cd.logoUrl ? { logoUrl: String(cd.logoUrl) } : {}),
+        ...(accent ? { accent } : {}),
+        plan: 'free',
+        createdAt: Date.now(),
+      };
+      await setDoc(doc(db, 'branches', id), tenantWrite(branchOne));
+      // Existing people become branch one: every student and tutor of this
+      // facility is tagged with the branch id.
+      let tagged = 0;
+      for (const coll of ['students', 'tutors']) {
+        try {
+          const snap = await getDocs(query(collection(db, coll), where('centreId', '==', activeCentreId)));
+          for (const d of snap.docs) {
+            await updateDoc(d.ref, { branchId: id });
+            tagged += 1;
+          }
+        } catch (colErr) {
+          console.warn(`[branches] ${coll} backfill failed:`, (colErr as any)?.message || colErr);
+        }
+      }
+      setBranches((prev) => (prev.length ? prev : [branchOne]));
+      addToast({
+        type: 'success',
+        title: 'Branches Activated',
+        description: tagged > 0
+          ? `${branchOne.name} is now branch one. ${tagged} existing record${tagged === 1 ? '' : 's'} tagged to it. You can add more branches.`
+          : `${branchOne.name} is now branch one. You can add more branches.`,
+      });
+      logActivity({
+        title: 'Branches Activated',
+        subtitle: 'Your facility setup is now branch one',
         category: 'Schools',
         type: 'success',
       });
@@ -4167,6 +4236,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resetToDefaults,
         branches,
         addBranch,
+        centreBranchCreation,
+        activateBranches,
         updateBranch,
         cms,
         updateCMS,

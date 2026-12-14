@@ -1,8 +1,9 @@
 // Batch 324: the Branches section, rebuilt to the owner's 14 Dec 2026 design
 // (the approved mockup sheet). Every branch is its own independent centre:
 // its own students, tutors, fees, chats, name, logo and colour. The section
-// lives in the admin sidebar under SETTINGS and is open only to Super Admin
-// and Facility Admin (roleAccess). The owner adds a branch with four fields:
+// lives in the admin sidebar under SETTINGS, but only shows at all when the
+// TOS admin has granted that facility branch creation (batch 325); inside,
+// roleAccess still limits it to Super Admin and Facility Admin. The owner adds a branch with four fields:
 // name, address, logo and accent colour; every new branch starts on the Free
 // Facility plan on the facility's existing subdomain. Records that carry no
 // branch tag belong to the oldest branch, so the first branch a facility adds
@@ -20,6 +21,7 @@ import {
   MapPin,
   ImagePlus,
   Trash2,
+  Loader2,
 } from 'lucide-react';
 
 const planLabel = (plan?: string) =>
@@ -37,7 +39,7 @@ const initialsOf = (name: string) =>
     .join('') || 'B';
 
 export const BranchesManager: React.FC = () => {
-  const { branches, addBranch, updateBranch, students, tutors, addToast, brandAccent } = useApp();
+  const { branches, addBranch, updateBranch, students, tutors, addToast, brandAccent, centreBranchCreation, activateBranches } = useApp();
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Branch | null>(null);
@@ -45,7 +47,15 @@ export const BranchesManager: React.FC = () => {
   const [accent, setAccent] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [logoBusy, setLogoBusy] = useState(false);
+  const [activating, setActivating] = useState(false);
   const logoInputRef = useRef<HTMLInputElement>(null);
+
+  // Batch 325: activation turns the facility's current setup into branch one.
+  const activateNow = async () => {
+    if (activating) return;
+    setActivating(true);
+    try { await activateBranches(); } finally { setActivating(false); }
+  };
 
   // The oldest branch (earliest createdAt) is the default home of every
   // record that carries no branch tag.
@@ -129,35 +139,50 @@ export const BranchesManager: React.FC = () => {
             Each branch runs independently, with its own plan
           </p>
         </div>
-        <button
-          onClick={openAdd}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-md transition-all hover:opacity-90"
-          style={{ background: primary }}
-        >
-          <Plus className="w-4 h-4" /> Add branch
-        </button>
+        {!empty && (
+          <button
+            onClick={openAdd}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-md transition-all hover:opacity-90"
+            style={{ background: primary }}
+          >
+            <Plus className="w-4 h-4" /> Add branch
+          </button>
+        )}
       </div>
 
-      {empty ? (
+      {!centreBranchCreation ? (
+        <div className="bg-white p-8 rounded-xl border border-slate-200/90 shadow-xs text-center max-w-2xl mx-auto">
+          <div className="w-12 h-12 rounded-xl mx-auto flex items-center justify-center bg-slate-100">
+            <Building2 className="w-6 h-6 text-slate-400" />
+          </div>
+          <h2 className="text-lg font-extrabold text-slate-900 mt-4">Branch creation is not enabled</h2>
+          <p className="text-sm text-slate-500 mt-2 leading-relaxed">
+            Branch creation is granted per facility by TOS, on the facility's request. Ask TOS to enable it for
+            your facility; this section appears the moment it is granted and closes the moment it is removed.
+          </p>
+        </div>
+      ) : empty ? (
         <div className="bg-white p-8 rounded-xl border border-slate-200/90 shadow-xs text-center max-w-2xl mx-auto">
           <div className="w-12 h-12 rounded-xl mx-auto flex items-center justify-center" style={{ background: `${primary}1a` }}>
             <Building2 className="w-6 h-6" style={{ color: primary }} />
           </div>
-          <h2 className="text-lg font-extrabold text-slate-900 mt-4">Your centre runs as one branch right now</h2>
+          <h2 className="text-lg font-extrabold text-slate-900 mt-4">Activate branch creation</h2>
           <p className="text-sm text-slate-500 mt-2 leading-relaxed">
-            Add your first branch and it becomes home for every student and staff member the facility already
-            has. From then on, each branch keeps its own students, tutors, fees, attendance, chats and plan.
-            Nothing mixes, and payment for one branch never covers another.
+            Activating turns your facility's current setup into branch one. Your students, tutors and settings
+            stay exactly where they are. Once it is active you can add more branches, and each branch keeps its
+            own students, tutors, fees, chats, name, logo and plan.
           </p>
           <button
-            onClick={openAdd}
-            className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white shadow-md transition-all hover:opacity-90"
+            onClick={activateNow}
+            disabled={activating}
+            className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white shadow-md transition-all hover:opacity-90 disabled:opacity-60"
             style={{ background: primary }}
           >
-            <Plus className="w-4 h-4" /> Add your first branch
+            {activating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+            Activate branch creation
           </button>
         </div>
-      ) : (
+) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           {branches.map((b) => (
             <div key={b.id} className="bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs">

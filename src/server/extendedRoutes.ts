@@ -4584,6 +4584,17 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         await auditChange('FREE_SEATS_OVERRIDE', { freeSeatsCustom: value });
         return res.json({ success: true, freeSeatsCustom: value });
       }
+      // Batch 325: branch creation is granted per facility by the TOS admin
+      // only, on the facility's request. The flag lives on the centre record
+      // and is enforced server-side: the facility's dashboard reads it live,
+      // so the Branches section appears the moment it is granted and
+      // disappears the moment it is removed. No facility client can set it.
+      if (type === 'set-branch-creation') {
+        const branchCreation = !!req.body?.branchCreation;
+        await cRef.update({ branchCreation });
+        await auditChange(branchCreation ? 'BRANCH_CREATION_GRANTED' : 'BRANCH_CREATION_REVOKED', { branchCreation });
+        return res.json({ success: true, branchCreation });
+      }
       if (type === 'regenerate-access-code') {
         const result = await regenerateAccessCode(req.params.id, caller.uid, 'tos');
         return res.json({ success: true, accessCode: result.accessCode });

@@ -44,7 +44,7 @@ ok(!mocks.includes('Only the MCQ part builds into the paper until the essay pipe
 
 // 5. The chain moved.
 ok(existsSync('src/components/tos/batch318.test.ts'), 'batch318 exists');
-ok(readFileSync('src/components/tos/batch292.test.ts', 'utf8').includes("'batch324 is the newest chain file'"), 'the chain guard moved to batch 319');
+ok(readFileSync('src/components/tos/batch292.test.ts', 'utf8').includes("'batch325 is the newest chain file'"), 'the chain guard moved to batch 319');
 
 console.log(`batch318: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { console.log(fails.map((m) => 'FAIL: ' + m).join('\n')); process.exit(1); }
