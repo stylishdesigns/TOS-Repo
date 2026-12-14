@@ -2274,6 +2274,68 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // Batch 327: branch activation runs on the server. The old client path
+  // read centres/{id} directly, which the catch-all Firestore rule denies
+  // every facility client, so the Activate button died on its first read and
+  // never responded. The server can read the centre record, turn the
+  // facility's current setup into branch one (the facility's own name, logo
+  // and accent, on the free plan, per the 14 Dec ruling) and tag every
+  // existing student and tutor with the branch id in one place.
+  app.post('/api/centre/activate-branches', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '');
+      if (!/^[a-zA-Z0-9_-]{3,160}$/.test(centreId)) return res.status(400).json({ error: 'A valid facility id is required.' });
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const cSnap = await adminDb.collection('centres').doc(centreId).get();
+      if (!cSnap.exists) return res.status(404).json({ error: 'Facility not found.' });
+      const cd: any = cSnap.data() || {};
+      if (cd.branchCreation !== true) return res.status(403).json({ error: 'Branch creation is not enabled for your facility yet. Please ask TOS to enable it first.' });
+      const existing = await adminDb.collection('branches').where('centreId', '==', centreId).get();
+      if (!existing.empty) {
+        let main: any = null;
+        let mainT = Number.POSITIVE_INFINITY;
+        existing.forEach((d) => {
+          const t = Number(d.get('createdAt') || 0) || Number.POSITIVE_INFINITY;
+          if (t < mainT) { mainT = t; main = { id: d.id, ...(d.data() as any) }; }
+        });
+        return res.json({ success: true, already: true, branch: main, tagged: 0 });
+      }
+      const id = `branch-${Date.now()}`;
+      const accent = /^#[0-9a-fA-F]{6}$/.test(String(cd.accentColor || '')) ? String(cd.accentColor) : '';
+      const branch: any = {
+        id,
+        centreId,
+        name: String(cd.name || cd.centreName || 'Branch one'),
+        address: String(cd.address || ''),
+        state: String(cd.state || ''),
+        plan: 'free',
+        createdAt: Date.now(),
+      };
+      if (cd.logoUrl) branch.logoUrl = String(cd.logoUrl);
+      if (accent) branch.accent = accent;
+      await adminDb.collection('branches').doc(id).set(branch);
+      let tagged = 0;
+      for (const coll of ['students', 'tutors']) {
+        try {
+          const snap = await adminDb.collection(coll).where('centreId', '==', centreId).get();
+          const docs = snap.docs;
+          for (let i = 0; i < docs.length; i += 400) {
+            const w = adminDb.batch();
+            for (const d of docs.slice(i, i + 400)) { w.update(d.ref, { branchId: id }); tagged += 1; }
+            await w.commit();
+          }
+        } catch (err: any) {
+          console.warn(`[branches] ${coll} backfill failed:`, err?.message || err);
+        }
+      }
+      await audit({ actorUid: caller.uid, centreId, action: 'BRANCHES_ACTIVATED', before: null, after: { branchId: id, name: branch.name, tagged } });
+      return res.json({ success: true, branch, tagged });
+    } catch (e: any) {
+      return res.status(e?.status || 500).json({ error: e?.message || 'Branches could not be activated. Please try again.' });
+    }
+  });
+
   app.post('/api/centre/profile-image', async (req, res) => {
     try {
       const caller = getCaller(req);

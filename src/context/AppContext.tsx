@@ -2223,52 +2223,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Batch 325: activating branch creation turns the facility's current setup
-  // into branch one, as the owner ruled on 14 Dec 2026. Branch one IS the
-  // facility, so it carries the facility's own name, logo and accent, and
-  // every existing student and tutor is tagged to it. The Add-a-branch
-  // button only appears after this has run.
+  // Batch 327: activation runs on the server now. The old client path read
+  // centres/{id} directly, which the catch-all Firestore rule denies every
+  // facility client, so the Activate button died silently on a permission
+  // error and never responded. The server route reads the centre record,
+  // creates branch one and backfills every existing student and tutor.
   const activateBranches = async () => {
     try {
       if (!activeCentreId) throw new Error('Select your facility before activating branches.');
-      if (branches.length > 0) return;
-      const centreSnap = await getDoc(doc(db, 'centres', activeCentreId));
-      const cd = (centreSnap.data() || {}) as any;
-      const id = `branch-${Date.now()}`;
-      const accent = /^#[0-9a-fA-F]{6}$/.test(String(cd.accentColor || '')) ? String(cd.accentColor) : '';
-      const branchOne: Branch = {
-        id,
-        centreId: activeCentreId,
-        name: String(cd.name || settings.centreName || 'Branch one'),
-        address: settings.address || '',
-        state: settings.state || '',
-        ...(cd.logoUrl ? { logoUrl: String(cd.logoUrl) } : {}),
-        ...(accent ? { accent } : {}),
-        plan: 'free',
-        createdAt: Date.now(),
-      };
-      await setDoc(doc(db, 'branches', id), tenantWrite(branchOne));
-      // Existing people become branch one: every student and tutor of this
-      // facility is tagged with the branch id.
-      let tagged = 0;
-      for (const coll of ['students', 'tutors']) {
-        try {
-          const snap = await getDocs(query(collection(db, coll), where('centreId', '==', activeCentreId)));
-          for (const d of snap.docs) {
-            await updateDoc(d.ref, { branchId: id });
-            tagged += 1;
-          }
-        } catch (colErr) {
-          console.warn(`[branches] ${coll} backfill failed:`, (colErr as any)?.message || colErr);
-        }
+      const out = await authedFetch('/api/centre/activate-branches', { method: 'POST', body: JSON.stringify({ centreId: activeCentreId }) }) as any;
+      const branch: Branch | undefined = out?.branch;
+      if (branch) setBranches((prev) => (prev.some((b) => b.id === branch.id) ? prev : [...prev, branch]));
+      if (out?.already) {
+        addToast({ type: 'info', title: 'Already active', description: 'Your facility setup is already branch one.' });
+        return;
       }
-      setBranches((prev) => (prev.length ? prev : [branchOne]));
+      const tagged = Number(out?.tagged || 0);
       addToast({
         type: 'success',
         title: 'Branches Activated',
         description: tagged > 0
-          ? `${branchOne.name} is now branch one. ${tagged} existing record${tagged === 1 ? '' : 's'} tagged to it. You can add more branches.`
-          : `${branchOne.name} is now branch one. You can add more branches.`,
+          ? `${branch?.name || 'Your facility'} is now branch one. ${tagged} existing record${tagged === 1 ? '' : 's'} tagged to it. You can add more branches.`
+          : `${branch?.name || 'Your facility'} is now branch one. You can add more branches.`,
       });
       logActivity({
         title: 'Branches Activated',
@@ -2276,12 +2252,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         category: 'Schools',
         type: 'success',
       });
-    } catch (e) {
-      handleFirestoreError(e, OperationType.CREATE, 'branches');
+    } catch (e: any) {
+      addToast({ type: 'error', title: 'Activation Failed', description: e?.message || 'Branches could not be activated. Please try again.' });
     }
   };
 
-  const addTestimonial = (data: Omit<CMSContent['testimonials'][0], 'id'>) => {
+    const addTestimonial = (data: Omit<CMSContent['testimonials'][0], 'id'>) => {
     const newTestimonial = { ...data, id: `t-${Date.now()}` };
     setTestimonials(prev => [...prev, newTestimonial]);
     addToast({ type: 'success', title: 'Testimonial Added', description: 'Success story saved.' });

@@ -252,27 +252,38 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
           </div>
         </Card>
 
-        {/* Batch 325: branch creation is granted per facility by the TOS
-            admin, on the facility's request. Off: the facility sees no
-            Branches section at all. On: the Branches section shows on their
-            dashboard the moment it is granted, and disappears the moment it
-            is removed. The flag is written server-side on the centre record. */}
+        {/* Batch 325/327: branch creation is granted per facility by the TOS
+            admin, on the facility's request, now as a toggle. On: the Branches
+            section shows on their dashboard the moment it is granted. Off: the
+            facility returns to its main branch — extra branches go inactive
+            (never deleted), their members cannot sign in, and everything comes
+            back when the toggle returns. The flag is written server-side on
+            the centre record. */}
         <Card title="Branch creation">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-64">
               <p className="text-sm text-slate-300">Grant this facility the power to create branches.</p>
               <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                Facilities request branch creation specially. Off, the facility sees no Branches section at all.
-                On, the Branches section appears on their dashboard right away; removing it hides the section again.
+                On, the Branches section appears on their dashboard right away. Off, the facility returns to its main
+                branch: any other branch goes inactive and its students and tutors cannot sign in until it is turned
+                back on. Nothing is deleted — everything comes back the moment the toggle returns.
               </p>
             </div>
-            <button
-              onClick={() => doAction('set-branch-creation', { branchCreation: !(centre as any).branchCreation })}
-              disabled={busy === 'set-branch-creation'}
-              className={centre.branchCreation ? btnPrimary : btnGhost}
-            >
-              {busy === 'set-branch-creation' ? <Loader2 className="w-4 h-4 animate-spin" /> : centre.branchCreation ? 'Granted' : 'Not granted'}
-            </button>
+            <div className="flex items-center gap-3">
+              <span className={"text-xs font-bold " + (centre.branchCreation ? 'text-emerald-400' : 'text-slate-400')}>
+                {busy === 'set-branch-creation' ? '…' : centre.branchCreation ? 'On' : 'Off'}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!!centre.branchCreation}
+                onClick={() => doAction('set-branch-creation', { branchCreation: !(centre as any).branchCreation })}
+                disabled={busy === 'set-branch-creation'}
+                className={"relative w-12 h-7 rounded-full transition-colors duration-200 shrink-0 " + (centre.branchCreation ? 'bg-emerald-500' : 'bg-slate-600') + (busy === 'set-branch-creation' ? ' opacity-60 cursor-wait' : '')}
+              >
+                <span className={"absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 " + (centre.branchCreation ? 'translate-x-5' : 'translate-x-0')} />
+              </button>
+            </div>
           </div>
         </Card>
         <Card title="Access code">

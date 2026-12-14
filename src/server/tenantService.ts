@@ -733,12 +733,54 @@ export async function enterCentreService(params: {
       `This facility's access is currently inactive. Please contact the facility administration.`
     );
   }
+  // Batch 327: a student or tutor of a branch that went inactive is stopped
+  // here, at the door, on both fresh sign-in and session resume.
+  await assertBranchOpenFor(centreId, centre, membership.role, uid);
 
   await resetRateLimit(rateLimitKey);
 
   const entitlements = await getCentreEntitlements(centreId);
 
   return { centreId, centre, role: membership.role, entitlements };
+}
+
+// ============================================================================
+// BRANCH GATE (batch 327)
+// ============================================================================
+
+// Batch 327: when branch creation is off for a facility, the facility runs on
+// its main branch alone. Any other branch goes inactive — never deleted — and
+// its students and tutors cannot sign in until the grant returns; they are
+// told to contact the admin of their facility. The main branch (the oldest,
+// created when the facility activated branches) and every facility-level
+// account (owner, admin, secretary, finance) stay open. Every lookup here is
+// fail-open: a failed read must never lock a member out of their facility.
+async function assertBranchOpenFor(centreId: string, centre: any, role: string, uid: string): Promise<void> {
+  if (role !== 'student' && role !== 'tutor') return;
+  if (!centre || (centre as any).branchCreation === true) return;
+  let blocked = false;
+  try {
+    const coll = role === 'student' ? 'students' : 'tutors';
+    const rec = await adminDb.collection(coll).doc(uid).get();
+    const branchId = String((rec.data() as any)?.branchId || '');
+    if (branchId) {
+      const bs = await adminDb.collection('branches').where('centreId', '==', centreId).get();
+      if (!bs.empty) {
+        let mainId = '';
+        let mainT = Number.POSITIVE_INFINITY;
+        bs.forEach((d) => {
+          const t = Number(d.get('createdAt') || 0) || Number.POSITIVE_INFINITY;
+          if (t < mainT) { mainT = t; mainId = d.id; }
+        });
+        if (mainId && branchId !== mainId) blocked = true;
+      }
+    }
+  } catch {
+    blocked = false; // a lookup failure is never an access ruling
+  }
+  if (blocked) {
+    throw httpError(403, 'Your branch is currently inactive. Please contact the admin of your facility to get back in.');
+  }
 }
 
 // ============================================================================
@@ -782,6 +824,9 @@ export async function validateActiveCentreService(params: {
       `This facility's access is currently inactive. Please contact the facility administration.`
     );
   }
+  // Batch 327: a student or tutor of a branch that went inactive is stopped
+  // here, at the door, on both fresh sign-in and session resume.
+  await assertBranchOpenFor(centreId, centre, membership.role, uid);
 
   const entitlements = await getCentreEntitlements(centreId);
   return { centre, role: membership.role, entitlements };

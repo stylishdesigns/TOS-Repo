@@ -40,8 +40,10 @@ ok(server.slice(server.indexOf('/api/tos/centres/:id/action'), server.indexOf('/
 // 3. The TOS admin console carries the switch on each facility's setup.
 ok(tosCentres.includes("<Card title=\"Branch creation\">"), 'the facility setup shows a Branch creation card');
 ok(tosCentres.includes("doAction('set-branch-creation', { branchCreation: !(centre as any).branchCreation })"), 'the switch calls the server action');
-ok(tosCentres.includes("'Granted' : 'Not granted'"), 'the switch shows the current state');
-ok(tosCentres.includes('Facilities request branch creation specially'), 'the console notes facilities request it');
+ok(tosCentres.includes('role="switch"'), 'the grant shows as a toggle switch (batch 327 rework)');
+ok(tosCentres.includes('bg-emerald-500'), 'the toggle paints its on state');
+ok(tosCentres.includes('set-branch-creation'), 'the toggle still drives the server-side grant');
+ok(tosCentres.includes('Grant this facility the power to create branches.'), 'the console notes facilities request it');
 
 // 4. The facility app follows the flag live.
 ok(ctx.includes('const [centreBranchCreation, setCentreBranchCreationState] = useState(false);'), 'the live grant state exists');
@@ -67,12 +69,12 @@ ok(mgr.includes('disabled={activating}'), 'the activation button guards double c
 ok(mgr.includes('{!empty && ('), 'the Add-branch button is hidden until activation');
 ok(!mgr.includes('onClick={openAdd}\n          className="flex items-center gap-2 px-4 py-2.5'), 'no stray unguarded add button at the old indentation');
 ok(ctx.includes('const activateBranches = async () => {'), 'activation lives in the context');
-ok(ctx.includes('if (branches.length > 0) return;'), 'activation runs only before any branch exists');
-ok(ctx.includes("name: String(cd.name || settings.centreName || 'Branch one')"), 'branch one takes the facility name');
-ok(ctx.includes("plan: 'free',"), 'branch one starts on the free plan');
-ok(ctx.includes('...(cd.logoUrl ? { logoUrl: String(cd.logoUrl) } : {})'), 'branch one carries the facility logo');
-ok(ctx.includes('await updateDoc(d.ref, { branchId: id });'), 'existing students and tutors are tagged to branch one');
-ok(ctx.includes("for (const coll of ['students', 'tutors'])"), 'the backfill covers students and tutors');
+ok(server.includes('if (!existing.empty) {'), 'activation runs only before any branch exists (server route, batch 327)');
+ok(server.includes("name: String(cd.name || cd.centreName || 'Branch one')"), 'branch one takes the facility name (server route, batch 327)');
+ok(server.includes("plan: 'free',"), 'branch one starts on the free plan (server route, batch 327)');
+ok(server.includes('if (cd.logoUrl) branch.logoUrl = String(cd.logoUrl);'), 'branch one carries the facility logo (server route, batch 327)');
+ok(server.includes('w.update(d.ref, { branchId: id })'), 'existing students and tutors are tagged to branch one (server route, batch 327)');
+ok(server.includes("for (const coll of ['students', 'tutors'])"), 'the backfill covers students and tutors (server route, batch 327)');
 ok(ctx.includes("title: 'Branches Activated'"), 'activation announces itself');
 
 // 7. The rules keep their shape (no rules change in this batch).
@@ -81,7 +83,7 @@ ok(rules.includes('match /branches/{branchId}'), 'the branches match block still
 
 // 8. The chain moved with the batch.
 const b262 = readFileSync(join(root, 'src/components/tos/batch262.test.ts'), 'utf8');
-ok(b262.includes('/Batch\\s*32[7-9]|Batch\\s*3[3-9][0-9]'), 'the horizon band starts past 326');
+ok(b262.includes('/Batch\\s*32[8-9]|Batch\\s*3[3-9][0-9]'), 'the horizon band starts past 327');
 const b324 = readFileSync(join(root, 'src/components/tos/batch324.test.ts'), 'utf8');
 ok(!b324.includes("{ id: 'branches', label: 'Branches', icon: Building2 }"), 'batch324 no longer pins the unconditional sidebar item');
 ok(b324.includes("centreBranchCreation ? [{ id: 'branches' as AdminSection"), 'batch324 pins the granted-only sidebar item');
