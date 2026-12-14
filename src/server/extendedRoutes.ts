@@ -4589,9 +4589,19 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // and is enforced server-side: the facility's dashboard reads it live,
       // so the Branches section appears the moment it is granted and
       // disappears the moment it is removed. No facility client can set it.
+      // Batch 326: the catch-all Firestore rule denies every client a direct
+      // read of centres/{id}, so the facility dashboard could never hear the
+      // grant (the same wall the brand-accent listener has always hit). The
+      // grant now also mirrors onto settings/{centreId}__branchCreation: the
+      // settings collection is publicly readable and client-unwritable, so the
+      // mirror is a live read channel the facility cannot forge, and a missing
+      // doc still reads as not granted.
       if (type === 'set-branch-creation') {
         const branchCreation = !!req.body?.branchCreation;
         await cRef.update({ branchCreation });
+        const flagRef = adminDb.collection('settings').doc(`${req.params.id}__branchCreation`);
+        if (branchCreation) await flagRef.set({ granted: true });
+        else await flagRef.delete();
         await auditChange(branchCreation ? 'BRANCH_CREATION_GRANTED' : 'BRANCH_CREATION_REVOKED', { branchCreation });
         return res.json({ success: true, branchCreation });
       }

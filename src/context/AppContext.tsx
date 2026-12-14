@@ -1076,7 +1076,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const centreDocRef = doc(db, 'centres', activeCentreId);
     const unsubAccent = onSnapshot(centreDocRef, (snap) => {
       const d = snap.data() as any;
-      setCentreBranchCreationState(!!d?.branchCreation);
       const a = String(d?.accentColor || '').trim();
       if (/^#[0-9a-fA-F]{6}$/.test(a)) {
         applyBrandAccent(a);
@@ -1090,6 +1089,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, (error: any) => console.warn('[brand] centre accent listener:', error?.message || error));
     return () => unsubAccent();
   }, [activeCentreId]);
+
+  // Batch 326: the branch-creation grant lives on the centre document
+  // (server-only truth), but the catch-all rule denies every client a direct
+  // read of centres/{id}, so a facility dashboard could never hear the grant
+  // there. The TOS admin's grant action also mirrors the flag onto
+  // settings/{centreId}__branchCreation: publicly readable, never writable by
+  // a client, so the mirror is a live read channel the facility cannot forge.
+  // A missing doc reads as not granted.
+  const branchFlagRef = activeCentreId ? doc(db, 'settings', `${activeCentreId}__branchCreation`) : null;
+  useEffect(() => {
+    if (!branchFlagRef) { setCentreBranchCreationState(false); return; }
+    const unsubFlag = onSnapshot(branchFlagRef, (snap) => {
+      setCentreBranchCreationState(snap.exists() && (snap.data() as any)?.granted === true);
+    }, (error: any) => console.warn('[branch] grant flag listener:', error?.message || error));
+    return () => unsubFlag();
+  }, [branchFlagRef]);
   const [adminSection, setAdminSectionState] = useState<AdminSection>(initialNav.adminSection);
   const [adminAllowedSections, setAdminAllowedSections] = useState<string[]>([]);
 

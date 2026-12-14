@@ -225,6 +225,19 @@ const MockForm: React.FC<{
       return [...missing.map((name) => ({ subject: name, questions: '', essay: '', date: '', compulsory: true })), ...cur];
     });
   }, [compulsory]);
+  // Batch 326: switching programme rebuilds the subject list for that
+  // programme alone. Locked compulsory rows carry no remove button, so the
+  // previous programme's pins could never be cleared by hand and rode along
+  // into every other programme's list (JAMB's pins showing on a WAEC mock and
+  // back). The prepend effect above only ever adds; the switch replaces.
+  const pickExamType = (t: string) => {
+    if (t === examType) return;
+    setExamType(t);
+    const pins = compulsorySubjectsForExam(exams, t);
+    setRows(pins.length > 0
+      ? pins.map((name) => ({ subject: name, questions: '', essay: '', date: '', compulsory: true }))
+      : [{ subject: '', questions: '', essay: '', date: '' }]);
+  };
   // Batch 407: only subjects with a name carry counts; the two editor cards
   // below the subject rows list these.
   const namedRows = rows.map((r, i) => ({ r, i })).filter((x) => x.r.subject.trim().length > 0);
@@ -286,7 +299,7 @@ const MockForm: React.FC<{
             ? exams.map((e) => ({ t: examKeyOf(e.name), label: e.name, qt: e.questionType }))
             : ['jamb', 'waec_neco'].map((t) => ({ t, label: EXAM_LABELS[t], qt: 'both' }))
           ).map(({ t, label, qt }) => (
-            <button key={t} type="button" onClick={() => setExamType(t)}
+            <button key={t} type="button" onClick={() => pickExamType(t)}
               className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors ${examType === t ? 'bg-orange-500/15 text-orange-300 border-orange-500/40' : 'text-slate-300 border-white/10 hover:border-white/25 bg-slate-950/40'}`}>
               {label}
               <span className="block text-[10px] font-semibold opacity-75">{qTypeLabelOf(qt)}</span>

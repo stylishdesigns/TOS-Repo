@@ -45,7 +45,8 @@ ok(tosCentres.includes('Facilities request branch creation specially'), 'the con
 
 // 4. The facility app follows the flag live.
 ok(ctx.includes('const [centreBranchCreation, setCentreBranchCreationState] = useState(false);'), 'the live grant state exists');
-ok(ctx.includes('setCentreBranchCreationState(!!d?.branchCreation);'), 'the centre-document listener reads the flag');
+ok(!ctx.includes('setCentreBranchCreationState(!!d?.branchCreation);'), 'no client reads the flag straight off the denied centres doc');
+ok(ctx.includes("doc(db, 'settings', `${activeCentreId}__branchCreation`)"), 'the grant reaches the facility through the mirrored settings doc');
 ok(ctx.includes('centreBranchCreation: boolean;'), 'the context exposes the flag');
 ok(ctx.includes('activateBranches: () => Promise<void>;'), 'the context exposes activation');
 ok(ctx.includes('centreBranchCreation,'), 'the provider value carries the flag');
@@ -80,7 +81,7 @@ ok(rules.includes('match /branches/{branchId}'), 'the branches match block still
 
 // 8. The chain moved with the batch.
 const b262 = readFileSync(join(root, 'src/components/tos/batch262.test.ts'), 'utf8');
-ok(b262.includes('/Batch\\s*32[6-9]|Batch\\s*3[3-9][0-9]'), 'the horizon band starts past 325');
+ok(b262.includes('/Batch\\s*32[7-9]|Batch\\s*3[3-9][0-9]'), 'the horizon band starts past 326');
 const b324 = readFileSync(join(root, 'src/components/tos/batch324.test.ts'), 'utf8');
 ok(!b324.includes("{ id: 'branches', label: 'Branches', icon: Building2 }"), 'batch324 no longer pins the unconditional sidebar item');
 ok(b324.includes("centreBranchCreation ? [{ id: 'branches' as AdminSection"), 'batch324 pins the granted-only sidebar item');
