@@ -1363,6 +1363,7 @@ const MainLayout: React.FC = () => {
             {sectionAllowed && adminSection === 'staff-pay' && <StaffPayManager />}
             {(adminSection === 'account' || adminSection === 'staff-roles') && <StaffRolesManager />}
             {sectionAllowed && adminSection === 'settings' && <SettingsView mode="facility" />}
+            {sectionAllowed && adminSection === 'branches' && <BranchesManager />}
             {sectionAllowed && adminSection === 'profile' && <SettingsView mode="profile" />}
             {(adminSection === 'cms' || adminSection === 'cms-editor') && <CmsManager />}
             </Suspense>
@@ -1456,6 +1457,7 @@ const TutorPortal = lazySection(() => import('./components/tutor-portal/TutorPor
 const CmsManager = lazySection(() => import('./components/cms/CmsManager').then((m) => ({ default: m.CmsManager })));
 const StaffRolesManager = lazySection(() => import('./components/staff/StaffRolesManager').then((m) => ({ default: m.StaffRolesManager })));
 const SettingsView = lazySection(() => import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
+const BranchesManager = lazySection(() => import('./components/branches/BranchesManager').then((m) => ({ default: m.BranchesManager })));
 const StudentDetailModal = lazySection(() => import('./components/modals/StudentDetailModal').then((m) => ({ default: m.StudentDetailModal })));
 const TosPortal = lazySection(() => import('./components/tos/TosPortal').then((m) => ({ default: m.TosPortal })));
 const PublicLandingPageLazy = lazySection(() => import('./components/landing/PublicLandingPage').then((m) => ({ default: m.PublicLandingPage })));

@@ -2166,13 +2166,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const addBranch = async (branchData: Omit<Branch, 'id' | 'studentCount'>) => {
+  // Batch 324: branches follow the owner's design: name, address, logo and
+  // accent colour only, and every new branch starts on the free plan.
+  // `state` rides along empty so the Firestore rules validator stays happy.
+  const addBranch = async (branchData: Omit<Branch, 'id'>) => {
     try {
       const id = `branch-${Date.now()}`;
       const newBranch: Branch = {
         ...branchData,
+        state: branchData.state || '',
+        plan: branchData.plan || 'free',
+        createdAt: Date.now(),
         id,
-        studentCount: 0,
       };
       await setDoc(doc(db, 'branches', id), tenantWrite(newBranch));
       setBranches((prev) => [...prev, newBranch]);
@@ -2183,7 +2188,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       logActivity({
         title: `Branch Established: ${branchData.name}`,
-        subtitle: `${branchData.state} • Coordinator: ${branchData.coordinator}`,
+        subtitle: branchData.address ? `Address: ${branchData.address}` : 'New branch added',
         category: 'Schools',
         type: 'success',
       });

@@ -11,7 +11,7 @@ import { allowedSectionsFor, isSectionInList, normalizeAdminRole, ROLE_SECTIONS 
 let failures = 0;
 const check = (name: string, ok: boolean) => { if (!ok) { failures++; console.error('FAIL:', name); } };
 
-// The approved lists (owner, 30 Nov 2026).
+// The approved lists (owner, 30 Nov 2026; 'branches' joined Facility Admin on 14 Dec 2026).
 check('super admin sees everything', JSON.stringify(ROLE_SECTIONS['Super Admin']) === JSON.stringify([
   'dashboard', 'overview', 'students', 'subjects', 'admissions', 'tutors', 'programmes', 'timetable',
   'attendance', 'results', 'cbt', 'cbt-mock', 'resources', 'payments', 'announcements', 'chat', 'website',
@@ -19,7 +19,7 @@ check('super admin sees everything', JSON.stringify(ROLE_SECTIONS['Super Admin']
   'student-portal', 'tutor-portal']));
 check('facility admin list', JSON.stringify(ROLE_SECTIONS['Facility Admin']) === JSON.stringify([
   'dashboard', 'overview', 'account', 'profile', 'students', 'tutors', 'subjects', 'programmes', 'timetable',
-  'attendance', 'results', 'cbt', 'cbt-mock', 'resources', 'announcements', 'chat', 'website', 'cms-editor', 'admissions']));
+  'attendance', 'results', 'cbt', 'cbt-mock', 'resources', 'announcements', 'chat', 'website', 'cms-editor', 'branches', 'admissions']));
 check('secretary list', JSON.stringify(ROLE_SECTIONS['Admin Secretary']) === JSON.stringify([
   'dashboard', 'overview', 'account', 'profile', 'students', 'timetable', 'attendance', 'payments', 'chat', 'admissions']));
 check('finance list', JSON.stringify(ROLE_SECTIONS['Finance Admin']) === JSON.stringify([

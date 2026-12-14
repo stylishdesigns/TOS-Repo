@@ -1,489 +1,306 @@
-import React, { useState } from 'react';
+// Batch 324: the Branches section, rebuilt to the owner's 14 Dec 2026 design
+// (the approved mockup sheet). Every branch is its own independent centre:
+// its own students, tutors, fees, chats, name, logo and colour. The section
+// lives in the admin sidebar under SETTINGS and is open only to Super Admin
+// and Facility Admin (roleAccess). The owner adds a branch with four fields:
+// name, address, logo and accent colour; every new branch starts on the Free
+// Facility plan on the facility's existing subdomain. Records that carry no
+// branch tag belong to the oldest branch, so the first branch a facility adds
+// becomes home for everyone the facility already has.
+import React, { useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Branch } from '../../types';
-import { ModernSelect } from '../ui/ModernSelect';
+import { shrinkImage } from '../../lib/shrinkImage';
+import { ACCENTS } from '../../landing/landingContent';
 import {
-  Search,
-  Plus,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  X,
   Building2,
-  Users,
+  Plus,
+  Pencil,
+  X,
   MapPin,
-  Phone,
-  CheckCircle2,
+  ImagePlus,
+  Trash2,
 } from 'lucide-react';
 
+const planLabel = (plan?: string) =>
+  !plan || plan === 'free' ? 'Free Facility' : plan === 'basic' ? 'Basic Facility' : 'Pro Facility';
+
+const planTone = (plan?: string) =>
+  !plan || plan === 'free' ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700';
+
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('') || 'B';
+
 export const BranchesManager: React.FC = () => {
-  const { branches, addBranch, students, tutors, addToast } = useApp();
+  const { branches, addBranch, updateBranch, students, tutors, addToast, brandAccent } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'All' | 'Active' | 'Pending'>('All');
-  const [selectedState, setSelectedState] = useState('All States');
-  const [search, setSearch] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(7);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [selectedBranch, setSelectedBranch] = useState<Branch | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Branch | null>(null);
+  const [form, setForm] = useState({ name: '', address: '' });
+  const [accent, setAccent] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
+  const [logoBusy, setLogoBusy] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
-  // Form for adding branch
-  const [formData, setFormData] = useState({
-    name: '',
-    code: 'EXC-BR-05',
-    address: '',
-    city: 'Lagos',
-    state: 'Lagos',
-    phone: '0802 000 1122',
-    email: 'branch@excellence.edu.ng',
-    managerName: 'Campus Coordinator',
-    capacity: 250,
-  });
+  // The oldest branch (earliest createdAt) is the default home of every
+  // record that carries no branch tag.
+  const defaultBranchId = useMemo(() => {
+    if (branches.length === 0) return '';
+    let best = branches[0];
+    for (const b of branches) {
+      const t = b.createdAt || 0;
+      const bt = best.createdAt || 0;
+      if (t && (!bt || t < bt)) best = b;
+    }
+    return best.id;
+  }, [branches]);
 
-  const filteredBranches = branches.filter((b) => {
-    const matchesTab = activeTab === 'All' ? true : b.status === activeTab;
-    const matchesState = selectedState === 'All States' ? true : b.state === selectedState;
-    const matchesSearch =
-      !search ||
-      b.name.toLowerCase().includes(search.toLowerCase()) ||
-      b.code.toLowerCase().includes(search.toLowerCase()) ||
-      b.city.toLowerCase().includes(search.toLowerCase()) ||
-      b.managerName.toLowerCase().includes(search.toLowerCase());
-    return matchesTab && matchesState && matchesSearch;
-  });
+  const counts = useMemo(() => {
+    const studentCounts: Record<string, number> = {};
+    const tutorCounts: Record<string, number> = {};
+    const bump = (map: Record<string, number>, id?: string | null) => {
+      const key = id || defaultBranchId;
+      if (!key) return;
+      map[key] = (map[key] || 0) + 1;
+    };
+    students.forEach((s) => bump(studentCounts, s.branchId));
+    tutors.forEach((t) => bump(tutorCounts, (t as unknown as { branchId?: string }).branchId));
+    return { studentCounts, tutorCounts };
+  }, [students, tutors, defaultBranchId]);
 
-  const totalPages = Math.ceil(filteredBranches.length / itemsPerPage) || 1;
-  const paginatedBranches = filteredBranches.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  );
-
-  const handleAddBranchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.name.trim()) return;
-
-    addBranch({
-      ...formData,
-      status: 'Active',
-      studentsCount: 0,
-    });
-
-    setShowAddModal(false);
-    setFormData({
-      name: '',
-      code: `EXC-BR-${Math.floor(10 + Math.random() * 90)}`,
-      address: '',
-      city: 'Lagos',
-      state: 'Lagos',
-      phone: '0802 000 1122',
-      email: 'branch@excellence.edu.ng',
-      managerName: 'Campus Coordinator',
-      capacity: 250,
-    });
-
-    addToast({
-      type: 'success',
-      title: 'Branch Campus Added',
-      description: `${formData.name} is now registered in the multi-branch network.`,
-    });
+  const openAdd = () => {
+    setEditing(null);
+    setForm({ name: '', address: '' });
+    setAccent(brandAccent || ACCENTS[2]);
+    setLogoUrl('');
+    setModalOpen(true);
   };
 
+  const openEdit = (b: Branch) => {
+    setEditing(b);
+    setForm({ name: b.name, address: b.address || '' });
+    setAccent(b.accent || brandAccent || ACCENTS[2]);
+    setLogoUrl(b.logoUrl || '');
+    setModalOpen(true);
+  };
+
+  const pickLogo = async (file?: File | null) => {
+    if (!file) return;
+    setLogoBusy(true);
+    try {
+      setLogoUrl(await shrinkImage(file, 320));
+    } catch {
+      addToast({ type: 'error', title: 'Logo', description: 'The picture could not be read.' });
+    }
+    setLogoBusy(false);
+  };
+
+  const submit = async () => {
+    const name = form.name.trim();
+    if (!name) {
+      addToast({ type: 'error', title: 'Branch name', description: 'Give the branch a name first.' });
+      return;
+    }
+    if (accent && !/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(accent.trim())) {
+      addToast({ type: 'error', title: 'Accent colour', description: 'Use a colour like #0284C7.' });
+      return;
+    }
+    const payload = { name, address: form.address.trim(), accent: accent.trim(), logoUrl };
+    if (editing) await updateBranch(editing.id, payload);
+    else await addBranch(payload);
+    setModalOpen(false);
+  };
+
+  const isAdd = !editing;
+  const empty = branches.length === 0;
+  const primary = brandAccent || '#EA580C';
+
   return (
-    <div id="branches-campuses-page" className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
-      {/* Header Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Branches & Campuses</h2>
-          <p className="text-[13px] text-slate-700 mt-1">
-            Multi-branch management: monitor cohort capacity, campus coordinators, and localized student populations.
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Branches</h1>
+          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mt-1">
+            Each branch runs independently, with its own plan
           </p>
         </div>
-
         <button
-          onClick={() => setShowAddModal(true)}
-          className="px-4 py-2 text-xs font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm transition-all flex items-center space-x-1.5 self-start sm:self-auto"
+          onClick={openAdd}
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-md transition-all hover:opacity-90"
+          style={{ background: primary }}
         >
-          <Plus className="w-4 h-4" />
-          <span>Add Branch Campus</span>
+          <Plus className="w-4 h-4" /> Add branch
         </button>
       </div>
 
-      {/* KPI Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs">
-          <div className="flex items-center space-x-2 text-slate-600">
-            <Building2 className="w-4 h-4 text-orange-600" />
-            <span className="text-xs font-semibold text-slate-600">Registered Campuses</span>
+      {empty ? (
+        <div className="bg-white p-8 rounded-xl border border-slate-200/90 shadow-xs text-center max-w-2xl mx-auto">
+          <div className="w-12 h-12 rounded-xl mx-auto flex items-center justify-center" style={{ background: `${primary}1a` }}>
+            <Building2 className="w-6 h-6" style={{ color: primary }} />
           </div>
-          <p className="text-3xl font-extrabold text-slate-900 tracking-tight mt-2">
-            {branches.length}
+          <h2 className="text-lg font-extrabold text-slate-900 mt-4">Your centre runs as one branch right now</h2>
+          <p className="text-sm text-slate-500 mt-2 leading-relaxed">
+            Add your first branch and it becomes home for every student and staff member the facility already
+            has. From then on, each branch keeps its own students, tutors, fees, attendance, chats and plan.
+            Nothing mixes, and payment for one branch never covers another.
           </p>
+          <button
+            onClick={openAdd}
+            className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white shadow-md transition-all hover:opacity-90"
+            style={{ background: primary }}
+          >
+            <Plus className="w-4 h-4" /> Add your first branch
+          </button>
         </div>
-
-        <div className="bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs">
-          <div className="flex items-center space-x-2 text-blue-600">
-            <Users className="w-4 h-4 text-blue-600" />
-            <span className="text-xs font-semibold text-blue-600">Network Student Capacity</span>
-          </div>
-          <p className="text-3xl font-extrabold text-slate-900 tracking-tight mt-2">
-            {(branches.reduce((acc, b) => acc + b.capacity, 0) || 0).toLocaleString()} Seats
-          </p>
-        </div>
-
-        <div className="bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs">
-          <div className="flex items-center space-x-2 text-emerald-600">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span className="text-xs font-semibold text-emerald-600">Active Operational Hubs</span>
-          </div>
-          <p className="text-3xl font-extrabold text-slate-900 tracking-tight mt-2">
-            100% Operational
-          </p>
-        </div>
-      </div>
-
-      {/* Filter Row */}
-      <div className="bg-white p-3 md:p-4 rounded-xl border border-slate-200/90 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        {/* Left: Tab status filters */}
-        <div className="flex items-center space-x-1 bg-slate-50/80 p-1 rounded-lg border border-slate-200/60">
-          {(['All', 'Active', 'Pending'] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => {
-                setActiveTab(tab);
-                setCurrentPage(1);
-              }}
-              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all ${
-                activeTab === tab
-                  ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/60'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
-        </div>
-
-        {/* Middle & Right: State Filter + Search + Export CSV */}
-        <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto">
-          <ModernSelect
-            value={selectedState}
-            onChange={(val) => {
-              setSelectedState(val);
-              setCurrentPage(1);
-            }}
-            options={[
-              { value: 'All States', label: 'All States' },
-              { value: 'Lagos', label: 'Lagos' },
-              { value: 'FCT', label: 'Abuja (FCT)' },
-              { value: 'Oyo', label: 'Oyo' },
-              { value: 'Rivers', label: 'Rivers' }
-            ]}
-            className="w-40"
-          />
-
-          <div className="relative flex items-center bg-slate-50/60 border border-slate-200 rounded-lg px-2.5 py-1.5 flex-1 sm:w-56 focus-within:bg-white focus-within:border-orange-500 transition-all">
-            <Search className="w-3.5 h-3.5 text-slate-400 mr-2 shrink-0" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="Search branch or manager..."
-              className="bg-transparent text-xs outline-none w-full text-slate-800 placeholder:text-slate-400"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Table */}
-      <div className="bg-white rounded-xl border border-slate-200/90 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/50 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                <th className="py-3 px-5">Branch Campus</th>
-                <th className="py-3 px-5">City / State</th>
-                <th className="py-3 px-5">Enrolled / Capacity</th>
-                <th className="py-3 px-5">Campus Coordinator</th>
-                <th className="py-3 px-5">Contact</th>
-                <th className="py-3 px-5">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
-              {paginatedBranches.map((br) => {
-                const branchStudents = students.filter((s) => s.branchName === br.name).length;
-                const capacityPct = Math.round((branchStudents / (br.capacity || 100)) * 100);
-
-                return (
-                  <tr
-                    key={br.id}
-                    onClick={() => setSelectedBranch(br)}
-                    className="hover:bg-slate-50/60 cursor-pointer transition-colors"
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {branches.map((b) => (
+            <div key={b.id} className="bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs">
+              <div className="flex items-center gap-3">
+                {b.logoUrl ? (
+                  <img src={b.logoUrl} alt={b.name} className="w-11 h-11 rounded-lg object-cover" />
+                ) : (
+                  <div
+                    className="w-11 h-11 rounded-lg flex items-center justify-center text-white font-black text-sm shrink-0"
+                    style={{ background: b.accent || primary }}
                   >
-                    {/* Campus Name & Code */}
-                    <td className="py-3.5 px-5">
-                      <div className="flex items-center space-x-3">
-                        <div className="w-8 h-8 rounded-lg bg-orange-100 text-orange-600 font-bold text-xs flex items-center justify-center shrink-0">
-                          <Building2 className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <p className="font-bold text-slate-900">{br.name}</p>
-                          <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                            {br.code}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Location */}
-                    <td className="py-3.5 px-5">
-                      <div className="flex items-center space-x-1.5 text-slate-700">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span>{br.city}, {br.state}</span>
-                      </div>
-                    </td>
-
-                    {/* Capacity */}
-                    <td className="py-3.5 px-5">
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-bold text-slate-800">
-                            {branchStudents > 0 ? branchStudents : Math.floor(br.capacity * 0.7)} / {br.capacity}
-                          </span>
-                          <span className="text-slate-400">
-                            {capacityPct > 0 ? `${capacityPct}%` : '70%'}
-                          </span>
-                        </div>
-                        <div className="w-28 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-orange-600 rounded-full"
-                            style={{ width: `${capacityPct > 0 ? capacityPct : 70}%` }}
-                          />
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Manager */}
-                    <td className="py-3.5 px-5 font-medium text-slate-800">
-                      {br.managerName}
-                    </td>
-
-                    {/* Contact */}
-                    <td className="py-3.5 px-5 font-mono text-slate-600">
-                      {br.phone}
-                    </td>
-
-                    {/* Status */}
-                    <td className="py-3.5 px-5">
-                      <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        <span>Active</span>
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination */}
-        <div className="p-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500">
-          <div>
-            Page {currentPage} of {totalPages} ({filteredBranches.length} total branches)
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 transition-colors"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-              <button
-                key={page}
-                onClick={() => setCurrentPage(page)}
-                className={`w-7 h-7 rounded-md text-xs font-bold transition-colors ${
-                  currentPage === page
-                    ? 'bg-orange-600 text-white shadow-xs'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                {page}
-              </button>
-            ))}
-
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 transition-colors"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Modal: Add Branch */}
-      {showAddModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-base text-slate-900">Add New Branch Campus</h3>
-              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-700">
-                <X className="w-5 h-5" />
-              </button>
+                    {initialsOf(b.name)}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <h3 className="font-bold text-slate-900 text-sm truncate">{b.name}</h3>
+                  {b.id === defaultBranchId && (
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Home branch</span>
+                  )}
+                </div>
+              </div>
+              <p className="flex items-center gap-1.5 text-xs text-slate-500 mt-3">
+                <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="truncate">{b.address || 'No address yet'}</span>
+              </p>
+              <div className="flex flex-wrap gap-1.5 mt-3">
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${planTone(b.plan)}`}>{planLabel(b.plan)}</span>
+                <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                  {counts.studentCounts[b.id] || 0} students
+                </span>
+                <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                  {counts.tutorCounts[b.id] || 0} staff
+                </span>
+              </div>
+              <div className="flex gap-2 mt-4">
+                <button
+                  onClick={() => openEdit(b)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90"
+                  style={{ background: primary }}
+                >
+                  <Pencil className="w-3.5 h-3.5" /> Edit
+                </button>
+              </div>
             </div>
-
-            <form onSubmit={handleAddBranchSubmit} className="mt-4 space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Campus Name *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Lekki Phase 1 Study Facility"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Branch Code</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.code}
-                    onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
-                  />
-                </div>
-                <ModernSelect
-                  label="State"
-                  value={formData.state}
-                  onChange={(val) => setFormData({ ...formData, state: val })}
-                  options={[
-                    { value: 'Lagos', label: 'Lagos' },
-                    { value: 'FCT', label: 'Abuja (FCT)' },
-                    { value: 'Oyo', label: 'Oyo' },
-                    { value: 'Rivers', label: 'Rivers' },
-                    { value: 'Ogun', label: 'Ogun' }
-                  ]}
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Physical Address</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. 14 Admiralty Way, Lekki"
-                  value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Campus Coordinator</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Mr. S. Alabi"
-                    value={formData.managerName}
-                    onChange={(e) => setFormData({ ...formData, managerName: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Max Capacity</label>
-                  <input
-                    type="number"
-                    min={20}
-                    value={formData.capacity}
-                    onChange={(e) => setFormData({ ...formData, capacity: Number(e.target.value) })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-orange-500 outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm"
-                >
-                  Create Campus
-                </button>
-              </div>
-            </form>
-          </div>
+          ))}
+          <button
+            onClick={openAdd}
+            className="p-5 rounded-xl border border-dashed border-slate-300 text-slate-400 hover:text-slate-600 hover:border-slate-400 transition-all flex flex-col items-center justify-center min-h-[190px]"
+          >
+            <Plus className="w-6 h-6" />
+            <span className="text-sm font-bold text-slate-600 mt-2">Add a branch</span>
+            <span className="text-[11px] text-slate-400 mt-1">Starts on the Free plan</span>
+          </button>
         </div>
       )}
 
-      {/* Modal: View Branch Details */}
-      {selectedBranch && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-base text-slate-900">Campus Profile</h3>
-              <button onClick={() => setSelectedBranch(null)} className="text-slate-400 hover:text-slate-700">
-                <X className="w-5 h-5" />
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" onClick={() => setModalOpen(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-slate-900 text-base">{isAdd ? 'Add a branch' : 'Edit branch'}</h3>
+              <button onClick={() => setModalOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100">
+                <X className="w-4 h-4 text-slate-500" />
               </button>
             </div>
 
-            <div className="py-4 space-y-3 text-xs">
-              <div className="flex items-center space-x-3.5 pb-3 border-b border-slate-100">
-                <div className="w-12 h-12 rounded-xl bg-orange-100 text-orange-600 font-extrabold flex items-center justify-center">
-                  <Building2 className="w-6 h-6" />
-                </div>
-                <div>
-                  <h4 className="font-bold text-slate-900 text-sm">{selectedBranch.name}</h4>
-                  <p className="text-slate-700 text-[13px]">{selectedBranch.code} • {selectedBranch.city}, {selectedBranch.state}</p>
-                </div>
-              </div>
+            <label className="block text-xs font-bold text-slate-500 mt-5 mb-1.5">Branch name</label>
+            <input
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="e.g. Branch 1 · Ikorodu"
+              className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400"
+            />
 
-              <div className="grid grid-cols-2 gap-3 text-slate-600">
-                <div>
-                  <span className="text-slate-400 text-[10px]">Address:</span>
-                  <p className="font-semibold text-slate-800">{selectedBranch.address}</p>
-                </div>
-                <div>
-                  <span className="text-slate-400 text-[10px]">Campus Coordinator:</span>
-                  <p className="font-semibold text-slate-800">{selectedBranch.managerName}</p>
-                </div>
-                <div>
-                  <span className="text-slate-400 text-[10px]">Contact Phone:</span>
-                  <p className="font-semibold text-slate-800">{selectedBranch.phone}</p>
-                </div>
-                <div>
-                  <span className="text-slate-400 text-[10px]">Total Capacity:</span>
-                  <p className="font-semibold text-slate-800">{selectedBranch.capacity} Candidates</p>
-                </div>
-              </div>
-            </div>
+            <label className="block text-xs font-bold text-slate-500 mt-4 mb-1.5">Address</label>
+            <input
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+              placeholder="Street address of this branch"
+              className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400"
+            />
 
-            <div className="flex items-center justify-end pt-3 border-t border-slate-100">
+            <label className="block text-xs font-bold text-slate-500 mt-4 mb-1.5">Logo</label>
+            {logoUrl ? (
+              <div className="flex items-center gap-3">
+                <img src={logoUrl} alt="Branch logo" className="w-14 h-14 rounded-lg object-cover border border-slate-200" />
+                <button
+                  onClick={() => { setLogoUrl(''); if (logoInputRef.current) logoInputRef.current.value = ''; }}
+                  className="flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:text-rose-700"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Remove
+                </button>
+              </div>
+            ) : (
               <button
-                onClick={() => setSelectedBranch(null)}
-                className="px-4 py-2 text-xs font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg"
+                onClick={() => logoInputRef.current?.click()}
+                disabled={logoBusy}
+                className="w-full border-[1.5px] border-dashed border-slate-300 rounded-lg h-16 flex flex-col items-center justify-center text-slate-400 hover:border-slate-400 transition-all"
               >
-                Done
+                <ImagePlus className="w-5 h-5" />
+                <span className="text-[11px] mt-1">{logoBusy ? 'Reading picture…' : 'Tap to upload the branch logo'}</span>
               </button>
+            )}
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => pickLogo(e.target.files?.[0])}
+            />
+
+            <label className="block text-xs font-bold text-slate-500 mt-4 mb-2">Accent colour</label>
+            <div className="flex flex-wrap gap-2 items-center">
+              {ACCENTS.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setAccent(c)}
+                  className="w-8 h-8 rounded-lg transition-all shrink-0"
+                  style={{ background: c, boxShadow: accent === c ? `0 0 0 2px #fff, 0 0 0 4px ${c}` : 'none' }}
+                  aria-label={`Accent ${c}`}
+                />
+              ))}
+              <input
+                value={accent}
+                onChange={(e) => setAccent(e.target.value)}
+                placeholder="#0284C7"
+                className="w-24 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-mono text-slate-800 outline-none focus:border-slate-400"
+              />
             </div>
+
+            {isAdd && (
+              <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2.5 mt-5 text-[11px] text-sky-800 leading-relaxed">
+                New branches start on the <span className="font-bold">Free Facility</span> plan, on this facility's existing subdomain.
+              </div>
+            )}
+
+            <button
+              onClick={submit}
+              className="w-full mt-5 py-3 rounded-xl text-sm font-bold text-white transition-all hover:opacity-90"
+              style={{ background: primary }}
+            >
+              {isAdd ? 'Create branch' : 'Save changes'}
+            </button>
           </div>
         </div>
       )}

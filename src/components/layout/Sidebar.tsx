@@ -95,6 +95,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
     {
       title: 'SETTINGS',
       items: [
+        // Batch 324: Branches sits in the settings group; Super Admin and
+        // Facility Admin see it (roleAccess).
+        { id: 'branches', label: 'Branches', icon: Building2 },
         { id: 'staff-roles', label: 'Staff & Roles', icon: Shield },
         { id: 'settings', label: 'Facility Settings', icon: Settings },
       ],

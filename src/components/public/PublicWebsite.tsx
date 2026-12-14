@@ -623,7 +623,8 @@ export const PublicWebsite: React.FC = () => {
         </div>
       </section>
 
-      {/* 8. Campus Branches & Contacts */}
+      {/* 8. Campus Branches & Contacts (Batch 324: shown only when the facility has branches) */}
+      {branches.length > 0 && (
       <section id="campuses" className="py-16 bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           <div className="text-center max-w-2xl mx-auto space-y-2">
@@ -666,6 +667,7 @@ export const PublicWebsite: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
 
       {/* 9. Footer */}
       <footer className="bg-slate-950 text-slate-400 text-xs py-12 border-t border-slate-800 mt-auto">

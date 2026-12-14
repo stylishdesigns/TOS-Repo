@@ -46,9 +46,10 @@ ok(chat.includes('\n  Settings,\n') && chat.includes('\n  Settings2,\n') && !cha
 const files = [schedule, appctx, moretab, chat];
 let newer = 0;
 // Batch 298 adds skeleton-loader notes to ChatManager (the thread skeleton
-// and the quote hand-off), so the guard's horizon moves to 302.
+// and the quote hand-off). Batch 324 puts the branch foundation marker in
+// AppContext, so the horizon now starts just past it.
 for (const d of files) {
-  if (/Batch\s*3[0-9][0-9]|Batch\s*40[3-9]|Batch\s*4[1-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*32[5-9]|Batch\s*3[3-9][0-9]|Batch\s*40[3-9]|Batch\s*4[1-9][0-9]/.test(d)) newer++;
 }
 ok(newer === 0, 'no batch 403+ refs');
 

@@ -56,7 +56,7 @@ ok('departmentAllows handles lists', more.includes('Array.isArray(department)'))
 ok('the department fix writes the tag list', srv.includes('departments: [department]'));
 
 // 6. No batch number beyond 312 exists yet.
-ok('no batch number beyond 323 exists yet', !Array.from({ length: 24 }, (_, i) => 324 + i).some((n) => {
+ok('no batch number beyond 324 exists yet', !Array.from({ length: 24 }, (_, i) => 325 + i).some((n) => {
   try {
     return readFileSync(`src/components/tos/batch${n}.test.ts`, 'utf8').length > 0;
   } catch {

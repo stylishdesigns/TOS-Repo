@@ -38,20 +38,31 @@ export interface TenantSettings {
   paymentReminders?: import('./lib/feeReminders').FeeReminderSettings | null;
 }
 
+// Batch 324: a branch follows the owner's 14 Dec 2026 design: its own name,
+// address, logo and accent colour, and its own plan (every new branch starts
+// on the free plan). Logo and accent are never inherited from the facility,
+// so branding never mixes. Legacy fields stay optional: old documents and the
+// public website still read them.
 export interface Branch {
   id: string;
   centreId?: string;
   name: string;
-  state: string;
   address: string;
-  phone: string;
-  coordinator: string;
-  studentCount: number;
-  code?: string;
+  /** The branch's own logo (shrunk data URL). Never inherited. */
+  logoUrl?: string;
+  /** The branch's own accent colour. Never inherited. */
+  accent?: string;
+  /** The branch's own plan; every new branch starts on the free plan. */
+  plan?: string;
+  createdAt?: number;
+  // Legacy fields, kept optional for old documents and the public website.
+  state?: string;
   city?: string;
+  phone?: string;
   email?: string;
-  directorName?: string;
-  capacity?: number;
+  code?: string;
+  coordinator?: string;
+  studentCount?: number;
 }
 
 export interface CMSContent {
