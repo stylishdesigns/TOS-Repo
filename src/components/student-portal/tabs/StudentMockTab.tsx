@@ -933,7 +933,7 @@ const TimetableButton: React.FC<{ label: string; onOpen: () => void }> = ({ labe
   <button
     type="button"
     onClick={onOpen}
-    aria-label={`See the ${label} exam timetable`}
+    aria-label={`See the ${label || 'exam'} timetable`}
     className="absolute bottom-24 right-4 z-30 w-16 h-16 rounded-full bg-white shadow-lg border border-slate-100 flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
   >
     <svg viewBox="0 0 64 64" className="w-14 h-14" aria-hidden="true">
@@ -999,6 +999,12 @@ const TimetableSheet: React.FC<{
                 </button>
               );
             })}
+          </div>
+        )}
+        {days.length === 0 && (
+          <div className={`mt-4 rounded-2xl border-2 border-dashed p-5 text-center ${dark ? 'border-slate-700' : 'border-slate-200'}`}>
+            <p className={`text-sm font-black ${dark ? 'text-slate-200' : 'text-slate-700'}`}>No exam has been scheduled yet</p>
+            <p className="text-xs text-slate-400 mt-1">When an exam calendar is set, its days and times show up here.</p>
           </div>
         )}
         <div className="mt-4 space-y-2">
@@ -1890,15 +1896,15 @@ export const StudentMockTab: React.FC<{
           />
         )}
 
-        {/* Batch 925: the exam timetable. The floating button sits on the
-            day view whenever the programme has a run coming up; the popup
-            lists its days and each day's own exam time. */}
-        {tab === 'day' && !loading && !statusErr && (status?.timetable as any)?.days?.length > 0 && (
-          <TimetableButton label={ttLabel(String((status.timetable as any).examType || ''), String((status.timetable as any).programme || ''))} onOpen={() => setTtOpen(true)} />
+        {/* Batch 925: the exam timetable. The floating button always sits on
+            the day view, run or no run: an empty run opens the popup on its
+            empty state, a scheduled run fills the days with their exam times. */}
+        {tab === 'day' && (
+          <TimetableButton label={ttLabel(String((status?.timetable as any)?.examType || ''), String((status?.timetable as any)?.programme || ''))} onOpen={() => setTtOpen(true)} />
         )}
-        {ttOpen && (status?.timetable as any)?.days?.length > 0 && (
+        {ttOpen && (
           <TimetableSheet
-            timetable={status.timetable as any}
+            timetable={(status?.timetable as any) || {}}
             activeProg={activeProg}
             progOptions={progOptions}
             onPickProg={(name) => { setTtOpen(false); if (name && name !== activeProg) setProgName(name); }}
