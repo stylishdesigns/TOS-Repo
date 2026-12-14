@@ -25,6 +25,26 @@ export function programmesForMockExam(examType: unknown): string[] {
 
 /** The predicate for one centre, or null when the centre records no
  * programmes and therefore sees everything. */
+
+/**
+ * Batch 923: the exam-programme chips a facility's admin mock tab shows.
+ * The chips are the facility's CURRENT exam programmes, so a programme the
+ * owner removed on the Exam Programs page leaves the toggle instead of
+ * lingering from the signup list: the active programme tracks (status
+ * Active) name the chips. A facility that never built tracks keeps its
+ * signup list, the same fallback the mock gate uses, so nothing empties
+ * out because an old field is missing.
+ */
+export function programmeChipsFor(audienceTypes: unknown, tracks: Array<{ status?: unknown; name?: unknown }>): string[] {
+  const names = (Array.isArray(tracks) ? tracks : [])
+    .filter((t) => String(t?.status || '') === 'Active')
+    .map((t) => String(t?.name || '').trim())
+    .filter(Boolean);
+  if (names.length) return Array.from(new Set(names));
+  return (Array.isArray(audienceTypes) ? audienceTypes : [])
+    .map((x) => String(x || '').trim())
+    .filter(Boolean);
+}
 /**
  * Batch 320: does one exam programme own a mock's exam type? The student
  * programme picker asks this every time a student sitting more than one
@@ -47,11 +67,27 @@ export function examMatchesProgramme(examType: unknown, programme: unknown): boo
   const p = (programme && typeof programme === 'object')
     ? (programme as { programmeId?: unknown; programmeName?: unknown; name?: unknown })
     : {};
-  const ids = [p.programmeId, p.programmeName, p.name].map((x) => norm(x)).filter(Boolean);
+  // Batch 923: the programme may arrive as the chip's plain name (the
+  // section's ?programme= pick, a programme id string) as well as the
+  // registered programme object; both read through the same tolerance.
+  const ids = [
+    p.programmeId,
+    p.programmeName,
+    p.name,
+    typeof programme === 'string' ? programme : '',
+  ].map((x) => norm(x)).filter(Boolean);
+  if (!ids.length) return false;
   return ids.some((id) => {
     const cand = expand(id);
     if (cand.some((k) => examKeys.includes(k))) return true;
-    return examKeys.some((k) => id === k || id.startsWith(`${k}_`) || id.endsWith(`_${k}`));
+    // Batch 923: the tolerance reads both ways, so an exam key carrying the
+    // programme's extras ('jamb_5_months') still matches the plain 'JAMB'
+    // programme, the mirror of the extras-on-programme case.
+    return examKeys.some((k) =>
+      id === k
+      || id.startsWith(`${k}_`) || id.endsWith(`_${k}`)
+      || k.startsWith(`${id}_`) || k.endsWith(`_${id}`)
+    );
   });
 }
 
@@ -60,6 +96,11 @@ export function centreMockGate(audienceTypes: unknown): ((examType: string) => b
     ? (audienceTypes as unknown[]).map((t) => String(t).trim().toLowerCase()).filter(Boolean)
     : [];
   if (!list.length) return null;
-  const set = new Set(list);
-  return (examType: string) => programmesForMockExam(examType).some((p) => set.has(p));
+  // Batch 923: the facility check reads the same tolerance in BOTH
+  // directions, so a programme that names its exam with extras ('JAMB 5
+  // Months') and a mock whose exam key carries the programme's extras
+  // ('jamb_5_months') both match the facility that runs that exam. The
+  // legacy combined key still expands through examMatchesProgramme.
+  return (examType: string) =>
+    list.some((p) => examMatchesProgramme(examType, p) || examMatchesProgramme(p, examType));
 }

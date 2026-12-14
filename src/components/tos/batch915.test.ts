@@ -45,8 +45,8 @@ ok(tm.includes('Fix the red items, then check readiness again before scheduling.
 ok(tm.includes('word="CANCEL"'), 'cancelling keeps its typed confirm');
 
 // 4. Chain hygiene.
-ok(!existsSync(join(root, 'src/components/tos/batch923.test.ts')), 'no batch 923 yet');
-ok(readFileSync(join(root, 'src/components/tos/batch914.test.ts'), 'utf8').includes('no batch 923 yet'), 'batch914 guards batch 916 now');
+ok(!existsSync(join(root, 'src/components/tos/batch924.test.ts')), 'no batch 924 yet');
+ok(readFileSync(join(root, 'src/components/tos/batch914.test.ts'), 'utf8').includes('no batch 924 yet'), 'batch914 guards batch 916 now');
 
 const total = passed + failures.length;
 console.log(`batch915: ${passed} passed, ${failures.length} failed`);

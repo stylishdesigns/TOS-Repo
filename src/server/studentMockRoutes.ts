@@ -2,7 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
-import { centreMockGate, examMatchesProgramme } from './examProgrammeGate';
+import { centreMockGate, examMatchesProgramme, programmeChipsFor } from './examProgrammeGate';
 import { postMockOpenOnce } from './chatAutoPosts';
 import { Caller, effectiveStatus, getBillingDoc, getPlatformConfig, httpError, listActiveMembershipsForUser, requireMembership } from './tenantService';
 import {
@@ -588,6 +588,92 @@ export async function markPendingMockEssays(opts: { mockId?: string; groupId?: s
 // them. The mock's own subject list stays whatever the admin set; the
 // paper and the marking key follow the selection.
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Batch 923: the exam timetable the student's floating calendar button opens.
+// The next scheduled or live run of the programme the request names (or, with
+// none named, the earliest run of everything the facility's students can
+// sit), listed day by day with each day's own subjects and its own exam
+// time. Reads only; nothing here writes.
+// ---------------------------------------------------------------------------
+
+export interface TimetableDay {
+  date: string;
+  title: string;
+  status: string;
+  subjects: string[];
+  startHour: number;
+  startMinute: number;
+  durationMinutes: number;
+}
+
+export async function buildStudentTimetable(
+  ctx: { mockGate?: ((examType: string) => boolean) | null; programmes?: unknown },
+  programme: string | { programmeName?: string; programmeId?: string; subjects?: string[] } | null,
+  today: string,
+  settings: { releaseHourLagos: number; releaseMinuteLagos: number },
+): Promise<{ title: string; examType: string; programme: string; start: string; end: string; days: TimetableDay[] } | null> {
+  // The pick rides in as the picker resolved it: a name or the programme
+  // itself. Either way it collapses to the one name the chips know.
+  const progName = typeof programme === 'string'
+    ? programme
+    : String((programme as any)?.programmeName || (programme as any)?.programmeId || '').trim();
+  // The earliest scheduled or live mock from today onward decides the run.
+  // Chunked the same way the boards scan, so a quiet calendar costs one read
+  // and a busy one stops the moment its run shows up.
+  let run: any = null;
+  let cursorDoc: any = null;
+  for (let chunk = 0; chunk < 6 && !run; chunk += 1) {
+    let q: any = adminDb.collection(MOCKS).where('date', '>=', today).orderBy('date').limit(120);
+    if (cursorDoc) q = q.startAfter(cursorDoc);
+    const snap = await q.get();
+    if (snap.empty) break;
+    for (const doc of snap.docs) {
+      const m = doc.data() as any;
+      if (!['scheduled', 'live'].includes(String(m.status || ''))) continue;
+      if (ctx.mockGate && !ctx.mockGate(String(m.examType || ''))) continue;
+      if (progName && !examMatchesProgramme(String(m.examType || ''), progName) && !examMatchesProgramme(progName, String(m.examType || ''))) continue;
+      run = m;
+      break;
+    }
+    if (!run) cursorDoc = snap.docs[snap.docs.length - 1];
+  }
+  if (!run) return null;
+  // The run's own days: a multi-day mock's children share its group id, a
+  // single-day mock stands alone.
+  const groupId = run.groupId ? String(run.groupId) : '';
+  const group: any[] = groupId
+    ? (await adminDb.collection(MOCKS).where('groupId', '==', groupId).get()).docs.map((d) => d.data() as any)
+    : [run];
+  group.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const days: TimetableDay[] = group.map((m) => {
+    const sched = scheduleFromStored(m.schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
+    return {
+      date: String(m.date),
+      title: String(m.title || ''),
+      status: String(m.status || ''),
+      subjects: (Array.isArray(m.subjects) ? m.subjects : []).map((x: any) => String(x?.subject || '')).filter(Boolean),
+      startHour: Number(sched.windowStartHourLagos),
+      startMinute: Number(sched.windowStartMinuteLagos),
+      durationMinutes: Number(m.durationMinutes || 0),
+    };
+  });
+  if (days.length === 0) return null;
+  const examType = String(run.examType || '');
+  const hit = Array.isArray(ctx.programmes)
+    ? (ctx.programmes as any[]).find((p) => examMatchesProgramme(examType, String((p as any)?.programmeName || (p as any)?.programmeId || '')))
+    : null;
+  const programmeName = progName
+    || (hit ? String((hit as any)?.programmeName || (hit as any)?.programmeId || '').trim() : '');
+  return {
+    title: String(run.title || ''),
+    examType,
+    programme: programmeName,
+    start: days[0].date,
+    end: days[days.length - 1].date,
+    days,
+  };
+}
 
 /** The subjects of this mock that are open to this student on a given day:
  *  the mock's own subjects, narrowed to that day's subjects on a multi-day
@@ -1191,7 +1277,9 @@ async function buildWindowBoard(
     if (String(a.status || '') !== 'submitted') continue;
     if (!attemptReleased(a, nowMs)) continue;
     released = true;
-    if (opts.programme && !examMatchesProgramme(String(a.examType || ''), opts.programme)) continue;
+    // Batch 923: the window's programme skip reads the same tolerance in
+    // BOTH directions, matching the section and the day default.
+    if (opts.programme && !examMatchesProgramme(String(a.examType || ''), opts.programme) && !examMatchesProgramme(opts.programme, String(a.examType || ''))) continue;
     if (opts.centreId && String(a.centreId || '') !== opts.centreId) continue;
     const key = String(a.uid || '').trim() || `name:${String(a.username || '').trim()}`;
     const mockId = String(a.mockId || d.id || '').trim();
@@ -1292,7 +1380,10 @@ async function latestReleasedBoardDay(programme: string): Promise<string | null>
       const snap = snaps[k] as any;
       if (!snap || !snap.exists) continue;
       const b = snap.data() as any;
-      if (programme && !examMatchesProgramme(String(b.examType || ''), programme)) continue;
+      // Batch 923: the programme skip reads the same tolerance in BOTH
+      // directions, so a board whose mock exam key carries the programme's
+      // extras still lands the default day on it.
+      if (programme && !examMatchesProgramme(String(b.examType || ''), programme) && !examMatchesProgramme(programme, String(b.examType || ''))) continue;
       found = days[k];
       break;
     }
@@ -1354,7 +1445,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // week's dots and the next-mock date only ever show that
       // programme's own mocks.
       const week = (ctx.mockGate ? weekAll.filter((m) => ctx.mockGate!(String(m.examType || ''))) : weekAll)
-        .filter((m) => !qProg || examMatchesProgramme(String(m.examType || ''), qProg));
+        .filter((m) => !qProg || examMatchesProgramme(String(m.examType || ''), qProg) || examMatchesProgramme(qProg, String(m.examType || '')));
       const todayMock = week.find((m) => m.date === today) || null;
       const nextMock = week.find((m) => m.date !== today && ['scheduled', 'live'].includes(String(m.status))) || null;
 
@@ -1387,6 +1478,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const username = usernameDoc
         ? { username: String((usernameDoc.data() as any).username), lastChangedAt: String((usernameDoc.data() as any).lastChangedAt || (usernameDoc.data() as any).updatedAt || '') }
         : null;
+
+      // Batch 923: the exam timetable the floating calendar button opens.
+      const timetable = await buildStudentTimetable(ctx, qProg, today, settings);
 
       // State machine. Everything time-related is the server's Lagos clock.
       const dayEnd = lagosDayEndMs(today);
@@ -1538,6 +1632,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
         result,
         cycleTotal,
         nextMockDate: nextMock ? nextMock.date : null,
+        // Batch 923: the run's own timetable for the floating button.
+        timetable,
         week,
         // Batch 320: the picker's rows (the student's registered exam
         // programmes, names only) and the programme the unscoped default
@@ -1715,11 +1811,18 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const today = lagosToday();
       const from = dateAddDays(today, -62);
       const to = dateAddDays(today, 62);
-      // Batch 322: the exam programmes the facility signed up for, pickable
-      // one at a time like the student's picker.
-      const ownProgrammes = (Array.isArray(ctx.centre.audienceTypes) ? ctx.centre.audienceTypes : [])
-        .map((x: any) => String(x || '').trim())
-        .filter(Boolean);
+      // Batch 923: the chips are the facility's CURRENT exam programmes, so
+      // a programme the owner removed on the Exam Programs page leaves the
+      // toggle instead of lingering from the signup list: the active
+      // programme tracks (status Active) name the chips. A facility that
+      // never built tracks keeps its signup list, the same fallback the
+      // mock gate uses, so nothing empties out because an old field is
+      // missing. One chip at a time, like the student's picker.
+      const trackSnap = await adminDb.collection('programmes').where('centreId', '==', ctx.centreId).get();
+      const ownProgrammes = programmeChipsFor(
+        ctx.centre.audienceTypes,
+        trackSnap.docs.map((d) => d.data() as any),
+      );
       const qProgRaw = String((req.query as any)?.programme || '').trim().slice(0, 120);
       let qProg: string | null = null;
       if (qProgRaw) {
@@ -1735,7 +1838,11 @@ export function registerStudentMockRoutes(app: express.Express): void {
         .map((d) => d.data() as any)
         .filter((m) => !['cancelled', 'void', 'draft', 'archived'].includes(String(m.status)))
         .filter((m) => !ctx.mockGate || ctx.mockGate(String(m.examType || '')))
-        .filter((m) => !qProg || examMatchesProgramme(String(m.examType || ''), qProg))
+        // Batch 923: the chip match reads the same tolerance in BOTH
+        // directions, so a mock whose exam key carries the programme's
+        // extras ('jamb_5_months') still sits under the facility's 'JAMB'
+        // chip, the way the student picker already matches.
+        .filter((m) => !qProg || examMatchesProgramme(String(m.examType || ''), qProg) || examMatchesProgramme(qProg, String(m.examType || '')))
         .sort((a, b) => String(a.date).localeCompare(String(b.date)))
         .map((m) => {
           const ds = mockDatesOf(m);
@@ -1755,6 +1862,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
             releaseAt: sched.resultsMode === 'unfixed'
               ? null
               : new Date(mockReleaseDueMs(String(m.date), sched)).toISOString(),
+            // Batch 923: the day's own exam time, as the admin timed it.
+            startAt: { hour: Number(sched.windowStartHourLagos), minute: Number(sched.windowStartMinuteLagos) },
             cycle: ds.length > 1 ? { dayIndex: ds.indexOf(String(m.date)) + 1, dayCount: ds.length } : null,
             paperAvailable: String(m.date) <= today,
           };
@@ -2029,7 +2138,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const qProgRaw = String((req.body as any)?.programme || '').trim().slice(0, 80);
       const qProg = qProgRaw ? resolveStudentProgramme(ctx.programmes, qProgRaw) : null;
       if (qProgRaw && !qProg) throw httpError(400, 'That is not one of your exam programmes.');
-      if (qProg && !examMatchesProgramme(String(mock.examType || ''), qProg)) {
+      if (qProg && !examMatchesProgramme(String(mock.examType || ''), qProg) && !examMatchesProgramme(qProg, String(mock.examType || ''))) {
         throw httpError(409, `Today's mock is not a ${qProgRaw} mock. Pick the day it sits.`);
       }
       // A mockId in the body is ignored on purpose: the route can only ever

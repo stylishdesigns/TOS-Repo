@@ -966,6 +966,16 @@ export const StudentMockTab: React.FC<{
       const r = await api(`/api/student/mock/status${progName ? `?programme=${encodeURIComponent(progName)}` : ''}`);
       skewRef.current = Date.parse(r.serverNow) - Date.now();
       setStatus(r);
+      // Batch 923: with more than one exam programme the first one sits on
+      // by default, so the mock and the leaderboard show without a click.
+      // The programme today's unscoped mock matched still wins when the
+      // server names one (the chip is already active then, no refetch);
+      // any other chip stays one tap away.
+      const progs = (Array.isArray(r?.programmes) ? r.programmes : [])
+        .map((p: any) => String(p?.name || p || '').trim())
+        .filter(Boolean);
+      const matched = typeof r?.programmeMatched === 'string' ? r.programmeMatched : '';
+      if (!progName && !matched && progs.length > 1) setProgName(progs[0]);
     } catch (e: any) { setStatusErr(e.message || 'Could not load your mock status.'); }
     finally { setLoading(false); }
   }, [progName]);

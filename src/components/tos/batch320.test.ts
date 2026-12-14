@@ -23,7 +23,7 @@ const wrapper = readFileSync(join(root, 'src/components/student-portal/tabs/CbtT
 
 // 1. The server matcher mirrors the client's own rule.
 ok(gate.includes('export function examMatchesProgramme'), 'examMatchesProgramme lives in the gate module');
-ok(routes.includes("import { centreMockGate, examMatchesProgramme } from './examProgrammeGate';"), 'the mock routes import the matcher');
+ok(routes.includes("import { centreMockGate, examMatchesProgramme, programmeChipsFor } from './examProgrammeGate';"), 'the mock routes import the matcher');
 ok(examMatchesProgramme('jamb', { programmeName: 'JAMB' }), 'an exact name matches');
 ok(examMatchesProgramme('jamb', { programmeName: 'JAMB 5 Months' }), 'a programme naming its exam with extras matches');
 ok(examMatchesProgramme('waec_neco', { programmeName: 'NECO' }), 'the shared legacy key answers for both halves');
@@ -36,7 +36,7 @@ ok(matchesStudentProgrammes('JAMB', [{ programmeName: 'JAMB 5 Months' }]) === ex
 ok(routes.includes("const qProgRaw = String((req.query as any)?.programme || '').trim().slice(0, 80);"), 'the status route reads the pick');
 ok(routes.includes("if (qProgRaw && !qProg) throw httpError(400, 'That is not one of your exam programmes.');"), 'an unknown programme fails loudly');
 ok(routes.includes("const cacheKey = `status:${ctx.caller.uid}:${today}:${qProg ? qProgRaw : 'all'}`;"), 'the cache key carries the pick');
-ok(routes.includes('.filter((m) => !qProg || examMatchesProgramme(String(m.examType || \'\'), qProg))'), 'the week strip scopes to the pick');
+ok(routes.includes(".filter((m) => !qProg || examMatchesProgramme(String(m.examType || ''), qProg) || examMatchesProgramme(qProg, String(m.examType || '')))"), 'the week strip scopes to the pick');
 ok(routes.includes('visibleMockSubjects(todayMock, qProg ? [qProg] : ctx.programmes, today)'), 'the subjects scope to the pick');
 ok(routes.includes('programmes: ctx.programmes.map'), 'the response carries the picker rows');
 ok(routes.includes('programmeMatched'), 'the response names the programme the default matched');
