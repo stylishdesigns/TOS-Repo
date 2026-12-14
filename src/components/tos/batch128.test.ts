@@ -35,8 +35,8 @@ check('card: svg footer weight 900', more.includes('font-size="10" font-weight="
 
 // 3. Card is dynamic: programme and subjects come from the live saved picks.
 check('card: cardProgrammeOf helper exists', more.includes('function cardProgrammeOf('));
-check('card: download uses live picks', more.includes('programme: cardInfo.programme,') && more.includes('subjects: cardInfo.subjects,'));
-check('card: preview uses live picks', more.includes('const chips = cardInfo.subjects;'));
+check('card: download uses live picks', more.includes('programme: cardInfo.programme,') && more.includes('groups: cardProgrammeGroups(student, centreProgrammeObjs.map((p) => p.name)),'));
+check('card: preview uses live picks', more.includes('const cardGroups = cardProgrammeGroups(student, centreProgrammeObjs.map((p) => p.name));'));
 check('card: preview programme from live picks', more.includes("{cardInfo.programme || '\\u2014'}"));
 check('card: legacy single-programme fallback kept', more.includes("programme || String(student?.programmeName || '').trim()"));
 check('card: deleted-programme picks filtered', more.includes('names.includes(String(p?.programmeName'));

@@ -109,12 +109,12 @@ function buildCardSvg(opts: {
   programme: string;
   department: string;
   session: string;
-  subjects: string[];
+  groups: Array<{ programme: string; subjects: string[] }>;
   avatarDataUrl: string | null;
   initials: string;
   status: string;
-}): string {
-  const { centreName, name, programme, department, session, subjects, avatarDataUrl, initials, status } = opts;
+}): { svg: string; height: number } {
+  const { centreName, name, programme, department, session, groups, avatarDataUrl, initials, status } = opts;
   const GOLD = '#EAB308';
   const GOLD_SOFT = '#FDE68A';
   // Batch 108 (thickened batch 113): the facility name wraps into two balanced centred lines when
@@ -147,29 +147,31 @@ function buildCardSvg(opts: {
   const photo = avatarDataUrl
     ? `<image x="132" y="122" width="176" height="176" preserveAspectRatio="xMidYMid slice" clip-path="url(#photoRound)" href="${avatarDataUrl}"/>`
     : `<circle cx="220" cy="210" r="88" fill="#263449"/><text x="220" y="222" font-family="Arial, sans-serif" font-size="34" font-weight="bold" fill="#CBD5E1" text-anchor="middle">${cardEsc(initials)}</text>`;
-  // Subject chips, centred as one row: three or four shown, then a "+n more"
-  // chip. Long names trim so the row always fits the card.
-  const GAP = 8;
-  const availW = 392;
-  const raw = subjects.slice(0, subjects.length > 4 ? 3 : 4).map((t) => ({ text: t }));
-  if (subjects.length > 4) raw.push({ text: `+${subjects.length - 4} more` });
-  const per = raw.length > 0 ? (availW - (raw.length - 1) * GAP) / raw.length : 0;
-  const fitted = raw.map((it) => {
-    const natural = Math.min(150, it.text.length * 6.2 + 26);
-    const w = Math.max(30, Math.min(natural, per));
-    const maxChars = Math.floor((w - 26) / 6.2);
-    const text = it.text.length > maxChars ? `${it.text.slice(0, Math.max(1, maxChars - 1))}\u2026` : it.text;
-    return { w, text };
+  // Batch 323: registered subjects sit in full under each exam programme the
+  // student registered for. One programme reads as one list; two or more put
+  // the programme's name above its own subjects. No name is shortened and no
+  // "+n more" chip exists, so the card simply grows to hold every subject at
+  // its full length in a slightly smaller font.
+  const LINE_H = 13.5;
+  const subjGroups = (groups || []).filter((g) => g.subjects.length > 0);
+  const blocks: string[] = [];
+  let subjY = 622;
+  subjGroups.forEach((g) => {
+    const many = subjGroups.length > 1;
+    if (many && g.programme) {
+      blocks.push(`<text x="40" y="${subjY.toFixed(1)}" font-family="Arial, sans-serif" font-size="10" font-weight="900" fill="#FFFFFF" letter-spacing="1">${cardEsc(g.programme)}</text>`);
+      subjY += LINE_H;
+    }
+    g.subjects.forEach((s) => {
+      blocks.push(`<circle cx="45" cy="${(subjY - 3).toFixed(1)}" r="1.6" fill="${GOLD}"/><text x="54" y="${subjY.toFixed(1)}" font-family="Arial, sans-serif" font-size="9.5" font-weight="bold" fill="${GOLD_SOFT}">${cardEsc(s)}</text>`);
+      subjY += LINE_H;
+    });
+    if (many) subjY += 4;
   });
-  const totalW = fitted.reduce((a, f) => a + f.w, 0) + Math.max(0, fitted.length - 1) * GAP;
-  let chipX = (440 - totalW) / 2;
-  const chips: string[] = [];
-  fitted.forEach((f) => {
-    chips.push(`<rect x="${chipX.toFixed(1)}" y="612" width="${f.w.toFixed(0)}" height="24" rx="12" fill="${GOLD}" fill-opacity="0.13"/>`);
-    chips.push(`<text x="${(chipX + f.w / 2).toFixed(0)}" y="628" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="${GOLD_SOFT}" text-anchor="middle">${cardEsc(f.text)}</text>`);
-    chipX += f.w + GAP;
-  });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="440" height="700" viewBox="0 0 440 700">
+  const sepY = subjGroups.length === 0 ? 662 : subjY + 6;
+  const footerY = sepY + 22;
+  const cardH = Math.max(700, Math.ceil(footerY + 16));
+  return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="440" height="${cardH}" viewBox="0 0 440 ${cardH}">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0A1020"/><stop offset="0.55" stop-color="#111C33"/><stop offset="1" stop-color="#1B2540"/>
@@ -177,12 +179,12 @@ function buildCardSvg(opts: {
     <radialGradient id="glow" cx="0.5" cy="0" r="0.8">
       <stop offset="0" stop-color="${GOLD}" stop-opacity="0.18"/><stop offset="0.55" stop-color="${GOLD}" stop-opacity="0.05"/><stop offset="1" stop-color="${GOLD}" stop-opacity="0"/>
     </radialGradient>
-    <clipPath id="round"><rect x="8" y="8" width="424" height="684" rx="28"/></clipPath>
+    <clipPath id="round"><rect x="8" y="8" width="424" height="${cardH - 16}" rx="28"/></clipPath>
     <clipPath id="photoRound"><circle cx="220" cy="210" r="86"/></clipPath>
   </defs>
   <g clip-path="url(#round)">
-    <rect x="0" y="0" width="440" height="700" fill="url(#bg)"/>
-    <rect x="0" y="0" width="440" height="700" fill="url(#glow)"/>
+    <rect x="0" y="0" width="440" height="${cardH}" fill="url(#bg)"/>
+    <rect x="0" y="0" width="440" height="${cardH}" fill="url(#glow)"/>
     ${centreLines.length > 1
       ? `<text x="220" y="52" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text><text x="220" y="74" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[1])}</text>`
       : `<text x="220" y="62" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text>`}
@@ -199,12 +201,12 @@ function buildCardSvg(opts: {
     <text x="40" y="538" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">SESSION</text>
     <text x="40" y="560" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF">${cardEsc(session || '\u2014')}</text>
     <text x="40" y="600" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">REGISTERED SUBJECTS</text>
-    ${subjects.length === 0 ? `<text x="40" y="628" font-family="Arial, sans-serif" font-size="11" fill="#94A3B8">None registered yet</text>` : chips.join('')}
-    <rect x="40" y="662" width="360" height="1" fill="#FFFFFF" fill-opacity="0.08"/>
-    <text x="220" y="684" font-family="Arial, sans-serif" font-size="10" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.5" paint-order="stroke" text-anchor="middle">Issued by the facility</text>
+    ${subjGroups.length === 0 ? `<text x="40" y="626" font-family="Arial, sans-serif" font-size="11" fill="#94A3B8">None registered yet</text>` : blocks.join('')}
+    <rect x="40" y="${sepY.toFixed(1)}" width="360" height="1" fill="#FFFFFF" fill-opacity="0.08"/>
+    <text x="220" y="${footerY.toFixed(1)}" font-family="Arial, sans-serif" font-size="10" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.5" paint-order="stroke" text-anchor="middle">Issued by the facility</text>
   </g>
-  <rect x="8" y="8" width="424" height="684" rx="28" fill="none" stroke="${GOLD}" stroke-opacity="0.55" stroke-width="2"/>
-</svg>`;
+  <rect x="8" y="8" width="424" height="${cardH - 16}" rx="28" fill="none" stroke="${GOLD}" stroke-opacity="0.55" stroke-width="2"/>
+</svg>`, height: cardH };
 }
 
 // Batch 128: the ID card mirrors the student's live registration. Academic
@@ -233,6 +235,29 @@ function cardProgrammeOf(student: any, liveNames: string[]): { programme: string
     programme: programme || String(student?.programmeName || '').trim(),
     subjects: subjects.length > 0 ? subjects : (Array.isArray(student?.subjects) ? student.subjects : []),
   };
+}
+
+/** Batch 323: the exam programmes the student registered for, each carrying
+ *  its own subjects in full. The ID card lists every programme's subjects
+ *  under that programme, so a two-programme student reads one list per
+ *  programme and no subject is ever shortened or folded into a "+n more"
+ *  chip. The legacy single-programme fields stay as the fallback. */
+function cardProgrammeGroups(student: any, liveNames: string[]): Array<{ programme: string; subjects: string[] }> {
+  const names = (liveNames || []).map((n) => String(n || '').trim().toLowerCase()).filter(Boolean);
+  const picks = (Array.isArray(student?.programmes) ? student.programmes : []).filter((p: any) =>
+    names.length === 0 || names.includes(String(p?.programmeName || '').trim().toLowerCase())
+  );
+  const groups = picks
+    .map((p: any) => ({
+      programme: String(p?.programmeName || '').trim(),
+      subjects: (Array.isArray(p?.subjects) ? p.subjects : []).map((s: any) => String(s).trim()).filter(Boolean),
+    }))
+    .filter((g) => g.programme || g.subjects.length > 0);
+  if (groups.length === 0) {
+    const legacy = (Array.isArray(student?.subjects) ? student.subjects : []).map((s: any) => String(s).trim()).filter(Boolean);
+    if (legacy.length > 0) groups.push({ programme: String(student?.programmeName || '').trim(), subjects: legacy });
+  }
+  return groups;
 }
 
 /** A read-only details row: the label and the saved value, nothing to edit. */
@@ -939,13 +964,13 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       const initials =
         student.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || '?';
       const cardInfo = cardProgrammeOf(student, centreProgrammeObjs.map((p) => p.name));
-      const svg = buildCardSvg({
+      const { svg, height } = buildCardSvg({
         centreName: centreName || 'Education facility',
         name: student.name,
         programme: cardInfo.programme,
         department: student.department || '',
         session: settings.academicSession || '',
-        subjects: cardInfo.subjects,
+        groups: cardProgrammeGroups(student, centreProgrammeObjs.map((p) => p.name)),
         avatarDataUrl: photo,
         initials,
         status: student.status || 'Active',
@@ -960,10 +985,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       });
       const canvas = document.createElement('canvas');
       canvas.width = 880;
-      canvas.height = 1400;
+      canvas.height = height * 2;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Your browser could not render the card. Try again.');
-      ctx.drawImage(img, 0, 0, 880, 1400);
+      ctx.drawImage(img, 0, 0, 880, height * 2);
       URL.revokeObjectURL(url);
       const a = document.createElement('a');
       a.href = canvas.toDataURL('image/png');
@@ -1991,7 +2016,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   const studentInitials = student.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || '?';
                   const cardPhoto = realAvatar(student.avatar);
                   const cardInfo = cardProgrammeOf(student, centreProgrammeObjs.map((p) => p.name));
-                  const chips = cardInfo.subjects;
+                  const cardGroups = cardProgrammeGroups(student, centreProgrammeObjs.map((p) => p.name));
                   const session = settings.academicSession || '';
                   return (
                     <div
@@ -2032,16 +2057,22 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                           </div>
                         </div>
 
-                        {chips.length > 0 && (
+                        {cardGroups.some((g) => g.subjects.length > 0) && (
                           <div className="mt-3">
                             <p className="text-[9px] text-[#EAB308] tracking-[0.15em] font-semibold mb-1.5 text-left px-1">REGISTERED SUBJECTS</p>
-                            <div className="flex flex-wrap justify-center gap-1.5">
-                              {chips.slice(0, 4).map((sub) => (
-                                <span key={sub} className="px-2.5 py-1 rounded-full bg-[#EAB308]/15 text-[10px] font-bold text-[#FDE68A]">{sub}</span>
+                            <div className="space-y-2">
+                              {cardGroups.filter((g) => g.subjects.length > 0).map((g) => (
+                                <div key={g.programme || g.subjects[0]}>
+                                  {cardGroups.filter((h) => h.subjects.length > 0).length > 1 && g.programme && (
+                                    <p className="text-[9px] font-black text-white/95 text-left px-1 mb-1">{g.programme}</p>
+                                  )}
+                                  <div className="flex flex-wrap justify-center gap-1">
+                                    {g.subjects.map((sub) => (
+                                      <span key={sub} className="px-2 py-0.5 rounded-full bg-[#EAB308]/15 text-[9px] font-bold text-[#FDE68A]">{sub}</span>
+                                    ))}
+                                  </div>
+                                </div>
                               ))}
-                              {chips.length > 4 && (
-                                <span className="px-2.5 py-1 rounded-full bg-[#EAB308]/15 text-[10px] font-bold text-[#FDE68A]">+{chips.length - 4} more</span>
-                              )}
                             </div>
                           </div>
                         )}

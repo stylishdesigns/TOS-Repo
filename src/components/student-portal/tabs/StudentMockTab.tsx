@@ -1531,7 +1531,7 @@ export const StudentMockTab: React.FC<{
               <div className="space-y-3">
                 {board.entries.length === 0 && (
                   <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center">
-                    <p className="text-base font-black text-slate-900">No attempts were marked</p>
+                    <p className="text-base font-black text-slate-900">Nothing on this board yet</p>
                   </div>
                 )}
                 {board.entries.map((e: Json, i: number) => {
@@ -1556,7 +1556,7 @@ export const StudentMockTab: React.FC<{
                   <div className="rounded-2xl border-2 border-orange-600 bg-orange-50 px-4 py-3 flex items-center gap-3">
                     <span className="text-sm font-black text-orange-600">#{board.me.rank}</span>
                     <button type="button" onClick={() => openCard({ username: board.me.username })} className="w-10 h-10 shrink-0 rounded-full overflow-hidden border border-orange-200 bg-white" aria-label="Open your card">
-                      <img src={initialsAvatar(String(board.me.username || ''))} alt="" className="w-full h-full object-cover" />
+                      <img src={(board.me as any)?.avatar || initialsAvatar(String(board.me.username || ''))} alt="" className="w-full h-full object-cover" />
                     </button>
                     <button type="button" onClick={() => openCard({ username: board.me.username })} className="flex-1 min-w-0 text-left text-[15px] font-black text-slate-900 truncate">
                       {board.me.username} (you)
@@ -1565,7 +1565,7 @@ export const StudentMockTab: React.FC<{
                   </div>
                 )}
                 <p className="text-center text-xs font-bold text-slate-400 pt-1">
-                  Top 100 shown{board.totalAttempts ? ` of ${board.totalAttempts} attempts` : ''}. Ranks update daily at 6:00 am.
+                  Top 100 shown. Ranks update daily at 6:00 am.
                 </p>
               </div>
             )}
@@ -1649,7 +1649,7 @@ export const StudentMockTab: React.FC<{
               </div>
               <ol className="space-y-3">
                 {[
-                  'One mock each day, one attempt only. A missed mock stays missed.',
+                  'One mock each day. A missed mock stays missed.',
                   'The clock runs on our servers: once you start, time keeps running even if you close the app.',
                   'Finish before midnight. Starting closes at the cutoff time shown on your mock.',
                   'Your answers save by themselves as you go, so stepping away for a moment is safe.',

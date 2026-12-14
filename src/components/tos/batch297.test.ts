@@ -51,11 +51,11 @@ ok('the examTypes seed write stays clear of the video cache', (er.match(/\n     
 ok("the per-caller student lookup stays a direct read", er.includes("collection('students').where('uid', '==', caller.uid).limit(20).get()"));
 
 // 6. Chain placement: batch 297 is the newest test in the chain.
-ok('no batch number beyond 322 exists yet', !Array.from({ length: 24 }, (_, i) => 323 + i).some((n) => {
+ok('no batch number beyond 323 exists yet', !Array.from({ length: 24 }, (_, i) => 324 + i).some((n) => {
   const f = join('src/components/tos', `batch${n}.test.ts`);
   return existsSync(f) && readFileSync(f, 'utf8').includes(`batch${n}`);
 }));
-ok('batch322 is the newest chain file', existsSync('src/components/tos/batch322.test.ts') && !existsSync('src/components/tos/batch323.test.ts'));
+ok('batch323 is the newest chain file', existsSync('src/components/tos/batch323.test.ts') && !existsSync('src/components/tos/batch324.test.ts'));
 
 if (fails.length) { console.error(`batch297: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch297: ${pass.length} passed`);

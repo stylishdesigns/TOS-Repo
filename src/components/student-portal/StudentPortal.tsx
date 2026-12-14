@@ -860,6 +860,15 @@ export const StudentPortal: React.FC = () => {
                       sessionStorage.setItem('EXCELLENCE_student_classes_subpage', 'assessment');
                     } catch {}
                     setActiveTab('classes');
+                  } else if (tab === 'classes') {
+                    // Batch 323: the Today's Lectures card is a door to the
+                    // timetable, so it never reopens whatever subpage the
+                    // Classes tab last sat on (an assessment view included).
+                    setClassesSubPage('timetable');
+                    try {
+                      sessionStorage.setItem('EXCELLENCE_student_classes_subpage', 'timetable');
+                    } catch {}
+                    setActiveTab('classes');
                   } else {
                     setActiveTab(tab as TabType);
                   }

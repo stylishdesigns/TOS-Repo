@@ -695,7 +695,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
               <Laptop className="w-5 h-5 text-orange-600" />
               <span>Launch CBT</span>
             </div>
-            <p className="text-xs text-orange-800/80 font-medium">Timed exam simulations</p>
+            <p className="text-xs text-orange-800/80 font-medium">Mock</p>
           </div>
           <ArrowRight className="w-4 h-4 text-orange-600 group-hover:translate-x-1 transition-transform shrink-0 ml-1" />
         </button>
@@ -716,7 +716,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
                 <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-black uppercase tracking-widest animate-pulse">Live</span>
               )}
             </div>
-            <p className="text-xs text-slate-600 font-medium truncate">
+            <p className="text-xs text-slate-600 font-medium">
               {homeAssessment
                 ? homeAssessment.state === 'live'
                   ? `Now: ${(homeAssessment.exam.subjects || []).join(' • ') || homeAssessment.exam.title}`

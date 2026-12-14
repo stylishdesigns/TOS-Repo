@@ -73,8 +73,8 @@ ok(admin.includes('Results drop at ${clockOf'), 'fixed reads the drop time');
 ok(admin.includes('They are released immediately'), 'the board states the unfixed release too');
 
 // 6. The chain moves forward.
-ok(existsSync('src/components/tos/batch322.test.ts'), 'batch 322 exists');
-ok(!existsSync('src/components/tos/batch323.test.ts'), 'batch322 is the newest chain file');
+ok(existsSync('src/components/tos/batch323.test.ts'), 'batch 323 exists');
+ok(!existsSync('src/components/tos/batch324.test.ts'), 'batch323 is the newest chain file');
 
 if (fails.length) {
   console.log(`batch322: ${pass} passed, ${fails.length} FAILED`);

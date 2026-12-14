@@ -2422,6 +2422,16 @@ export function registerStudentMockRoutes(app: express.Express): void {
         const higher = rankFromCounts(counts, myScore) - 1;
         me = { rank: higher + 1, score: myScore, username: String(a.username || '') };
       }
+      // Batch 323: the student's own row past the top 100 carries their face
+      // the same way every other row does.
+      if (me) {
+        try {
+          const myDoc = await adminDb.collection('students').doc((req as any).caller.uid).get();
+          const d = myDoc.data() as any;
+          const myFace = typeof d?.avatar === 'string' ? String(d.avatar).slice(0, 2000) : '';
+          if (myFace) me.avatar = myFace;
+        } catch { /* the initials mark stands in */ }
+      }
       const entries = ((board.entries || []) as any[]).slice(0, 100).map((e) => ({
         rank: Number(e.rank), username: String(e.username || ''), score: Number(e.score),
         // Batch 920: every name carries the student behind it, so the rows
@@ -2430,6 +2440,24 @@ export function registerStudentMockRoutes(app: express.Express): void {
         centreId: String(e.centreId || '').slice(0, 64) || undefined,
         avatar: typeof e.avatar === 'string' && e.avatar ? e.avatar.slice(0, 2000) : undefined,
       }));
+      // Batch 323: the picture sits on the leaderboard page itself, not only
+      // the card behind a name. Boards stored before a photo was uploaded
+      // (and entries saved without one) fill their face straight from the
+      // students doc here, so a row never falls back to the initials mark
+      // while the student owns a photo.
+      const needFaces = [...new Set(entries.filter((e) => e.uid && !e.avatar).map((e) => e.uid as string))];
+      if (needFaces.length > 0) {
+        const faceSnaps = await Promise.all(needFaces.map((u) => adminDb.collection('students').doc(u).get()));
+        const faces = new Map<string, string>();
+        for (const s of faceSnaps) {
+          const d = s.data() as any;
+          const a = typeof d?.avatar === 'string' ? String(d.avatar) : '';
+          if (a) faces.set(s.id, a.slice(0, 2000));
+        }
+        for (const e of entries) {
+          if (!e.avatar && e.uid && faces.has(e.uid)) e.avatar = faces.get(e.uid);
+        }
+      }
       res.json({
         ok: true, date, released: true,
         mockTitle: String(board.mockTitle || 'Mock'),
