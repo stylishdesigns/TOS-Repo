@@ -159,6 +159,11 @@ interface StudentContext {
   caller: Caller;
   centreId: string;
   studentId: string;
+  /** Batch 920: the student's profile picture, read once here off their
+   *  students record ('' when they have not uploaded one). It rides every
+   *  new mock attempt so the leaderboard shows a face beside each name
+   *  without rereading anyone at board time. */
+  avatar: string;
   /** Batch 56: the centre's exam-programme gate for platform mocks, or null
    *  when the centre records no programmes (older facilities see all). */
   mockGate: ((examType: string) => boolean) | null;
@@ -190,7 +195,7 @@ async function requireStudent(req: express.Request): Promise<StudentContext> {
   if (!stuDoc) throw httpError(403, 'No student record found for your sign-in.');
   const stuData = (stuDoc.data() || {}) as any;
   const programmes: StudentContext['programmes'] = Array.isArray(stuData.programmes) ? stuData.programmes : [];
-  return { caller, centreId: student.centreId, studentId: stuDoc.id, mockGate: centreMockGate(centre.audienceTypes), programmes };
+  return { caller, centreId: student.centreId, studentId: stuDoc.id, avatar: typeof stuData.avatar === 'string' ? stuData.avatar.slice(0, 2000) : '', mockGate: centreMockGate(centre.audienceTypes), programmes };
 }
 
 // ---------------------------------------------------------------------------
@@ -725,18 +730,28 @@ export function accumulateStudentAttempts(attempts: unknown[]): AccumulatedResul
 
 /** One row per student for a cycle leaderboard: accumulated correct across
  *  the cycle's submitted days, tie-broken by their fastest single day. */
-export function accumulateCycleRows(attempts: unknown[]): Array<{ username: string; score: number; sortMs: number }> {
-  const byUser = new Map<string, { username: string; score: number; sortMs: number }>();
+export function accumulateCycleRows(attempts: unknown[]): Array<{ username: string; score: number; sortMs: number; uid?: string; centreId?: string; avatar?: string }> {
+  const byUser = new Map<string, { username: string; score: number; sortMs: number; uid?: string; centreId?: string; avatar?: string }>();
   for (const a of attempts || []) {
     const row = a as any;
     if (!row || String(row.status || '') !== 'submitted') continue;
     const username = String(row.username || '').trim();
     if (!username) continue;
-    const cur = byUser.get(username) || { username, score: 0, sortMs: Number.MAX_SAFE_INTEGER };
+    // Batch 920: a cycle groups by the student's own uid when the attempt
+    // carries it, falling back to the username for older rows, and each
+    // student's facility and profile picture ride their row onto the board.
+    const uid = String(row.uid || '').trim().slice(0, 64);
+    const centreId = String(row.centreId || '').trim().slice(0, 64);
+    const avatar = typeof row.avatar === 'string' ? row.avatar.slice(0, 2000) : '';
+    const key = uid || username;
+    const cur = byUser.get(key) || { username, score: 0, sortMs: Number.MAX_SAFE_INTEGER, uid: uid || undefined, centreId: centreId || undefined, avatar: avatar || undefined };
     cur.score += Number(row.scoreCorrect ?? 0) || 0;
     const ms = Number(row.sortMs ?? 0) || 0;
     if (ms >= 0 && ms < cur.sortMs) cur.sortMs = ms;
-    byUser.set(username, cur);
+    if (!cur.uid && uid) cur.uid = uid;
+    if (!cur.centreId && centreId) cur.centreId = centreId;
+    if (!cur.avatar && avatar) cur.avatar = avatar;
+    byUser.set(key, cur);
   }
   return [...byUser.values()].map((r) => ({ ...r, sortMs: r.sortMs === Number.MAX_SAFE_INTEGER ? 0 : r.sortMs }));
 }
@@ -745,16 +760,16 @@ export function accumulateCycleRows(attempts: unknown[]): Array<{ username: stri
  *  breaks a tie, tied scores share the first of their group's rank, and the
  *  histogram keeps every row (not just the top N) so each student's own-rank
  *  math at read time stays exact. */
-export function buildCycleStandings(rows: Array<{ username: string; score: number; sortMs: number }>, topN = 100): {
-  entries: Array<{ rank: number; username: string; score: number; sortMs: number }>;
+export function buildCycleStandings(rows: Array<{ username: string; score: number; sortMs: number; uid?: string; centreId?: string; avatar?: string }>, topN = 100): {
+  entries: Array<{ rank: number; username: string; score: number; sortMs: number; uid?: string; centreId?: string; avatar?: string }>;
   scoreCounts: Record<string, number>;
   totalAttempts: number;
 } {
   const sorted = [...(rows || [])].sort((a, b) => (b.score - a.score) || (a.sortMs - b.sortMs));
-  const entries: Array<{ rank: number; username: string; score: number; sortMs: number }> = [];
+  const entries: Array<{ rank: number; username: string; score: number; sortMs: number; uid?: string; centreId?: string; avatar?: string }> = [];
   sorted.slice(0, topN).forEach((e, i) => {
     const rank = i > 0 && sorted[i - 1].score === e.score ? entries[i - 1].rank : i + 1;
-    entries.push({ rank, username: e.username, score: e.score, sortMs: e.sortMs });
+    entries.push({ rank, username: e.username, score: e.score, sortMs: e.sortMs, uid: e.uid, centreId: e.centreId, avatar: e.avatar });
   });
   const scoreCounts: Record<string, number> = {};
   for (const r of sorted) {
@@ -983,12 +998,21 @@ async function rebuildDayBoard(mockId: string, meta: { examType: string | null; 
   const rows = topSnap.docs
     .map((d) => d.data() as any)
     .filter((d) => String(d.status || '') === 'submitted')
-    .map((d) => ({ username: String(d.username || ''), score: Number(d.scoreCorrect) || 0, sortMs: Number(d.sortMs) || 0 }));
+    // Batch 920: the face and the facility ride the attempt into the board,
+    // so every rebuilt row stays openable.
+    .map((d) => ({
+      username: String(d.username || ''),
+      score: Number(d.scoreCorrect) || 0,
+      sortMs: Number(d.sortMs) || 0,
+      uid: String(d.uid || '').slice(0, 64) || undefined,
+      centreId: String(d.centreId || '').slice(0, 64) || undefined,
+      avatar: typeof d.avatar === 'string' && d.avatar ? d.avatar.slice(0, 2000) : undefined,
+    }));
   rows.sort((x, y) => (y.score - x.score) || (x.sortMs - y.sortMs));
-  const entries: Array<{ rank: number; username: string; score: number; sortMs: number }> = [];
+  const entries: Array<{ rank: number; username: string; score: number; sortMs: number; uid?: string; centreId?: string; avatar?: string }> = [];
   rows.forEach((e, i) => {
     const rank = i > 0 && rows[i - 1].score === e.score ? entries[i - 1].rank : i + 1;
-    entries.push({ rank, username: e.username, score: e.score, sortMs: e.sortMs });
+    entries.push({ rank, username: e.username, score: e.score, sortMs: e.sortMs, uid: e.uid, centreId: e.centreId, avatar: e.avatar });
   });
   const prevSnap = await adminDb.collection(MOCK_LEADERBOARDS).doc(mockId).get();
   const prev = prevSnap.exists ? (prevSnap.data() as any) : null;
@@ -1007,11 +1031,22 @@ async function rebuildDayBoard(mockId: string, meta: { examType: string | null; 
   return { scoreCounts };
 }
 
+/** Batch 920: the deterministic friend-request document id, mirroring the
+ *  chat side's pairId('fr', a, b) exactly, so both sides read the same
+ *  record and the card never disagrees with the Friends screen. */
+function friendPairId(a: string, b: string): string {
+  const pair = [a.slice(0, 64), b.slice(0, 64)].sort();
+  return `fr-${pair[0]}__${pair[1]}`;
+}
+
 async function releaseAttemptLive(mockId: string, a: {
   ref: any;
   username: string;
   scoreCorrect: number;
   sortMs: number;
+  uid?: string;
+  centreId?: string;
+  avatar?: string;
   examType: string | null;
   mockTitle: string;
   mockDate: string;
@@ -1024,17 +1059,22 @@ async function releaseAttemptLive(mockId: string, a: {
     const key = String(a.scoreCorrect);
     scoreCounts[key] = (scoreCounts[key] || 0) + 1;
     const totalAttempts = Object.values(scoreCounts).reduce((x: number, y: number) => x + y, 0);
+    // Batch 920: the face rides the board. Older entries without it keep
+    // their shape; new submissions carry uid, centreId and avatar in.
     const rows = ((prev?.entries || []) as any[]).map((e) => ({
       username: String(e.username || ''),
       score: Number(e.score) || 0,
       sortMs: Number(e.sortMs) || 0,
+      uid: String(e.uid || '').slice(0, 64) || undefined,
+      centreId: String(e.centreId || '').slice(0, 64) || undefined,
+      avatar: typeof e.avatar === 'string' && e.avatar ? e.avatar.slice(0, 2000) : undefined,
     }));
-    rows.push({ username: a.username, score: a.scoreCorrect, sortMs: a.sortMs });
+    rows.push({ username: a.username, score: a.scoreCorrect, sortMs: a.sortMs, uid: a.uid || undefined, centreId: a.centreId || undefined, avatar: a.avatar || undefined });
     rows.sort((x, y) => (y.score - x.score) || (x.sortMs - y.sortMs));
-    const entries: Array<{ rank: number; username: string; score: number; sortMs: number }> = [];
+    const entries: Array<{ rank: number; username: string; score: number; sortMs: number; uid?: string; centreId?: string; avatar?: string }> = [];
     rows.slice(0, LIVE_TOP_ENTRIES).forEach((e, i) => {
       const rank = i > 0 && rows[i - 1].score === e.score ? entries[i - 1].rank : i + 1;
-      entries.push({ rank, username: e.username, score: e.score, sortMs: e.sortMs });
+      entries.push({ rank, username: e.username, score: e.score, sortMs: e.sortMs, uid: e.uid, centreId: e.centreId, avatar: e.avatar });
     });
     tx.set(boardRef, {
       id: mockId,
@@ -1814,6 +1854,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           uid: ctx.caller.uid,
           centreId: ctx.centreId,
           studentId: ctx.studentId,
+          avatar: ctx.avatar || '',
           examType: mock.examType,
           startedAt,
           deadline: new Date(now + durationMs).toISOString(),
@@ -2184,6 +2225,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
           scoreCorrect: mark.correct, sortMs: Math.max(0, Math.min(nowMs - started, Number.isFinite(deadline) ? deadline - started : nowMs - started)),
           tallyShards: Number(attempt.tallyShards || 1), mockId,
           username: String(attempt.username || ''), mockTitle: String(attempt.mockTitle || 'Mock'),
+          uid: String(attempt.uid || ''), centreId: String(attempt.centreId || ''),
+          avatar: typeof attempt.avatar === 'string' ? attempt.avatar.slice(0, 2000) : '',
           groupId: attempt.groupId ? String(attempt.groupId) : '',
           essayPending: hasEssays && essay.anyText,
         };
@@ -2214,6 +2257,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
                 username: receipt.username,
                 scoreCorrect: receipt.scoreCorrect,
                 sortMs: receipt.sortMs,
+                uid: receipt.uid,
+                centreId: receipt.centreId,
+                avatar: receipt.avatar,
                 examType: String(mock?.examType || '') || null,
                 mockTitle: receipt.mockTitle,
                 mockDate: today,
@@ -2328,6 +2374,11 @@ export function registerStudentMockRoutes(app: express.Express): void {
       }
       const entries = ((board.entries || []) as any[]).slice(0, 100).map((e) => ({
         rank: Number(e.rank), username: String(e.username || ''), score: Number(e.score),
+        // Batch 920: every name carries the student behind it, so the rows
+        // show the profile picture and a tap opens the student's card.
+        uid: String(e.uid || '').slice(0, 64) || undefined,
+        centreId: String(e.centreId || '').slice(0, 64) || undefined,
+        avatar: typeof e.avatar === 'string' && e.avatar ? e.avatar.slice(0, 2000) : undefined,
       }));
       res.json({
         ok: true, date, released: true,
@@ -2340,6 +2391,95 @@ export function registerStudentMockRoutes(app: express.Express): void {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       console.error('[student-mock] leaderboard failed:', error?.message || error);
       res.status(500).json({ error: 'Could not load the leaderboard.' });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Batch 920: GET leaderboard/student - the card behind a tapped name on
+  // the leaderboard. It answers the student's own board facts (mocks taken
+  // and their best score ever, with a cycle's days accumulated together the
+  // same way the board ranks them) plus the friendship state, so the card
+  // offers a friend request only when the two students sit in different
+  // facilities. Reads only; nothing here writes.
+  // -------------------------------------------------------------------------
+  app.get('/api/student/mock/leaderboard/student', async (req, res) => {
+    try {
+      const ctx = await requireStudent(req);
+      const uid = String((req.query as any)?.uid || '').trim().slice(0, 64);
+      const uname = String((req.query as any)?.username || '').trim().slice(0, 16);
+      let targetUid = uid;
+      if (!targetUid) {
+        // Older boards' entries carry the username alone: resolve it the same
+        // way the friend-request route does, so a tapped older name opens too.
+        if (!uname) throw httpError(400, 'Which student?');
+        let snap = await adminDb.collection('usernames').where('username', '==', uname).limit(1).get();
+        if (snap.empty && uname.toLowerCase() !== uname) {
+          snap = await adminDb.collection('usernames').where('username', '==', uname.toLowerCase()).limit(1).get();
+        }
+        targetUid = snap.empty ? '' : String(snap.docs[0].data()?.studentId || '');
+        if (!targetUid) throw httpError(404, 'That student is not on the platform.');
+      }
+      const stuSnap = await adminDb.collection('students').doc(targetUid).get();
+      if (!stuSnap.exists) throw httpError(404, 'That student is not on the platform.');
+      const stu = stuSnap.data() as any;
+      const avatar = typeof stu.avatar === 'string' ? stu.avatar.slice(0, 2000) : '';
+      // Same facility or not: the caller's centre against the student's own
+      // record. Same facility means the card carries no friend request at
+      // all, exactly like the chat side's rule.
+      const sameCentre = String(stu.centreId || '') === ctx.centreId;
+      // The deterministic pair document settles friendship, the same record
+      // the chat side reads, so the card never disagrees with the Friends
+      // screen.
+      let friendship = 'none';
+      let requestId: string | null = null;
+      if (targetUid === ctx.caller.uid) friendship = 'self';
+      else {
+        const fr = await adminDb.collection('chatFriendRequests').doc(friendPairId(ctx.caller.uid, targetUid)).get();
+        if (fr.exists) {
+          requestId = fr.id;
+          const fd = fr.data() as any;
+          if (String(fd.status || '') === 'accepted') friendship = 'friends';
+          else if (String(fd.status || '') === 'pending' && String(fd.fromUid || '') === ctx.caller.uid) friendship = 'request_sent';
+          else if (String(fd.status || '') === 'pending') friendship = 'request_received';
+        }
+      }
+      // Their mock history: every submitted attempt. A cycle's days
+      // accumulate together (never count a multi-day mock as several
+      // bests), standalone mocks stand alone. The count aggregation keeps
+      // mocksTaken exact even past the 300-row window the best score reads.
+      const [cntSnap, atts] = await Promise.all([
+        adminDb.collection(MOCK_ATTEMPTS).where('uid', '==', targetUid).where('status', '==', 'submitted').count().get(),
+        adminDb.collection(MOCK_ATTEMPTS).where('uid', '==', targetUid).where('status', '==', 'submitted').limit(300).get(),
+      ]);
+      let mocksTaken = Number(cntSnap.data().count || 0);
+      const cycleTotals = new Map<string, number>();
+      let bestScore = 0;
+      for (const d of atts.docs) {
+        const v = d.data() as any;
+        const s = Number(v.scoreCorrect || 0) || 0;
+        const gid = String(v.groupId || '').trim();
+        if (gid) cycleTotals.set(gid, (cycleTotals.get(gid) || 0) + s);
+        else if (s > bestScore) bestScore = s;
+      }
+      for (const t of cycleTotals.values()) if (t > bestScore) bestScore = t;
+      let username = uname;
+      try {
+        const un = await adminDb.collection('usernames').where('studentId', '==', targetUid).limit(1).get();
+        if (!un.empty) username = String(un.docs[0].data()?.username || '') || uname;
+      } catch { /* the tapped name stands */ }
+      res.json({
+        ok: true,
+        student: { uid: targetUid, username, avatar },
+        mocksTaken,
+        bestScore: bestScore > 0 ? bestScore : null,
+        friendship,
+        sameCentre,
+        requestId,
+      });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[student-mock] leaderboard student failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not load that student.' });
     }
   });
 

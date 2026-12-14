@@ -2,8 +2,9 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   ChevronLeft, ChevronRight, Clock, Timer, Play, Trophy,
   CheckCircle2, XCircle, LayoutGrid, Check, AlertTriangle, Hourglass,
-  CalendarX2, X, Send, Medal, BookOpen, PencilLine } from 'lucide-react';
+  CalendarX2, X, Send, Medal, BookOpen, PencilLine, UserPlus } from 'lucide-react';
 import { api } from '../../tos/tosShared';
+import { initialsAvatar } from '../../../lib/avatar';
 // Batch 316: the per-question clock's shared math (one definition, two
 // readers: the phone and the server routes agree on every rule).
 import { PqState, pqAdvance, pqCatchUp, PQ_BLINK_FRACTION } from '../../../lib/mockTimer';
@@ -993,6 +994,42 @@ export const StudentMockTab: React.FC<{
     catch { setBoard({ ok: true, date, released: false, entries: [], me: null }); }
   }, []);
 
+  // Batch 920: the card behind a tapped leaderboard name. The board hands
+  // over the student's uid (and their picture); older entries carry the
+  // username alone and the route resolves it the same way the friend-request
+  // route does. Nothing here decides who a friend is: the server answers.
+  const [card, setCard] = useState<{ entry: Json; data?: Json; loading?: boolean; err?: string; sending?: boolean; note?: string } | null>(null);
+  const openCard = useCallback(async (entry: Json) => {
+    setCard({ entry, loading: true });
+    try {
+      const q = entry.uid ? `uid=${encodeURIComponent(String(entry.uid))}` : `username=${encodeURIComponent(String(entry.username || ''))}`;
+      const r = await api(`/api/student/mock/leaderboard/student?${q}`);
+      setCard({ entry, data: r });
+    } catch (e: any) {
+      setCard({ entry, err: String(e?.message || 'Could not open that student.') });
+    }
+  }, []);
+  const sendFriend = useCallback(async () => {
+    if (!card || card.sending) return;
+    setCard({ ...card, sending: true, note: '' });
+    try {
+      await api('/api/student/chat/friends/request', { method: 'POST', body: { username: String(card.entry.username || '') } });
+      setCard((c) => (c ? { ...c, sending: false, data: { ...(c.data || {}), friendship: 'request_sent' } } : c));
+    } catch (e: any) {
+      setCard((c) => (c ? { ...c, sending: false, note: String(e?.message || 'The request did not go through.') } : c));
+    }
+  }, [card]);
+  const acceptFriend = useCallback(async () => {
+    if (!card || card.sending || !card.data?.requestId) return;
+    setCard({ ...card, sending: true, note: '' });
+    try {
+      await api('/api/student/chat/friends/respond', { method: 'POST', body: { requestId: String(card.data.requestId), action: 'accept' } });
+      setCard((c) => (c ? { ...c, sending: false, data: { ...(c.data || {}), friendship: 'friends' } } : c));
+    } catch (e: any) {
+      setCard((c) => (c ? { ...c, sending: false, note: String(e?.message || 'The accept did not go through.') } : c));
+    }
+  }, [card]);
+
   useEffect(() => {
     if (tab === 'board' && board === null && status?.today) loadBoard(boardDate || status.today);
   }, [tab, board, boardDate, status?.today, loadBoard]);
@@ -1505,7 +1542,13 @@ export const StudentMockTab: React.FC<{
                       <span className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center font-black text-sm ${e.rank === 1 ? 'bg-amber-300 text-amber-900' : e.rank === 2 ? 'bg-slate-200 text-slate-700' : e.rank === 3 ? 'bg-orange-200 text-orange-900' : 'bg-slate-100 text-slate-500'}`}>
                         {e.rank}
                       </span>
-                      <span className="flex-1 text-[15px] font-black text-slate-900 truncate">{e.username}</span>
+                      {/* Batch 920: the face rides the board, and the name opens the student's card. */}
+                      <button type="button" onClick={() => openCard(e)} className="w-10 h-10 shrink-0 rounded-full overflow-hidden border border-slate-200 bg-white" aria-label={`Open ${e.username}`}>
+                        <img src={e.avatar || initialsAvatar(String(e.username || ''))} alt="" className="w-full h-full object-cover" />
+                      </button>
+                      <button type="button" onClick={() => openCard(e)} className="flex-1 min-w-0 text-left text-[15px] font-black text-slate-900 truncate">
+                        {e.username}
+                      </button>
                       <span className="text-lg font-black text-slate-900">{e.score}</span>
                     </div>
                   );
@@ -1513,7 +1556,12 @@ export const StudentMockTab: React.FC<{
                 {board.me && board.me.rank > 100 && (
                   <div className="rounded-2xl border-2 border-orange-600 bg-orange-50 px-4 py-3 flex items-center gap-3">
                     <span className="text-sm font-black text-orange-600">#{board.me.rank}</span>
-                    <span className="flex-1 text-[15px] font-black text-slate-900 truncate">{board.me.username} (you)</span>
+                    <button type="button" onClick={() => openCard({ username: board.me.username })} className="w-10 h-10 shrink-0 rounded-full overflow-hidden border border-orange-200 bg-white" aria-label="Open your card">
+                      <img src={initialsAvatar(String(board.me.username || ''))} alt="" className="w-full h-full object-cover" />
+                    </button>
+                    <button type="button" onClick={() => openCard({ username: board.me.username })} className="flex-1 min-w-0 text-left text-[15px] font-black text-slate-900 truncate">
+                      {board.me.username} (you)
+                    </button>
                     <span className="text-lg font-black text-slate-900">{board.me.score}</span>
                   </div>
                 )}
@@ -1523,6 +1571,69 @@ export const StudentMockTab: React.FC<{
               </div>
             )}
           </>
+        )}
+        {/* Batch 920: the student card behind a tapped leaderboard name. Same
+            facility means no friend request shows at all; the friend button
+            and its states are the server's answer, never the phone's guess. */}
+        {card && (
+          <div className="fixed inset-0 z-50 bg-black/60 flex items-end justify-center p-0 sm:p-4" onClick={() => setCard(null)}>
+            <style>{'@keyframes tosSheetUp{from{transform:translateY(56px);opacity:0}to{transform:translateY(0);opacity:1}}'}</style>
+            <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full p-6 pb-8 space-y-4 shadow-2xl" style={{ animation: 'tosSheetUp 0.22s ease-out' }} onClick={(ev) => ev.stopPropagation()}>
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img src={card.data?.student?.avatar || card.entry.avatar || initialsAvatar(String(card.entry.username || ''))} alt="" className="w-14 h-14 rounded-full object-cover border border-slate-200 bg-white" />
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-black text-slate-900 truncate">{card.entry.username}{card.data?.friendship === 'self' ? ' (you)' : ''}</h3>
+                    <p className="text-xs font-bold text-slate-500 mt-0.5">Mock leaderboard</p>
+                  </div>
+                </div>
+                <button onClick={() => setCard(null)} className="w-9 h-9 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center shrink-0" aria-label="Close">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {card.loading && (
+                <div className="space-y-2">
+                  {[0, 1].map((i) => <div key={i} className="h-14 rounded-2xl bg-slate-100 animate-pulse" />)}
+                </div>
+              )}
+              {card.err && <p className="text-sm font-bold text-rose-600">{card.err}</p>}
+              {!card.loading && card.data && (
+                <div className="space-y-2">
+                  <div className="rounded-2xl border border-slate-200 px-4 py-3 flex items-center justify-between">
+                    <span className="text-sm font-bold text-slate-500">Mocks taken</span>
+                    <span className="text-lg font-black text-slate-900">{Number(card.data.mocksTaken ?? 0)}</span>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 px-4 py-3 flex items-center justify-between">
+                    <span className="text-sm font-bold text-slate-500">Highest rated performance</span>
+                    <span className="text-lg font-black text-slate-900">{card.data.bestScore != null ? Number(card.data.bestScore) : '—'}</span>
+                  </div>
+                  {card.data.friendship !== 'self' && !card.data.sameCentre && (
+                    <div className="pt-1">
+                      {card.data.friendship === 'friends' && (
+                        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm font-black text-emerald-700 flex items-center gap-2">
+                          <Check className="w-4 h-4" /> You are friends
+                        </div>
+                      )}
+                      {card.data.friendship === 'request_sent' && (
+                        <div className="rounded-2xl bg-slate-100 border border-slate-200 px-4 py-3 text-sm font-black text-slate-500">Friend request sent</div>
+                      )}
+                      {card.data.friendship === 'request_received' && (
+                        <button onClick={acceptFriend} disabled={card.sending} className="w-full min-h-[52px] rounded-2xl font-black text-base uppercase tracking-widest bg-orange-600 text-white active:scale-[0.99] disabled:bg-slate-100 disabled:text-slate-400">
+                          {card.sending ? 'Accepting...' : 'Accept their request'}
+                        </button>
+                      )}
+                      {card.data.friendship === 'none' && (
+                        <button onClick={sendFriend} disabled={card.sending} className="w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 bg-orange-600 text-white active:scale-[0.99] disabled:bg-slate-100 disabled:text-slate-400">
+                          <UserPlus className="w-5 h-5" /> {card.sending ? 'Sending...' : 'Send friend request'}
+                        </button>
+                      )}
+                      {card.note && <p className="text-xs font-bold text-rose-600 mt-2">{card.note}</p>}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
         )}
         {rulesOpen && !exam && (
           <div className="fixed inset-0 z-50 bg-black/60 flex items-end justify-center p-0 sm:p-4">
