@@ -72,7 +72,7 @@ ok(tab.includes('openCard({ username: board.me.username })'), 'the own row opens
 ok(tab.includes('setCard(null)'), 'closing the card is one tap');
 
 // 5. Guard.
-ok(!existsSync(join(root, 'src/components/tos/batch924.test.ts')), 'no batch 924 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch926.test.ts')), 'no batch 925 yet');
 console.log(`batch920: ${pass} passed, ${fails.length} failed`);
 // 12. The record reads first attempts only: a retake is practice, never a
 // record, so it adds no mock to the count and its score never becomes the

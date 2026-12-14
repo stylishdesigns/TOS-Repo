@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { api, Card, Field, inputCls, btnPrimary, btnGhost, fmtDateTime } from './tosShared';
 import { BrandTimePopup } from '../ui/BrandTimePopup';
-import { BrandMultiDatePicker } from '../ui/BrandMultiDatePicker';
+import { BrandRangeDatePicker } from '../ui/BrandRangeDatePicker';
 import { BrandDatePicker } from '../ui/BrandDatePicker';
 import { compulsorySubjectNames } from '../../lib/examSubjects';
 
@@ -140,13 +140,21 @@ const dateLabel = (d: string) => {
   return `${wd}, ${mo} ${dt.getUTCDate()}`;
 };
 
+// Batch 925: a 24-hour HH:MM value reads as 9:00 AM.
+const clock12 = (hhmm: string) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  if (!Number.isInteger(h) || h < 0 || h > 23) return '';
+  const hh = h % 12 === 0 ? 12 : h % 12;
+  return `${hh}:${String(Number.isInteger(m) ? m : 0).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+};
+
 // ---------------------------------------------------------------------------
 // Editor: the create and edit form. Subjects are picked from what the mock
 // bank has published (typed only as a fallback). Hand-picked mocks take
 // question ids per subject.
 // ---------------------------------------------------------------------------
 const MockForm: React.FC<{
-  initial: { title: string; examType: string; rows: SubjectRow[]; dates?: string[]; date?: string };
+  initial: { title: string; examType: string; rows: SubjectRow[]; dates?: string[]; date?: string; dayTimes?: Record<string, string> };
   busy: boolean;
   showDate?: boolean;
   exams?: RegistryExam[];
@@ -160,7 +168,18 @@ const MockForm: React.FC<{
   const [dates, setDates] = useState<string[]>(
     Array.isArray(initial.dates) && initial.dates.length ? initial.dates : (initial.date ? [initial.date] : []),
   );
+  // Batch 925: each day of the run can open at its own time. The map is
+  // keyed by date and holds an HH:MM string; a day left empty keeps the
+  // programme's default window start.
+  const [dayTimes, setDayTimes] = useState<Record<string, string>>(initial.dayTimes || {});
   const [localError, setLocalError] = useState('');
+  useEffect(() => {
+    // A dropped date drops its time with it.
+    setDayTimes((cur) => {
+      const keep = Object.fromEntries(Object.entries(cur).filter(([d]) => dates.includes(d)));
+      return Object.keys(keep).length === Object.keys(cur).length ? cur : keep;
+    });
+  }, [dates]);
 
   // The subjects offered here come from the mock bank itself: anything with
   // published questions shows up as a choice, so a paper is only built from
@@ -273,11 +292,19 @@ const MockForm: React.FC<{
     if (showDate && dates.some((d) => !cleaned.some((r) => r.date === d))) {
       setLocalError('Every day the mock runs needs at least one subject.'); return;
     }
+    const times = showDate
+      ? dates.filter((d) => (dayTimes[d] || '').includes(':')).map((d) => ({
+          date: d,
+          hour: Number((dayTimes[d].split(':')[0] || 0)) || 0,
+          minute: Number((dayTimes[d].split(':')[1] || 0)) || 0,
+        }))
+      : [];
     onSubmit({
       title: title.trim(),
       examType,
       dates: showDate ? dates : undefined,
       subjects: cleaned.map((r) => ({ subject: r.subject, count: r.count, mcq: r.count, essay: r.essay, date: r.date })),
+      ...(showDate && times.length > 0 ? { dayTimes: times } : {}),
       ...(showDate ? { date: dates[0] } : {}),
     });
   };
@@ -286,7 +313,23 @@ const MockForm: React.FC<{
     <div className="space-y-4">
       {showDate && (
         <Field label="Mock dates">
-          <BrandMultiDatePicker values={dates} onChange={setDates} minDate={todayStr()} buttonClassName={`${inputCls} text-left`} ariaLabel="Mock dates" />
+          <BrandRangeDatePicker values={dates} onChange={setDates} minDate={todayStr()} buttonClassName={`${inputCls} text-left`} ariaLabel="Mock dates" />
+          {dates.length > 0 && (
+            <div className="mt-2 space-y-1.5">
+              {dates.map((d, i) => (
+                <div key={d} className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-500 shrink-0 w-[9.5rem]">Day {i + 1} · {dateLabel(d)}</span>
+                  <BrandTimePopup
+                    value={dayTimes[d] || ''}
+                    onChange={(v) => setDayTimes((cur) => ({ ...cur, [d]: v }))}
+                    buttonClassName="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800"
+                    ariaLabel={`Exam time ${dateLabel(d)}`}
+                  />
+                </div>
+              ))}
+              <p className="text-[11px] text-slate-400">Optional. A day without a time opens at the programme's usual window start.</p>
+            </div>
+          )}
         </Field>
       )}
       <Field label="Title">
@@ -608,6 +651,14 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
           <p className="text-xs text-slate-400 mt-0.5">
             {EXAM_LABELS[mock.examType] || mock.examType} · {Array.isArray(mock.dates) && mock.dates.length > 1 ? `${dateLabel(mock.date)} + ${(mock.dates as string[]).length - 1} more day${(mock.dates as string[]).length - 1 === 1 ? '' : 's'}` : mock.date} ·{' '}
             <span className={`inline-block px-2 py-0.5 rounded-lg border text-[10px] font-bold uppercase tracking-wider ${STATUS_STYLES[mock.status] || ''}`}>{STATUS_LABELS[mock.status] || mock.status}</span>
+          {mock.dayTimes && Object.keys(mock.dayTimes as Record<string, unknown>).length > 0 && (
+            <p className="text-xs text-slate-400">
+              Exam times: {Object.entries(mock.dayTimes as Record<string, { hour: number; minute: number }>)
+                .sort((a, b) => a[0].localeCompare(b[0]))
+                .map(([d, t]) => `${dateLabel(d)} ${clock12(`${String(Math.trunc(Number(t?.hour) || 0)).padStart(2, '0')}:${String(Math.trunc(Number(t?.minute) || 0)).padStart(2, '0')}`)}`)
+                .join(' \u00b7 ')}
+            </p>
+          )}
           </p>
         </div>
         <button onClick={onClose} className="text-slate-500 hover:text-white p-1" aria-label="Close"><X className="w-5 h-5" /></button>
@@ -627,6 +678,11 @@ export const MockDetail: React.FC<{ mockId: string; onChanged: () => void; onClo
             examType: mock.examType,
             rows: (mock.subjects || []).map((s: Json) => ({ subject: s.subject, questions: String(s.count), essay: String(s.essay ?? 0), date: String(s.date || mock.date || '') })),
             dates: Array.isArray(mock.dates) && mock.dates.length ? mock.dates : [mock.date],
+            // Batch 925: the per-day exam times the mock already holds.
+            dayTimes: Object.fromEntries(
+              Object.entries((mock.dayTimes || {}) as Record<string, { hour: number; minute: number }>)
+                .map(([d, t]) => [d, `${String(Math.trunc(Number(t?.hour) || 0)).padStart(2, '0')}:${String(Math.trunc(Number(t?.minute) || 0)).padStart(2, '0')}`]),
+            ),
           }}
           busy={busy}
           onSubmit={async (payload) => {

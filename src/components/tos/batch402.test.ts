@@ -47,7 +47,7 @@ ok('no browser date input is left in the mocks tab', !tm.includes('type="date"')
 // Batch 918: the exam-countdown block adds the single branded date picker
 // for the per-exam start dates; the mock calendar itself still uses the
 // multi picker, so only that part stays asserted here.
-ok('the calendar and the mock form both use branded date pickers', tm.includes('<BrandMultiDatePicker') && tm.includes('minDate={todayStr()}'));
+ok('the calendar and the mock form both use branded date pickers', tm.includes('<BrandRangeDatePicker') && tm.includes('minDate={todayStr()}'));
 ok('the calendar gained minDate without losing maxDate', dp.includes('minDate?: string') && dp.includes('maxDate?: string') && dp.includes('dayTooEarly'));
 ok('the dark console fields get a dark-canvas trigger variant', dp.includes('dark?: boolean') && dp.includes('bg-slate-950/60'));
 

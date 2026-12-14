@@ -48,7 +48,7 @@ ok(mock.includes('dateAddDays(today, 62)'), 'the window reaches 62 days ahead');
 ok(mock.includes("That is not one of your facility's exam programmes."), 'an unknown pick is refused');
 ok(mock.includes('.filter((m) => !qProg || examMatchesProgramme'), 'the days narrow to the pick');
 ok(mock.includes('programmes: ownProgrammes, programme: qProg, range: { min: from, max: to }'), 'the response carries programmes, pick and range');
-ok(mock.includes("Batch 923: the chips are the facility's CURRENT exam programmes"), 'the pick block carries its marker');
+ok(mock.includes("Batch 925: the chips are the facility's CURRENT exam programmes"), 'the pick block carries its marker');
 
 // 5. The admin tab mirrors the student tab.
 ok(admin.includes('api/admin/mock/section'), 'the section route drives it');

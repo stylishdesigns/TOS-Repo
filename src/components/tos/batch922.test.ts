@@ -88,13 +88,13 @@ ok(admin.includes("{mode === 'leaderboard' && ("), 'the board card no longer wai
 ok(admin.includes('{programmes.length > 0 && ('), 'the facility\u2019s exam programmes sit above the pills');
 ok(admin.includes('boardWindow === w ? \'bg-white text-slate-900 shadow-sm\''), 'the admin\u2019s active pill is white too');
 ok(admin.includes("'Last 7 days' : 'Last 30 days'"), 'the admin caption names the band');
-ok(admin.includes('{!day && mode === \'mock\' && ('), 'the no-mock card belongs to the mock view alone');
+ok(admin.includes('{!day && mode === \'mock\' && !sectionBusy && ('), 'the no-mock card belongs to the mock view alone');
 ok(admin.includes('minDate={minDate}'), 'the calendar\u2019s bounds are the mock view\u2019s own');
 ok(!admin.includes('shiftDate(today, -366)'), 'the leaderboard\u2019s year-back calendar is gone');
 ok(admin.includes('start?: string; end?: string; window?: string;'), 'the admin board type carries the window band');
 
 // 9. Chain placement: batch 922 is the newest test in this lane.
-ok(!existsSync('src/components/tos/batch924.test.ts'), 'batch923 is the newest test in this lane');
+ok(!existsSync('src/components/tos/batch926.test.ts'), 'no batch 926 yet');
 
 console.log(`batch922: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

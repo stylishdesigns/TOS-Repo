@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Award, CalendarDays, ChevronLeft, ChevronRight, Clock, FileText, Users } from 'lucide-react';
+import { Award, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Users } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../tos/tosShared';
 import { initialsAvatar } from '../../lib/avatar';
@@ -23,6 +23,9 @@ import { initialsAvatar } from '../../lib/avatar';
 type MockDay = {
   id: string; date: string; title: string; examType: string; status: string;
   durationMinutes: number; questionCount: number; subjects: string[];
+  // Batch 925: the day's own exam time, as the admin timed it (24-hour hour
+  // and minute, Africa/Lagos). Absent on legacy mocks and untimed days.
+  startAt?: { hour: number; minute: number } | null;
   resultsMode: string;
   releaseAt: string | null;
   cycle: { dayIndex: number; dayCount: number } | null;
@@ -74,6 +77,15 @@ function clockOf(iso?: string): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return '';
   return new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Africa/Lagos' });
+}
+
+// Batch 925: a 24-hour hour:minute reads as 9:00 AM.
+function clock12Of(hour?: number, minute?: number): string {
+  const h = Math.trunc(Number(hour));
+  if (!Number.isInteger(h) || h < 0 || h > 23) return '';
+  const m = Math.max(0, Math.min(59, Math.trunc(Number(minute) || 0)));
+  const hh = h % 12 === 0 ? 12 : h % 12;
+  return `${hh}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
 }
 
 function statusPill(status: string): { label: string; cls: string } {
@@ -215,9 +227,13 @@ export const AdminCbtMockTab: React.FC = () => {
   // the active pill white on the soft track like the student board's.
   const [boardWindow, setBoardWindow] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [showPaper, setShowPaper] = useState(false);
+  // Batch 925: a skeleton stands in while the section fetch runs, so a chip
+  // tap never reads as a dead end.
+  const [sectionBusy, setSectionBusy] = useState(false);
 
   const loadSection = useCallback(async (pick: string) => {
     if (!activeCentreId) return;
+    setSectionBusy(true);
     try {
       const q = new URLSearchParams({ centreId: activeCentreId });
       if (pick) q.set('programme', pick);
@@ -231,6 +247,8 @@ export const AdminCbtMockTab: React.FC = () => {
       });
     } catch (e: any) {
       addToast({ type: 'error', title: 'CBT mock', description: e?.message || 'Could not load the mock section.' });
+    } finally {
+      setSectionBusy(false);
     }
   }, [activeCentreId, addToast]);
 
@@ -361,7 +379,12 @@ export const AdminCbtMockTab: React.FC = () => {
             <p className="text-xs font-black uppercase tracking-widest text-slate-400">
               {off === 0 ? 'Today' : off > 0 ? 'Coming up' : 'Past'}
             </p>
-            <p className="text-sm font-black text-slate-900 truncate">{selected ? fmtDay(selected) : '...'}</p>
+            {/* Batch 925: the date reads as tappable - dotted underline and
+                a chevron, like the student strip's. */}
+            <p className="text-sm font-black text-slate-900 truncate inline-flex items-center justify-center gap-1 w-full">
+              <span className="underline decoration-slate-300 decoration-dotted underline-offset-4">{selected ? fmtDay(selected) : '...'}</span>
+              <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+            </p>
           </button>
           <button
             type="button"
@@ -406,8 +429,18 @@ export const AdminCbtMockTab: React.FC = () => {
         </div>
       )}
 
+      {/* Batch 925: the skeleton stand-in while a section fetch runs. */}
+      {mode === 'mock' && sectionBusy && (
+        <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3" aria-busy="true">
+          <div className="h-6 w-1/3 rounded-lg bg-slate-200/60 animate-pulse" />
+          <div className="h-4 w-2/3 rounded-lg bg-slate-200/60 animate-pulse" />
+          <div className="h-16 rounded-2xl bg-slate-200/60 animate-pulse" />
+          <div className="h-10 w-40 rounded-xl bg-slate-200/60 animate-pulse" />
+        </div>
+      )}
+
       {/* No mock on the picked day */}
-      {!day && mode === 'mock' && (
+      {!day && mode === 'mock' && !sectionBusy && (
         <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center">
           <CalendarDays className="w-7 h-7 text-slate-300 mx-auto" />
           <p className="mt-2 text-sm font-bold text-slate-700">No mock on this day</p>
@@ -416,7 +449,7 @@ export const AdminCbtMockTab: React.FC = () => {
       )}
 
       {/* The day's mock */}
-      {day && mode === 'mock' && (
+      {day && mode === 'mock' && !sectionBusy && (
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-black text-slate-900">{day.title}</h3>
@@ -432,6 +465,10 @@ export const AdminCbtMockTab: React.FC = () => {
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
             {day.examType && <span className="font-bold text-slate-600">{day.examType}</span>}
+            {/* Batch 925: the day's own exam start, when the admin timed it. */}
+            {day.startAt && clock12Of(day.startAt.hour, day.startAt.minute) && (
+              <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> Exam starts {clock12Of(day.startAt.hour, day.startAt.minute)}</span>
+            )}
             {day.durationMinutes > 0 && (
               <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {day.durationMinutes} min</span>
             )}
@@ -519,8 +556,17 @@ export const AdminCbtMockTab: React.FC = () => {
                 : `${boardWindow === 'weekly' ? 'Last 7 days' : 'Last 30 days'} · ${fmtDay(String(board.start || ''))} – ${fmtDay(String(board.end || ''))}`}
             </p>
           )}
+          {/* Batch 925: the board's rows load as skeleton bars. */}
           {!board ? (
-            <p className="text-sm text-slate-500">{boardBusy ? 'Loading…' : 'Pick a day to see the board.'}</p>
+            boardBusy ? (
+              <div className="space-y-2" aria-busy="true">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="h-12 rounded-2xl bg-slate-200/60 animate-pulse" />
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">Pick a day to see the board.</p>
+            )
           ) : !board.released ? (
             <div className="text-center py-6">
               <Clock className="w-7 h-7 text-slate-300 mx-auto" />

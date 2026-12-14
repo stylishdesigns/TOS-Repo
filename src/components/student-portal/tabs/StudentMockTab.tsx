@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  ChevronLeft, ChevronRight, Clock, Timer, Play, Trophy,
+  ChevronLeft, ChevronRight, ChevronDown, Clock, Timer, Play, Trophy,
   CheckCircle2, XCircle, LayoutGrid, Check, AlertTriangle, Hourglass,
   CalendarX2, X, Send, Medal, BookOpen, PencilLine, UserPlus } from 'lucide-react';
 import { api } from '../../tos/tosShared';
@@ -911,6 +911,118 @@ const MockCalendarSheet: React.FC<{
 // ---------------------------------------------------------------------------
 // The tab itself.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Batch 925: the exam timetable. A floating round calendar button sits where
+// the status-post button does; the exam programme's name curves around the
+// calendar icon. Tapping it opens a bottom sheet: the run's date range, the
+// programme chips when the student sits more than one exam, and every day of
+// the run with its own subjects and exam time, the first day ringed orange.
+// ---------------------------------------------------------------------------
+
+const ttClock = (hour: number, minute: number) => {
+  const h = Math.max(0, Math.min(23, Math.trunc(Number(hour) || 0)));
+  const m = Math.max(0, Math.min(59, Math.trunc(Number(minute) || 0)));
+  const hh = h % 12 === 0 ? 12 : h % 12;
+  return `${hh}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+};
+
+const ttLabel = (examType: string, fallback: string) =>
+  (fallback || examType).replace(/_/g, '/').toUpperCase();
+
+const TimetableButton: React.FC<{ label: string; onOpen: () => void }> = ({ label, onOpen }) => (
+  <button
+    type="button"
+    onClick={onOpen}
+    aria-label={`See the ${label} exam timetable`}
+    className="absolute bottom-24 right-4 z-30 w-16 h-16 rounded-full bg-white shadow-lg border border-slate-100 flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+  >
+    <svg viewBox="0 0 64 64" className="w-14 h-14" aria-hidden="true">
+      <defs>
+        <path id="tt-arc" d="M 10 30 A 22 22 0 0 1 54 30" fill="none" />
+      </defs>
+      <text fontSize="8" fontWeight="800" fill="#EA580C" letterSpacing="0.4">
+        <textPath href="#tt-arc" startOffset="50%" textAnchor="middle" textLength="42" lengthAdjust="spacingAndGlyphs">{label}</textPath>
+      </text>
+      <rect x="20" y="27" width="24" height="22" rx="4" fill="#EA580C" opacity="0.1" />
+      <rect x="20" y="27" width="24" height="6.5" rx="3" fill="#EA580C" />
+      <rect x="25.5" y="23" width="3" height="7" rx="1.5" fill="#EA580C" />
+      <rect x="35.5" y="23" width="3" height="7" rx="1.5" fill="#EA580C" />
+      <rect x="24.5" y="37" width="5.5" height="4.5" rx="1.2" fill="#EA580C" />
+      <rect x="31.5" y="37" width="5.5" height="4.5" rx="1.2" fill="#EA580C" opacity="0.45" />
+      <rect x="24.5" y="43" width="5.5" height="4.5" rx="1.2" fill="#EA580C" opacity="0.45" />
+    </svg>
+  </button>
+);
+
+const TimetableSheet: React.FC<{
+  timetable: { title?: string; examType?: string; programme?: string; start?: string; end?: string; days?: any[] };
+  activeProg: string;
+  progOptions: Array<{ name: string }>;
+  onPickProg: (name: string) => void;
+  dark: boolean;
+  onClose: () => void;
+}> = ({ timetable, activeProg, progOptions, onPickProg, dark, onClose }) => {
+  const days: any[] = Array.isArray(timetable.days) ? timetable.days : [];
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-end justify-center sm:p-4" onClick={onClose}>
+      <div
+        className={`w-full max-w-lg ${dark ? 'bg-slate-900' : 'bg-white'} rounded-t-3xl p-5 pb-8 max-h-[85vh] overflow-y-auto`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="w-10 h-1.5 rounded-full bg-slate-200 mx-auto mb-3" />
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-black uppercase tracking-widest text-slate-400">Mock timetable</p>
+            <h3 className="text-lg font-black text-slate-900 truncate">{timetable.title || 'Exam timetable'}</h3>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center shrink-0 cursor-pointer">
+            <X className="w-4 h-4 text-slate-500" />
+          </button>
+        </div>
+        {days.length > 0 && (
+          <p className="text-sm font-bold text-slate-600 mt-1">
+            {fmtDay(String(timetable.start || ''))} → {fmtDay(String(timetable.end || ''))} · {days.length} day{days.length === 1 ? '' : 's'}
+          </p>
+        )}
+        {progOptions.length > 1 && (
+          <div className="flex gap-2 flex-wrap mt-3">
+            {progOptions.map((p) => {
+              const on = Boolean(p.name) && activeProg === p.name;
+              return (
+                <button
+                  key={p.name}
+                  type="button"
+                  onClick={() => onPickProg(p.name)}
+                  className={`min-h-[32px] px-3 rounded-full text-xs font-black border-2 transition-colors cursor-pointer ${on ? 'bg-orange-600 border-orange-600 text-white' : dark ? 'border-slate-600 bg-slate-800 text-slate-300' : 'border-slate-200 bg-white text-slate-600'}`}
+                >
+                  {p.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="mt-4 space-y-2">
+          {days.map((d, i) => (
+            <div key={`${d.date}-${i}`} className={`rounded-2xl border-2 p-3.5 ${i === 0 ? 'border-orange-500 bg-orange-50/50' : dark ? 'border-slate-700' : 'border-slate-100'}`}>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-black text-slate-900">{i === 0 ? 'First day' : `Day ${i + 1}`} · {fmtDay(String(d.date || ''))}</p>
+                <span className="shrink-0 px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[10px] font-black">{ttClock(d.startHour, d.startMinute)}</span>
+              </div>
+              <p className="text-xs text-slate-600 mt-1.5 font-bold">
+                {(Array.isArray(d.subjects) && d.subjects.length ? d.subjects : ['All subjects']).join(' \u00b7 ')}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {Number(d.durationMinutes) > 0 ? `${d.durationMinutes} min` : ''}{['released', 'closed'].includes(String(d.status || '')) ? ' · done' : ''}
+              </p>
+            </div>
+          ))}
+        </div>
+        <p className="text-[11px] text-slate-400 text-center mt-4">Subjects and exam time for each day, as TOS set them.</p>
+      </div>
+    </div>
+  );
+};
+
 export const StudentMockTab: React.FC<{
   initialTab?: 'today' | 'past' | 'board';
   onHideBottomNav?: (hide: boolean) => void;
@@ -951,6 +1063,8 @@ export const StudentMockTab: React.FC<{
   // Batch 320: the mock day's calendar sheet. The leaderboard needs none:
   // Batch 922 replaced its date strip with the window pills.
   const [dayCalOpen, setDayCalOpen] = useState(false);
+  // Batch 925: the exam timetable popup behind the floating calendar button.
+  const [ttOpen, setTtOpen] = useState(false);
   // Batch 911: the subjects this student picked for the attempt. The server
   // owns the visible list (the registered combination) and the cap; the
   // card only asks when there is a real choice to make.
@@ -1145,7 +1259,7 @@ export const StudentMockTab: React.FC<{
   const progOptions: Array<{ name: string }> = Array.isArray(status?.programmes) ? status.programmes : [];
 
   return (
-    <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'}`}>
+    <div className={`relative min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'}`}>
       {/* MB2: the date strip is the one control. Every day (past, today,
           upcoming) renders the same day card, so there is no Today/Past
           toggle to wonder about; the leaderboard keeps its own switch on the
@@ -1172,7 +1286,12 @@ export const StudentMockTab: React.FC<{
               <p className="text-xs font-black uppercase tracking-widest text-slate-400">
                 {dayOffset === 0 ? 'Today' : dayOffset > 0 ? 'Coming up' : 'Past'}
               </p>
-              <p className="text-sm font-black text-slate-900 truncate">{selectedDate ? fmtDay(selectedDate) : '...'}</p>
+              {/* Batch 925: the date reads as tappable - dotted underline and
+                  a chevron, so every user sees the calendar is one tap away. */}
+              <p className="text-sm font-black text-slate-900 truncate inline-flex items-center justify-center gap-1 w-full">
+                <span className="underline decoration-slate-300 decoration-dotted underline-offset-4">{selectedDate ? fmtDay(selectedDate) : '...'}</span>
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              </p>
             </button>
             <button
               onClick={() => setDayOffset((n) => Math.min(62, n + 1))}
@@ -1453,13 +1572,50 @@ export const StudentMockTab: React.FC<{
             )}
             {dayInfo !== null && !dayErr && (
               <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                {dayInfo.state === 'no_mock' && (
+                {/* Batch 925: a past day lists every result taken that day,
+                    separated and labelled by exam programme - the past day
+                    carries no programme chips, so nothing asks for a pick.
+                    Present and future days keep their chip. */}
+                {Array.isArray((dayInfo as any).pastResults) && (dayInfo as any).pastResults.length > 0 && (
+                  <div className="space-y-3">
+                    <p className="text-xs font-black uppercase tracking-widest text-slate-400 text-center">Results from that day</p>
+                    {(dayInfo as any).pastResults.map((r: any, i: number) => (
+                      <div key={String(r.mockId || i)} className="rounded-2xl border border-slate-200 p-4 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wide bg-orange-600 text-white">{String(r.programme || r.examType || 'Mock')}</span>
+                          <span className="text-xs font-bold text-slate-400">{r.released ? 'Released' : 'Waiting on release'}</span>
+                        </div>
+                        <h4 className="text-sm font-black text-slate-900">{String(r.title || 'TOS Mock')}</h4>
+                        {r.released && r.result ? (
+                          <>
+                            <div className="flex items-baseline justify-center gap-2">
+                              <span className="text-3xl font-black text-slate-900">{r.result.scoreScaled ?? '-'}</span>
+                              <span className="text-sm font-bold text-slate-400">{r.result.scoreScale === 100 ? '%' : `/ ${r.result.scoreScale || ''}`}</span>
+                            </div>
+                            <p className="text-xs text-slate-500 font-medium text-center">
+                              {r.result.scoreCorrect} of {r.result.questionCount} correct{r.result.rank ? `, rank ${r.result.rank}` : ''}
+                            </p>
+                            <button
+                              onClick={() => openReview(String(r.mockId || ''))}
+                              className="w-full min-h-[48px] rounded-2xl bg-orange-600 text-white font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2"
+                            >
+                              <Check className="w-4 h-4" /> See your answers
+                            </button>
+                          </>
+                        ) : (
+                          <p className="text-xs text-slate-500 font-medium text-center">Marked, waiting on release</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {(!Array.isArray((dayInfo as any).pastResults) || (dayInfo as any).pastResults.length === 0) && dayInfo.state === 'no_mock' && (
                   <div className="text-center py-6">
                     <CalendarX2 className="w-12 h-12 text-slate-200 mx-auto mb-3" />
                     <p className="text-base font-black text-slate-900">No mock this day</p>
                   </div>
                 )}
-                {dayInfo.state === 'upcoming' && dayInfo.mock && (
+                {(!Array.isArray((dayInfo as any).pastResults) || (dayInfo as any).pastResults.length === 0) && dayInfo.state === 'upcoming' && dayInfo.mock && (
                   <div className="text-center py-2 space-y-3">
                     <p className="text-xs font-black uppercase tracking-widest text-orange-600">Scheduled</p>
                     <h3 className="text-lg font-black text-slate-900">{dayInfo.mock.title || 'TOS Mock'}</h3>
@@ -1470,7 +1626,7 @@ export const StudentMockTab: React.FC<{
                     <p className="text-sm font-bold text-slate-500">Come back on the day to take it.</p>
                   </div>
                 )}
-                {dayInfo.state === 'submitted' && dayInfo.released && dayInfo.result && (
+                {(!Array.isArray((dayInfo as any).pastResults) || (dayInfo as any).pastResults.length === 0) && dayInfo.state === 'submitted' && dayInfo.released && dayInfo.result && (
                   <div className="text-center py-4 space-y-3">
                     <p className="text-xs font-black uppercase tracking-widest text-slate-400">{fmtDay(dayInfo.date)}</p>
                     <div className="flex items-baseline justify-center gap-2">
@@ -1493,14 +1649,14 @@ export const StudentMockTab: React.FC<{
                     </button>
                   </div>
                 )}
-                {dayInfo.state === 'submitted' && (!dayInfo.released || !dayInfo.result) && (
+                {(!Array.isArray((dayInfo as any).pastResults) || (dayInfo as any).pastResults.length === 0) && dayInfo.state === 'submitted' && (!dayInfo.released || !dayInfo.result) && (
                   <div className="text-center py-6">
                     <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
                     <p className="text-base font-black text-slate-900">Marked, waiting on release</p>
                     <p className="text-sm text-slate-500 mt-1">{dayInfo.resultsMode === 'unfixed' ? 'Results appear as soon as each student submits.' : `Results are released at ${fmtClock(String(dayInfo.releaseAt || ''))}.`}</p>
                   </div>
                 )}
-                {dayInfo.state === 'missed' && (
+                {(!Array.isArray((dayInfo as any).pastResults) || (dayInfo as any).pastResults.length === 0) && dayInfo.state === 'missed' && (
                   <div className="text-center py-6">
                     <XCircle className="w-12 h-12 text-slate-300 mx-auto mb-3" />
                     <p className="text-base font-black text-slate-900">You didn&apos;t take this mock</p>
@@ -1731,6 +1887,23 @@ export const StudentMockTab: React.FC<{
             maxDate={status.today ? shiftDate(String(status.today), 62) : ''}
             onPick={(d) => setDayOffset(Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${status.today}T12:00:00Z`)) / 86400000))}
             onClose={() => setDayCalOpen(false)}
+          />
+        )}
+
+        {/* Batch 925: the exam timetable. The floating button sits on the
+            day view whenever the programme has a run coming up; the popup
+            lists its days and each day's own exam time. */}
+        {tab === 'day' && !loading && !statusErr && (status?.timetable as any)?.days?.length > 0 && (
+          <TimetableButton label={ttLabel(String((status.timetable as any).examType || ''), String((status.timetable as any).programme || ''))} onOpen={() => setTtOpen(true)} />
+        )}
+        {ttOpen && (status?.timetable as any)?.days?.length > 0 && (
+          <TimetableSheet
+            timetable={status.timetable as any}
+            activeProg={activeProg}
+            progOptions={progOptions}
+            onPickProg={(name) => { setTtOpen(false); if (name && name !== activeProg) setProgName(name); }}
+            dark={dark}
+            onClose={() => setTtOpen(false)}
           />
         )}
       </div>

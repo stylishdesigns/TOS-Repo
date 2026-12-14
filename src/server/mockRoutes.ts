@@ -331,6 +331,38 @@ export function parseMockDates(raw: unknown, fallback?: string): string[] {
   return Array.from(seen).sort((a, b) => a.localeCompare(b));
 }
 
+// Batch 925: the mock's per-day exam times. The admin can give each day of
+// the run its own opening time (Africa/Lagos wall clock, 24-hour hour and
+// minute); a day without one keeps the programme's default window start.
+// Nothing hard-coded: the times live on the mock and freeze into each day's
+// own schedule at scheduling time.
+export function parseDayTimes(raw: unknown, dates: string[]): Record<string, { hour: number; minute: number }> {
+  const out: Record<string, { hour: number; minute: number }> = {};
+  if (raw === undefined || raw === null) return out;
+  const want = new Set(dates);
+  const rows: Array<Record<string, unknown>> = Array.isArray(raw)
+    ? (raw as unknown[]).filter((x) => x && typeof x === 'object') as Array<Record<string, unknown>>
+    : raw && typeof raw === 'object'
+      ? Object.entries(raw as Record<string, unknown>).map(([date, v]) => {
+          const row = (v && typeof v === 'object') ? (v as Record<string, unknown>) : {};
+          return { date, hour: row.hour, minute: row.minute };
+        })
+      : [];
+  if (rows.length > MOCK_DATES_MAX) throw httpError(400, `A mock can carry at most ${MOCK_DATES_MAX} exam times.`);
+  for (const row of rows) {
+    const date = String(row?.date || '');
+    if (!date) continue;
+    if (!want.has(date)) throw httpError(400, `An exam time was set for ${date}, which is not one of the mock's dates.`);
+    const hour = Math.trunc(Number(row?.hour));
+    const minute = Math.trunc(Number(row?.minute));
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) {
+      throw httpError(400, `The exam time for ${date} must be a real time of day.`);
+    }
+    out[date] = { hour, minute };
+  }
+  return out;
+}
+
 // One mock (single or multi-day) owns every date it covers. A new or edited
 // draft may not overlap any live mock's dates; cancelled and void mocks
 // release theirs. Multi-date mocks advertise every day they cover in their
@@ -1210,6 +1242,8 @@ export function registerMockRoutes(app: express.Express): void {
       // A single date keeps the old shape and behaviour exactly.
       const dates = parseMockDates(body.dates, body.date);
       const date = dates[0];
+      // Batch 925: each day of the run can carry its own exam time.
+      const dayTimes = parseDayTimes(body.dayTimes, dates);
       const title = parseTitle(body.title);
       // Batch 405: the question source left the form; new mocks always draw
       // at random when scheduled. A caller still naming 'picked' keeps the
@@ -1246,6 +1280,7 @@ export function registerMockRoutes(app: express.Express): void {
           status: 'draft' as MockStatus,
           questionSource,
           subjects,
+          dayTimes: Object.keys(dayTimes).length > 0 ? dayTimes : null,
           seriesId: body.seriesId ? String(body.seriesId).trim().slice(0, 60) : null,
           createdAt: now,
           createdBy: caller.uid,
@@ -1289,12 +1324,18 @@ export function registerMockRoutes(app: express.Express): void {
         await assertCompulsorySubjects(examType, subjects);
         if (questionSource === 'picked') rejectDuplicateIds(subjects);
         await assertMockDatesFree(dates, id, mock.title);
+        // Batch 925: the per-day exam times ride the edit. A body without
+        // them keeps whatever the draft already holds.
+        const dayTimes: Record<string, { hour: number; minute: number }> | null = body.dayTimes === undefined
+          ? (mock.dayTimes && typeof mock.dayTimes === 'object' ? (mock.dayTimes as Record<string, { hour: number; minute: number }>) : null)
+          : (() => { const parsed = parseDayTimes(body.dayTimes, dates); return Object.keys(parsed).length > 0 ? parsed : null; })();
         tx.update(ref, {
           title: body.title !== undefined ? parseTitle(body.title) : mock.title,
           subjects,
           questionSource,
           date: dates[0],
           dates,
+          dayTimes,
           updatedAt: now,
           updatedBy: caller.uid,
         });
@@ -1599,6 +1640,13 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       let totalQuestions = 0;
       for (const d of dates) {
         const childId = `mock-${d}`;
+        // Batch 925: the day's own exam time. A day the admin timed opens at
+        // its own hour and minute (still inside the day, still Lagos); every
+        // other day keeps the programme's default window start.
+        const dayTime = (mock.dayTimes && typeof mock.dayTimes === 'object' ? (mock.dayTimes as Record<string, { hour: number; minute: number }>)[d] : null) || null;
+        const childSchedule = dayTime
+          ? { ...schedule, windowStartHourLagos: Math.max(0, Math.min(23, Math.trunc(Number(dayTime.hour) || 0))), windowStartMinuteLagos: Math.max(0, Math.min(59, Math.trunc(Number(dayTime.minute) || 0))) }
+          : schedule;
         const daySubjects = allSubjects.filter((s) => (s.date || mock.date) === d);
         if (daySubjects.length < 1) throw httpError(409, `No subject is set for ${d}.`);
         const paper: PaperQuestion[] = [];
@@ -1677,7 +1725,7 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
           questionCount: paper.length,
           scoreScale,
           perQuestionSeconds,
-          schedule,
+          schedule: childSchedule,
           tallyShards: settings.tallyShards,
           createdAt: mock.createdAt || nowIso,
           createdBy: mock.createdBy || caller.uid,

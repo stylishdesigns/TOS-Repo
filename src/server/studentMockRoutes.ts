@@ -590,7 +590,7 @@ export async function markPendingMockEssays(opts: { mockId?: string; groupId?: s
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// Batch 923: the exam timetable the student's floating calendar button opens.
+// Batch 925: the exam timetable the student's floating calendar button opens.
 // The next scheduled or live run of the programme the request names (or, with
 // none named, the earliest run of everything the facility's students can
 // sit), listed day by day with each day's own subjects and its own exam
@@ -950,7 +950,11 @@ async function dayStatus(
     // picker decides what "upcoming" means for the student reading it.
     // Batch 322: a past day ignores the pick entirely, so the picker never
     // shows on past dates and the day answers with what actually happened.
-    const allowed = usable && (!ctx.mockGate || ctx.mockGate(String(m.examType || '')))
+    // Batch 925: a past day answers with what actually happened to this
+    // student, irrespective of the exam type - the gate only scopes what is
+    // coming (today and upcoming), so a mock whose programme has since been
+    // archived or removed still shows on the day it was sat.
+    const allowed = usable && (past || (!ctx.mockGate || ctx.mockGate(String(m.examType || ''))))
       && (past || !qProg || examMatchesProgramme(String(m.examType || ''), qProg));
     const mock = usable && allowed ? {
       id: `mock-${date}`,
@@ -1005,6 +1009,75 @@ async function dayStatus(
       };
     }
 
+    // Batch 925: the past day's own results, every exam programme the
+    // student sat that day listed separately - the past day carries no
+    // programme chips, so nothing here asks the student for a pick. One
+    // mock runs each day today; the list is the shape a day with two needs.
+    let pastResults: Array<{
+      mockId: string; title: string; examType: string; programme: string;
+      subjects: string[]; questionCount: number; durationMinutes: number;
+      released: boolean; submittedAt: string | null;
+      result: { scoreCorrect: number; questionCount: number; scoreScaled: number | null; scoreScale: number; rank: number | null } | null;
+    }> = [];
+    if (past) {
+      const labelFor = (examType: string): string => {
+        if (!examType) return 'Mock';
+        const hit = (ctx.programmes || []).find((p: any) => examMatchesProgramme(examType, p) || examMatchesProgramme(String((p as any)?.programmeName || p || ''), examType));
+        return String((hit as any)?.programmeName || examType);
+      };
+      type Found = { mockId: string; attempt: any };
+      const found: Found[] = [];
+      try {
+        const q = await adminDb.collection(MOCK_ATTEMPTS)
+          .where('uid', '==', ctx.caller.uid)
+          .where('mockDate', '==', date)
+          .get();
+        q.docs.forEach((d) => {
+          const data = d.data() as any;
+          if (String(data.status || '') === 'submitted') found.push({ mockId: String(data.mockId || d.id), attempt: data });
+        });
+      } catch { /* the listing stays empty; the single attempt below still answers */ }
+      if (a && String(a.status || '') === 'submitted' && !found.some((f) => f.mockId === `mock-${date}`)) {
+        found.push({ mockId: `mock-${date}`, attempt: a });
+      }
+      const mockDocs = new Map<string, any>();
+      if (m) mockDocs.set(`mock-${date}`, m);
+      const others = Array.from(new Set(found.map((f) => f.mockId))).filter((id) => id && id !== `mock-${date}`).slice(0, 4);
+      await Promise.all(others.map(async (id) => {
+        try {
+          const snap = await adminDb.collection(MOCKS).doc(id).get();
+          if (snap.exists) mockDocs.set(id, snap.data());
+        } catch { /* an unreadable mock still lists, with what the attempt carries */ }
+      }));
+      pastResults = found.map((f) => {
+        const md = (mockDocs.get(f.mockId) || {}) as any;
+        const examType = String(md.examType || f.attempt.examType || '');
+        const released = Boolean(
+          String(md.status || '') === 'released'
+          || f.attempt.rankCorrect != null
+          || (f.attempt.releasesAt && Date.now() >= Date.parse(String(f.attempt.releasesAt))),
+        );
+        return {
+          mockId: f.mockId,
+          title: String(md.title || f.attempt.mockTitle || ''),
+          examType,
+          programme: labelFor(examType),
+          subjects: (md.subjects || []).map((x: any) => String(x.subject || x)),
+          questionCount: Number(md.questionCount || f.attempt.questionCount || 0),
+          durationMinutes: Number(md.durationMinutes || 0),
+          released,
+          submittedAt: f.attempt.submittedAt ? String(f.attempt.submittedAt) : null,
+          result: released ? {
+            scoreCorrect: Number(f.attempt.scoreCorrect || 0),
+            questionCount: Number(f.attempt.questionCount || 0),
+            scoreScaled: f.attempt.scoreScaled == null ? null : Number(f.attempt.scoreScaled),
+            scoreScale: Number(f.attempt.scoreScale || 0),
+            rank: f.attempt.rankCorrect == null ? null : Number(f.attempt.rankCorrect),
+          } : null,
+        };
+      });
+    }
+
     const body = {
       ok: true,
       date,
@@ -1027,6 +1100,8 @@ async function dayStatus(
       cycleTotal,
       resultsMode,
       releaseAt,
+      // Batch 925: the past day lists every result taken that day.
+      ...(past ? { pastResults } : {}),
     };
     if (statusCache.size >= STATUS_CACHE_MAX) statusCache.clear();
     statusCache.set(cacheKey, { at: Date.now(), body });
@@ -1277,7 +1352,7 @@ async function buildWindowBoard(
     if (String(a.status || '') !== 'submitted') continue;
     if (!attemptReleased(a, nowMs)) continue;
     released = true;
-    // Batch 923: the window's programme skip reads the same tolerance in
+    // Batch 925: the window's programme skip reads the same tolerance in
     // BOTH directions, matching the section and the day default.
     if (opts.programme && !examMatchesProgramme(String(a.examType || ''), opts.programme) && !examMatchesProgramme(opts.programme, String(a.examType || ''))) continue;
     if (opts.centreId && String(a.centreId || '') !== opts.centreId) continue;
@@ -1380,7 +1455,7 @@ async function latestReleasedBoardDay(programme: string): Promise<string | null>
       const snap = snaps[k] as any;
       if (!snap || !snap.exists) continue;
       const b = snap.data() as any;
-      // Batch 923: the programme skip reads the same tolerance in BOTH
+      // Batch 925: the programme skip reads the same tolerance in BOTH
       // directions, so a board whose mock exam key carries the programme's
       // extras still lands the default day on it.
       if (programme && !examMatchesProgramme(String(b.examType || ''), programme) && !examMatchesProgramme(programme, String(b.examType || ''))) continue;
@@ -1479,7 +1554,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         ? { username: String((usernameDoc.data() as any).username), lastChangedAt: String((usernameDoc.data() as any).lastChangedAt || (usernameDoc.data() as any).updatedAt || '') }
         : null;
 
-      // Batch 923: the exam timetable the floating calendar button opens.
+      // Batch 925: the exam timetable the floating calendar button opens.
       const timetable = await buildStudentTimetable(ctx, qProg, today, settings);
 
       // State machine. Everything time-related is the server's Lagos clock.
@@ -1632,7 +1707,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         result,
         cycleTotal,
         nextMockDate: nextMock ? nextMock.date : null,
-        // Batch 923: the run's own timetable for the floating button.
+        // Batch 925: the run's own timetable for the floating button.
         timetable,
         week,
         // Batch 320: the picker's rows (the student's registered exam
@@ -1811,7 +1886,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const today = lagosToday();
       const from = dateAddDays(today, -62);
       const to = dateAddDays(today, 62);
-      // Batch 923: the chips are the facility's CURRENT exam programmes, so
+      // Batch 925: the chips are the facility's CURRENT exam programmes, so
       // a programme the owner removed on the Exam Programs page leaves the
       // toggle instead of lingering from the signup list: the active
       // programme tracks (status Active) name the chips. A facility that
@@ -1838,7 +1913,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         .map((d) => d.data() as any)
         .filter((m) => !['cancelled', 'void', 'draft', 'archived'].includes(String(m.status)))
         .filter((m) => !ctx.mockGate || ctx.mockGate(String(m.examType || '')))
-        // Batch 923: the chip match reads the same tolerance in BOTH
+        // Batch 925: the chip match reads the same tolerance in BOTH
         // directions, so a mock whose exam key carries the programme's
         // extras ('jamb_5_months') still sits under the facility's 'JAMB'
         // chip, the way the student picker already matches.
@@ -1862,7 +1937,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
             releaseAt: sched.resultsMode === 'unfixed'
               ? null
               : new Date(mockReleaseDueMs(String(m.date), sched)).toISOString(),
-            // Batch 923: the day's own exam time, as the admin timed it.
+            // Batch 925: the day's own exam time, as the admin timed it.
             startAt: { hour: Number(sched.windowStartHourLagos), minute: Number(sched.windowStartMinuteLagos) },
             cycle: ds.length > 1 ? { dayIndex: ds.indexOf(String(m.date)) + 1, dayCount: ds.length } : null,
             paperAvailable: String(m.date) <= today,

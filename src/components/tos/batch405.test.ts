@@ -37,7 +37,7 @@ ok('the multi-date picker exists', mdp.includes('export const BrandMultiDatePick
 ok('the picker picks days with Done and Cancel', mdp.includes('const toggle = (date: string)') && mdp.includes('> Done') && mdp.includes('> Cancel'));
 ok('a picked day is removed by tapping it again', mdp.includes('prev.includes(date) ? prev.filter((x) => x !== date)') && mdp.includes('bg-orange-500 text-white'));
 ok('the picker sorts the days it holds', mdp.includes('.sort((a, b) => a.localeCompare(b))'));
-ok('the form uses the picker for mock dates', tm.includes('BrandMultiDatePicker values={dates}') && tm.includes('<Field label="Mock dates">'));
+ok('the form uses the picker for mock dates', tm.includes('BrandRangeDatePicker values={dates}') && tm.includes('<Field label="Mock dates">'));
 
 // The mock form: dropdowns end to end.
 ok('MCQ and essay counts are 1-to-100 dropdowns', tm.includes("Array.from({ length: QUESTIONS_MAX }, (_, n) => n + 1)") && tm.includes('QUESTIONS_MAX = 100') && tm.includes('aria-label="MCQ count"') && tm.includes('aria-label="Essay count"'));
