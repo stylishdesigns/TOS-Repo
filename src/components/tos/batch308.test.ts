@@ -46,8 +46,8 @@ ok(more.includes('Add or remove') && more.includes("Pick from your facility's re
 ok(more.includes('No subjects listed for this programme yet.'), 'a programme with no subjects still says so');
 
 // --- chain guard: no batch number beyond 312 exists yet ---
-ok(existsSync('src/components/tos/batch321.test.ts') && !existsSync('src/components/tos/batch322.test.ts'), 'batch321 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 322 + i).some((n) => {
+ok(existsSync('src/components/tos/batch322.test.ts') && !existsSync('src/components/tos/batch323.test.ts'), 'batch322 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 323 + i).some((n) => {
   const files = [
     `src/components/tos/batch${n}.test.ts`,
     `src/lib/batch${n}.test.ts`,
@@ -55,7 +55,7 @@ ok(!Array.from({ length: 24 }, (_, i) => 322 + i).some((n) => {
     `src/components/tos/batch${n}.ts`,
   ];
   return files.some((f) => existsSync(f));
-}), 'no batch number beyond 321 exists yet');
+}), 'no batch number beyond 322 exists yet');
 
 console.log(`batch308: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL: ' + f)); process.exit(1); }

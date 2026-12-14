@@ -44,9 +44,10 @@ ok(routes.includes('return dayStatus(res, ctx, qDate, today, qProgRaw, qProg);')
 
 // 3. The day status honours the pick.
 ok(routes.includes("qProg: StudentContext['programmes'][number] | null = null,"), 'dayStatus takes the pick');
-ok(routes.includes("const cacheKey = `status:${ctx.caller.uid}:${date}:${qProg ? qProgRaw : 'all'}`;"), 'the day cache key carries the pick');
-ok(routes.includes('&& (!qProg || examMatchesProgramme(String(m.examType || \'\'), qProg))'), 'upcoming days scope to the pick');
-ok(routes.includes("else if (diff < 0 && usable && (!qProg || examMatchesProgramme(String(m.examType || ''), qProg)))"), 'past days only answer the picked programme');
+ok(routes.includes("const cacheKey = `status:${ctx.caller.uid}:${date}:${past ? 'past' : qProg ? qProgRaw : 'all'}`;"), 'the day cache key carries the pick (past days cache as one)');
+ok(routes.includes('&& (past || !qProg || examMatchesProgramme(String(m.examType || \'\'), qProg))'), 'upcoming days scope to the pick (past days bypass it, batch 322)');
+ok(routes.includes("else if (diff < 0 && usable) state = a && String(a.status) === 'submitted' ? 'submitted' : 'missed';"), 'past days answer with what happened (batch 322 drops the pick there)');
+ok(routes.includes("&& (past || !qProg || examMatchesProgramme(String(m.examType || ''), qProg));"), 'upcoming days still scope to the pick');
 
 // 4. The start route honours the pick.
 ok(routes.includes("const qProgRaw = String((req.body as any)?.programme || '').trim().slice(0, 80);"), 'the start route reads the pick');
@@ -65,7 +66,7 @@ ok(tab.includes("progOptions.length > 1"), 'the picker only shows with a real ch
 
 // 6. The result page stands the toggle down and splits the subjects.
 ok(tab.includes('sessionActiveRef.current?.(Boolean(exam || reviewId));'), 'the toggle stands down on the result page too');
-ok(tab.includes('const [subject, setSubject] = useState<string | null>(null);'), 'the review holds the subject toggle');
+ok(tab.includes('const [subjectPick, setSubjectPick] = useState<string | null>(null);'), 'the review holds the subject toggle');
 ok(tab.includes("(subject ? String(r.subject || '') === subject : true)"), 'the subject chip filters the rows');
 ok(tab.includes('subjectList.length > 1'), 'the chips only show with a real choice');
 
@@ -80,7 +81,7 @@ ok(tab.includes("maxDate={String(status.today || '')}"), 'the board never offers
 ok(wrapper.includes('session or the result page is up'), 'the wrapper says when the toggle hides');
 
 // 8. Chain guards.
-ok(existsSync(join(root, 'src/components/tos/batch321.test.ts')) && !existsSync(join(root, 'src/components/tos/batch322.test.ts')), 'batch321 is the newest chain file');
+ok(existsSync(join(root, 'src/components/tos/batch322.test.ts')) && !existsSync(join(root, 'src/components/tos/batch323.test.ts')), 'batch322 is the newest chain file');
 
 console.log(`batch320: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { console.log(fails.map((f) => `  FAIL: ${f}`).join('\n')); process.exit(1); }

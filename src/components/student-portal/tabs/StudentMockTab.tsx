@@ -615,12 +615,13 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
   const dark = bgTheme === 'dark';
   const [data, setData] = useState<Json | null>(null);
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState<'all' | 'wrong'>('all');
   // Batch 320: the subject toggles sit at the top of the result page, so
   // a JAMB paper's four subjects review one at a time instead of stacking
-  // every subject's questions in one page. Tapping the active chip again
-  // puts every subject back.
-  const [subject, setSubject] = useState<string | null>(null);
+  // every subject's questions in one page.
+  // Batch 322: a multi-subject paper opens on its first subject and the
+  // student walks the rest chip by chip. The old all/wrong split is gone -
+  // the page shows every question of the subject in view, right or wrong.
+  const [subjectPick, setSubjectPick] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
       const r = await api(`/api/student/mock/result?mockId=${encodeURIComponent(mockId)}`);
@@ -654,7 +655,7 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
     return <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} p-4`}><div className="h-32 rounded-3xl bg-slate-200/60 animate-pulse" /></div>;
   }
 
-  // Batch 319: an essay sits in To learn only once its marks are in and fall
+  // Batch 319: an essay sits in the to-learn group only once its marks are in and fall
   // short of full marks; an unmarked essay is neither right nor wrong yet.
   // Batch 320: the paper's subjects, in the order they were sat.
   const subjectList: string[] = (() => {
@@ -665,7 +666,10 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
     }
     return seen;
   })();
-  const rows = data.review.filter((r: Json) => (subject ? String(r.subject || '') === subject : true) && (filter === 'all' ? true : r.isCorrect === false));
+  // Batch 322: the first subject of the paper is the default view; the
+  // chips walk the rest.
+  const subject = subjectPick && subjectList.includes(subjectPick) ? subjectPick : subjectList.length > 1 ? subjectList[0] : null;
+  const rows = data.review.filter((r: Json) => (subject ? String(r.subject || '') === subject : true));
   const pct = data.score.scale === 100;
   return (
     <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} pb-10`}>
@@ -720,7 +724,7 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
                 <button
                   key={sub}
                   type="button"
-                  onClick={() => setSubject(on ? null : sub)}
+                  onClick={() => setSubjectPick(sub)}
                   className={`shrink-0 min-h-[36px] px-3.5 rounded-full text-xs font-black border-2 transition-colors cursor-pointer ${on ? 'bg-orange-600 border-orange-600 text-white' : dark ? 'border-slate-600 bg-slate-800 text-slate-300' : 'border-slate-200 bg-white text-slate-600'}`}
                 >
                   {sub} · {n}
@@ -729,18 +733,11 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
             })}
           </div>
         )}
-        <div className={`flex p-1 rounded-xl ${dark ? 'bg-slate-800/60' : 'bg-slate-200/60'}`}>
-          <button onClick={() => setFilter('all')} className={`flex-1 min-h-[40px] rounded-lg text-sm font-black ${filter === 'all' ? (dark ? 'bg-slate-900 text-orange-400 shadow-sm' : 'bg-white text-orange-600 shadow-sm') : (dark ? 'text-slate-400' : 'text-slate-500')}`}>All {data.review.length}</button>
-          <button onClick={() => setFilter('wrong')} className={`flex-1 min-h-[40px] rounded-lg text-sm font-black ${filter === 'wrong' ? (dark ? 'bg-slate-900 text-orange-400 shadow-sm' : 'bg-white text-orange-600 shadow-sm') : (dark ? 'text-slate-400' : 'text-slate-500')}`}>
-            To learn {data.review.filter((r: Json) => r.isCorrect === false).length}
-          </button>
-        </div>
-
         {rows.length === 0 && (
           <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center">
             <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
-            <p className="text-base font-black text-slate-900">Nothing to fix here</p>
-            <p className="text-sm text-slate-500 mt-1">Every question in this view was answered correctly.</p>
+            <p className="text-base font-black text-slate-900">No questions here</p>
+            <p className="text-sm text-slate-500 mt-1">Nothing to show for this view yet.</p>
           </div>
         )}
 
@@ -1173,8 +1170,10 @@ export const StudentMockTab: React.FC<{
 
       {/* Batch 320: the exam programmes come first. A student sitting more
           than one exam programme picks the programme before any subject,
-          and everything below is that programme's own paper. */}
-      {tab === 'day' && status && progOptions.length > 1 && (
+          and everything below is that programme's own paper. Batch 322: the
+          picker lives on present and future days only - past days answer
+          with what happened on them, no pick asked. */}
+      {tab === 'day' && status && progOptions.length > 1 && dayOffset >= 0 && (
         <div className="px-4 pt-3 max-w-lg mx-auto">
           <div className={`${dark ? 'bg-slate-800/90 border border-slate-700' : 'bg-white border border-[#E2E8F0]'} rounded-[14px] shadow-2xs px-4 py-3`}>
             <p className="text-xs font-black uppercase tracking-widest text-slate-400">Your exam programmes</p>

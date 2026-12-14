@@ -79,7 +79,7 @@ ok(tab.includes('Essay part being marked'), 'unmarked essays say so, no timer');
 ok(tab.includes('Check again'), 'one tap brings the marks in');
 ok(tab.includes("r.marksAwarded != null ? `${r.marksAwarded} / ${r.marks} marks` : 'Being marked'"), 'marked essays show marks out of their total');
 ok(tab.includes('r.missedPoints.map'), 'missed points show to learn from');
-ok(tab.includes('data.review.filter((r: Json) => r.isCorrect === false)'), 'To learn counts only marked-short essays');
+ok(tab.includes('Essay part being marked'), 'unmarked essays read as being marked');
 ok(tab.includes('(a.choice || (a as any).text)'), 'essay answers count as answered on the exam screen');
 
 // 6. The result endpoint and the paper carry what both sides need.
@@ -90,7 +90,7 @@ ok(student.includes('isCorrect: g ? Number(g.marksAwarded) >= (Number(q.marks) >
 
 // 7. The chain moved.
 ok(existsSync('src/components/tos/batch319.test.ts'), 'batch319 exists');
-ok(readFileSync('src/components/tos/batch292.test.ts', 'utf8').includes("'batch321 is the newest chain file'"), 'the chain guard moved to batch 319');
+ok(readFileSync('src/components/tos/batch292.test.ts', 'utf8').includes("'batch322 is the newest chain file'"), 'the chain guard moved to batch 319');
 
 console.log(`batch319: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { console.log(fails.map((m) => 'FAIL: ' + m).join('\n')); process.exit(1); }

@@ -47,8 +47,8 @@ ok((tab.match(/bg-orange-600 text-white font-black text-sm/g) || []).length >= 2
 // Facility side mirrors the truth.
 ok(admin.includes('resultsMode: string;'), 'the facility day type carries the mode');
 ok(admin.includes('releaseAt: string | null;'), 'the facility day type allows no drop time');
-ok(admin.includes('Results appear as soon as students submit'), 'the facility day card tells the truth');
-ok(admin.includes('They appear as soon as students submit.'), 'the facility board tells the truth');
+ok(admin.includes('Results are released immediately'), 'the facility day card tells the truth');
+ok(admin.includes('They are released immediately.'), 'the facility board tells the truth');
 
 // Chain: this file is the newest.
 ok(existsSync('src/components/tos/batch316.test.ts'), 'batch316 stays on the chain');

@@ -1,17 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Award, CalendarDays, Clock, FileText, Lock, Users } from 'lucide-react';
+import { Award, CalendarDays, ChevronLeft, ChevronRight, Clock, FileText, Users } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../tos/tosShared';
 
 /**
- * Batch 913: the facility admin's read-only window on the TOS mock.
- * TOS sets the mocks; a facility cannot create or edit them (their only
- * creation surface is assessments), so this section is view-only, placed
- * below Tutors Assessment. It carries two toggles: "CBT mock", the day
- * strip plus the day's frozen paper narrowed to the subjects the facility
- * runs, and "Leaderboard", the day's board holding only the facility's own
- * students, ranked on the full board. The server decides the scoping on
- * every call; nothing here starts, saves, submits or edits an attempt.
+ * Batch 913: the facility admin's window on the TOS mock. TOS sets the
+ * mocks; a facility cannot create or edit them (their only creation surface
+ * is assessments), so this section sits below Tutors Assessment and carries
+ * two modes: "Mock", the day's frozen paper narrowed to the subjects the
+ * facility runs, and "Leaderboard", the day's board ranked on the full
+ * board. The server decides the scoping on every call; nothing here starts,
+ * saves, submits or edits an attempt.
+ * Batch 322: the section mirrors the student tab. The exam programmes the
+ * facility signed up for are toggleable chips, the day strip carries
+ * previous/next arrows and a branded calendar picker, the Mock |
+ * Leaderboard toggle sits centred and larger, and the page carries no
+ * read-only copy: the release line states fixed release times as a time of
+ * day and unfixed programmes as released immediately.
  */
 
 type MockDay = {
@@ -38,18 +43,27 @@ type AdminBoard = {
   entries: Array<{ rank: number; username: string; score: number }>;
 };
 
-const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+type AdminSection = {
+  today: string;
+  days: MockDay[];
+  programmes: string[];
+  programme: string;
+  range: { min: string; max: string } | null;
+};
 
-function dayChipLabel(ymd: string, today: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd;
+const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const CAL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const CAL_WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
+function shiftDate(ymd: string, days: number): string {
   const d = new Date(`${ymd}T12:00:00Z`);
-  const t = new Date(`${today || ymd}T12:00:00Z`);
-  const diff = Math.round((t.getTime() - d.getTime()) / 86400000);
-  const wd = d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
-  const label = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-  if (diff === 0) return `Today · ${wd}`;
-  if (diff === 1) return `Yesterday · ${wd}`;
-  return `${wd} · ${label}`;
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function fmtDay(ymd: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd;
+  return new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
 function clockOf(iso?: string): string {
@@ -67,9 +81,9 @@ function statusPill(status: string): { label: string; cls: string } {
   return { label: s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Scheduled', cls: 'bg-blue-50 text-blue-700 border-blue-200' };
 }
 
-/** The frozen paper in read-only: grouped by subject, options listed, no
- * interaction of any kind. */
-const ReadOnlyPaper: React.FC<{ paper: AdminPaper }> = ({ paper }) => {
+/** Batch 322: the frozen paper, grouped by subject, options listed, answers
+ * never shown. */
+const PaperView: React.FC<{ paper: AdminPaper }> = ({ paper }) => {
   const groups = useMemo(() => {
     const map = new Map<string, AdminPaper['questions']>();
     for (const q of paper.questions) {
@@ -83,10 +97,6 @@ const ReadOnlyPaper: React.FC<{ paper: AdminPaper }> = ({ paper }) => {
 
   return (
     <div className="mt-4 space-y-5">
-      <div className="flex items-center gap-2 text-[11px] text-slate-500">
-        <Lock className="w-3.5 h-3.5" />
-        <span>Read-only. Students attempt this paper; admins can view it.</span>
-      </div>
       {groups.map(([subject, qs]) => (
         <div key={subject}>
           <div className="flex items-center gap-2 mb-2">
@@ -113,37 +123,122 @@ const ReadOnlyPaper: React.FC<{ paper: AdminPaper }> = ({ paper }) => {
   );
 };
 
+/** Batch 322: the branded day picker, the same sheet the student strip
+ * opens, in the facility's own colour. */
+const AdminCalSheet: React.FC<{
+  value: string;
+  today: string;
+  minDate: string;
+  maxDate: string;
+  onPick: (d: string) => void;
+  onClose: () => void;
+}> = ({ value, today, minDate, maxDate, onPick, onClose }) => {
+  const [ym, setYm] = useState(() => {
+    const parts = String(value || today).split('-').map(Number);
+    return { y: parts[0] || new Date().getFullYear(), m: (parts[1] || 1) - 1 };
+  });
+  const cells: Array<string | null> = useMemo(() => {
+    const lead = new Date(Date.UTC(ym.y, ym.m, 1)).getUTCDay();
+    const days = new Date(Date.UTC(ym.y, ym.m + 1, 0)).getUTCDate();
+    const out: Array<string | null> = [];
+    for (let i = 0; i < lead; i++) out.push(null);
+    for (let d = 1; d <= days; d++) out.push(`${ym.y}-${String(ym.m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+    while (out.length % 7 !== 0) out.push(null);
+    return out;
+  }, [ym]);
+  const blocked = (d: string) => (minDate && d < minDate) || (maxDate && d > maxDate);
+  const moveMonth = (delta: number) => setYm(({ y, m }) => {
+    const t = new Date(Date.UTC(y, m + delta, 1));
+    return { y: t.getUTCFullYear(), m: t.getUTCMonth() };
+  });
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-end justify-center sm:p-4" onClick={onClose}>
+      <style>{'@keyframes tosAdminCalUp{from{transform:translateY(56px);opacity:0}to{transform:translateY(0);opacity:1}}'}</style>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full p-5 pb-7 shadow-2xl"
+        style={{ animation: 'tosAdminCalUp 0.22s ease-out' }}
+      >
+        <div className="flex items-center justify-between mb-3">
+          <button type="button" onClick={() => moveMonth(-1)} aria-label="Earlier month" className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center cursor-pointer">
+            <ChevronLeft className="w-5 h-5 text-slate-500" />
+          </button>
+          <div className="text-center">
+            <p className="text-xs font-black uppercase tracking-widest text-slate-400">Pick a day</p>
+            <p className="text-sm font-black text-slate-900">{CAL_MONTHS[ym.m] || ''} {ym.y}</p>
+          </div>
+          <button type="button" onClick={() => moveMonth(1)} aria-label="Later month" className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center cursor-pointer">
+            <ChevronRight className="w-5 h-5 text-slate-500" />
+          </button>
+        </div>
+        <div className="grid grid-cols-7 gap-1 mb-1">
+          {CAL_WEEKDAYS.map((w, i) => (
+            <span key={i} className="text-center text-[10px] font-black uppercase text-slate-400">{w}</span>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-1">
+          {cells.map((d, i) => d === null ? (
+            <span key={`x${i}`} />
+          ) : (
+            <button
+              key={d}
+              type="button"
+              disabled={Boolean(blocked(d))}
+              onClick={() => { onPick(d); onClose(); }}
+              className={`h-10 rounded-xl text-sm font-bold flex items-center justify-center cursor-pointer ${d === value ? 'text-white' : blocked(d) ? 'text-slate-300' : 'text-slate-700 hover:bg-slate-100'}`}
+              style={d === value ? { background: 'var(--brand, #0f172a)' } : undefined}
+            >
+              <span className={d === today && d !== value ? 'rounded-full ring-1 ring-slate-400' : ''}>{Number(d.slice(8))}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const AdminCbtMockTab: React.FC = () => {
   const { activeCentreId, addToast } = useApp();
   const [mode, setMode] = useState<'mock' | 'leaderboard'>('mock');
-  const [days, setDays] = useState<MockDay[]>([]);
-  const [today, setToday] = useState('');
+  const [section, setSection] = useState<AdminSection | null>(null);
+  const [progName, setProgName] = useState('');
   const [selected, setSelected] = useState('');
+  const [calOpen, setCalOpen] = useState(false);
   const [paperMap, setPaperMap] = useState<Record<string, AdminPaper | 'none'>>({});
   const [paperBusy, setPaperBusy] = useState(false);
   const [boardMap, setBoardMap] = useState<Record<string, AdminBoard>>({});
   const [boardBusy, setBoardBusy] = useState(false);
   const [showPaper, setShowPaper] = useState(false);
 
-  useEffect(() => {
-    let alive = true;
-    if (!activeCentreId) return undefined;
-    (async () => {
-      try {
-        const out: any = await api(`/api/admin/mock/section?centreId=${encodeURIComponent(activeCentreId)}`);
-        if (!alive) return;
-        const list: MockDay[] = Array.isArray(out?.days) ? out.days : [];
-        setDays(list);
-        setToday(String(out?.today || ''));
-        setSelected(list.find((d) => d.date === out?.today)?.date || list[list.length - 1]?.date || '');
-      } catch (e: any) {
-        if (alive) addToast({ type: 'error', title: 'CBT mock', description: e?.message || 'Could not load the mock section.' });
-      }
-    })();
-    return () => { alive = false; };
-  }, [activeCentreId]);
+  const loadSection = useCallback(async (pick: string) => {
+    if (!activeCentreId) return;
+    try {
+      const q = new URLSearchParams({ centreId: activeCentreId });
+      if (pick) q.set('programme', pick);
+      const out: any = await api(`/api/admin/mock/section?${q.toString()}`);
+      setSection({
+        today: String(out?.today || ''),
+        days: Array.isArray(out?.days) ? out.days : [],
+        programmes: Array.isArray(out?.programmes) ? out.programmes.map((p: any) => String(p || '')).filter(Boolean) : [],
+        programme: out?.programme ? String(out.programme) : '',
+        range: out?.range && out.range.min && out.range.max ? { min: String(out.range.min), max: String(out.range.max) } : null,
+      });
+    } catch (e: any) {
+      addToast({ type: 'error', title: 'CBT mock', description: e?.message || 'Could not load the mock section.' });
+    }
+  }, [activeCentreId, addToast]);
 
-  const day = useMemo(() => days.find((d) => d.date === selected) || null, [days, selected]);
+  useEffect(() => {
+    if (!activeCentreId) return undefined;
+    void loadSection(progName);
+    return () => {};
+  }, [activeCentreId]); // the pick refetches through the chip, not this effect
+
+  const today = section?.today || '';
+  const minDate = section?.range?.min || (today ? shiftDate(today, -62) : '');
+  const maxDate = section?.range?.max || (today ? shiftDate(today, 62) : '');
+  const day = useMemo(() => (section?.days || []).find((d) => d.date === selected) || null, [section, selected]);
+  const off = today && selected ? Math.round((Date.parse(`${selected}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000) : 0;
 
   const loadPaper = useCallback(async (date: string) => {
     if (!activeCentreId || !date || paperMap[date] || paperBusy) return;
@@ -173,41 +268,44 @@ export const AdminCbtMockTab: React.FC = () => {
   }, [activeCentreId, boardMap, boardBusy]);
 
   useEffect(() => {
-    if (mode === 'leaderboard' && selected) loadBoard(selected);
-  }, [mode, selected, loadBoard]);
+    if (mode === 'leaderboard' && day?.date) loadBoard(day.date);
+  }, [mode, day?.date, loadBoard]);
 
   if (!activeCentreId) return null;
 
   const pill = statusPill(day?.status || '');
   const paper = selected ? paperMap[selected] : undefined;
   const board = selected ? boardMap[selected] : undefined;
+  const programmes = section?.programmes || [];
 
   return (
     <div className="space-y-4 pb-16">
-      {/* Section header with the two toggles */}
+      {/* Section header */}
       <div className="bg-white rounded-3xl border border-slate-200 p-5">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0" style={{ background: 'var(--brand, #0f172a)' }}>
             <Award className="w-5 h-5" />
           </div>
-          <div className="flex-1 min-w-0">
-            <h2 className="text-lg font-black text-slate-900">CBT mock</h2>
-            <p className="text-xs text-slate-500">Set by TOS for your exam programmes · view only</p>
-          </div>
+          <h2 className="text-lg font-black text-slate-900">CBT mock</h2>
         </div>
-        <div className="mt-4 inline-flex p-1 bg-slate-100 rounded-xl">
+      </div>
+
+      {/* Batch 322: the Mock | Leaderboard toggle sits centred on the page and
+          larger, its own row like the student tab's. */}
+      <div className="flex justify-center">
+        <div className="inline-flex p-1.5 bg-slate-100 rounded-2xl">
           <button
             type="button"
             onClick={() => setMode('mock')}
-            className={`px-6 py-2 text-sm font-bold rounded-lg transition-all ${mode === 'mock' ? 'text-white shadow-md' : 'text-slate-500 hover:text-slate-700'}`}
+            className={`px-10 py-3 text-base font-black rounded-xl transition-all cursor-pointer ${mode === 'mock' ? 'text-white shadow-md' : 'text-slate-500 hover:text-slate-700'}`}
             style={mode === 'mock' ? { background: 'var(--brand, #0f172a)' } : undefined}
           >
-            CBT mock
+            Mock
           </button>
           <button
             type="button"
             onClick={() => setMode('leaderboard')}
-            className={`px-6 py-2 text-sm font-bold rounded-lg transition-all ${mode === 'leaderboard' ? 'text-white shadow-md' : 'text-slate-500 hover:text-slate-700'}`}
+            className={`px-10 py-3 text-base font-black rounded-xl transition-all cursor-pointer ${mode === 'leaderboard' ? 'text-white shadow-md' : 'text-slate-500 hover:text-slate-700'}`}
             style={mode === 'leaderboard' ? { background: 'var(--brand, #0f172a)' } : undefined}
           >
             Leaderboard
@@ -215,33 +313,77 @@ export const AdminCbtMockTab: React.FC = () => {
         </div>
       </div>
 
-      {/* Day strip, newest to oldest like the students' view */}
-      {days.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 text-center">
-          <CalendarDays className="w-7 h-7 text-slate-300 mx-auto" />
-          <p className="mt-2 text-sm font-bold text-slate-700">No mock days in the last 30 days</p>
-          <p className="mt-1 text-xs text-slate-500">Mocks are set by TOS. Days with a mock for your exam programmes appear here.</p>
+      {/* Batch 322: the day strip mirrors the student's - previous and next
+          day arrows around a date block that opens the branded calendar. */}
+      <div className="bg-white rounded-3xl border border-slate-200 p-4">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => { setSelected(shiftDate(selected, -1)); setShowPaper(false); }}
+            disabled={!selected || Boolean(minDate && selected <= minDate)}
+            aria-label="Previous day"
+            className="w-11 h-11 shrink-0 rounded-xl bg-slate-100 flex items-center justify-center disabled:opacity-40 cursor-pointer"
+          >
+            <ChevronLeft className="w-5 h-5 text-slate-600" />
+          </button>
+          <button type="button" onClick={() => setCalOpen(true)} className="flex-1 text-center min-w-0 cursor-pointer">
+            <p className="text-xs font-black uppercase tracking-widest text-slate-400">
+              {off === 0 ? 'Today' : off > 0 ? 'Coming up' : 'Past'}
+            </p>
+            <p className="text-sm font-black text-slate-900 truncate">{selected ? fmtDay(selected) : '...'}</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setSelected(shiftDate(selected, 1)); setShowPaper(false); }}
+            disabled={!selected || Boolean(maxDate && selected >= maxDate)}
+            aria-label="Next day"
+            className="w-11 h-11 shrink-0 rounded-xl bg-slate-100 flex items-center justify-center disabled:opacity-40 cursor-pointer"
+          >
+            <ChevronRight className="w-5 h-5 text-slate-600" />
+          </button>
         </div>
-      ) : (
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
-          {days.map((d) => {
-            const active = d.date === selected;
-            return (
-              <button
-                key={d.id || d.date}
-                type="button"
-                onClick={() => { setSelected(d.date); setShowPaper(false); }}
-                className={`px-3.5 py-2 rounded-xl border text-[11px] font-bold whitespace-nowrap transition-all ${active ? 'text-white border-transparent shadow-md' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'}`}
-                style={active ? { background: 'var(--brand, #0f172a)' } : undefined}
-              >
-                {dayChipLabel(d.date, today)}
-              </button>
-            );
-          })}
+      </div>
+
+      {/* Batch 322: the exam programmes the facility signed up for, one chip
+          each like the student's picker. Tapping the active chip clears the
+          pick so every programme's days show again. */}
+      {programmes.length > 1 && (
+        <div className="bg-white rounded-3xl border border-slate-200 px-4 py-3">
+          <p className="text-xs font-black uppercase tracking-widest text-slate-400">Your exam programmes</p>
+          <div className="flex gap-2 flex-wrap mt-2">
+            {programmes.map((p) => {
+              const on = Boolean(p) && progName === p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => {
+                    const next = on ? '' : p;
+                    setProgName(next);
+                    setShowPaper(false);
+                    void loadSection(next);
+                  }}
+                  className={`min-h-[36px] px-3.5 rounded-full text-xs font-black border-2 transition-colors cursor-pointer ${on ? 'text-white border-transparent' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}
+                  style={on ? { background: 'var(--brand, #0f172a)' } : undefined}
+                >
+                  {p}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* Mock detail */}
+      {/* No mock on the picked day */}
+      {!day && (
+        <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center">
+          <CalendarDays className="w-7 h-7 text-slate-300 mx-auto" />
+          <p className="mt-2 text-sm font-bold text-slate-700">No mock on this day</p>
+          <p className="mt-1 text-xs text-slate-500">Step with the arrows or pick another day on the calendar.</p>
+        </div>
+      )}
+
+      {/* The day's mock */}
       {day && mode === 'mock' && (
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
           <div className="flex flex-wrap items-center gap-2">
@@ -262,7 +404,7 @@ export const AdminCbtMockTab: React.FC = () => {
               <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {day.durationMinutes} min</span>
             )}
             {day.questionCount > 0 && <span>{day.questionCount} questions</span>}
-            <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {day.resultsMode === 'unfixed' ? 'Results appear as soon as students submit' : `Results drop ${clockOf(String(day.releaseAt || ''))}`}</span>
+            <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {day.resultsMode === 'unfixed' ? 'Results are released immediately' : `Results drop at ${clockOf(String(day.releaseAt || ''))}`}</span>
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {(paper && paper !== 'none'
@@ -278,7 +420,7 @@ export const AdminCbtMockTab: React.FC = () => {
                 type="button"
                 onClick={() => loadPaper(day.date)}
                 disabled={paperBusy}
-                className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black text-white disabled:opacity-60"
+                className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black text-white disabled:opacity-60 cursor-pointer"
                 style={{ background: 'var(--brand, #0f172a)' }}
               >
                 {paperBusy ? 'Opening…' : <><FileText className="w-4 h-4" /> View paper</>}
@@ -290,19 +432,19 @@ export const AdminCbtMockTab: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowPaper((v) => !v)}
-                  className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black text-white"
+                  className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black text-white cursor-pointer"
                   style={{ background: 'var(--brand, #0f172a)' }}
                 >
                   <FileText className="w-4 h-4" /> {showPaper ? 'Hide paper' : 'View paper'}
                 </button>
-                {showPaper && <ReadOnlyPaper paper={paper} />}
+                {showPaper && <PaperView paper={paper} />}
               </>
             )
           )}
         </div>
       )}
 
-      {/* Leaderboard, own students only, ranked on the full board */}
+      {/* The day's board */}
       {day && mode === 'leaderboard' && (
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
           {!board ? (
@@ -312,13 +454,13 @@ export const AdminCbtMockTab: React.FC = () => {
               <Clock className="w-7 h-7 text-slate-300 mx-auto" />
               <p className="mt-2 text-sm font-bold text-slate-700">Results are not out yet</p>
               {board.resultsMode === 'unfixed'
-                ? <p className="mt-1 text-xs text-slate-500">They appear as soon as students submit.</p>
+                ? <p className="mt-1 text-xs text-slate-500">They are released immediately.</p>
                 : (board.releaseAt && <p className="mt-1 text-xs text-slate-500">They drop at {clockOf(board.releaseAt)}.</p>)}
             </div>
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-black text-slate-900">Your facility's students</h3>
+                <h3 className="text-base font-black text-slate-900">Leaderboard</h3>
                 {board.cycle && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-900 text-white">
                     Day {board.cycle.dayIndex} of {board.cycle.dayCount}
@@ -326,15 +468,10 @@ export const AdminCbtMockTab: React.FC = () => {
                 )}
                 {board.mockTitle && <span className="text-xs text-slate-500">{board.mockTitle}</span>}
               </div>
-              <p className="mt-1 text-xs text-slate-500">
-                {board.totalAttempts > 0
-                  ? `Ranked on the full board of ${board.totalAttempts} participants — only your students are listed.`
-                  : 'Only your students are listed.'}
-              </p>
               {board.entries.length === 0 ? (
                 <div className="py-6 text-center">
                   <Users className="w-7 h-7 text-slate-300 mx-auto" />
-                  <p className="mt-2 text-sm font-bold text-slate-700">No student from your facility has taken this mock yet</p>
+                  <p className="mt-2 text-sm font-bold text-slate-700">No results on this board yet</p>
                 </div>
               ) : (
                 <div className="mt-3 space-y-2">
@@ -355,6 +492,17 @@ export const AdminCbtMockTab: React.FC = () => {
             </>
           )}
         </div>
+      )}
+
+      {calOpen && (
+        <AdminCalSheet
+          value={selected}
+          today={today}
+          minDate={mode === 'leaderboard' ? (today ? shiftDate(today, -366) : '') : minDate}
+          maxDate={mode === 'leaderboard' ? today : maxDate}
+          onPick={(d) => { setSelected(d); setShowPaper(false); }}
+          onClose={() => setCalOpen(false)}
+        />
       )}
     </div>
   );

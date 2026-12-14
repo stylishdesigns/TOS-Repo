@@ -53,8 +53,8 @@ ok(adminBlock.includes('!ctx.mockGate || ctx.mockGate(String(m.examType || \'\')
 ok(adminBlock.includes("if (ctx.mockGate && !ctx.mockGate(String(mock.examType || ''))"), 'the paper and leaderboard gate the mock by the centre\u0027s exam programmes');
 
 // 4. section: window, filtering, cycle badge, paper availability
-ok(adminBlock.includes('dateAddDays(today, -30)'), 'the section covers the past 30 days');
-ok(adminBlock.includes('dateAddDays(today, 7)'), 'the section covers the next 7 days');
+ok(adminBlock.includes('dateAddDays(today, -62)'), 'the section covers the past 62 days like the student strip');
+ok(adminBlock.includes('dateAddDays(today, 62)'), 'the section covers the next 62 days');
 ok(adminBlock.includes("['cancelled', 'void', 'draft', 'archived'].includes(String(m.status))"), 'cancelled, void, draft and archived mocks never show');
 ok(adminBlock.includes('ds.length > 1 ? { dayIndex: ds.indexOf(String(m.date)) + 1, dayCount: ds.length } : null'), 'a multi-day mock shows its Day X of Y badge');
 ok(adminBlock.includes('paperAvailable: String(m.date) <= today'), 'the paper only opens for today and past days');
@@ -81,15 +81,15 @@ ok(boardBlock.includes('totalAttempts: Number(board.totalAttempts || 0)'), 'the 
 
 // 7. the client section exists and asks nothing of the student flow
 ok(existsSync(join(root, 'src/components/academics/AdminCbtMockTab.tsx')), 'AdminCbtMockTab exists');
-ok(tab.includes("api(`/api/admin/mock/section?centreId="), 'the tab loads the section');
+ok(tab.includes('api(`/api/admin/mock/section?${q.toString()}`)'), 'the tab loads the section');
 ok(tab.includes("api(`/api/admin/mock/paper?centreId="), 'the tab loads the paper');
 ok(tab.includes("api(`/api/admin/mock/leaderboard?centreId="), 'the tab loads the leaderboard');
 ok(!tab.includes("/api/student/mock"), 'the tab never touches the student attempt flow');
 ok(tab.includes('CBT mock') && tab.includes('Leaderboard') && tab.includes("setMode('leaderboard')"), 'the two toggles read CBT mock and Leaderboard');
-ok(tab.includes('Read-only. Students attempt this paper; admins can view it.'), 'the paper view says read-only in plain words');
-ok(tab.includes("if (diff === 0) return `Today \u00b7 ${wd}`;"), 'the day strip marks today');
-ok(tab.includes('No student from your facility has taken this mock yet'), 'an empty board says so, own students only');
-ok(tab.includes('Ranked on the full board of'), 'the board names the full participant count');
+ok(tab.includes('const PaperView') && !tab.includes('Read-only'), 'the paper view carries no read-only copy (batch 322)');
+ok(tab.includes("off === 0 ? 'Today' : off > 0 ? 'Coming up' : 'Past'"), 'the day strip marks today');
+ok(tab.includes('No results on this board yet'), 'an empty board says so plainly');
+ok(!tab.includes('only your students'), 'the board copy stays neutral (batch 322)');
 
 // 8. the strip: facility screens hold no mock creation surface
 ok(!cbtm.includes("(['General', 'Mock'] as const)"), 'the admin composer\u0027s General/Mock toggle is gone');
