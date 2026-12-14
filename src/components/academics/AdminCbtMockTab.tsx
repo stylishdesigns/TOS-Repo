@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Award, CalendarDays, ChevronLeft, ChevronRight, Clock, FileText, Users } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../tos/tosShared';
+import { initialsAvatar } from '../../lib/avatar';
 
 /**
  * Batch 913: the facility admin's window on the TOS mock. TOS sets the
@@ -40,7 +41,7 @@ type AdminBoard = {
   resultsMode?: string;
   releaseAt?: string | null; totalAttempts: number;
   cycle: { dayIndex: number; dayCount: number } | null;
-  entries: Array<{ rank: number; username: string; score: number }>;
+  entries: Array<{ rank: number; username: string; score: number; avatar?: string | null }>;
 };
 
 type AdminSection = {
@@ -233,6 +234,20 @@ export const AdminCbtMockTab: React.FC = () => {
     void loadSection(progName);
     return () => {};
   }, [activeCentreId]); // the pick refetches through the chip, not this effect
+
+  // The section settles its own defaults: the day under the user lands on today
+  // so the strip arrows work and the day card binds before any calendar pick,
+  // and when the facility runs more than one exam programme the first one sits
+  // ON with its information showing.
+  useEffect(() => {
+    if (!section) return;
+    if (!selected && section.today) setSelected(section.today);
+    if (!progName && section.programmes.length > 1) {
+      setProgName(section.programmes[0]);
+      void loadSection(section.programmes[0]);
+    }
+    return () => {};
+  }, [section, progName, selected, loadSection]);
 
   const today = section?.today || '';
   const minDate = section?.range?.min || (today ? shiftDate(today, -62) : '');
@@ -483,6 +498,11 @@ export const AdminCbtMockTab: React.FC = () => {
                       >
                         {e.rank}
                       </span>
+                      <img
+                        src={e.avatar || initialsAvatar(String(e.username || ''))}
+                        alt=""
+                        className="w-8 h-8 rounded-full object-cover border border-slate-200 bg-white shrink-0"
+                      />
                       <span className="flex-1 min-w-0 text-sm font-bold text-slate-800 truncate">{e.username}</span>
                       <span className="text-sm font-black text-slate-900">{e.score}</span>
                     </div>

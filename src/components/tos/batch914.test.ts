@@ -39,8 +39,8 @@ ok(!cal.includes('disabled={isPastDay}'), 'past days are never disabled in the p
 ok(cal.includes('onClick={() => openDay(dateStr)}'), 'every planner day still opens its popup');
 ok(cal.includes('Batch 914: past days grey out but stay tappable'), 'the planner carries the batch 914 note');
 
-// 4. no batch 921 yet
-ok(!existsSync(join(root, 'src/components/tos/batch921.test.ts')), 'no batch 921 yet');
+// 4. no batch 922 yet
+ok(!existsSync(join(root, 'src/components/tos/batch922.test.ts')), 'no batch 922 yet');
 
 const total = passed + failures.length;
 console.log(`batch914: ${passed} passed, ${failures.length} failed`);

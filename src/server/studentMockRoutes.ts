@@ -1726,9 +1726,27 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const entries = [...byUid.values()]
         .map((list) => {
           const score = accumulateStudentAttempts(list).correct;
-          return { rank: rankFromCounts(counts, score), username: String(list[0]?.username || ''), score };
+          const avatar = list.map((r) => (typeof r?.avatar === 'string' ? r.avatar : '')).find(Boolean);
+          return { rank: rankFromCounts(counts, score), username: String(list[0]?.username || ''), score, avatar: avatar || undefined, uid: String(list[0]?.uid || '') || undefined };
         })
         .sort((a, b) => (b.score - a.score) || a.username.localeCompare(b.username));
+      // Older attempts carry no picture, so the students record fills the
+      // gaps: one chunked read over the board's own students, keyed by uid.
+      const missing = [...new Set(entries.filter((e) => !e.avatar && e.uid).map((e) => e.uid as string))];
+      const lookups: Record<string, string> = {};
+      for (let i = 0; i < missing.length; i += 10) {
+        const chunk = missing.slice(i, i + 10);
+        const ps = await adminDb.collection('students').where('uid', 'in', chunk).get();
+        ps.forEach((d) => {
+          const data = d.data() as any;
+          const uid = String(data?.uid || '');
+          const av = typeof data?.avatar === 'string' ? data.avatar.slice(0, 2000) : '';
+          if (uid && av) lookups[uid] = av;
+        });
+      }
+      for (const e of entries) {
+        if (!e.avatar && e.uid && lookups[e.uid]) e.avatar = lookups[e.uid];
+      }
       res.json({
         ok: true, date, released: true,
         mockTitle: String(board.mockTitle || mock.title || 'Mock'),
@@ -2456,6 +2474,46 @@ export function registerStudentMockRoutes(app: express.Express): void {
         }
         for (const e of entries) {
           if (!e.avatar && e.uid && faces.has(e.uid)) e.avatar = faces.get(e.uid);
+        }
+      }
+      // Batch 921: boards written before the face ride stored neither the
+      // picture nor the student key on a row, so the students record fills
+      // the gaps by name too. The usernames ledger resolves each name the
+      // same way the tapped card does, and the row then shows the same
+      // picture the card behind the name shows. Reads only; nothing writes.
+      const namedMissing = [...new Set(entries.filter((e) => !e.avatar && !e.uid && e.username).map((e) => String(e.username)))];
+      if (namedMissing.length > 0) {
+        const idByName = new Map<string, string>();
+        for (const lower of [false, true]) {
+          const want = [...new Set(namedMissing
+            .filter((n) => !idByName.has(n.toLowerCase()))
+            .map((n) => (lower ? n.toLowerCase() : n)))];
+          for (let i = 0; i < want.length; i += 10) {
+            const chunk = want.slice(i, i + 10);
+            const unSnap = await adminDb.collection('usernames').where('username', 'in', chunk).get();
+            unSnap.forEach((d) => {
+              const u = d.data() as any;
+              const name = String(u?.username || '').toLowerCase();
+              const sid = String(u?.studentId || '');
+              if (name && sid) idByName.set(name, sid);
+            });
+          }
+        }
+        const wantIds = [...new Set(idByName.values())];
+        if (wantIds.length > 0) {
+          const faceSnaps = await Promise.all(wantIds.map((sid) => adminDb.collection('students').doc(sid).get()));
+          const faceById = new Map<string, string>();
+          for (const s of faceSnaps) {
+            const d = s.data() as any;
+            const av = typeof d?.avatar === 'string' ? String(d.avatar).slice(0, 2000) : '';
+            if (av) faceById.set(s.id, av);
+          }
+          for (const e of entries) {
+            if (!e.avatar && !e.uid) {
+              const sid = idByName.get(String(e.username).toLowerCase());
+              if (sid && faceById.has(sid)) e.avatar = faceById.get(sid);
+            }
+          }
         }
       }
       res.json({
