@@ -58,6 +58,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [addError, setAddError] = useState('');
   useScrollLock(isOpen);
 
+  // Batch 321: every open starts fresh on the full month. The day a student
+  // was reading when they last closed the planner (and any half-written
+  // reminder form) must not come back up when they tap the planner again.
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedDate(null);
+    resetForm();
+    setExpandedId(null);
+    setConfirmDelete(null);
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const daysInMonth = (y: number, m: number) => new Date(y, m + 1, 0).getDate();
@@ -89,17 +100,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setFormKind('custom');
     setAddError('');
   };
-
-  // Batch 321: every open starts fresh on the full month. The day a student
-  // was reading when they last closed the planner (and any half-written
-  // reminder form) must not come back up when they tap the planner again.
-  useEffect(() => {
-    if (!isOpen) return;
-    setSelectedDate(null);
-    resetForm();
-    setExpandedId(null);
-    setConfirmDelete(null);
-  }, [isOpen]);
 
   // Branded clock (Nov 19): big steppers instead of the browser's native time
   // input, TOS orange, 12-hour with AM/PM. Stored as HH:MM (24h) so existing
