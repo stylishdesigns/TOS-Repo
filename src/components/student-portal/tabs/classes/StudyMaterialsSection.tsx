@@ -124,6 +124,10 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
   const [favMaterials, setFavMaterials] = useState<Set<string>>(new Set());
   const [favsOpen, setFavsOpen] = useState(false);
 
+  // Batch 321: newest/oldest inside the favourites popup, so a student with
+  // a long saved list can pull their latest saves up or walk back through them.
+  const [favSort, setFavSort] = useState<'newest' | 'oldest'>('newest');
+
   const centreId = String(student.centreId || activeCentreId || '');
 
   const dropdownSubjects = useMemo(
@@ -222,6 +226,14 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
   const favouriteMaterials = useMemo(
     () => mergedMaterials.filter((m) => favMaterials.has(String(m.id || ''))),
     [mergedMaterials, favMaterials],
+  );
+
+  // Batch 321: the favourites popup honours the newest/oldest pick. The merged
+  // list is already newest first (sorted on uploadedAt), so oldest walks it
+  // backwards.
+  const shownFavouriteMaterials = useMemo(
+    () => (favSort === 'newest' ? favouriteMaterials : [...favouriteMaterials].reverse()),
+    [favouriteMaterials, favSort],
   );
 
   const loadFavourites = useCallback(async () => {
@@ -617,6 +629,27 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {favouriteMaterials.length > 1 && (
+              <div className="flex items-center gap-2 py-3 border-b border-slate-100 shrink-0">
+                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Sort</span>
+                <button
+                  type="button"
+                  onClick={() => setFavSort('newest')}
+                  aria-pressed={favSort === 'newest'}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition-colors cursor-pointer ${favSort === 'newest' ? 'bg-orange-700 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+                >
+                  Newest
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFavSort('oldest')}
+                  aria-pressed={favSort === 'oldest'}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition-colors cursor-pointer ${favSort === 'oldest' ? 'bg-orange-700 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+                >
+                  Oldest
+                </button>
+              </div>
+            )}
             <div className="flex-1 overflow-y-auto py-4 space-y-3">
               {favouriteMaterials.length === 0 ? (
                 <div className="text-center py-10 space-y-3">
@@ -628,7 +661,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
                     Tap the star on any study material to save it here for next time.
                   </p>
                 </div>
-              ) : favouriteMaterials.map((material) => {
+              ) : shownFavouriteMaterials.map((material) => {
                 const style = SUBJECT_COLORS[material.subject] || {
                   bg: 'bg-slate-50',
                   text: 'text-slate-700',

@@ -353,6 +353,10 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   // optimistically with a toast on both directions.
   const [favVideos, setFavVideos] = useState<Set<string>>(new Set());
   const [favsOpen, setFavsOpen] = useState(false);
+
+  // Batch 321: newest/oldest inside the favourites popup, so a student with
+  // a long saved list can pull their latest saves up or walk back through them.
+  const [favSort, setFavSort] = useState<'newest' | 'oldest'>('newest');
   // Batch 173: Lessons (the lesson videos already here) or Shorts (the
   // vertical swipe feed of the platform's shorts).
   const [mode, setMode] = useState<LessonMode>('lessons');
@@ -510,6 +514,14 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
     () => videos.filter((v) => favVideos.has(String(v.id || ''))),
     [videos, favVideos],
   );
+
+  // Batch 321: the favourites popup honours the newest/oldest pick, sorted on
+  // each video's addedAt date.
+  const shownFavouriteVideos = useMemo(() => {
+    const sorted = [...favouriteVideos].sort((a, b) =>
+      String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+    return favSort === 'newest' ? sorted : sorted.reverse();
+  }, [favouriteVideos, favSort]);
 
   const toggleDetails = (id: string) => {
     setOpenIds((prev) => {
@@ -781,6 +793,29 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {favouriteVideos.length > 1 && (
+              <div className={`flex items-center gap-2 py-3 border-b shrink-0 ${dark ? 'border-slate-700' : 'border-slate-100'}`}>
+                <span className={`text-[10px] font-black uppercase tracking-wider ${textSub}`}>Sort</span>
+                <button
+                  type="button"
+                  onClick={() => setFavSort('newest')}
+                  aria-pressed={favSort === 'newest'}
+                  style={favSort === 'newest' ? { background: 'var(--brand, #EA580C)' } : undefined}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition-colors cursor-pointer ${favSort === 'newest' ? 'text-white' : dark ? 'bg-slate-800 text-slate-400 hover:bg-slate-700' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+                >
+                  Newest
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFavSort('oldest')}
+                  aria-pressed={favSort === 'oldest'}
+                  style={favSort === 'oldest' ? { background: 'var(--brand, #EA580C)' } : undefined}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition-colors cursor-pointer ${favSort === 'oldest' ? 'text-white' : dark ? 'bg-slate-800 text-slate-400 hover:bg-slate-700' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+                >
+                  Oldest
+                </button>
+              </div>
+            )}
             <div className="flex-1 overflow-y-auto py-4 space-y-3">
               {favouriteVideos.length === 0 ? (
                 <div className="text-center py-10 space-y-3">
@@ -792,7 +827,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
                     Open a video's details and tap the star to save it here for next time.
                   </p>
                 </div>
-              ) : favouriteVideos.map((v) => {
+              ) : shownFavouriteVideos.map((v) => {
                 const vid = v.videoId || parseVideoId(v.youtubeUrl) || '';
                 return (
                   <div

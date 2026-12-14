@@ -80,7 +80,7 @@ ok(tab.includes("maxDate={String(status.today || '')}"), 'the board never offers
 ok(wrapper.includes('session or the result page is up'), 'the wrapper says when the toggle hides');
 
 // 8. Chain guards.
-ok(!existsSync(join(root, 'src/components/tos/batch321.test.ts')), 'no batch 321 yet');
+ok(existsSync(join(root, 'src/components/tos/batch321.test.ts')) && !existsSync(join(root, 'src/components/tos/batch322.test.ts')), 'batch321 is the newest chain file');
 
 console.log(`batch320: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { console.log(fails.map((f) => `  FAIL: ${f}`).join('\n')); process.exit(1); }

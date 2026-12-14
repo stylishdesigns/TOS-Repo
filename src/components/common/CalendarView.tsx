@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, ChevronUp, ChevronDown, X, Plus, Trash2, Pencil } from 'lucide-react';
 import { PlannerActivity } from '../../types';
 import { useScrollLock } from '../../hooks/useScrollLock';
@@ -90,6 +90,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setAddError('');
   };
 
+  // Batch 321: every open starts fresh on the full month. The day a student
+  // was reading when they last closed the planner (and any half-written
+  // reminder form) must not come back up when they tap the planner again.
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedDate(null);
+    resetForm();
+    setExpandedId(null);
+    setConfirmDelete(null);
+  }, [isOpen]);
+
   // Branded clock (Nov 19): big steppers instead of the browser's native time
   // input, TOS orange, 12-hour with AM/PM. Stored as HH:MM (24h) so existing
   // reminders and the push sender parse unchanged.
@@ -180,7 +191,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </button>
             <button
               onClick={onClose}
-              className="w-9 h-9 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-md hover:bg-rose-600 transition-colors"
+              className="w-9 h-9 rounded-full bg-white text-slate-500 border border-slate-200 shadow-md flex items-center justify-center hover:bg-slate-100 transition-colors"
               title="Close planner"
             >
               <X className="w-4.5 h-4.5" />
@@ -461,7 +472,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-md hover:bg-rose-600 transition-colors"
+            className="w-9 h-9 rounded-full bg-white text-slate-500 border border-slate-200 shadow-md flex items-center justify-center hover:bg-slate-100 transition-colors"
             title="Close planner"
           >
             <X className="w-4.5 h-4.5" />
