@@ -1,8 +1,9 @@
 // Batch 920: the leaderboard speaks student to student. Every row carries
 // the student's profile picture (their students-record avatar, or the
 // initials tile when they have none), tapping a name opens a bottom-sheet
-// card with that student's mocks taken and their best score ever (a
-// cycle's days accumulate together, the same way the board ranks them),
+// card with that student's mocks taken and their best score ever (first
+// attempts only: a retake is practice, never a record, and a cycle's days
+// accumulate together the same way the board ranks them),
 // and the card offers a friend request only across facilities: same
 // facility shows no button at all, and the friendship states read the
 // same deterministic record the chat side reads. Reads only, no polling.
@@ -44,8 +45,8 @@ ok(routes.includes('return `fr-${pair[0]}__${pair[1]}`;'), 'the pair id mirrors 
 ok(routes.includes("friendship = 'request_sent'"), 'a request the student sent shows as sent');
 ok(routes.includes("friendship = 'request_received'"), 'a request waiting on the student shows as received');
 ok(routes.includes('requestId'), 'the pending request id rides the answer so the card can accept it');
-ok(routes.includes('cycleTotals.set(gid, (cycleTotals.get(gid) || 0) + s)'), 'cycle days accumulate into one total');
-ok(routes.includes("where('status', '==', 'submitted').count().get()"), 'mocks taken counts every submitted attempt exactly');
+ok(routes.includes('cycleTotals.set(f.gid, (cycleTotals.get(f.gid) || 0) + f.score)'), 'cycle days accumulate into one total');
+ok(!routes.includes("where('status', '==', 'submitted').count()"), 'mocks taken counts mocks, not every attempt');
 ok(routes.includes('bestScore: bestScore > 0 ? bestScore : null'), 'no attempts means no best score row');
 ok(routes.includes("'That student is not on the platform.'"), 'a name that resolves nowhere says so plainly');
 
@@ -73,5 +74,15 @@ ok(tab.includes('setCard(null)'), 'closing the card is one tap');
 // 5. Guard.
 ok(!existsSync(join(root, 'src/components/tos/batch921.test.ts')), 'no batch 921 yet');
 console.log(`batch920: ${pass} passed, ${fails.length} failed`);
+// 12. The record reads first attempts only: a retake is practice, never a
+// record, so it adds no mock to the count and its score never becomes the
+// best one, and nothing on the student side ever says the rule out loud.
+ok(routes.includes('export function firstAttemptRecord'), 'the card record helper exists');
+ok(routes.includes('keeps its earliest submitted attempt'), 'each mock keeps its first attempt');
+ok(routes.includes('A retake is practice, never a record'), 'the retake rule is stated where it is enforced');
+ok(routes.includes("firstAttemptRecord(atts.docs.map((d) => d.data()))"), 'the card route reads its record through the helper');
+ok(!routes.includes("where('status', '==', 'submitted').count()"), 'the old attempt-count aggregation is gone');
+ok(!tab.includes('first attempt') && !tab.toLowerCase().includes('practice retake'), 'the student UI never mentions the rule');
+
 if (fails.length) { console.log(fails.map((f) => `  FAIL: ${f}`).join('\n')); process.exit(1); }
 console.log('batch920: guard holds');

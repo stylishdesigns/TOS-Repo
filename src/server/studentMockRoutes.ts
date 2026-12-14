@@ -779,6 +779,37 @@ export function buildCycleStandings(rows: Array<{ username: string; score: numbe
   return { entries, scoreCounts, totalAttempts: sorted.length };
 }
 
+/** Batch 920: the record behind a tapped student's card comes from their
+ *  first attempts only. A retake is practice, never a record: it adds no
+ *  mock to the count and its score never becomes the best one. Each mock
+ *  day keeps its earliest submitted attempt; a cycle's days then sum
+ *  together the same way the board ranks them, and standalone mocks stand
+ *  alone. Nothing on the student side ever says the rule out loud. */
+export function firstAttemptRecord(attempts: unknown[]): { mocksTaken: number; bestScore: number | null } {
+  const firstByMock = new Map<string, { gid: string; score: number; at: string }>();
+  for (const a of attempts || []) {
+    const row = a as any;
+    if (!row || String(row.status || '') !== 'submitted') continue;
+    const mockId = String(row.mockId || '').trim() || String(row.id || '').trim();
+    if (!mockId) continue;
+    const at = String(row.submittedAt || '');
+    const score = Number(row.scoreCorrect || 0) || 0;
+    const cur = firstByMock.get(mockId);
+    if (!cur || (at && (!cur.at || at < cur.at))) {
+      firstByMock.set(mockId, { gid: String(row.groupId || '').trim(), score, at });
+    }
+  }
+  const mocksTaken = firstByMock.size;
+  let bestScore = 0;
+  const cycleTotals = new Map<string, number>();
+  for (const f of firstByMock.values()) {
+    if (f.gid) cycleTotals.set(f.gid, (cycleTotals.get(f.gid) || 0) + f.score);
+    else if (f.score > bestScore) bestScore = f.score;
+  }
+  for (const t of cycleTotals.values()) if (t > bestScore) bestScore = t;
+  return { mocksTaken, bestScore: bestScore > 0 ? bestScore : null };
+}
+
 /** Rank from an accumulated histogram: 1 + everyone who scored higher. */
 export function rankFromCounts(scoreCounts: Record<string, number>, score: number): number {
   let higher = 0;
@@ -811,7 +842,11 @@ async function dayStatus(
     const diff = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000);
     if (Math.abs(diff) > 62) throw httpError(400, 'That date is out of range.');
 
-    const cacheKey = `status:${ctx.caller.uid}:${date}:${qProg ? qProgRaw : 'all'}`;
+    // Batch 322: past days answer for themselves whatever programme the
+    // picker holds - the day's mock is the day's mock, so the picker never
+    // has to appear on a past date.
+    const past = diff < 0;
+    const cacheKey = `status:${ctx.caller.uid}:${date}:${past ? 'past' : qProg ? qProgRaw : 'all'}`;
     const cached = cacheGet(cacheKey);
     if (cached) return res.json(cached);
 
@@ -825,10 +860,12 @@ async function dayStatus(
     // Batch 56: a day's mock only shows as upcoming when the facility's exam
     // programmes include this mock's exam. Past days keep attempt-based state,
     // so results a student already sat stay visible.
-    // Batch 320: the pick scopes upcoming days too - the programme picker
-    // decides what "upcoming" means for the student reading it.
+    // Batch 320: the pick scopes today and upcoming days - the programme
+    // picker decides what "upcoming" means for the student reading it.
+    // Batch 322: a past day ignores the pick entirely, so the picker never
+    // shows on past dates and the day answers with what actually happened.
     const allowed = usable && (!ctx.mockGate || ctx.mockGate(String(m.examType || '')))
-      && (!qProg || examMatchesProgramme(String(m.examType || ''), qProg));
+      && (past || !qProg || examMatchesProgramme(String(m.examType || ''), qProg));
     const mock = usable && allowed ? {
       id: `mock-${date}`,
       title: String(m.title || ''),
@@ -842,9 +879,9 @@ async function dayStatus(
 
     let state = 'no_mock';
     if (diff > 0 && allowed) state = 'upcoming';
-    // Batch 320: a picked programme reads only its own programme's day,
-    // so another programme's mock day answers as no mock for it.
-    else if (diff < 0 && usable && (!qProg || examMatchesProgramme(String(m.examType || ''), qProg))) state = a && String(a.status) === 'submitted' ? 'submitted' : 'missed';
+    // Batch 322: a past day answers with what happened on it, whichever
+    // programme the picker holds.
+    else if (diff < 0 && usable) state = a && String(a.status) === 'submitted' ? 'submitted' : 'missed';
 
     const released = state === 'submitted' && Boolean(
       (m && String(m.status) === 'released')
@@ -1499,16 +1536,28 @@ export function registerStudentMockRoutes(app: express.Express): void {
   // Batch 913 admin routes (READ-ONLY). Gated by requireMockAdmin above.
   // ---------------------------------------------------------------------------
 
-  // GET section?centreId=: the last 30 days and the next 7 of TOS-set mocks,
-  // gated to the exam programmes the centre runs, with each day's release
+  // GET section?centreId=&programme=: the same 62-day window the student
+  // strip serves (batch 322), gated to the exam programmes the centre runs
+  // and narrowable to one of them with ?programme=, with each day's release
   // time and cycle badge. The paper itself only opens for today and past
   // days, exactly like the students' day strip.
   app.get('/api/admin/mock/section', async (req, res) => {
     try {
       const ctx = await requireMockAdmin(req, String((req.query as any)?.centreId || ''));
       const today = lagosToday();
-      const from = dateAddDays(today, -30);
-      const to = dateAddDays(today, 7);
+      const from = dateAddDays(today, -62);
+      const to = dateAddDays(today, 62);
+      // Batch 322: the exam programmes the facility signed up for, pickable
+      // one at a time like the student's picker.
+      const ownProgrammes = (Array.isArray(ctx.centre.audienceTypes) ? ctx.centre.audienceTypes : [])
+        .map((x: any) => String(x || '').trim())
+        .filter(Boolean);
+      const qProgRaw = String((req.query as any)?.programme || '').trim().slice(0, 120);
+      let qProg: string | null = null;
+      if (qProgRaw) {
+        qProg = ownProgrammes.find((p) => p.toLowerCase() === qProgRaw.toLowerCase()) || null;
+        if (!qProg) throw httpError(400, "That is not one of your facility's exam programmes.");
+      }
       const snap = await adminDb.collection(MOCKS)
         .where('date', '>=', from)
         .where('date', '<=', to)
@@ -1518,6 +1567,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         .map((d) => d.data() as any)
         .filter((m) => !['cancelled', 'void', 'draft', 'archived'].includes(String(m.status)))
         .filter((m) => !ctx.mockGate || ctx.mockGate(String(m.examType || '')))
+        .filter((m) => !qProg || examMatchesProgramme(String(m.examType || ''), qProg))
         .sort((a, b) => String(a.date).localeCompare(String(b.date)))
         .map((m) => {
           const ds = mockDatesOf(m);
@@ -1541,7 +1591,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
             paperAvailable: String(m.date) <= today,
           };
         });
-      res.json({ ok: true, today, serverNow: new Date().toISOString(), days });
+      res.json({ ok: true, today, serverNow: new Date().toISOString(), programmes: ownProgrammes, programme: qProg, range: { min: from, max: to }, days });
     } catch (error: any) {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       console.error('[student-mock] admin section failed:', error?.message || error);
@@ -2397,8 +2447,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
   // -------------------------------------------------------------------------
   // Batch 920: GET leaderboard/student - the card behind a tapped name on
   // the leaderboard. It answers the student's own board facts (mocks taken
-  // and their best score ever, with a cycle's days accumulated together the
-  // same way the board ranks them) plus the friendship state, so the card
+  // and their best score ever, first attempts only: a retake is practice
+  // and never touches the record, with a cycle's days accumulated together
+  // the same way the board ranks them) plus the friendship state, so the card
   // offers a friend request only when the two students sit in different
   // facilities. Reads only; nothing here writes.
   // -------------------------------------------------------------------------
@@ -2443,25 +2494,19 @@ export function registerStudentMockRoutes(app: express.Express): void {
           else if (String(fd.status || '') === 'pending') friendship = 'request_received';
         }
       }
-      // Their mock history: every submitted attempt. A cycle's days
-      // accumulate together (never count a multi-day mock as several
-      // bests), standalone mocks stand alone. The count aggregation keeps
-      // mocksTaken exact even past the 300-row window the best score reads.
-      const [cntSnap, atts] = await Promise.all([
-        adminDb.collection(MOCK_ATTEMPTS).where('uid', '==', targetUid).where('status', '==', 'submitted').count().get(),
-        adminDb.collection(MOCK_ATTEMPTS).where('uid', '==', targetUid).where('status', '==', 'submitted').limit(300).get(),
-      ]);
-      let mocksTaken = Number(cntSnap.data().count || 0);
-      const cycleTotals = new Map<string, number>();
-      let bestScore = 0;
-      for (const d of atts.docs) {
-        const v = d.data() as any;
-        const s = Number(v.scoreCorrect || 0) || 0;
-        const gid = String(v.groupId || '').trim();
-        if (gid) cycleTotals.set(gid, (cycleTotals.get(gid) || 0) + s);
-        else if (s > bestScore) bestScore = s;
-      }
-      for (const t of cycleTotals.values()) if (t > bestScore) bestScore = t;
+      // Their mock history, read once: the record comes from first
+      // attempts only. A retake is practice, never a record, so it adds
+      // no mock to the count and its score never becomes the best one;
+      // firstAttemptRecord keeps each mock's earliest submitted attempt,
+      // sums a cycle's days the same way the board ranks them, and leaves
+      // standalone mocks alone. The 300-row window keeps the read bounded;
+      // past it the count is a floor of the truth (one attempt per mock
+      // day today, so exact up to 300 mocks sat).
+      const atts = await adminDb.collection(MOCK_ATTEMPTS)
+        .where('uid', '==', targetUid).where('status', '==', 'submitted').limit(300).get();
+      const rec = firstAttemptRecord(atts.docs.map((d) => d.data()));
+      const mocksTaken = rec.mocksTaken;
+      const bestScore = rec.bestScore ?? 0;
       let username = uname;
       try {
         const un = await adminDb.collection('usernames').where('studentId', '==', targetUid).limit(1).get();
