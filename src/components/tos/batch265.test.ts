@@ -47,7 +47,7 @@ ok(home.includes('text-[9px] font-black uppercase tracking-widest text-slate-500
 ok(more.includes('text-xl font-black text-slate-900 tracking-tight'), 'the tutor name grew to xl');
 ok((more.match(/text-base font-black text-slate-900\"/g) || []).length === 1, 'the appearance item label grew');
 ok((more.match(/text-lg font-black text-slate-900\"/g) || []).length === 4, 'sheet headings grew to lg (three sheets plus Appearance)');
-ok((more.match(/text-sm font-black text-slate-700 tracking-tight/g) || []).length === 6, 'every row label grew to sm');
+ok((more.match(/text-sm font-black text-slate-700 tracking-tight/g) || []).length === 9, 'every row label grew to sm (batch 328 adds the switch row, the sheet heading and its branch rows)');
 ok(more.includes('text-center pt-6 pb-2 text-slate-400 text-[11px] font-medium'), 'the facility name + version line keeps its exact size');
 ok(!more.includes('text-[10px]'), 'no 10px text is left in the More section');
 ok((more.match(/text-\[11px\]/g) || []).length === 1, 'the version line is the only 11px text left');
@@ -57,9 +57,9 @@ ok((more.match(/text-\[11px\]/g) || []).length === 1, 'the version line is the o
 // the chain, so the scan starts beyond it.
 let newer = 0;
 for (const d of [tt, home, more]) {
-  if (/Batch\s*3[0-9][0-9]|Batch\s*40[3-9]|Batch\s*4[1-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*32[9]|Batch\s*3[3-9][0-9]|Batch\s*40[3-9]|Batch\s*4[1-9][0-9]/.test(d)) newer++;
 }
-ok(newer === 0, 'no batch 403+ refs');
+ok(newer === 0, 'no batch 329+ refs');
 
 console.log(`batch265: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

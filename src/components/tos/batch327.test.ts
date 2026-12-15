@@ -28,7 +28,7 @@ const src = (p: string) => readFileSync(join(root, 'src', p), 'utf8');
 // lookup errors so a failed read can never lock a member out.
 
 // ---- Chain guard: batch 327 is the newest chain file ----
-ok(existsSync('src/components/tos/batch327.test.ts') && !existsSync('src/components/tos/batch328.test.ts'), 'batch327 is the newest chain file');
+ok(existsSync('src/components/tos/batch328.test.ts') && !existsSync('src/components/tos/batch329.test.ts'), 'batch328 is the newest chain file');
 
 // ---- The server-side activation route ----
 const server = src('server/extendedRoutes.ts');

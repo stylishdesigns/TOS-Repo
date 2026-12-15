@@ -213,6 +213,15 @@ interface AppContextType {
   /** Batch 325: activating branch creation turns the facility's current setup into branch one. */
   activateBranches: () => Promise<void>;
   updateBranch: (id: string, branch: Partial<Branch>) => void;
+  /** Batch 328: the branch switcher. The roster is the server-filtered list
+   *  of branches this caller may move between; the loader name covers the
+   *  screen while a real reload rebuilds the app inside the target branch. */
+  switchableBranches: Branch[];
+  activeBranchId: string;
+  canAddBranches: boolean;
+  branchLoaderName: string | null;
+  fetchBranches: () => Promise<void>;
+  switchBranch: (branchId: string) => Promise<void>;
 
   cms: CMSContent;
   updateCMS: (newCms: Partial<CMSContent>) => void;
@@ -460,6 +469,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       return INITIAL_BRANCHES;
     }
+  });
+
+  // Batch 328: the branch switcher. The roster comes from the server (which
+  // filters it by membership and by the batch 327 open-branch rule), the
+  // active branch is remembered on this device, and a switch is a real
+  // reload behind a loader that names the branch being entered.
+  const [switchableBranches, setSwitchableBranches] = useState<Branch[]>([]);
+  const [canAddBranches, setCanAddBranches] = useState(false);
+  const [activeBranchId, setActiveBranchIdState] = useState<string>(() => {
+    try { return localStorage.getItem(scopedKey('activeBranch')) || ''; } catch { return ''; }
+  });
+  const [branchLoaderName, setBranchLoaderName] = useState<string | null>(() => {
+    try { return sessionStorage.getItem('tos_branchSwitchPending') || null; } catch { return null; }
   });
 
   const [cms, setCmsState] = useState<CMSContent>(() => {
@@ -2254,6 +2276,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     } catch (e: any) {
       addToast({ type: 'error', title: 'Activation Failed', description: e?.message || 'Branches could not be activated. Please try again.' });
+    }
+  };
+
+  // Batch 328: the branch switcher. Fetch the caller's branch roster from
+  // the server (owner and facility admins see every open branch, tutors only
+  // the branches their own record tags them to, students never), remember
+  // the active branch on this device, and keep the switch loader up until
+  // the fresh app has its roster back.
+  const fetchBranches = async () => {
+    if (!activeCentreId) return;
+    try {
+      const data = await authedFetch(`/api/centre/branches?centreId=${encodeURIComponent(activeCentreId)}`) as any;
+      if (!data?.success) return;
+      const list: Branch[] = (Array.isArray(data.branches) ? data.branches : []).map((b: any) => ({
+        id: String(b.id || ''),
+        name: String(b.name || ''),
+        address: '',
+        logoUrl: b.logoUrl || undefined,
+        accent: b.accent || undefined,
+        plan: b.plan || undefined,
+        createdAt: Number(b.createdAt) || 0,
+      }));
+      setSwitchableBranches(list);
+      setCanAddBranches(Boolean(data.canAdd));
+      let next = '';
+      try { next = localStorage.getItem(scopedKey('activeBranch')) || ''; } catch { /* storage unavailable */ }
+      if (!next && data.current) next = String(data.current);
+      if (next && list.some((b) => b.id === next)) setActiveBranchIdState(next);
+      else if (data.current) {
+        setActiveBranchIdState(String(data.current));
+        try { localStorage.setItem(scopedKey('activeBranch'), String(data.current)); } catch { /* storage unavailable */ }
+      }
+      // The switch loader clears once the fresh app holds the roster again.
+      try {
+        if (sessionStorage.getItem('tos_branchSwitchPending')) {
+          sessionStorage.removeItem('tos_branchSwitchPending');
+          setBranchLoaderName(null);
+        }
+      } catch { /* storage unavailable */ }
+    } catch { /* no roster, no switcher; the screen stays as it is */ }
+  };
+
+  const switchBranch = async (branchId: string) => {
+    const target = switchableBranches.find((b) => b.id === branchId) || null;
+    const name = target?.name || 'the branch';
+    setBranchLoaderName(name);
+    try {
+      if (!activeCentreId) throw new Error('Select your facility before switching branches.');
+      await authedFetch('/api/centre/switch-branch', { method: 'POST', body: JSON.stringify({ centreId: activeCentreId, branchId }) });
+      try {
+        sessionStorage.setItem('tos_branchSwitchPending', name);
+        localStorage.setItem(scopedKey('activeBranch'), branchId);
+      } catch { /* storage unavailable */ }
+      setActiveBranchIdState(branchId);
+      // Batch 328: a switch is a real reload, so every screen, list and
+      // cache rebuilds inside the branch it now belongs to.
+      window.location.reload();
+    } catch (err: any) {
+      setBranchLoaderName(null);
+      try { sessionStorage.removeItem('tos_branchSwitchPending'); } catch { /* storage unavailable */ }
+      addToast({ type: 'error', title: 'Switch Failed', description: err?.message || 'The branch could not be switched. Please try again.' });
     }
   };
 
@@ -4229,6 +4312,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addBranch,
         centreBranchCreation,
         activateBranches,
+        switchableBranches,
+        activeBranchId,
+        canAddBranches,
+        branchLoaderName,
+        fetchBranches,
+        switchBranch,
         updateBranch,
         cms,
         updateCMS,

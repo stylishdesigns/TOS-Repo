@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import { Tutor } from '../../../types';
 import {
@@ -14,12 +14,14 @@ import {
   Pencil,
   ChevronRight,
   Wallet,
-  ShieldCheck
+  ShieldCheck,
+  GitBranch
 } from 'lucide-react';
 import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
 import { formatPayInfo } from '../../staff/PaySetupFields';
 import { formatDateLong } from '../../../lib/paymentDates';
 import { ProofViewer } from '../../ui/ProofViewer';
+import { BranchSwitchLoader } from '../../common/BranchSwitchLoader';
 
 interface MoreTabProps {
   tutor: Tutor;
@@ -27,7 +29,7 @@ interface MoreTabProps {
 }
 
 export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
-  const { addToast, activeCentreId, centreName, bgTheme, setBgTheme, updateTutor, uploadCentreImage } = useApp();
+  const { addToast, activeCentreId, centreName, bgTheme, setBgTheme, updateTutor, uploadCentreImage, switchableBranches, activeBranchId, switchBranch, branchLoaderName, fetchBranches } = useApp();
   const [editOpen, setEditOpen] = useState(false);
   // Batch 112: the profile sheet opens read-only; Edit at the bottom unlocks it.
   const [profileEditing, setProfileEditing] = useState(false);
@@ -49,6 +51,14 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
   const [newPw, setNewPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
+  // Batch 328: the branch switcher on the tutor's More screen. It only shows
+  // when the tutor is tagged to more than one open branch; the roster comes
+  // from the server, filtered by membership.
+  const [switchOpen, setSwitchOpen] = useState(false);
+  useEffect(() => {
+    if (!activeCentreId) return;
+    fetchBranches();
+  }, [activeCentreId]);
 
   // Security: change this tutor's own login password. Re-authenticating with
   // the current password first is what lets Firebase allow the change.
@@ -285,6 +295,24 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
           </div>
           <ChevronRightSpacer />
         </button>
+
+        {switchableBranches.length >= 2 && (
+          <button
+            onClick={() => setSwitchOpen(true)}
+            className="w-full bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-between group active:scale-[0.98] transition-all"
+          >
+            <div className="flex items-center space-x-3">
+              <div className="p-2 rounded-xl bg-amber-50 text-amber-500">
+                <GitBranch className="w-5 h-5" />
+              </div>
+              <div className="text-left">
+                <span className="text-sm font-black text-slate-700 tracking-tight">Switch branch</span>
+                <p className="text-xs font-bold text-slate-400">Move to another branch you belong to</p>
+              </div>
+            </div>
+            <ChevronRightSpacer />
+          </button>
+        )}
       </div>
 
       {/* 4. Session */}
@@ -559,6 +587,44 @@ export const MoreTab: React.FC<MoreTabProps> = ({ tutor, onExit }) => {
           </div>
         </div>
       )}
+      {/* Batch 328: the switch sheet. A pick is a real reload behind the
+          branch loader, so the app rebuilds inside the chosen branch. */}
+      {switchOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={() => setSwitchOpen(false)}>
+          <div className="w-full max-w-md bg-white rounded-t-3xl p-5 pb-8 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-sm font-black text-slate-700 tracking-tight">Switch branch</p>
+              <button onClick={() => setSwitchOpen(false)} aria-label="Close" className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs font-bold text-slate-400 mb-2">Pick the branch to open</p>
+            <div className="space-y-2">
+              {switchableBranches.map((b) => (
+                <button
+                  key={b.id}
+                  onClick={() => { setSwitchOpen(false); if (b.id !== activeBranchId) switchBranch(b.id); }}
+                  className="w-full flex items-center gap-3 p-3.5 rounded-2xl border border-slate-200 bg-white text-left active:scale-[0.98] transition-all"
+                >
+                  {b.logoUrl ? (
+                    <img src={b.logoUrl} alt="" className="w-8 h-8 rounded-xl object-cover" />
+                  ) : (
+                    <span className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${b.accent || '#334155'}1A` }}>
+                      <GitBranch className="w-4 h-4" style={{ color: b.accent || '#334155' }} />
+                    </span>
+                  )}
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-black text-slate-700 tracking-tight truncate">{b.name}</span>
+                    {b.address ? <span className="block text-xs font-bold text-slate-400 truncate">{b.address}</span> : null}
+                  </span>
+                  {b.id === activeBranchId && <Check className="w-4 h-4 text-emerald-500 shrink-0" />}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      <BranchSwitchLoader name={branchLoaderName} accent={(tutor as any)?.branchAccent || undefined} />
     </div>
   );
 };

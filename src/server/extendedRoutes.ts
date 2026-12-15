@@ -2336,6 +2336,122 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // ==========================================================================
+  // BRANCH SWITCHER (batch 328)
+  // ==========================================================================
+
+  // Batch 328: the switcher reads each caller's branch roster from the
+  // server, filtered by membership, so a member can only ever see the
+  // branches they belong to and a student can never see a switcher at all.
+  // Which branches are open follows the batch 327 rule: with branch creation
+  // on, every branch of the facility is open; with it off, only the main
+  // branch (the oldest) is, and the other branches stay inactive.
+  const branchRoster = async (centreId: string, role: string, uid: string) => {
+    const cSnap = await adminDb.collection('centres').doc(centreId).get();
+    const cd: any = cSnap.data() || {};
+    const grant = cd.branchCreation === true;
+    const snap = await adminDb.collection('branches').where('centreId', '==', centreId).get();
+    const all: any[] = [];
+    snap.forEach((d) => all.push({ id: d.id, ...(d.data() as any) }));
+    all.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+    const mainId = all.length ? String(all[0].id) : '';
+    const openIds: string[] = grant ? all.map((b) => String(b.id)) : (mainId ? [mainId] : []);
+    let mine: string[];
+    if (role === 'tutor') {
+      // A tutor only ever switches inside the branches their own record
+      // tags them to; a failed read shows no switcher, never a wrong one.
+      const ids: string[] = [];
+      try {
+        const tSnap = await adminDb.collection('tutors').doc(uid).get();
+        const td: any = tSnap.data() || {};
+        if (Array.isArray(td.branchIds)) {
+          for (const x of td.branchIds) ids.push(String(x));
+        } else if (td.branchId) {
+          ids.push(String(td.branchId));
+        }
+      } catch { /* lookup failure is never an access ruling */ }
+      mine = ids.filter((id) => openIds.includes(id));
+    } else {
+      // The owner and the facility admins carry every open branch.
+      mine = openIds;
+    }
+    return { all, mainId, openIds, mine, grant, cd };
+  };
+
+  app.get('/api/centre/branches', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.query.centreId || '');
+      if (!/^[a-zA-Z0-9_-]{3,160}$/.test(centreId)) return res.status(400).json({ error: 'A valid facility id is required.' });
+      const membership = await requireMembership(caller, centreId);
+      if (membership.role === 'student') return res.status(403).json({ error: 'Students stay in their own branch.' });
+      if (membership.role !== 'owner' && membership.role !== 'admin' && membership.role !== 'tutor') {
+        return res.status(403).json({ error: 'Only the facility owner, facility admins and tutors can switch branches.' });
+      }
+      const roster = await branchRoster(centreId, membership.role, caller.uid);
+      let current = '';
+      try {
+        const recColl = membership.role === 'tutor' ? 'tutors' : 'admins';
+        const rec = await adminDb.collection(recColl).doc(caller.uid).get();
+        const saved = String((rec.data() as any)?.activeBranchId || '');
+        if (saved && roster.mine.includes(saved)) current = saved;
+      } catch { /* no remembered branch yet */ }
+      if (!current && roster.mine.length) current = roster.mine[0];
+      const branches = roster.all
+        .filter((b) => roster.mine.includes(String(b.id)))
+        .map((b) => ({
+          id: String(b.id),
+          name: String(b.name || ''),
+          logoUrl: b.logoUrl || '',
+          accent: b.accent || '',
+          plan: b.plan || '',
+          createdAt: Number(b.createdAt) || 0,
+        }));
+      return res.json({
+        success: true,
+        branches,
+        current,
+        canAdd: roster.grant && (membership.role === 'owner' || membership.role === 'admin'),
+        role: membership.role,
+      });
+    } catch (e: any) {
+      return res.status(e?.status || 500).json({ error: e?.message || 'The branch list could not be loaded. Please try again.' });
+    }
+  });
+
+  app.post('/api/centre/switch-branch', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '');
+      const branchId = String(req.body?.branchId || '');
+      if (!/^[a-zA-Z0-9_-]{3,160}$/.test(centreId) || !branchId) {
+        return res.status(400).json({ error: 'A facility and a branch are required.' });
+      }
+      const membership = await requireMembership(caller, centreId);
+      if (membership.role === 'student') return res.status(403).json({ error: 'Students stay in their own branch.' });
+      if (membership.role !== 'owner' && membership.role !== 'admin' && membership.role !== 'tutor') {
+        return res.status(403).json({ error: 'Only the facility owner, facility admins and tutors can switch branches.' });
+      }
+      const roster = await branchRoster(centreId, membership.role, caller.uid);
+      const target: any = roster.all.find((b) => String(b.id) === branchId);
+      if (!target) return res.status(404).json({ error: 'That branch is not part of this facility.' });
+      if (!roster.mine.includes(branchId)) return res.status(403).json({ error: 'You do not belong to that branch.' });
+      const recColl = membership.role === 'tutor' ? 'tutors' : 'admins';
+      try {
+        await adminDb.collection(recColl).doc(caller.uid).set({ activeBranchId: branchId }, { merge: true });
+      } catch (err: any) {
+        console.warn('[branches] switch persistence failed:', err?.message || err);
+      }
+      await audit({ actorUid: caller.uid, centreId, action: 'BRANCH_SWITCHED', before: null, after: { branchId, name: String(target.name || '') } });
+      return res.json({
+        success: true,
+        branch: { id: branchId, name: String(target.name || ''), logoUrl: target.logoUrl || '', accent: target.accent || '' },
+      });
+    } catch (e: any) {
+      return res.status(e?.status || 500).json({ error: e?.message || 'The branch could not be switched. Please try again.' });
+    }
+  });
+
   app.post('/api/centre/profile-image', async (req, res) => {
     try {
       const caller = getCaller(req);

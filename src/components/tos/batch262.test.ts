@@ -46,10 +46,11 @@ ok(chat.includes('\n  Settings,\n') && chat.includes('\n  Settings2,\n') && !cha
 const files = [schedule, appctx, moretab, chat];
 let newer = 0;
 // Batch 298 adds skeleton-loader notes to ChatManager (the thread skeleton
-// and the quote hand-off). Batch 327 puts the server-side activation note in
-// AppContext, so the horizon now starts just past it.
+// and the quote hand-off). Batch 328 adds the branch-switcher notes to
+// AppContext, the admin TopNav and the tutor MoreTab, so the horizon now
+// starts just past it.
 for (const d of files) {
-  if (/Batch\s*32[8-9]|Batch\s*3[3-9][0-9]|Batch\s*40[3-9]|Batch\s*4[1-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*32[9]|Batch\s*3[3-9][0-9]|Batch\s*40[3-9]|Batch\s*4[1-9][0-9]/.test(d)) newer++;
 }
 ok(newer === 0, 'no batch 403+ refs');
 

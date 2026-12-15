@@ -5,6 +5,7 @@ import { isSectionInList } from '../../lib/roleAccess';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { RetryButton } from '../common/RetryButton';
+import { BranchSwitchLoader } from '../common/BranchSwitchLoader';
 import {
   Search,
   Bell,
@@ -24,6 +25,8 @@ import {
   Wallet,
   MessageCircle,
   CalendarClock,
+  GitBranch,
+  Plus,
 } from 'lucide-react';
 import { api } from '../tos/tosShared';
 import { computeNextPayDate, payDueStatus, overdueDays } from '../../lib/staffPay';
@@ -54,6 +57,12 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     bgTheme,
     toggleBgTheme,
     logout,
+    switchableBranches,
+    activeBranchId,
+    canAddBranches,
+    branchLoaderName,
+    fetchBranches,
+    switchBranch,
   } = useApp();
 
   // Batch 224: the bell reads the pending payment claims from the server's
@@ -63,13 +72,19 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showBranchMenu, setShowBranchMenu] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   useScrollLock(showLogoutConfirm);
 
   const notifRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const branchMenuRef = useRef<HTMLDivElement>(null);
 
   const pendingAdmissions = admissions.filter((a) => a.status === 'Pending');
+
+  // Batch 328: the branch the caller is currently in, for the switcher chip
+  // and the loader colour.
+  const activeBranch = switchableBranches.find((b) => b.id === activeBranchId) || null;
 
   // ---------------------------------------------------------------------------
   // The bell is a notifications inbox, NOT an activity feed. The facility
@@ -98,6 +113,14 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
   const [channelGroups, setChannelGroups] = useState<ChannelGroup[]>([]);
 
   const isAdminPortal = viewMode === 'portal' && !!activeCentreId;
+
+  // Batch 328: the branch switcher loads its roster from the server, which
+  // filters it by membership and by the open-branch rule, whenever a
+  // facility dashboard is open. Fewer than two branches: no switcher at all.
+  useEffect(() => {
+    if (!isAdminPortal || !activeCentreId) return;
+    fetchBranches();
+  }, [isAdminPortal, activeCentreId]);
   useEffect(() => {
     if (!isAdminPortal || !activeCentreId) return;
     let alive = true;
@@ -394,6 +417,9 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
       if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
         setShowUserMenu(false);
       }
+      if (branchMenuRef.current && !branchMenuRef.current.contains(event.target as Node)) {
+        setShowBranchMenu(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -446,6 +472,57 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
           centreName={activeCentre?.name || undefined}
           guideUrl={activeCentre ? `${window.location.origin}/${String(activeCentre.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '')}` : undefined}
         />
+
+        {/* Batch 328: the branch switcher. It only appears when the caller
+            belongs to more than one open branch; the roster comes from the
+            server and a switch is a real reload behind the branch loader. */}
+        {switchableBranches.length >= 2 && (
+          <div className="relative" ref={branchMenuRef}>
+            <button
+              id="branch-switcher-btn"
+              onClick={() => setShowBranchMenu(!showBranchMenu)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 shadow-2xs max-w-[160px] transition-all"
+              aria-label="Switch branch"
+            >
+              {activeBranch?.logoUrl ? (
+                <img src={activeBranch.logoUrl} alt="" className="w-4 h-4 rounded object-cover shrink-0" />
+              ) : (
+                <GitBranch className="w-3.5 h-3.5 shrink-0" style={{ color: activeBranch?.accent || '#334155' }} />
+              )}
+              <span className="truncate">{activeBranch?.name || activeCentre?.name || 'Branch'}</span>
+              <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+            </button>
+            {showBranchMenu && (
+              <div className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white shadow-xl z-40 py-1.5 overflow-hidden">
+                <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Switch branch</p>
+                {switchableBranches.map((b) => (
+                  <button
+                    key={b.id}
+                    onClick={() => { setShowBranchMenu(false); if (b.id !== activeBranchId) switchBranch(b.id); }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors"
+                  >
+                    {b.logoUrl ? (
+                      <img src={b.logoUrl} alt="" className="w-4 h-4 rounded object-cover shrink-0" />
+                    ) : (
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: b.accent || '#CBD5E1' }} />
+                    )}
+                    <span className="flex-1 text-left truncate">{b.name}</span>
+                    {b.id === activeBranchId && <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />}
+                  </button>
+                ))}
+                {canAddBranches && (
+                  <button
+                    onClick={() => { setShowBranchMenu(false); setAdminSection('branches'); }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold text-slate-700 border-t border-slate-100 hover:bg-slate-50 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Add a new branch</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Switcher Button: Public Website */}
         <button
@@ -718,6 +795,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
           </div>
         </div>
       )}
+      <BranchSwitchLoader name={branchLoaderName} accent={activeBranch?.accent || (activeCentre as any)?.accentColor || undefined} />
     </header>
   );
 };

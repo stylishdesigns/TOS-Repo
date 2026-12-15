@@ -83,7 +83,7 @@ ok(rules.includes('match /branches/{branchId}'), 'the branches match block still
 
 // 8. The chain moved with the batch.
 const b262 = readFileSync(join(root, 'src/components/tos/batch262.test.ts'), 'utf8');
-ok(b262.includes('/Batch\\s*32[8-9]|Batch\\s*3[3-9][0-9]'), 'the horizon band starts past 327');
+ok(b262.includes('/Batch\\s*32[9]|Batch\\s*3[3-9][0-9]'), 'the horizon band starts past 328');
 const b324 = readFileSync(join(root, 'src/components/tos/batch324.test.ts'), 'utf8');
 ok(!b324.includes("{ id: 'branches', label: 'Branches', icon: Building2 }"), 'batch324 no longer pins the unconditional sidebar item');
 ok(b324.includes("centreBranchCreation ? [{ id: 'branches' as AdminSection"), 'batch324 pins the granted-only sidebar item');
