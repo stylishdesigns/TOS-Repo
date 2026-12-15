@@ -65,7 +65,7 @@ ok(!admCard.includes('flex items-stretch') && !admCard.includes('border-r-2 bord
 ok(admCard.includes('justify-center gap-2.5'), 'the admin badge row centres');
 ok(admCard.includes('tracking-tight flex flex-wrap items-center justify-center gap-2'), 'the admin greeting centres');
 ok(admCard.includes('leading-relaxed text-center') && !admCard.includes('leading-relaxed text-right'), 'the admin snapshot line sits centred');
-ok(admCard.includes('pt-4 flex justify-center'), 'the session tag closes the admin card bottom centre');
+ok(!admCard.includes('pt-4 flex justify-center'), 'the duplicate bottom session tag is gone; the badge row carries the session');
 ok(!admCard.includes('absolute top-6 right-6'), 'the duplicated top-right session text is gone');
 ok(!admCard.includes('w-1.5 h-full bg-orange-600'), 'the old left strip is gone under the photo');
 

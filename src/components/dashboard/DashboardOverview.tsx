@@ -187,10 +187,11 @@ export const DashboardOverview: React.FC = () => {
         <div className="absolute top-0 right-0 w-96 h-full bg-gradient-to-l from-orange-50/80 via-amber-50/30 to-transparent pointer-events-none" />
         <div className="absolute -top-12 -right-12 w-40 h-40 bg-orange-400/10 rounded-full blur-2xl pointer-events-none" />
 
-        {/* Batch 230: the admin's photo is a proper circle now (the old tall
-            strip cropped every picture like a zoom) and every line of text
-            sits centred; the session tag closes the card at the bottom
-            centre. */}
+        {/* Batch 329: the card is short and tidy on mobile. The greeting
+            leads, the date and snapshot line follow, and the badge row (the
+            facility hub chip and the Term Active session chip) closes the
+            card. The old bottom session tag was a duplicate of the Term
+            Active chip and is gone. */}
         <div className="relative z-10 flex items-center gap-5 px-6 py-6 sm:px-7 sm:py-7">
           <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-600/70 bg-orange-50">
             {activeUser?.avatar ? (
@@ -206,7 +207,18 @@ export const DashboardOverview: React.FC = () => {
             )}
           </div>
           <div className="flex-1 min-w-0">
-          <div className="space-y-2.5 max-w-3xl">
+          <div className="space-y-2 max-w-3xl">
+            <h1 className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center justify-center gap-2">
+              <span>{getGreeting()}, {activeUser?.name || 'Administrator'}</span>
+              <span className="text-2xl">👋</span>
+            </h1>
+            <p className="text-[11px] sm:text-xs font-bold text-orange-600 uppercase tracking-[0.15em] flex items-center justify-center gap-2">
+              <Calendar className="w-3.5 h-3.5" />
+              <span>{now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
+            </p>
+            <p className="text-[13px] sm:text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-center">
+              A live snapshot of students, tutors, classes and money in {centreName}.
+            </p>
             <div className="flex flex-wrap items-center justify-center gap-2.5">
               <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-600 border border-orange-200/80">
                 <Shield className="w-3.5 h-3.5" />
@@ -215,49 +227,6 @@ export const DashboardOverview: React.FC = () => {
               <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 <span className="font-bold">{settings.academicSession} • Term Active</span>
-              </span>
-              <span className="text-xs font-semibold text-slate-600 hidden sm:inline-flex items-center space-x-1.5 bg-slate-100/90 px-3 py-1 rounded-full border border-slate-200/60">
-                <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                <span>
-                  {now.toLocaleDateString('en-GB', {
-                    weekday: 'short',
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric',
-                  })}
-                </span>
-              </span>
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center justify-center gap-2">
-                  <span>{getGreeting()}, {activeUser?.name || 'Administrator'}</span>
-                  <span className="text-2xl">👋</span>
-                </h1>
-                <p className="text-xs font-bold text-orange-600 uppercase tracking-[0.15em] mt-1.5 flex items-center justify-center gap-2">
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>{now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
-                </p>
-                <p className="text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-center">
-                  A live snapshot of students, tutors, classes and money in {centreName}.
-                </p>
-
-              {/* Calendar planner: open the facility day planner from here */}
-              <div className="shrink-0 flex justify-end">
-                <button
-                  id="dashboard-planner-btn"
-                  onClick={() => setShowPlanner(true)}
-                  className="px-3.5 py-2 text-xs font-bold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200/90 hover:border-orange-400 rounded-xl shadow-xs transition-all flex items-center space-x-2"
-                >
-                  <Calendar className="w-4 h-4 text-orange-600" />
-                  <span>Calendar Planner</span>
-                </button>
-              </div>
-            </div>
-            <div className="pt-4 flex justify-center">
-              <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-600 border border-orange-200/80">
-                <Calendar className="w-3.5 h-3.5" />
-                <span>{settings.academicSession}</span>
               </span>
             </div>
           </div>
@@ -383,16 +352,18 @@ export const DashboardOverview: React.FC = () => {
         </div>
 
         <div
-          onClick={() => setAdminSection('programmes')}
+          id="dashboard-planner-btn"
+          onClick={() => setShowPlanner(true)}
           className="bg-white p-5 md:p-6 rounded-xl border border-slate-200/90 shadow-xs hover:border-orange-300 cursor-pointer transition-all"
         >
           <div className="flex items-center space-x-2 text-orange-600">
-            <BookOpen className="w-5 h-5 text-orange-600" />
-            <span className="text-sm font-bold text-orange-600">Exam Programs</span>
+            <Calendar className="w-5 h-5 text-orange-600" />
+            <span className="text-sm font-bold text-orange-600">Calendar Planner</span>
           </div>
           <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mt-3">
-            {programmes.length}
+            Open
           </div>
+          <p className="text-xs font-bold text-slate-600 mt-1">Timetable &amp; reminders</p>
         </div>
 
         <div

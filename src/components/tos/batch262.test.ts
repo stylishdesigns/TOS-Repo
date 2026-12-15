@@ -50,7 +50,7 @@ let newer = 0;
 // AppContext, the admin TopNav and the tutor MoreTab, so the horizon now
 // starts just past it.
 for (const d of files) {
-  if (/Batch\s*32[9]|Batch\s*3[3-9][0-9]|Batch\s*40[3-9]|Batch\s*4[1-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*33[0-9]|Batch\s*3[4-9][0-9]|Batch\s*40[3-9]|Batch\s*4[1-9][0-9]/.test(d)) newer++;
 }
 ok(newer === 0, 'no batch 403+ refs');
 
