@@ -918,6 +918,16 @@ const MockTimetableCalendar: React.FC<{
             <ChevronRight className="w-5 h-5 text-slate-500" />
           </button>
         </div>
+        {programmes.length > 0 && (
+          <div className="flex flex-wrap gap-x-3 gap-y-1.5 mb-2.5">
+            {programmes.map((p, i) => (
+              <span key={p} className="flex items-center gap-1 min-w-0">
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ background: CAL_DOT_COLOURS[i % CAL_DOT_COLOURS.length] }} />
+                <span className={`text-[10px] font-bold truncate ${dark ? 'text-slate-300' : 'text-slate-500'}`}>{p}</span>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="grid grid-cols-7 gap-1 mb-1">
           {CAL_WEEKDAYS.map((w, i) => (
             <span key={i} className="text-center text-[10px] font-black uppercase text-slate-400">{w}</span>
