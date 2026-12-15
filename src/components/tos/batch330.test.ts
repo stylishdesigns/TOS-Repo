@@ -79,6 +79,17 @@ for (const f of ['src/server/extendedRoutes.ts', 'src/server/tenantService.ts', 
 }
 ok(newer === 0, 'no batch 331+ refs');
 
+
+// The switch splash: the device's remembered launch brand must be rebranded
+// to the branch being entered before the reload, so the splash names the
+// branch you are going into, never the facility you are leaving.
+ok(ctx.includes("const rawBrand = localStorage.getItem('tos:launch-brand')"), 'the switch reads the remembered launch brand');
+ok(ctx.includes('centreId: targetCentreId,'), 'the remembered brand re-points at the branch centre');
+ok(ctx.includes("name: String(out?.branch?.name || name)"), 'the remembered brand carries the branch name');
+ok(ctx.includes("accent: /^#[0-9a-fA-F]{6}$/.test(String(out?.branch?.accent || ''))"), 'the branch accent is used when the branch carries one');
+ok(ctx.includes('the switch rebrands it to the branch being entered'), 'the rebrand intent is documented at the write');
+ok(ctx.indexOf('centreId: targetCentreId,') !== -1 && ctx.indexOf('centreId: targetCentreId,') < ctx.indexOf('window.location.reload();'), 'the rebrand lands before the reload');
+
 console.log(`batch330: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {
   console.log(fails.map((f) => `  FAIL: ${f}`).join('\n'));

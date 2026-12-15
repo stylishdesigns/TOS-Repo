@@ -2387,6 +2387,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           localStorage.setItem(`${STORAGE_KEY}_activeBranchCentre_${facilityId}`, targetCentreId);
         }
       } catch { /* storage unavailable */ }
+      // Batch 330 fix: the launch splash paints from the brand the device
+      // remembers, so the switch rebrands it to the branch being entered
+      // before the reload, never the facility you are leaving.
+      try {
+        const rawBrand = localStorage.getItem('tos:launch-brand');
+        const prev = rawBrand ? JSON.parse(rawBrand) : null;
+        rememberLaunchBrand({
+          centreId: targetCentreId,
+          logo: String(out?.branch?.logoUrl || '') || String(prev?.logo || ''),
+          name: String(out?.branch?.name || name),
+          accent: /^#[0-9a-fA-F]{6}$/.test(String(out?.branch?.accent || '')) ? String(out.branch.accent) : String(prev?.accent || ''),
+        });
+      } catch { /* storage blocked: the splash paints what it already holds */ }
       window.location.reload();
     } catch (err: any) {
       setBranchLoaderName(null);
