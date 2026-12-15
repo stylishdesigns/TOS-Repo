@@ -82,9 +82,9 @@ ok(!studentRoutes.includes(".doc(`mock-${date}`).get()"), 'no student route read
 ok(!mockRoutes.includes(".doc(`mock-${d}`).get()"), 'no console route reads the date document directly any more');
 
 // 8. Prior batches still stand.
-ok(studentRoutes.includes('export async function buildStudentTimetable('), 'batch 925: the exam timetable builder still stands');
+ok(studentRoutes.includes("app.get('/api/student/mock/calendar-days'"), 'batch 927: the mock calendar route stands');
 ok(studentRoutes.includes('Batch 320: the exam-programme picker'), 'batch 320: the programme picker still stands');
-ok(!existsSync(join(root, 'src/components/tos/batch927.test.ts')), 'no batch 927 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch928.test.ts')), 'no batch 928 yet');
 
 console.log(`batch926: ${pass} checks passed`);
 if (fails.length) { console.error(fails.map((f) => `FAILED: ${f}`).join('\n')); process.exit(1); }

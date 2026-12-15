@@ -590,90 +590,6 @@ export async function markPendingMockEssays(opts: { mockId?: string; groupId?: s
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// Batch 925: the exam timetable the student's floating calendar button opens.
-// The next scheduled or live run of the programme the request names (or, with
-// none named, the earliest run of everything the facility's students can
-// sit), listed day by day with each day's own subjects and its own exam
-// time. Reads only; nothing here writes.
-// ---------------------------------------------------------------------------
-
-export interface TimetableDay {
-  date: string;
-  title: string;
-  status: string;
-  subjects: string[];
-  startHour: number;
-  startMinute: number;
-  durationMinutes: number;
-}
-
-export async function buildStudentTimetable(
-  ctx: { mockGate?: ((examType: string) => boolean) | null; programmes?: unknown },
-  programme: string | { programmeName?: string; programmeId?: string; subjects?: string[] } | null,
-  today: string,
-  settings: { releaseHourLagos: number; releaseMinuteLagos: number },
-): Promise<{ title: string; examType: string; programme: string; start: string; end: string; days: TimetableDay[] } | null> {
-  // The pick rides in as the picker resolved it: a name or the programme
-  // itself. Either way it collapses to the one name the chips know.
-  const progName = typeof programme === 'string'
-    ? programme
-    : String((programme as any)?.programmeName || (programme as any)?.programmeId || '').trim();
-  // The earliest scheduled or live mock from today onward decides the run.
-  // Chunked the same way the boards scan, so a quiet calendar costs one read
-  // and a busy one stops the moment its run shows up.
-  let run: any = null;
-  let cursorDoc: any = null;
-  for (let chunk = 0; chunk < 6 && !run; chunk += 1) {
-    let q: any = adminDb.collection(MOCKS).where('date', '>=', today).orderBy('date').limit(120);
-    if (cursorDoc) q = q.startAfter(cursorDoc);
-    const snap = await q.get();
-    if (snap.empty) break;
-    for (const doc of snap.docs) {
-      const m = doc.data() as any;
-      if (!['scheduled', 'live'].includes(String(m.status || ''))) continue;
-      if (ctx.mockGate && !ctx.mockGate(String(m.examType || ''))) continue;
-      if (progName && !examMatchesProgramme(String(m.examType || ''), progName) && !examMatchesProgramme(progName, String(m.examType || ''))) continue;
-      run = m;
-      break;
-    }
-    if (!run) cursorDoc = snap.docs[snap.docs.length - 1];
-  }
-  if (!run) return null;
-  // The run's own days: a multi-day mock's children share its group id, a
-  // single-day mock stands alone.
-  const groupId = run.groupId ? String(run.groupId) : '';
-  const group: any[] = groupId
-    ? (await adminDb.collection(MOCKS).where('groupId', '==', groupId).get()).docs.map((d) => d.data() as any)
-    : [run];
-  group.sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  const days: TimetableDay[] = group.map((m) => {
-    const sched = scheduleFromStored(m.schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
-    return {
-      date: String(m.date),
-      title: String(m.title || ''),
-      status: String(m.status || ''),
-      subjects: (Array.isArray(m.subjects) ? m.subjects : []).map((x: any) => String(x?.subject || '')).filter(Boolean),
-      startHour: Number(sched.windowStartHourLagos),
-      startMinute: Number(sched.windowStartMinuteLagos),
-      durationMinutes: Number(m.durationMinutes || 0),
-    };
-  });
-  if (days.length === 0) return null;
-  const examType = String(run.examType || '');
-  const hit = Array.isArray(ctx.programmes)
-    ? (ctx.programmes as any[]).find((p) => examMatchesProgramme(examType, String((p as any)?.programmeName || (p as any)?.programmeId || '')))
-    : null;
-  const programmeName = progName
-    || (hit ? String((hit as any)?.programmeName || (hit as any)?.programmeId || '').trim() : '');
-  return {
-    title: String(run.title || ''),
-    examType,
-    programme: programmeName,
-    start: days[0].date,
-    end: days[days.length - 1].date,
-    days,
-  };
-}
 
 /** The subjects of this mock that are open to this student on a given day:
  *  the mock's own subjects, narrowed to that day's subjects on a multi-day
@@ -1642,9 +1558,6 @@ export function registerStudentMockRoutes(app: express.Express): void {
         ? { username: String((usernameDoc.data() as any).username), lastChangedAt: String((usernameDoc.data() as any).lastChangedAt || (usernameDoc.data() as any).updatedAt || '') }
         : null;
 
-      // Batch 925: the exam timetable the floating calendar button opens.
-      const timetable = await buildStudentTimetable(ctx, qProg, today, settings);
-
       // State machine. Everything time-related is the server's Lagos clock.
       const dayEnd = lagosDayEndMs(today);
       let state = 'no_mock';
@@ -1795,8 +1708,6 @@ export function registerStudentMockRoutes(app: express.Express): void {
         result,
         cycleTotal,
         nextMockDate: nextMock ? nextMock.date : null,
-        // Batch 925: the run's own timetable for the floating button.
-        timetable,
         week,
         // Batch 320: the picker's rows (the student's registered exam
         // programmes, names only) and the programme the unscoped default
@@ -1826,6 +1737,87 @@ export function registerStudentMockRoutes(app: express.Express): void {
   // Username: live availability check (GET, never writes) and the claim
   // (POST, one transaction so two students can never hold one name).
   // -----------------------------------------------------------------------
+  // -------------------------------------------------------------------------
+  // Batch 927: the mock calendar the day strip opens. Every day the
+  // student's own exam programmes hold a mock, one row per programme with
+  // its closing time and the student's registered subjects. Reads only;
+  // nothing here writes.
+  // -------------------------------------------------------------------------
+  app.get('/api/student/mock/calendar-days', async (req, res) => {
+    try {
+      const ctx = await requireStudent(req);
+      const today = lagosToday();
+      const ymd = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+      let from = ymd((req.query as any)?.start) || `${today.slice(0, 7)}-01`;
+      let to = ymd((req.query as any)?.end);
+      if (!to) {
+        const [yy, mm] = from.split('-').map(Number);
+        to = `${yy}-${String(mm).padStart(2, '0')}-${String(new Date(Date.UTC(yy, mm, 0)).getUTCDate()).padStart(2, '0')}`;
+      }
+      if (to < from) { const t = from; from = to; to = t; }
+      // The window stays inside the 62-day reach the rest of the mock
+      // screen reads, so a calendar month is one bounded query.
+      if (dateAddDays(from, 61) < to) to = dateAddDays(from, 61);
+      const cacheKey = `cal:${ctx.caller.uid}:${from}:${to}`;
+      const cached = cacheGet(cacheKey);
+      if (cached) return res.json(cached);
+      const { settings } = await readSettings();
+      const snap = await adminDb.collection(MOCKS)
+        .where('date', '>=', from)
+        .where('date', '<=', to)
+        .get();
+      const days: Record<string, Array<{ examType: string; label: string; closes: { hour: number; minute: number }; subjects: string[] }>> = {};
+      for (const doc of snap.docs) {
+        const m = doc.data() as any;
+        if (['cancelled', 'void', 'draft', 'archived'].includes(String(m.status))) continue;
+        if (ctx.mockGate && !ctx.mockGate(String(m.examType || ''))) continue;
+        // The student sees only the mock exam programmes they registered
+        // for; the row carries the name they know it by.
+        const hit = (Array.isArray(ctx.programmes) ? (ctx.programmes as any[]) : []).find((p) => {
+          const name = String(p?.programmeName || p?.programmeId || '').trim();
+          return Boolean(name) && (examMatchesProgramme(String(m.examType || ''), name) || examMatchesProgramme(name, String(m.examType || '')));
+        });
+        if (!hit) continue;
+        // A multi-day run puts its dot on every day it covers, one row per
+        // programme per day, never the same programme twice on a day.
+        for (const d of mockDatesOf(m)) {
+          const key = String(d);
+          if (key < from || key > to) continue;
+          if ((days[key] || []).some((r) => r.examType === row.examType)) continue;
+          const sched = scheduleFromStored((m as any).schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
+          // Exams have no start time, only a closing time after which that
+          // day's mock can no longer be taken; it rides the mock's own
+          // schedule, which the settings wrote.
+          const row = {
+            examType: String(m.examType || ''),
+            label: String(hit.programmeName || hit.programmeId || '').trim(),
+            closes: { hour: Number(sched.windowEndHourLagos), minute: Number(sched.windowEndMinuteLagos) },
+            // The student's own registered subjects for the programme on
+            // that day, never the full TOS admin subject list.
+            subjects: visibleMockSubjects(m, ctx.programmes, key),
+          };
+          if (!days[key]) days[key] = [];
+          days[key].push(row);
+        }
+      }
+      const payload = {
+        ok: true,
+        today,
+        serverNow: new Date().toISOString(),
+        programmes: (Array.isArray(ctx.programmes) ? (ctx.programmes as any[]) : []).map((p) => String(p.programmeName || p.programmeId || '').trim()).filter(Boolean),
+        range: { min: from, max: to },
+        days,
+      };
+      if (statusCache.size >= STATUS_CACHE_MAX) statusCache.clear();
+      statusCache.set(cacheKey, { at: Date.now(), body: payload });
+      res.json(payload);
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[student-mock] calendar days failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not load the mock calendar.' });
+    }
+  });
+
   app.get('/api/student/mock/username/check', async (req, res) => {
     try {
       await requireStudent(req);

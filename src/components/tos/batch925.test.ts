@@ -8,7 +8,9 @@
 // programme's name curves around the icon, opening a bottom sheet with the
 // date range, the programme chips when the student sits more than one exam,
 // and every day of the run with its own subjects and exam time, the first day
-// ringed orange. Reads only; nothing here writes.
+// ringed orange. Batch 927: the floating button retired; the student's
+// timetable now lives in the day strip's calendar (see batch 927). Reads
+// only; nothing here writes.
 
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
@@ -46,14 +48,12 @@ ok(mockRoutes.includes('schedule: childSchedule,'), 'each frozen day carries its
 ok(mockRoutes.includes('windowStartHourLagos: Math.max(0, Math.min(23, Math.trunc(Number(dayTime.hour) || 0)))'), 'a timed day opens at its own hour');
 ok(mockRoutes.includes('windowStartMinuteLagos: Math.max(0, Math.min(59, Math.trunc(Number(dayTime.minute) || 0)))'), 'and its own minute');
 
-// 3. The student timetable payload and the admin day rows.
-ok(studentRoutes.includes('export async function buildStudentTimetable('), 'the timetable builder exists');
-ok(studentRoutes.includes("if (!['scheduled', 'live'].includes(String(m.status || ''))) continue;"), 'only scheduled and live mocks decide the run');
-ok(studentRoutes.includes("if (progName && !examMatchesProgramme(String(m.examType || ''), progName)"), 'the run is scoped to the programme asked for');
-ok(studentRoutes.includes("where('groupId', '==', groupId)"), 'a multi-day run is read as one group');
-ok(studentRoutes.includes('startHour: Number(sched.windowStartHourLagos),'), 'each day carries its own exam time');
-ok(studentRoutes.includes('const timetable = await buildStudentTimetable(ctx, qProg, today, settings);'), 'the status response builds the timetable');
-ok(studentRoutes.includes('startAt: { hour: Number(sched.windowStartHourLagos), minute: Number(sched.windowStartMinuteLagos) },'), "the admin section names each day's exam time");
+// 3. The student surface: batch 927 moved the timetable to the day strip's
+// calendar, so the run-timetable builder and the status ride are gone. The
+// admin section still names each day's exam time.
+ok(!studentRoutes.includes('buildStudentTimetable'), 'the run-timetable builder is gone');
+ok(!studentRoutes.includes('const timetable = await buildStudentTimetable(ctx, qProg, today, settings);'), 'the status response no longer rides the run timetable');
+ok(studentRoutes.includes('startAt: { hour: Number(sched.windowStartHourLagos), minute: Number(sched.windowStartMinuteLagos) },'), "the admin section still names each day's exam time");
 
 // 4. The composer: the range picker and the per-day times.
 ok(tosMocks.includes("import { BrandRangeDatePicker } from '../ui/BrandRangeDatePicker';"), 'the composer uses the range picker');
@@ -66,22 +66,13 @@ ok(tosMocks.includes('dayTimes: Object.fromEntries('), 'the edit form reads the 
 ok(tosMocks.includes('A dropped date drops its time with it.'), 'a dropped date drops its time');
 ok(tosMocks.includes('Exam times:'), 'the detail view reads the per-day times');
 
-// 5. The student screen: the floating button and its popup.
-ok(studentTab.includes('const TimetableButton'), 'the floating timetable button exists');
-ok(studentTab.includes('<textPath href="#tt-arc"'), 'the programme name curves around the calendar icon');
-ok(studentTab.includes('absolute bottom-24 right-4 z-30'), 'the button sits where the status-post button does');
-ok(studentTab.includes("{tab === 'day' && (\n          <TimetableButton"), 'the floating button always sits on the day view');
-ok(studentTab.includes('No exam has been scheduled yet'), 'an empty run answers in the popup');
-ok(studentTab.includes("{ttOpen && (\n          <TimetableSheet"), 'the popup opens on the button alone');
-ok(!studentTab.includes('!statusErr && (status?.timetable'), 'the button no longer waits for the status fetch');
-ok(studentTab.includes('const TimetableSheet'), 'the timetable popup exists');
-ok(studentTab.includes("{fmtDay(String(timetable.start || ''))} → {fmtDay(String(timetable.end || ''))}"), 'the popup reads the date range');
-ok(studentTab.includes('progOptions.length > 1 && ('), 'the programme chips appear when there is a choice');
-ok(studentTab.includes('onPickProg={(name) => { setTtOpen(false); if (name && name !== activeProg) setProgName(name); }}'), 'a chip pick refetches that programme');
-ok(studentTab.includes("{i === 0 ? 'First day' : `Day ${i + 1}`}"), 'the days are numbered');
-ok(studentTab.includes('{ttClock(d.startHour, d.startMinute)}'), 'each day shows its own exam time');
-ok(studentTab.includes("'border-orange-500 bg-orange-50/50'"), 'the first day is ringed orange');
-ok(studentTab.includes('const [ttOpen, setTtOpen] = useState(false);'), 'the popup has its own state');
+// 5. The student screen: the floating button and its popup are gone; batch
+// 927's day-strip calendar carries the timetable now.
+ok(!studentTab.includes('const TimetableButton'), 'the floating timetable button is gone');
+ok(!studentTab.includes('tt-arc'), 'the curved programme label is gone with the button');
+ok(!studentTab.includes('const TimetableSheet'), 'the run-timetable popup is gone');
+ok(!studentTab.includes('const [ttOpen, setTtOpen]'), 'the popup state is gone');
+ok(studentTab.includes('const ttClock'), 'the 12-hour clock formatter stands');
 
 // 6. The facility admin's day card reads the time.
 ok(adminTab.includes('startAt?: { hour: number; minute: number } | null;'), 'the admin day row carries the exam time');
@@ -89,7 +80,7 @@ ok(adminTab.includes('function clock12Of(hour?: number, minute?: number): string
 ok(adminTab.includes('Exam starts {clock12Of(day.startAt.hour, day.startAt.minute)}'), 'the day card names the exam start');
 
 // 7. Chain placement.
-ok(!existsSync(join(root, 'src/components/tos/batch927.test.ts')), 'no batch 927 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch928.test.ts')), 'no batch 928 yet');
 
 console.log(`batch925: ${pass} checks passed`);
 if (fails.length) { console.error(fails.map((f) => `FAILED: ${f}`).join('\n')); process.exit(1); }

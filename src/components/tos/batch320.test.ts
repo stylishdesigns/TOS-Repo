@@ -71,12 +71,12 @@ ok(tab.includes("(subject ? String(r.subject || '') === subject : true)"), 'the 
 ok(tab.includes('subjectList.length > 1'), 'the chips only show with a real choice');
 
 // 7. The date determiners open the branded calendar.
-ok(tab.includes('const MockCalendarSheet'), 'the calendar sheet exists');
-ok(tab.includes('onClick={() => setDayCalOpen(true)}'), 'the day strip date opens it');
+ok(tab.includes('const MockTimetableCalendar'), 'the calendar sheet exists');
+ok(tab.includes('onClick={() => { setDayCalOpen(true); openCalMonth(); }}'), 'the day strip date opens it');
 ok(!tab.includes('boardCalOpen') && tab.includes('boardWindow'), 'the leaderboard date control gave way to the window pills (batch 922)');
 ok(tab.includes('setDayOffset(Math.round((Date.parse('), 'a picked day drives the strip');
 ok(tab.includes('onClick={() => setBoardWindow(w)}'), 'a picked window drives the board (batch 922)');
-ok(tab.includes('shiftDate(String(status.today), -62)'), 'the strip stays inside the server range');
+ok(tab.includes('api(`/api/student/mock/calendar-days?start=${start}&end=${end}`)'), 'the calendar reads its month from the server');
 ok(!tab.includes('shiftDate(String(status.today), -366)'), 'the board never offers a date to pick (batch 922)');
 ok(wrapper.includes('session or the result page is up'), 'the wrapper says when the toggle hides');
 

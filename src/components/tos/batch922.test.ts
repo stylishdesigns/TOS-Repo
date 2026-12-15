@@ -74,7 +74,7 @@ ok(tab.includes("boardWindow === 'daily' ? 'Top 100 shown. Ranks update daily at
 ok(tab.includes('Nothing released yet'), 'an empty window says so plainly');
 ok(!tab.includes('boardDate'), 'the board date state is gone');
 ok(!tab.includes('boardCalOpen'), 'the leaderboard\u2019s calendar sheet is gone');
-ok(tab.includes('const MockCalendarSheet'), 'the mock day\u2019s calendar sheet stays');
+ok(tab.includes('const MockTimetableCalendar'), 'the mock day\u2019s calendar sheet stays');
 ok(tab.includes('dayCalOpen'), 'the mock day\u2019s calendar still opens');
 
 // 8. The admin tab: the same pills, the strip retired on the board side.
@@ -94,7 +94,7 @@ ok(!admin.includes('shiftDate(today, -366)'), 'the leaderboard\u2019s year-back 
 ok(admin.includes('start?: string; end?: string; window?: string;'), 'the admin board type carries the window band');
 
 // 9. Chain placement: batch 922 is the newest test in this lane.
-ok(!existsSync('src/components/tos/batch927.test.ts'), 'no batch 927 yet');
+ok(!existsSync('src/components/tos/batch928.test.ts'), 'no batch 928 yet');
 
 console.log(`batch922: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }
