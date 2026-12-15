@@ -5,6 +5,8 @@ import { Caller, httpError } from './tenantService';
 import * as crypto from 'crypto';
 // Batch 315: the registry's compulsory subject pins gate every mock save.
 import { compulsorySubjectNames } from '../lib/examSubjects';
+// Batch 926: the programme-scoped mock id (the exam key lives here already).
+import { examKeyOf, programmeMockIdFor } from './examProgrammeGate';
 
 /**
  * TOS Mocks (Prompt M, piece M2): the data model and the TOS-only management
@@ -27,8 +29,10 @@ import { compulsorySubjectNames } from '../lib/examSubjects';
  * Nothing writes on a GET. Every mutation leaves an auditLogs record.
  *
  * Collections this piece owns (all deny-all for browsers in firestore.rules):
- *   mocks           one document per mock, id = mock-<YYYY-MM-DD>: the id IS
- *                   the date, so one-mock-per-day is structural. Statuses:
+ *   mocks           one document per mock. Batch 926: one per day per exam
+ *                   programme, so several programmes can share a date. Legacy
+ *                   ids stay mock-<YYYY-MM-DD> and keep working; new ids carry
+ *                   the programme: mock-<YYYY-MM-DD>-<examKey>. Statuses:
  *                   draft | scheduled | live | closed | released | archived |
  *                   cancelled | void.
  *   mockPapers      the frozen paper: questions and options only.
@@ -161,10 +165,6 @@ async function loadExamRegistry(): Promise<Array<{ key: string; name: string; qu
     .filter((e) => e.key);
   examRegistryCache = { at: Date.now(), exams };
   return exams;
-}
-
-function examKeyOf(raw: unknown): string {
-  return String(raw ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 }
 
 // Candidate bank keys for one exam: the old combined WAEC/NECO pipeline still
@@ -363,28 +363,52 @@ export function parseDayTimes(raw: unknown, dates: string[]): Record<string, { h
   return out;
 }
 
-// One mock (single or multi-day) owns every date it covers. A new or edited
-// draft may not overlap any live mock's dates; cancelled and void mocks
-// release theirs. Multi-date mocks advertise every day they cover in their
-// `dates` array, so one array query answers for them; legacy mocks carry
-// only `date`, and direct gets answer for those.
-export async function assertMockDatesFree(dates: string[], excludeId: string, mockTitle: string): Promise<void> {
+// Batch 926: a mock's sibling day documents follow the mock's own id shape:
+// a legacy mock keeps mock-<date> on every day it covers, a programme-
+// scoped mock carries mock-<date>-<examKey>. Cancels and voids walk every
+// day of the mock through this, old or new.
+function mockChildIdsOf(mock: any): string[] {
+  const days = Array.isArray(mock?.dates) && mock.dates.length
+    ? mock.dates.map((d: unknown) => String(d))
+    : [String(mock?.date || '')];
+  const key = examKeyOf(mock?.examType);
+  const legacy = !key || String(mock?.id || '') === `mock-${String(mock?.date || '')}`;
+  return days.map((d) => (legacy ? `mock-${d}` : `mock-${d}-${key}`));
+}
+
+// Batch 926: mocks are one per day PER EXAM PROGRAMME, so a date is free
+// when no other mock of the same programme covers it. JAMB, WAEC and IJMB
+// can all hold a mock on the same day and run all year. A new or edited
+// draft may not overlap any live mock of its own programme; cancelled and
+// void mocks release theirs. Multi-date mocks advertise every day they
+// cover in their `dates` array, so one array query answers for them; every
+// other document (legacy and programme-scoped) answers through its `date`
+// field, so one `in` query covers the rest without guessing ids.
+export async function assertMockDatesFree(dates: string[], excludeId: string, mockTitle: string, examLabel?: string): Promise<void> {
   const live = (m: any) => !['cancelled', 'void'].includes(String(m?.status || ''));
+  const key = examLabel === undefined ? '' : examKeyOf(examLabel);
+  const sameProgramme = (m: any) => !key || examKeyOf(m?.examType) === key;
+  const label = examLabel === undefined ? 'mock' : `${examLabel} mock`;
+  const hits = new Set<string>();
+  let hitTitle = '';
   const q = await adminDb.collection(MOCKS).where('dates', 'array-contains-any', dates.slice(0, 30)).get();
   for (const doc of q.docs) {
     if (doc.id === excludeId) continue;
     const m = doc.data() as any;
-    if (!live(m)) continue;
+    if (!live(m) || !sameProgramme(m)) continue;
     const hit = (Array.isArray(m.dates) ? m.dates : []).find((d: string) => dates.includes(d));
-    if (hit) throw httpError(409, `${hit} already has a mock ("${m?.title || mockTitle}").`);
+    if (hit && !hits.has(String(hit))) { hits.add(String(hit)); hitTitle = String(m?.title || mockTitle); }
   }
-  for (const d of dates) {
-    const snap = await adminDb.collection(MOCKS).doc(`mock-${d}`).get();
-    if (!snap.exists || snap.id === excludeId) continue;
-    const m = snap.data() as any;
-    if (Array.isArray(m.dates)) continue;
-    if (live(m)) throw httpError(409, `${d} already has a mock ("${m?.title || mockTitle}").`);
+  const q2 = await adminDb.collection(MOCKS).where('date', 'in', dates.slice(0, 30)).get();
+  for (const doc of q2.docs) {
+    if (doc.id === excludeId) continue;
+    const m = doc.data() as any;
+    if (!live(m) || !sameProgramme(m)) continue;
+    const hit = String(m?.date || '');
+    if (dates.includes(hit) && !hits.has(hit)) { hits.add(hit); hitTitle = String(m?.title || mockTitle); }
   }
+  const hit = Array.from(hits)[0];
+  if (hit) throw httpError(409, `${hit} already has a ${label} ("${hitTitle}").`);
 }
 
 // Subject names can differ in wording ("English" in settings vs "English
@@ -952,7 +976,11 @@ function buildSeriesPlan(req: SeriesRequest): Array<{ date: string; subject: str
 
 // Which dates in the plan already hold a mock: one month query per affected
 // month, at most twelve. Returns status per date ('' when free).
-async function existingStatuses(papers: Array<{ date: string }>): Promise<Record<string, string>> {
+// Batch 926: the series plans one programme's papers, so an existing mock
+// only blocks a date when it serves the SAME exam programme; a JAMB mock on
+// the date never blocks the WAEC series.
+async function existingStatuses(papers: Array<{ date: string }>, examType?: unknown): Promise<Record<string, string>> {
+  const key = examType === undefined ? '' : examKeyOf(examType);
   const months = new Set(papers.map((p) => p.date.slice(0, 7)));
   const out: Record<string, string> = {};
   for (const ym of months) {
@@ -963,6 +991,7 @@ async function existingStatuses(papers: Array<{ date: string }>): Promise<Record
       .get();
     for (const doc of snap.docs) {
       const d = doc.data() as any;
+      if (key && examKeyOf(d?.examType) !== key) continue;
       out[String(d.date)] = String(d.status || '');
     }
   }
@@ -1258,11 +1287,13 @@ export function registerMockRoutes(app: express.Express): void {
         throw httpError(400, `${exam.name} takes essay questions only. The essay pipeline is still being built, so its mock paper cannot be built yet; switch the exam to MCQ or Both in Question types first.`);
       }
       if (questionSource === 'picked') rejectDuplicateIds(subjects);
-      const id = `mock-${date}`;
+      // Batch 926: the id carries the exam programme, so one day can hold
+      // one mock per programme.
+      const id = programmeMockIdFor(date, examType);
       const now = new Date().toISOString();
       // Batch 405: every date the mock covers must be free before the draft
       // lands.
-      await assertMockDatesFree(dates, '', title);
+      await assertMockDatesFree(dates, '', title, exam.name);
       await adminDb.runTransaction(async (tx) => {
         const ref = adminDb.collection(MOCKS).doc(id);
         const snap = await tx.get(ref);
@@ -1323,7 +1354,7 @@ export function registerMockRoutes(app: express.Express): void {
         // Batch 315: the registry's compulsory pins ride every edit too.
         await assertCompulsorySubjects(examType, subjects);
         if (questionSource === 'picked') rejectDuplicateIds(subjects);
-        await assertMockDatesFree(dates, id, mock.title);
+        await assertMockDatesFree(dates, id, mock.title, String(mock.examType || 'mock').replace(/_/g, ' ').toUpperCase());
         // Batch 925: the per-day exam times ride the edit. A body without
         // them keeps whatever the draft already holds.
         const dayTimes: Record<string, { hour: number; minute: number }> | null = body.dayTimes === undefined
@@ -1636,10 +1667,15 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       const examKeys = examCandidateKeysOf(String(mock.examType || 'jamb'));
       const allSubjects: SubjectSpec[] = mock.subjects || [];
       const nowIso = new Date().toISOString();
+      // Batch 926: the day documents follow the mock's own id shape: a
+      // legacy mock keeps mock-<date> on every day it covers, a programme-
+      // scoped mock carries mock-<date>-<examKey>.
+      const mockKey = examKeyOf(mock.examType);
+      const legacyShape = !mockKey || id === `mock-${String(mock.date || '')}`;
       const batch = adminDb.batch();
       let totalQuestions = 0;
       for (const d of dates) {
-        const childId = `mock-${d}`;
+        const childId = legacyShape ? `mock-${d}` : `mock-${d}-${mockKey}`;
         // Batch 925: the day's own exam time. A day the admin timed opens at
         // its own hour and minute (still inside the day, still Lagos); every
         // other day keeps the programme's default window start.
@@ -1740,7 +1776,7 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       // Batch 405: a draft whose first date moved (the dates were edited)
       // leaves its old doc behind; the children cover the real dates, so the
       // stale draft doc goes away.
-      if (id !== `mock-${dates[0]}`) batch.delete(adminDb.collection(MOCKS).doc(id));
+      if (id !== (legacyShape ? `mock-${dates[0]}` : `mock-${dates[0]}-${mockKey}`)) batch.delete(adminDb.collection(MOCKS).doc(id));
       await batch.commit();
       void audit({ area: 'mocks', action: 'schedule', mockId: id, by: caller.uid, questionCount: totalQuestions, days: dates.length });
       res.json({ ok: true, id, questionCount: totalQuestions, durationMinutes, dates });
@@ -1769,7 +1805,7 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       // Batch 405: a multi-day mock's days are sibling docs; cancelling the
       // mock cancels every day and clears each day's paper and key.
       const ids: string[] = wasScheduled && Array.isArray(mock.dates) && mock.dates.length > 1
-        ? mock.dates.map((d: unknown) => `mock-${String(d)}`)
+        ? mockChildIdsOf(mock)
         : [id];
       const now = new Date().toISOString();
       const files = adminDb.batch();
@@ -1938,7 +1974,7 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       // mock voids every day, hides every day's board and clears every
       // unfrozen day's paper.
       const ids: string[] = Array.isArray(mock.dates) && mock.dates.length > 1
-        ? mock.dates.map((d: unknown) => `mock-${String(d)}`)
+        ? mockChildIdsOf(mock)
         : [id];
       let hadBoard = false;
       let paperFileRemoved: boolean | null = null;
@@ -2038,7 +2074,7 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       const { settings } = await readSettings();
       const parsed = parseSeriesRequest(req.body || {}, settings);
       const papers = buildSeriesPlan(parsed);
-      const statuses = await existingStatuses(papers);
+      const statuses = await existingStatuses(papers, 'waec_neco');
       const plan = papers.map((p) => ({ ...p, existing: statuses[p.date] || null }));
       res.json({
         ok: true,
@@ -2071,7 +2107,7 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
       const parsed = parseSeriesRequest(body, settings);
       if (parsed.start < lagosToday()) throw httpError(400, 'The series start date is in the past.');
       const papers = buildSeriesPlan(parsed);
-      const statuses = await existingStatuses(papers);
+      const statuses = await existingStatuses(papers, 'waec_neco');
       const seriesId = `series-${parsed.start}-${Date.now().toString(36)}`;
       const now = new Date().toISOString();
       const created: string[] = [];
@@ -2085,7 +2121,7 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
         }
         try {
           await adminDb.runTransaction(async (tx) => {
-            const ref = adminDb.collection(MOCKS).doc(`mock-${p.date}`);
+            const ref = adminDb.collection(MOCKS).doc(programmeMockIdFor(p.date, 'waec_neco'));
             const snap = await tx.get(ref);
             if (snap.exists) {
               const st = String((snap.data() as any)?.status || '');
@@ -2095,7 +2131,7 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
               }
             }
             tx.set(ref, {
-              id: `mock-${p.date}`,
+              id: programmeMockIdFor(p.date, 'waec_neco'),
               examType: 'waec_neco',
               title: p.title,
               date: p.date,

@@ -23,7 +23,7 @@ const wrapper = readFileSync(join(root, 'src/components/student-portal/tabs/CbtT
 
 // 1. The server matcher mirrors the client's own rule.
 ok(gate.includes('export function examMatchesProgramme'), 'examMatchesProgramme lives in the gate module');
-ok(routes.includes("import { centreMockGate, examMatchesProgramme, programmeChipsFor } from './examProgrammeGate';"), 'the mock routes import the matcher');
+ok(routes.includes("import { centreMockGate, examKeyOf, examMatchesProgramme, programmeChipsFor, programmeMockIdFor } from './examProgrammeGate';"), 'the mock routes import the matcher');
 ok(examMatchesProgramme('jamb', { programmeName: 'JAMB' }), 'an exact name matches');
 ok(examMatchesProgramme('jamb', { programmeName: 'JAMB 5 Months' }), 'a programme naming its exam with extras matches');
 ok(examMatchesProgramme('waec_neco', { programmeName: 'NECO' }), 'the shared legacy key answers for both halves');

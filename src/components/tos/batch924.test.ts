@@ -35,7 +35,7 @@ ok(routes.includes("&& (past || !qProg || examMatchesProgramme(String(m.examType
 //    carries its exam programme.
 ok(routes.includes(".where('uid', '==', ctx.caller.uid)"), 'the listing queries the student\u2019s attempts');
 ok(routes.includes(".where('mockDate', '==', date)"), 'the query is scoped to the day asked for');
-ok(routes.includes("if (a && String(a.status || '') === 'submitted' && !found.some((f) => f.mockId === `mock-${date}`))"),
+ok(routes.includes("if (a && String(a.status || '') === 'submitted' && m && !found.some((f) => f.mockId === String(m.id)))"),
   'the single attempt read rides the listing as the fallback');
 ok(routes.includes("programme: labelFor(examType)"), 'every entry is labelled with its exam programme');
 ok(routes.includes("...(past ? { pastResults } : {})"), 'pastResults rides the day\u2019s response');
@@ -68,7 +68,7 @@ ok(admin.includes('underline decoration-slate-300 decoration-dotted underline-of
   'the admin strip\u2019s date carries the dotted underline and the chevron');
 
 // 6. The ahead-guard sits on 925.
-ok(!existsSync(join(root, 'src/components/tos/batch926.test.ts')), 'no batch 925 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch927.test.ts')), 'no batch 925 yet');
 
 if (fails.length) { console.error(`FAIL (${fails.length}):\n  - ${fails.join('\n  - ')}`); process.exit(1); }
 console.log(`batch924: ${pass} checks passed`);

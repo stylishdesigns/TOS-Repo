@@ -2,7 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
-import { centreMockGate, examMatchesProgramme, programmeChipsFor } from './examProgrammeGate';
+import { centreMockGate, examKeyOf, examMatchesProgramme, programmeChipsFor, programmeMockIdFor } from './examProgrammeGate';
 import { postMockOpenOnce } from './chatAutoPosts';
 import { Caller, effectiveStatus, getBillingDoc, getPlatformConfig, httpError, listActiveMembershipsForUser, requireMembership } from './tenantService';
 import {
@@ -906,6 +906,47 @@ export function rankFromCounts(scoreCounts: Record<string, number>, score: numbe
   return higher + 1;
 }
 
+/** Batch 926: every usable mock set for one date, whatever exam programme
+ *  it serves. The date query reads legacy mock-<date> documents and
+ *  programme-scoped mock-<date>-<examKey> documents alike, so one day can
+ *  carry a mock for every programme at once. */
+export async function mocksForDate(date: string): Promise<any[]> {
+  const snap = await adminDb.collection(MOCKS).where('date', '==', date).get();
+  return snap.docs
+    .map((d) => d.data() as any)
+    .filter((m) => !['cancelled', 'void', 'draft', 'archived'].includes(String(m.status)));
+}
+
+/** Batch 926: the student's live attempt for today, whichever programme's
+ *  mock it opened. The exam screen sends its mock id when it knows it; a
+ *  request without one resolves the day's open attempts and takes the
+ *  newest, so the exam loop keeps working on both id shapes. */
+async function openTodayAttempt(
+  uid: string,
+  today: string,
+  bodyMockId: unknown,
+): Promise<{ attempt: any; mockId: string } | null> {
+  const dateMocks = await mocksForDate(today);
+  const candidateIds = Array.from(new Set([
+    ...dateMocks.map((m) => String(m.id || programmeMockIdFor(today, m.examType))),
+    `mock-${today}`,
+  ]));
+  const snaps = candidateIds.length
+    ? await adminDb.getAll(...candidateIds.map((id) => adminDb.collection(MOCK_ATTEMPTS).doc(`${id}__${uid}`)))
+    : [];
+  const open: Array<{ id: string; attempt: any }> = [];
+  snaps.forEach((snap: any, i: number) => {
+    if (!snap || !snap.exists) return;
+    const a = snap.data() as any;
+    if (String(a.status || '') === 'open') open.push({ id: candidateIds[i], attempt: a });
+  });
+  if (!open.length) return null;
+  const wanted = String(bodyMockId || '').trim();
+  const pick = (wanted && open.find((o) => o.id === wanted))
+    || open.sort((a, b) => String(b.attempt.startedAt || '').localeCompare(String(a.attempt.startedAt || '')))[0];
+  return { attempt: pick.attempt, mockId: pick.id };
+}
+
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
@@ -936,12 +977,33 @@ async function dayStatus(
     const cached = cacheGet(cacheKey);
     if (cached) return res.json(cached);
 
-    const mockSnap = await adminDb.collection(MOCKS).doc(`mock-${date}`).get();
-    const m = mockSnap.exists ? (mockSnap.data() as any) : null;
-    const usable = Boolean(m) && !['cancelled', 'void', 'draft', 'archived'].includes(String(m.status));
-
-    const aSnap = await adminDb.collection(MOCK_ATTEMPTS).doc(`mock-${date}__${ctx.caller.uid}`).get();
-    const a = aSnap.exists ? (aSnap.data() as any) : null;
+    // Batch 926: one date can carry a mock per exam programme. The day
+    // reads every mock on the date once and picks the one this student is
+    // reading: a past day answers with the mock they actually sat (batch
+    // 322), today and upcoming answer the picked programme's own mock
+    // (batch 320).
+    const dateMocks = (await mocksForDate(date)).slice()
+      .sort((a, b) => String(a.examType).localeCompare(String(b.examType)) || String(a.id).localeCompare(String(b.id)));
+    const attemptSnaps = dateMocks.length
+      ? await adminDb.getAll(...dateMocks.map((mm) => adminDb.collection(MOCK_ATTEMPTS).doc(`${String(mm.id)}__${ctx.caller.uid}`)))
+      : [];
+    const attemptOf = new Map<string, any>();
+    attemptSnaps.forEach((snap: any, i: number) => {
+      if (snap && snap.exists) attemptOf.set(String(dateMocks[i].id), snap.data());
+    });
+    let m: any = null;
+    if (past) {
+      const sat = dateMocks.find((mm) => String((attemptOf.get(String(mm.id)) || {}).status || '') === 'submitted');
+      m = sat || dateMocks[0] || null;
+    } else {
+      const gated = ctx.mockGate ? dateMocks.filter((mm) => ctx.mockGate!(String(mm.examType || ''))) : dateMocks;
+      const picked = qProg
+        ? gated.filter((mm) => examMatchesProgramme(String(mm.examType || ''), qProg) || examMatchesProgramme(qProg, String(mm.examType || '')))
+        : gated;
+      m = picked[0] || null;
+    }
+    const usable = Boolean(m);
+    const a = m ? (attemptOf.get(String(m.id)) || null) : null;
 
     // Batch 56: a day's mock only shows as upcoming when the facility's exam
     // programmes include this mock's exam. Past days keep attempt-based state,
@@ -957,7 +1019,7 @@ async function dayStatus(
     const allowed = usable && (past || (!ctx.mockGate || ctx.mockGate(String(m.examType || ''))))
       && (past || !qProg || examMatchesProgramme(String(m.examType || ''), qProg));
     const mock = usable && allowed ? {
-      id: `mock-${date}`,
+      id: String(m.id),
       title: String(m.title || ''),
       examType: String(m.examType || ''),
       subjects: (m.subjects || []).map((x: any) => String(x.subject || x)),
@@ -1037,12 +1099,12 @@ async function dayStatus(
           if (String(data.status || '') === 'submitted') found.push({ mockId: String(data.mockId || d.id), attempt: data });
         });
       } catch { /* the listing stays empty; the single attempt below still answers */ }
-      if (a && String(a.status || '') === 'submitted' && !found.some((f) => f.mockId === `mock-${date}`)) {
-        found.push({ mockId: `mock-${date}`, attempt: a });
+      if (a && String(a.status || '') === 'submitted' && m && !found.some((f) => f.mockId === String(m.id))) {
+        found.push({ mockId: String(m.id), attempt: a });
       }
       const mockDocs = new Map<string, any>();
-      if (m) mockDocs.set(`mock-${date}`, m);
-      const others = Array.from(new Set(found.map((f) => f.mockId))).filter((id) => id && id !== `mock-${date}`).slice(0, 4);
+      if (m) mockDocs.set(String(m.id), m);
+      const others = Array.from(new Set(found.map((f) => f.mockId))).filter((id) => id && id !== String(m?.id || '')).slice(0, 4);
       await Promise.all(others.map(async (id) => {
         try {
           const snap = await adminDb.collection(MOCKS).doc(id).get();
@@ -1447,20 +1509,44 @@ async function latestReleasedBoardDay(programme: string): Promise<string | null>
   if (hit && Date.now() - hit.at < BOARD_DAY_CACHE_MS) return hit.day;
   const today = lagosToday();
   let found: string | null = null;
-  for (let i = 0; i <= BOARD_DAY_SCAN_LIMIT && !found; i += 14) {
-    const days: string[] = [];
-    for (let j = i; j < i + 14 && j <= BOARD_DAY_SCAN_LIMIT; j++) days.push(dateAddDays(today, -j));
-    const snaps = await adminDb.getAll(...days.map((d) => adminDb.collection(MOCK_LEADERBOARDS).doc(`mock-${d}`)));
-    for (let k = 0; k < snaps.length; k++) {
-      const snap = snaps[k] as any;
-      if (!snap || !snap.exists) continue;
-      const b = snap.data() as any;
+  // Batch 926: boards live on the mock's own id, and one day can carry a
+  // board per exam programme. The board document carries its mockDate, so
+  // one ordered query walks the newest boards first; the legacy doc-id scan
+  // stays as the fallback for boards old enough to predate mockDate.
+  const oldest = dateAddDays(today, -BOARD_DAY_SCAN_LIMIT);
+  try {
+    const q = await adminDb.collection(MOCK_LEADERBOARDS)
+      .where('mockDate', '>=', oldest)
+      .where('mockDate', '<=', today)
+      .orderBy('mockDate', 'desc')
+      .limit(BOARD_DAY_SCAN_LIMIT * 8)
+      .get();
+    for (const doc of q.docs) {
+      const b = doc.data() as any;
       // Batch 925: the programme skip reads the same tolerance in BOTH
       // directions, so a board whose mock exam key carries the programme's
       // extras still lands the default day on it.
       if (programme && !examMatchesProgramme(String(b.examType || ''), programme) && !examMatchesProgramme(programme, String(b.examType || ''))) continue;
-      found = days[k];
-      break;
+      const md = String(b.mockDate || '');
+      if (/^\d{4}-\d{2}-\d{2}$/.test(md)) { found = md; break; }
+    }
+  } catch { /* the legacy scan answers instead */ }
+  if (!found) {
+    for (let i = 0; i <= BOARD_DAY_SCAN_LIMIT && !found; i += 14) {
+      const days: string[] = [];
+      for (let j = i; j < i + 14 && j <= BOARD_DAY_SCAN_LIMIT; j++) days.push(dateAddDays(today, -j));
+      const snaps = await adminDb.getAll(...days.map((d) => adminDb.collection(MOCK_LEADERBOARDS).doc(`mock-${d}`)));
+      for (let k = 0; k < snaps.length; k++) {
+        const snap = snaps[k] as any;
+        if (!snap || !snap.exists) continue;
+        const b = snap.data() as any;
+        // Batch 925: the programme skip reads the same tolerance in BOTH
+        // directions, so a board whose mock exam key carries the programme's
+        // extras still lands the default day on it.
+        if (programme && !examMatchesProgramme(String(b.examType || ''), programme) && !examMatchesProgramme(programme, String(b.examType || ''))) continue;
+        found = days[k];
+        break;
+      }
     }
   }
   boardDayCache.set(cacheKey, { day: found, at: Date.now() });
@@ -1530,21 +1616,23 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const attempt: any = attemptSnap && attemptSnap.exists ? attemptSnap!.data() : null;
 
       // Unseen result: yesterday's attempt only (the release lands the
-      // morning after; anything older surfaces in Past). Two direct gets,
-      // skipped when there is nothing to check.
+      // morning after; anything older surfaces in Past). Batch 926: a date
+      // can carry a mock per programme, so every mock on the date is read
+      // once and each candidate's attempt checked.
       let unseen: { mockId: string; date: string } | null = null;
       const yesterday = dateAddDays(today, -1);
-      const yAttemptId = `mock-${yesterday}__${ctx.caller.uid}`;
-      const ySnap = await adminDb.collection(MOCK_ATTEMPTS).doc(yAttemptId).get();
-      if (ySnap.exists) {
-        const y = ySnap.data() as any;
-        if (String(y.status) === 'submitted' && !y.resultSeenAt) {
+      const yMocks = await mocksForDate(yesterday);
+      if (yMocks.length) {
+        const ySnaps = await adminDb.getAll(...yMocks.map((ym) => adminDb.collection(MOCK_ATTEMPTS).doc(`${String(ym.id)}__${ctx.caller.uid}`)));
+        for (let yi = 0; yi < ySnaps.length; yi += 1) {
+          const y = ySnaps[yi] && ySnaps[yi].exists ? (ySnaps[yi] as any).data() : null;
+          if (!y || String(y.status) !== 'submitted' || y.resultSeenAt) continue;
           // Batch 405: an Immediate-programme attempt is released the moment
           // it is marked (rankCorrect written at submit), even before the
           // mock's own status flips at the window close.
-          const yMockSnap = await adminDb.collection(MOCKS).doc(`mock-${yesterday}`).get();
-          if (y.rankCorrect != null || (yMockSnap.exists && String((yMockSnap.data() as any)?.status) === 'released')) {
-            unseen = { mockId: `mock-${yesterday}`, date: yesterday };
+          if (y.rankCorrect != null || String(yMocks[yi].status) === 'released') {
+            unseen = { mockId: String(yMocks[yi].id), date: yesterday };
+            break;
           }
         }
       }
@@ -1962,16 +2050,17 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(qDate) ? qDate : lagosToday();
       const today = lagosToday();
       if (date > today) throw httpError(403, 'That day has not come yet.');
-      const mockId = `mock-${date}`;
-      const mockSnap = await adminDb.collection(MOCKS).doc(mockId).get();
-      if (!mockSnap.exists) throw httpError(404, 'There is no mock on that day.');
-      const mock = mockSnap.data() as any;
-      if (['cancelled', 'void', 'draft', 'archived'].includes(String(mock.status))) {
-        throw httpError(409, 'That mock is not available.');
-      }
-      if (ctx.mockGate && !ctx.mockGate(String(mock.examType || ''))) {
-        throw httpError(403, "That mock is not for your facility's programmes.");
-      }
+      // Batch 926: a date can carry a mock per exam programme; the mirror's
+      // programme pick (or the day's only mock) chooses which paper.
+      const qProgRaw = String((req.query as any)?.programme || '').slice(0, 120);
+      const dateMocks = await mocksForDate(date);
+      const gatedMocks = ctx.mockGate ? dateMocks.filter((m) => ctx.mockGate!(String(m.examType || ''))) : dateMocks;
+      const pickedMocks = qProgRaw
+        ? gatedMocks.filter((m) => examMatchesProgramme(String(m.examType || ''), qProgRaw) || examMatchesProgramme(qProgRaw, String(m.examType || '')))
+        : gatedMocks;
+      if (!pickedMocks.length) throw httpError(404, 'There is no mock on that day.');
+      const mock = pickedMocks[0];
+      const mockId = String(mock.id || `mock-${date}`);
       const paperSnap = await adminDb.collection(MOCK_PAPERS).doc(mockId).get();
       if (!paperSnap.exists) throw httpError(404, 'The paper for that day is not available yet.');
       const paper = paperSnap.data() as any;
@@ -2050,14 +2139,17 @@ export function registerStudentMockRoutes(app: express.Express): void {
       }
       const qDate = String((req.query as any)?.date || '');
       const date = /^\d{4}-\d{2}-\d{2}$/.test(qDate) ? qDate : (await latestReleasedBoardDay(programme)) || dateAddDays(lagosToday(), -1);
-      const mockId = `mock-${date}`;
+      // Batch 926: a date can carry a mock per exam programme; the pick (or
+      // the day's only mock) chooses which board the mirror reads.
+      const dateMocks = await mocksForDate(date);
+      const gatedMocks = ctx.mockGate ? dateMocks.filter((m) => ctx.mockGate!(String(m.examType || ''))) : dateMocks;
+      const pickedMocks = programme
+        ? gatedMocks.filter((m) => examMatchesProgramme(String(m.examType || ''), programme) || examMatchesProgramme(programme, String(m.examType || '')))
+        : gatedMocks;
+      if (!pickedMocks.length) throw httpError(404, 'There is no mock on that day.');
+      const mock = pickedMocks[0];
+      const mockId = String(mock.id || `mock-${date}`);
       const { settings } = await readSettings();
-      const mockSnap = await adminDb.collection(MOCKS).doc(mockId).get();
-      if (!mockSnap.exists) throw httpError(404, 'There is no mock on that day.');
-      const mock = mockSnap.data() as any;
-      if (ctx.mockGate && !ctx.mockGate(String(mock.examType || ''))) {
-        throw httpError(403, "That mock is not for your facility's programmes.");
-      }
       const ds = mockDatesOf(mock);
       const cycle = ds.length > 1 ? { dayIndex: ds.indexOf(date) + 1, dayCount: ds.length } : null;
       const sched = scheduleFromStored((mock as any).schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
@@ -2191,21 +2283,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const ctx = await requireStudent(req);
       const { settings } = await readSettings();
       const today = lagosToday();
-      const mockId = `mock-${today}`;
       const now = Date.now();
 
-      const mockSnap = await adminDb.collection(MOCKS).doc(mockId).get();
-      if (!mockSnap.exists) throw httpError(404, 'There is no mock today.');
-      const mock = mockSnap.data() as any;
-      if (!['scheduled', 'live'].includes(String(mock.status))) {
-        throw httpError(409, `Today's mock is not open (${mock.status}).`);
-      }
-      // Batch 56: the server, not the phone, owns the exam-programme gate. A
-      // facility that does not prepare students for this mock's exam cannot
-      // start it, however the request arrives.
-      if (ctx.mockGate && !ctx.mockGate(String(mock.examType || ''))) {
-        throw httpError(404, 'There is no mock today for your facility.');
-      }
       // Batch 320: the programme the picker chose owns this attempt. A
       // picked programme the day's mock does not serve fails loudly, and
       // the subjects scope to that programme's own registered list, so two
@@ -2213,9 +2292,26 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const qProgRaw = String((req.body as any)?.programme || '').trim().slice(0, 80);
       const qProg = qProgRaw ? resolveStudentProgramme(ctx.programmes, qProgRaw) : null;
       if (qProgRaw && !qProg) throw httpError(400, 'That is not one of your exam programmes.');
-      if (qProg && !examMatchesProgramme(String(mock.examType || ''), qProg) && !examMatchesProgramme(qProg, String(mock.examType || ''))) {
-        throw httpError(409, `Today's mock is not a ${qProgRaw} mock. Pick the day it sits.`);
+      // Batch 926: one day can carry a mock per exam programme. Resolve the
+      // mock being sat: the picked programme's own mock when a pick rides
+      // in, else the day's only open mock.
+      const dateMocks = (await mocksForDate(today))
+        .filter((m) => ['scheduled', 'live'].includes(String(m.status)))
+        .sort((a, b) => String(a.examType).localeCompare(String(b.examType)) || String(a.id).localeCompare(String(b.id)));
+      if (!dateMocks.length) throw httpError(404, 'There is no mock today.');
+      // Batch 56: the server, not the phone, owns the exam-programme gate. A
+      // facility that does not prepare students for this mock's exam cannot
+      // start it, however the request arrives.
+      const gated = ctx.mockGate ? dateMocks.filter((m) => ctx.mockGate!(String(m.examType || ''))) : dateMocks;
+      if (!gated.length) throw httpError(404, 'There is no mock today for your facility.');
+      let mock: any;
+      if (qProg) {
+        mock = gated.find((m) => examMatchesProgramme(String(m.examType || ''), qProg) || examMatchesProgramme(qProg, String(m.examType || '')));
+        if (!mock) throw httpError(409, `Today's mock is not a ${qProgRaw} mock. Pick the day it sits.`);
+      } else {
+        mock = gated[0];
       }
+      const mockId = String(mock.id);
       // A mockId in the body is ignored on purpose: the route can only ever
       // open today's mock, so no future or past paper is reachable at all.
       const durationMs = Number(mock.durationMinutes || 0) * 60 * 1000;
@@ -2413,7 +2509,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const parsed = verifyPaperLink(String(req.query.t || ''));
       if (parsed.uid !== ctx.caller.uid) throw httpError(403, 'That paper link belongs to another student.');
       const today = lagosToday();
-      if (parsed.mockId !== `mock-${today}`) throw httpError(403, 'That paper link is not for today. Tap Start.');
+      // Batch 926: today's mock id carries the programme (mock-<today>-<examKey>),
+      // so the gate reads the day prefix both shapes share.
+      if (!String(parsed.mockId || '').startsWith(`mock-${today}`)) throw httpError(403, 'That paper link is not for today. Tap Start.');
       const mockSnap = await adminDb.collection(MOCKS).doc(parsed.mockId).get();
       if (!mockSnap.exists) throw httpError(404, 'There is no mock today.');
       if (!['scheduled', 'live'].includes(String((mockSnap.data() as any)?.status))) {
@@ -2505,11 +2603,14 @@ export function registerStudentMockRoutes(app: express.Express): void {
       saveHits.set(ctx.caller.uid, hits);
 
       const today = lagosToday();
-      const mockId = `mock-${today}`;
-      const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${mockId}__${ctx.caller.uid}`);
-      const snap = await attemptRef.get();
-      if (!snap.exists) throw httpError(404, 'Start the mock first.');
-      const attempt = snap.data() as any;
+      // Batch 926: the attempt lives on the mock's own id, which now carries
+      // the exam programme. The exam screen names its mock; without that,
+      // the day's open attempt answers.
+      const live = await openTodayAttempt(ctx.caller.uid, today, (req.body as any)?.mockId);
+      if (!live) throw httpError(404, 'Start the mock first.');
+      const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${live.mockId}__${ctx.caller.uid}`);
+      const attempt = live.attempt;
+      const mockId = live.mockId;
       if (String(attempt.status) !== 'open') throw httpError(409, 'This mock is already submitted.');
       const deadline = Date.parse(String(attempt.deadline || ''));
       const serverNow = new Date().toISOString();
@@ -2581,9 +2682,14 @@ export function registerStudentMockRoutes(app: express.Express): void {
     try {
       const ctx = await requireStudent(req);
       const today = lagosToday();
-      const mockId = `mock-${today}`;
-      const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${mockId}__${ctx.caller.uid}`);
       const nowMs = Date.now();
+      // Batch 926: the attempt lives on the mock's own id, which now carries
+      // the exam programme. The exam screen names its mock; without that,
+      // the day's open attempt answers.
+      const live = await openTodayAttempt(ctx.caller.uid, today, (req.body as any)?.mockId);
+      if (!live) throw httpError(404, 'Start the mock first.');
+      const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${live.mockId}__${ctx.caller.uid}`);
+      const mockId = live.mockId;
 
       // Batch 405: an Immediate programme needs the mock's frozen schedule
       // to know it should release at once, so the mock rides along (one read).
@@ -2802,8 +2908,26 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || ''))
         ? String(req.query.date)
         : (await latestReleasedBoardDay(programme)) || dateAddDays(lagosToday(), -1);
-      const mockId = `mock-${date}`;
-      const boardSnap = await adminDb.collection(MOCK_LEADERBOARDS).doc(mockId).get();
+      // Batch 926: a date can carry one board per exam programme. The
+      // programme asked for picks its own board; with none named, the day's
+      // boards answer in exam-key order and the first board on file wins.
+      const candidateIds = [`mock-${date}`];
+      for (const m of (await mocksForDate(date)).slice().sort((a, b) => String(a.examType).localeCompare(String(b.examType)) || String(a.id).localeCompare(String(b.id)))) {
+        const id = String(m.id);
+        if (!candidateIds.includes(id)) candidateIds.push(id);
+      }
+      const boardSnaps = await adminDb.getAll(...candidateIds.map((id) => adminDb.collection(MOCK_LEADERBOARDS).doc(id)));
+      let boardIdx = -1;
+      for (let bi = 0; bi < boardSnaps.length; bi += 1) {
+        const snap: any = boardSnaps[bi];
+        if (!snap || !snap.exists) continue;
+        const b = snap.data() as any;
+        if (programme && !examMatchesProgramme(String(b.examType || ''), programme) && !examMatchesProgramme(programme, String(b.examType || ''))) continue;
+        boardIdx = bi;
+        break;
+      }
+      const mockId = boardIdx >= 0 ? candidateIds[boardIdx] : candidateIds[0];
+      const boardSnap: any = boardIdx >= 0 ? boardSnaps[boardIdx] : { exists: false };
       if (!boardSnap.exists) {
         return res.json({ ok: true, date, released: false, entries: [], me: null, totalAttempts: 0 });
       }

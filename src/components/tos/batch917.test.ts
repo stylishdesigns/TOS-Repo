@@ -35,7 +35,7 @@ ok(sm.includes('Your result appears the moment your paper is marked'), 'the unfi
 ok(sm.includes('Results are released at {fmtClock(String(status.releaseAt))}'), 'a fixed programme still states its own time');
 
 // Chain hygiene.
-ok(!existsSync(join(root, 'src/components/tos/batch926.test.ts')), 'no batch 925 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch927.test.ts')), 'no batch 925 yet');
 ok(readFileSync(join(root, 'src/components/tos/batch916.test.ts'), 'utf8').includes('no batch 925 yet'), 'batch916 guards batch 920 now');
 
 const total = passed + failures.length;

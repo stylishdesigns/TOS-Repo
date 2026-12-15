@@ -53,6 +53,6 @@ ok(daysUntil('2027-03-15', new Date(2027, 2, 15)) === 0, "the exam's own day sti
 console.log(`batch919: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { console.log(fails.map((f) => `  FAIL: ${f}`).join('\n')); process.exit(1); }
 
-ok(!existsSync(join(root, 'src/components/tos/batch926.test.ts')), 'no batch 925 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch927.test.ts')), 'no batch 925 yet');
 if (fails.length) process.exit(1);
 console.log('batch919: guard holds');

@@ -54,16 +54,16 @@ ok('every programme can add subjects and days now', !tm.includes('{isJamb && (\n
 ok('parseMockDates exists and sorts the days', routes.includes('export function parseMockDates') && routes.includes('.sort((a, b) => a.localeCompare(b))'));
 ok('the date list is bounded', routes.includes('MOCK_DATES_MAX = 31') && routes.includes('A mock can span at most'));
 ok('assertMockDatesFree exists', routes.includes('export async function assertMockDatesFree'));
-ok('create reserves every day the mock covers', routes.includes('await assertMockDatesFree(dates, \'\', title);'));
-ok('edit re-reserves the days', routes.includes('await assertMockDatesFree(dates, id, mock.title);'));
+ok('create reserves every day the mock covers', routes.includes('await assertMockDatesFree(dates, \'\', title, exam.name);'));
+ok('edit re-reserves the days', routes.includes('await assertMockDatesFree(dates, id, mock.title, String(mock.examType'));
 ok('subjects carry their own day', routes.includes('spec.date = d;'));
 ok('a day with no subject is refused on the server too', routes.includes('No subject is set for ${d}.'));
-ok('scheduling freezes one day at a time', routes.includes('const childId = `mock-${d}`;'));
+ok('scheduling freezes one day at a time', routes.includes('const childId = legacyShape ? `mock-${d}` : `mock-${d}-${mockKey}`;'));
 ok('each frozen day carries the paper and the key', routes.includes('batch.set(adminDb.collection(MOCK_PAPERS).doc(childId)') && routes.includes('batch.set(adminDb.collection(MOCK_KEYS).doc(childId)'));
 ok('multi-day mocks link their days by group id', routes.includes('groupId: dates.length > 1 ? id : null'));
-ok('a draft whose first date moved leaves no stale doc', routes.includes('if (id !== `mock-${dates[0]}`) batch.delete(adminDb.collection(MOCKS).doc(id));'));
-ok('cancel and void reach every day of the mock', (routes.match(/mock\.dates\.map\(\(d: unknown\) => `mock-\$\{String\(d\)\}`\)/g) || []).length >= 2);
-ok('the overlap message names the clashing day', routes.includes('${hit} already has a mock'));
+ok('a draft whose first date moved leaves no stale doc', routes.includes('if (id !== (legacyShape ? `mock-${dates[0]}` : `mock-${dates[0]}-${mockKey}`)) batch.delete(adminDb.collection(MOCKS).doc(id));'));
+ok('cancel and void reach every day of the mock', (routes.match(/mockChildIdsOf\(mock\)/g) || []).length >= 2);
+ok('the overlap message names the clashing day', routes.includes('already has a ${label}'));
 ok('edit updates the mock\u2019s own day and dates', routes.includes('date: dates[0],\n          dates,'));
 
 // Immediate results.

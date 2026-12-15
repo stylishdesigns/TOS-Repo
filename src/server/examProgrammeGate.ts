@@ -104,3 +104,21 @@ export function centreMockGate(audienceTypes: unknown): ((examType: string) => b
   return (examType: string) =>
     list.some((p) => examMatchesProgramme(examType, p) || examMatchesProgramme(p, examType));
 }
+
+/**
+ * Batch 926: mocks move to one document per day per exam programme, so
+ * JAMB, WAEC and IJMB can all hold mocks on the same day and run all year.
+ * The exam key is the programme a mock belongs to, normalised the same way
+ * examMatchesProgramme reads it, and a new mock's document id carries the
+ * key so one day holds one document per programme:
+ *   legacy:  mock-<YYYY-MM-DD>            (keeps working exactly as is)
+ *   new:     mock-<YYYY-MM-DD>-<examKey>  (jamb, waec_neco, ijmb, ...)
+ */
+export function examKeyOf(examType: unknown): string {
+  return String(examType ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+export function programmeMockIdFor(date: string, examType: unknown): string {
+  const key = examKeyOf(examType);
+  return key ? `mock-${date}-${key}` : `mock-${date}`;
+}

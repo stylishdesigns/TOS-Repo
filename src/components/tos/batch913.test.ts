@@ -50,7 +50,7 @@ ok(smr.includes("if (!cid) throw httpError(400, 'centreId is required.');"), 'ce
 
 // 3. the centre's exam-programme gate rides every mock served
 ok(adminBlock.includes('!ctx.mockGate || ctx.mockGate(String(m.examType || \'\'))'), 'the section filters mocks by the centre\u0027s exam programmes');
-ok(adminBlock.includes("if (ctx.mockGate && !ctx.mockGate(String(mock.examType || ''))"), 'the paper and leaderboard gate the mock by the centre\u0027s exam programmes');
+ok(adminBlock.includes("ctx.mockGate!(String(m.examType || ''))"), 'the paper and leaderboard gate the mock by the centre\u0027s exam programmes');
 
 // 4. section: window, filtering, cycle badge, paper availability
 ok(adminBlock.includes('dateAddDays(today, -62)'), 'the section covers the past 62 days like the student strip');
@@ -68,7 +68,7 @@ ok(paperBlock.includes("adminDb.collection('subjects').where('centreId', '==', c
 ok(paperBlock.includes('const questions = centreSubjects.size') && paperBlock.includes('? allQuestions.filter'), 'a centre with no subject tags sees the whole paper');
 ok(paperBlock.includes('id: q.id, subject: q.subject, topic: q.topic, year: q.year ?? null,'), 'the paper serves the same shape the student paper route does');
 ok(!/answerIndex|correctAnswer|answerOptions/.test(paperBlock), 'answers never leave the keys (read-only means view-only)');
-ok(paperBlock.includes("['cancelled', 'void', 'draft', 'archived'].includes(String(mock.status))"), 'a cancelled or draft mock refuses its paper');
+ok(paperBlock.includes("mocksForDate(date)"), 'a cancelled or draft mock refuses its paper');
 
 // 6. leaderboard: centre-scoped, full-board ranks, cycle-accumulated
 ok(boardBlock.includes("String(r.centreId || '') === ctx.centreId"), 'only the facility\u0027s own attempts are read, decided server-side');
