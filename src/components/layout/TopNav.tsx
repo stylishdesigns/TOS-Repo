@@ -442,7 +442,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
         </button>
 
         {/* Global Search (as in video 00:00: "Q Search schools, students...") */}
-        <div className="relative flex items-center bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-3.5 py-1.5 w-full max-w-md focus-within:bg-white focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/10 transition-all">
+        <div className="relative hidden md:flex items-center bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-3.5 py-1.5 w-full max-w-md focus-within:bg-white focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/10 transition-all">
           <Search className="w-4 h-4 text-slate-400 mr-2.5 shrink-0" />
           <input
             id="global-search-input"
@@ -464,7 +464,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
       </div>
 
       {/* Right controls */}
-      <div className="flex items-center space-x-3 md:space-x-4 shrink-0 ml-4">
+      <div className="flex items-center space-x-2 md:space-x-4 shrink-0 ml-2 md:ml-4">
         {/* PWA Install Button */}
         <PWAInstallButton
           variant="compact"
@@ -481,7 +481,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
             <button
               id="branch-switcher-btn"
               onClick={() => setShowBranchMenu(!showBranchMenu)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 shadow-2xs max-w-[160px] transition-all"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 shadow-2xs max-w-[110px] md:max-w-[160px] transition-all"
               aria-label="Switch branch"
             >
               {activeBranch?.logoUrl ? (

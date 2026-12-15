@@ -40,9 +40,9 @@ ok(initialData.includes('export const INITIAL_BRANCHES: Branch[] = [];'), 'INITI
 
 // 3. addBranch writes the free plan and keeps the rules validator happy.
 ok(ctx.includes("Batch 324: branches follow the owner's design"), 'addBranch carries its marker');
-ok(ctx.includes("plan: branchData.plan || 'free'"), 'new branches start on the free plan');
+ok(ctx.includes("plan: String(out?.branch?.plan || 'free')"), 'new branches start on the free plan');
 ok(ctx.includes("state: branchData.state || ''"), 'state rides along empty for the Firestore rules');
-ok(ctx.includes("subtitle: branchData.address ? `Address: ${branchData.address}` : 'New branch added'"), 'the activity log cites the address, not the old coordinator line');
+ok(ctx.includes("subtitle: newBranch.address ? `Address: ${newBranch.address}` : 'New branch added'"), 'the activity log cites the address, not the old coordinator line');
 
 // 4. Facility Admin carries the owner's branch powers (ruling, 14 Dec 2026).
 ok(roles.includes("'cms-editor', 'branches', 'admissions']"), 'Facility Admin sees Branches');

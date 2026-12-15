@@ -47,12 +47,12 @@ ok(!tutCard.includes('text-right'), 'no right-aligned text is left in the tutor 
 
 // 3. the admin card: round photo, centred text
 const admCard = adminDash.slice(adminDash.indexOf('admin-greeting-card'), adminDash.indexOf('My Pay flash'));
-ok(admCard.includes('relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-600/70'), 'the admin photo is a round avatar');
+ok(admCard.includes('relative w-11 h-11 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-600/70'), 'the admin photo is a round avatar');
 ok(admCard.includes('absolute inset-0 w-full h-full object-cover'), 'the admin photo fills its circle with object-cover');
-ok(admCard.includes('flex items-center gap-5 px-6 py-6 sm:px-7 sm:py-7'), 'the admin card lays out avatar and text side by side');
+ok(admCard.includes('flex items-start sm:items-center gap-3 sm:gap-5 px-4 py-4 sm:px-7 sm:py-7'), 'the admin card lays out avatar and text side by side');
 ok(admCard.includes('justify-center gap-2.5'), 'the admin badge row centres');
-ok(admCard.includes('tracking-tight flex flex-wrap items-center justify-center gap-2'), 'the admin greeting centres');
-ok(admCard.includes('text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-center'), 'the admin snapshot line sits centred');
+ok(admCard.includes('tracking-tight flex flex-wrap items-center justify-start sm:justify-center gap-2'), 'the admin greeting centres');
+ok(admCard.includes('text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-left sm:text-center'), 'the admin snapshot line sits centred');
 ok(!admCard.includes('pt-4 flex justify-center'), 'the duplicate bottom session tag is gone; the badge row carries the session');
 ok(!admCard.includes('flex items-stretch'), 'the old full-height photo strip is gone from the admin card');
 ok(!admCard.includes('border-r-2 border-orange-600/70'), 'the old left-edge border is gone from the admin card');

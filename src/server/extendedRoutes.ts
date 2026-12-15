@@ -2299,6 +2299,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           const t = Number(d.get('createdAt') || 0) || Number.POSITIVE_INFINITY;
           if (t < mainT) { mainT = t; main = { id: d.id, ...(d.data() as any) }; }
         });
+        if (main && !String(main.branchCentreId || '')) {
+          try { await adminDb.collection('branches').doc(String(main.id)).set({ branchCentreId: centreId }, { merge: true }); } catch { /* the switch route also backfills */ }
+        }
         return res.json({ success: true, already: true, branch: main, tagged: 0 });
       }
       const id = `branch-${Date.now()}`;
@@ -2306,6 +2309,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const branch: any = {
         id,
         centreId,
+        branchCentreId: centreId, // batch 330: branch one IS the facility itself
         name: String(cd.name || cd.centreName || 'Branch one'),
         address: String(cd.address || ''),
         state: String(cd.state || ''),
@@ -2378,6 +2382,75 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     return { all, mainId, openIds, mine, grant, cd };
   };
 
+  // Batch 330: every branch is its own facility behind the curtain. Its own
+  // centre document, its own lists, its own plan and its own branding, all
+  // sharing the facility's single subdomain. The first time a branch is
+  // entered, this helper provisions that centre document and returns its id.
+  // Idempotent: a branch that already has its centre never gets a second one.
+  const ensureBranchCentre = async (parentCentreId: string, target: any): Promise<string> => {
+    const existing = String(target.branchCentreId || '');
+    if (existing === parentCentreId) return existing;
+    if (existing) {
+      try {
+        const ex = await adminDb.collection('centres').doc(existing).get();
+        if (ex.exists) return existing;
+      } catch { /* provisioning continues below */ }
+    }
+    const parent = ((await adminDb.collection('centres').doc(parentCentreId).get()).data() as any) || {};
+    const slug = String(target.name || 'branch').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'branch';
+    let centreId = '';
+    for (let i = 0; i < 5 && !centreId; i++) {
+      const candidate = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
+      try {
+        if (!(await adminDb.collection('centres').doc(candidate).get()).exists) centreId = candidate;
+      } catch { /* try the next candidate */ }
+    }
+    if (!centreId) throw httpError(500, 'That branch could not be set up. Please try again.');
+    const now = new Date().toISOString();
+    const centre: any = {
+      name: String(target.name || ''),
+      status: 'active',
+      ownerUid: String(parent.ownerUid || ''),
+      ownerEmail: String(parent.ownerEmail || ''),
+      ownerPhone: String(parent.ownerPhone || ''),
+      ownerName: String(parent.ownerName || ''),
+      contact: { state: String(target.state || ''), city: '' },
+      address: String(target.address || ''),
+      logoUrl: String(target.logoUrl || ''),
+      accentColor: String(target.accent || ''),
+      autoApproveStudents: true,
+      createdAt: now,
+      credentialsNotDelivered: false,
+      isBranch: true,
+      parentCentreId,
+      subdomain: String(parent.subdomain || ''),
+    };
+    await adminDb.collection('centres').doc(centreId).set(centre);
+    // Branches start on the free plan: payment for one branch never covers
+    // another, so each branch carries its own billing record.
+    try {
+      const plan = await getPlatformPlan('centre_free');
+      await adminDb.collection('centreBilling').doc(centreId).set({
+        centreId,
+        planId: 'centre_free',
+        seatCap: (plan as any).seatCap,
+        billedSeatsMinimum: (plan as any).billedSeatsMinimum ?? 10,
+        tier: 'lead',
+        paidThrough: null,
+        notes: 'Free branch: running on the platform free seats.',
+      });
+    } catch (err: any) {
+      console.warn('[branches] branch billing record failed:', err?.message || err);
+    }
+    await adminDb.collection('centreSettings').doc(`${centreId}__attendance`).set({
+      resumptionTime: '08:00 AM',
+      closingTime: '03:30 PM',
+      lateArrivalTime: '08:30 AM',
+    });
+    await adminDb.collection('branches').doc(String(target.id)).set({ branchCentreId: centreId }, { merge: true });
+    return centreId;
+  };
+
   app.get('/api/centre/branches', async (req, res) => {
     try {
       const caller = getCaller(req);
@@ -2388,15 +2461,16 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (membership.role !== 'owner' && membership.role !== 'admin' && membership.role !== 'tutor') {
         return res.status(403).json({ error: 'Only the facility owner, facility admins and tutors can switch branches.' });
       }
-      const roster = await branchRoster(centreId, membership.role, caller.uid);
-      let current = '';
+      // Batch 330: a branch centre borrows its facility's roster. Whichever
+      // centre the app is standing in, the switcher always lists the same
+      // sibling branches of the one facility.
+      let facilityId = centreId;
       try {
-        const recColl = membership.role === 'tutor' ? 'tutors' : 'admins';
-        const rec = await adminDb.collection(recColl).doc(caller.uid).get();
-        const saved = String((rec.data() as any)?.activeBranchId || '');
-        if (saved && roster.mine.includes(saved)) current = saved;
-      } catch { /* no remembered branch yet */ }
-      if (!current && roster.mine.length) current = roster.mine[0];
+        const cSnap = await adminDb.collection('centres').doc(centreId).get();
+        const cd: any = cSnap.data() || {};
+        if (cd.isBranch && cd.parentCentreId) facilityId = String(cd.parentCentreId);
+      } catch { /* fall back to the queried id */ }
+      const roster = await branchRoster(facilityId, membership.role, caller.uid);
       const branches = roster.all
         .filter((b) => roster.mine.includes(String(b.id)))
         .map((b) => ({
@@ -2406,11 +2480,17 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           accent: b.accent || '',
           plan: b.plan || '',
           createdAt: Number(b.createdAt) || 0,
+          branchCentreId: String(b.branchCentreId || ''),
         }));
+      // The branch whose own centre the app is standing in is the current
+      // one; inside the facility itself that is branch one.
+      let current = (branches.find((b: any) => b.branchCentreId && b.branchCentreId === centreId) || ({} as any)).id || '';
+      if (!current && centreId === facilityId && branches.length) current = String(branches[0].id);
       return res.json({
         success: true,
         branches,
         current,
+        facilityId,
         canAdd: roster.grant && (membership.role === 'owner' || membership.role === 'admin'),
         role: membership.role,
       });
@@ -2432,23 +2512,133 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (membership.role !== 'owner' && membership.role !== 'admin' && membership.role !== 'tutor') {
         return res.status(403).json({ error: 'Only the facility owner, facility admins and tutors can switch branches.' });
       }
-      const roster = await branchRoster(centreId, membership.role, caller.uid);
+      // Batch 330: the roster lives with the facility, so a switch out of a
+      // branch centre still sees every sibling branch.
+      let facilityId = centreId;
+      try {
+        const cSnap = await adminDb.collection('centres').doc(centreId).get();
+        const cd: any = cSnap.data() || {};
+        if (cd.isBranch && cd.parentCentreId) facilityId = String(cd.parentCentreId);
+      } catch { /* fall back to the queried id */ }
+      const roster = await branchRoster(facilityId, membership.role, caller.uid);
       const target: any = roster.all.find((b) => String(b.id) === branchId);
       if (!target) return res.status(404).json({ error: 'That branch is not part of this facility.' });
       if (!roster.mine.includes(branchId)) return res.status(403).json({ error: 'You do not belong to that branch.' });
+      // Batch 330: the switch is a real facility hand-over. The app re-enters
+      // through the branch's own centre id, so every list, cache and screen
+      // rebuilds inside the branch. A front-end-only swap never does that.
+      let branchCentreId = String(target.branchCentreId || '');
+      if (!branchCentreId) {
+        if (branchId === String(roster.mainId)) {
+          branchCentreId = facilityId; // branch one is the facility itself
+          try { await adminDb.collection('branches').doc(branchId).set({ branchCentreId: facilityId }, { merge: true }); } catch { /* the roster route falls back */ }
+        } else {
+          branchCentreId = await ensureBranchCentre(facilityId, target);
+        }
+      }
+      // The caller gets an active membership on the branch centre, mirroring
+      // their facility role, so the re-entry validates like any facility.
+      try {
+        const mRef = adminDb.collection('memberships').doc(`${caller.uid}__${branchCentreId}`);
+        if (!(await mRef.get()).exists) {
+          await mRef.set({
+            uid: caller.uid,
+            centreId: branchCentreId,
+            role: membership.role,
+            status: 'active',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      } catch (err: any) {
+        console.warn('[branches] branch membership sync failed:', err?.message || err);
+      }
       const recColl = membership.role === 'tutor' ? 'tutors' : 'admins';
       try {
         await adminDb.collection(recColl).doc(caller.uid).set({ activeBranchId: branchId }, { merge: true });
       } catch (err: any) {
         console.warn('[branches] switch persistence failed:', err?.message || err);
       }
-      await audit({ actorUid: caller.uid, centreId, action: 'BRANCH_SWITCHED', before: null, after: { branchId, name: String(target.name || '') } });
+      await audit({ actorUid: caller.uid, centreId: facilityId, action: 'BRANCH_SWITCHED', before: null, after: { branchId, name: String(target.name || ''), branchCentreId } });
       return res.json({
         success: true,
         branch: { id: branchId, name: String(target.name || ''), logoUrl: target.logoUrl || '', accent: target.accent || '' },
+        branchCentreId,
+        facilityId,
       });
     } catch (e: any) {
       return res.status(e?.status || 500).json({ error: e?.message || 'The branch could not be switched. Please try again.' });
+    }
+  });
+
+  // Batch 330: adding a branch is a server job. The roster doc and the
+  // branch's own centre document are created together, so the new branch is
+  // a fully independent facility from its first switch: own name, own
+  // branding, own plan, own lists, sharing the facility's single subdomain.
+  app.post('/api/centre/add-branch', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '');
+      const name = String(req.body?.name || '').trim();
+      if (!/^[a-zA-Z0-9_-]{3,160}$/.test(centreId)) return res.status(400).json({ error: 'A valid facility id is required.' });
+      if (!name) return res.status(400).json({ error: 'Give the branch a name.' });
+      const membership = await requireMembership(caller, centreId, ['owner', 'admin']);
+      const cSnap = await adminDb.collection('centres').doc(centreId).get();
+      if (!cSnap.exists) return res.status(404).json({ error: 'Facility not found.' });
+      const cd: any = cSnap.data() || {};
+      if (cd.branchCreation !== true) return res.status(403).json({ error: 'Branch creation is not enabled for your facility yet. Please ask TOS to enable it first.' });
+      const branch: any = {
+        id: `branch-${Date.now()}`,
+        centreId,
+        name,
+        address: String(req.body?.address || '').trim(),
+        state: String(req.body?.state || '').trim(),
+        plan: 'free',
+        createdAt: Date.now(),
+      };
+      if (/^#[0-9a-fA-F]{6}$/.test(String(req.body?.accent || ''))) branch.accent = String(req.body.accent);
+      const logoUrl = String(req.body?.logoUrl || '').trim();
+      if (logoUrl) branch.logoUrl = logoUrl;
+      await adminDb.collection('branches').doc(branch.id).set(branch);
+      const branchCentreId = await ensureBranchCentre(centreId, branch);
+      // The facility owner holds absolute power over every branch: their
+      // membership on the new branch centre is created here, not on switch.
+      try {
+        if (cd.ownerUid && String(cd.ownerUid) !== String(caller.uid)) {
+          const oRef = adminDb.collection('memberships').doc(`${String(cd.ownerUid)}__${branchCentreId}`);
+          if (!(await oRef.get()).exists) {
+            await oRef.set({
+              uid: String(cd.ownerUid),
+              centreId: branchCentreId,
+              role: 'owner',
+              status: 'active',
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            });
+          }
+        }
+      } catch (err: any) {
+        console.warn('[branches] owner membership sync failed:', err?.message || err);
+      }
+      try {
+        const mRef = adminDb.collection('memberships').doc(`${caller.uid}__${branchCentreId}`);
+        if (!(await mRef.get()).exists) {
+          await mRef.set({
+            uid: caller.uid,
+            centreId: branchCentreId,
+            role: membership.role,
+            status: 'active',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      } catch (err: any) {
+        console.warn('[branches] creator membership sync failed:', err?.message || err);
+      }
+      await audit({ actorUid: caller.uid, centreId, action: 'BRANCH_ADDED', before: null, after: { branchId: branch.id, name, branchCentreId } });
+      return res.json({ success: true, branch: { ...branch, branchCentreId } });
+    } catch (e: any) {
+      return res.status(e?.status || 500).json({ error: e?.message || 'The branch could not be added. Please try again.' });
     }
   });
 

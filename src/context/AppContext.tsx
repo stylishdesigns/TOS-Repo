@@ -483,6 +483,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [branchLoaderName, setBranchLoaderName] = useState<string | null>(() => {
     try { return sessionStorage.getItem('tos_branchSwitchPending') || null; } catch { return null; }
   });
+  // Batch 330: the facility id the current branch roster belongs to, so a
+  // switch made from inside a branch still remembers the branch with its
+  // facility.
+  const branchFacilityIdRef = useRef<string>('');
 
   const [cms, setCmsState] = useState<CMSContent>(() => {
     try {
@@ -1751,21 +1755,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const token = await user.getIdToken();
-    const res = await fetch('/api/auth/validate-active-centre', {
+    // Batch 330: staff land in their last signed-in branch. A branch centre
+    // remembered with this facility is validated first; a branch that no
+    // longer validates falls back to the facility itself.
+    let enterId = targetCentreId;
+    let remembered = '';
+    try { remembered = localStorage.getItem(`${STORAGE_KEY}_activeBranchCentre_${targetCentreId}`) || ''; } catch { /* storage unavailable */ }
+    if (remembered && remembered !== targetCentreId) enterId = remembered;
+    const valBody = (id: string) => ({
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ centreId: targetCentreId }),
+      body: JSON.stringify({ centreId: id }),
     });
-    const data = await res.json();
+    let res = await fetch('/api/auth/validate-active-centre', valBody(enterId));
+    let data = await res.json();
+    if ((!res.ok || !data.success) && enterId !== targetCentreId) {
+      try { localStorage.removeItem(`${STORAGE_KEY}_activeBranchCentre_${targetCentreId}`); } catch { /* storage unavailable */ }
+      enterId = targetCentreId;
+      res = await fetch('/api/auth/validate-active-centre', valBody(enterId));
+      data = await res.json();
+    }
     if (res.ok && data.success) {
-      setActiveCentreId(targetCentreId);
+      setActiveCentreId(enterId);
       setActiveCentre(data.centre);
       if (data.entitlements) setEntitlements(data.entitlements);
-      sessionStorage.setItem('tos_activeCentreId', targetCentreId);
+      sessionStorage.setItem('tos_activeCentreId', enterId);
       try { sessionStorage.setItem('tos_activeCentreOwner', firebaseAuth.currentUser?.uid || ''); } catch { /* storage unavailable */ }
+      if (remembered && enterId !== remembered) {
+        try { localStorage.removeItem(`${STORAGE_KEY}_activeBranchCentre_${targetCentreId}`); } catch { /* storage unavailable */ }
+      }
       addToast({
         type: 'success',
         title: 'Switched Facility',
@@ -1823,24 +1844,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       const target: any = centres[0];
       if (!target || !target.centreId) return { entered: false, count: 1 };
-      const valRes = await fetch('/api/auth/validate-active-centre', {
+      // Batch 330: staff land in their last signed-in branch. A branch
+      // centre remembered with this facility is validated first; a branch
+      // that no longer validates falls back to the facility itself.
+      let enterId = target.centreId;
+      let remembered = '';
+      try { remembered = localStorage.getItem(`${STORAGE_KEY}_activeBranchCentre_${target.centreId}`) || ''; } catch { /* storage unavailable */ }
+      if (remembered && remembered !== target.centreId) enterId = remembered;
+      const valBody = (id: string) => ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ centreId: target.centreId }),
+        body: JSON.stringify({ centreId: id }),
       });
-      const valData = await valRes.json();
+      let valRes = await fetch('/api/auth/validate-active-centre', valBody(enterId));
+      let valData = await valRes.json();
+      if ((!valRes.ok || !valData.success) && enterId !== target.centreId) {
+        try { localStorage.removeItem(`${STORAGE_KEY}_activeBranchCentre_${target.centreId}`); } catch { /* storage unavailable */ }
+        enterId = target.centreId;
+        valRes = await fetch('/api/auth/validate-active-centre', valBody(enterId));
+        valData = await valRes.json();
+      }
       if (!valRes.ok || !valData.success) {
         return { entered: false, count: 1, error: valData?.error, whatsapp: valData?.whatsapp };
       }
-      setActiveCentreId(target.centreId);
+      setActiveCentreId(enterId);
       setActiveCentre(valData.centre);
       if (valData.entitlements) setEntitlements(valData.entitlements);
-      sessionStorage.setItem('tos_activeCentreId', target.centreId);
+      sessionStorage.setItem('tos_activeCentreId', enterId);
       try { sessionStorage.setItem('tos_activeCentreOwner', firebaseAuth.currentUser?.uid || ''); } catch { /* storage unavailable */ }
-      refreshSeatsSummary(target.centreId);
+      if (remembered && enterId !== remembered) {
+        try { localStorage.removeItem(`${STORAGE_KEY}_activeBranchCentre_${target.centreId}`); } catch { /* storage unavailable */ }
+      }
+      refreshSeatsSummary(enterId);
       if (valData.role === 'student') setViewMode('student');
       else if (valData.role === 'tutor') setViewMode('tutor');
       else setViewMode('portal');
@@ -2217,31 +2255,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Batch 324: branches follow the owner's design: name, address, logo and
   // accent colour only, and every new branch starts on the free plan.
   // `state` rides along empty so the Firestore rules validator stays happy.
+  // Batch 330: adding a branch is a server job now. The roster doc and the
+  // branch's own centre document are created together, so the new branch is
+  // a fully independent facility from its first switch.
   const addBranch = async (branchData: Omit<Branch, 'id'>) => {
     try {
-      const id = `branch-${Date.now()}`;
+      if (!activeCentreId) throw new Error('Select your facility before adding a branch.');
+      const out = await authedFetch('/api/centre/add-branch', { method: 'POST', body: JSON.stringify({ centreId: activeCentreId, name: branchData.name, address: branchData.address || '', state: branchData.state || '', accent: branchData.accent || '', logoUrl: branchData.logoUrl || '' }) }) as any;
       const newBranch: Branch = {
         ...branchData,
         state: branchData.state || '',
-        plan: branchData.plan || 'free',
-        createdAt: Date.now(),
-        id,
+        plan: String(out?.branch?.plan || 'free'),
+        createdAt: Number(out?.branch?.createdAt) || Date.now(),
+        branchCentreId: String(out?.branch?.branchCentreId || '') || undefined,
+        id: String(out?.branch?.id || `branch-${Date.now()}`),
       };
-      await setDoc(doc(db, 'branches', id), tenantWrite(newBranch));
-      setBranches((prev) => [...prev, newBranch]);
+      setBranches((prev) => (prev.some((b) => b.id === newBranch.id) ? prev : [...prev, newBranch]));
+      fetchBranches();
       addToast({
         type: 'success',
         title: 'New Branch Created',
-        description: `${branchData.name} has been added to your multi-branch registry.`,
+        description: `${newBranch.name} has been added to your multi-branch registry.`,
       });
       logActivity({
-        title: `Branch Established: ${branchData.name}`,
-        subtitle: branchData.address ? `Address: ${branchData.address}` : 'New branch added',
+        title: `Branch Established: ${newBranch.name}`,
+        subtitle: newBranch.address ? `Address: ${newBranch.address}` : 'New branch added',
         category: 'Schools',
         type: 'success',
       });
-    } catch (e) {
-      handleFirestoreError(e, OperationType.CREATE, 'branches');
+    } catch (e: any) {
+      addToast({ type: 'error', title: 'Branch Not Added', description: e?.message || 'The branch could not be added. Please try again.' });
     }
   };
 
@@ -2292,22 +2335,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const list: Branch[] = (Array.isArray(data.branches) ? data.branches : []).map((b: any) => ({
         id: String(b.id || ''),
         name: String(b.name || ''),
-        address: '',
+        address: String(b.address || ''),
         logoUrl: b.logoUrl || undefined,
         accent: b.accent || undefined,
         plan: b.plan || undefined,
         createdAt: Number(b.createdAt) || 0,
+        branchCentreId: String(b.branchCentreId || '') || undefined,
       }));
       setSwitchableBranches(list);
       setCanAddBranches(Boolean(data.canAdd));
-      let next = '';
-      try { next = localStorage.getItem(scopedKey('activeBranch')) || ''; } catch { /* storage unavailable */ }
-      if (!next && data.current) next = String(data.current);
+      // Batch 330: the roster lives with the facility even when the app is
+      // standing inside a branch centre, so the facility id is kept for the
+      // branch memory and the server resolves the current branch for this
+      // centre.
+      branchFacilityIdRef.current = String(data.facilityId || activeCentreId);
+      const next = String(data.current || '');
       if (next && list.some((b) => b.id === next)) setActiveBranchIdState(next);
-      else if (data.current) {
-        setActiveBranchIdState(String(data.current));
-        try { localStorage.setItem(scopedKey('activeBranch'), String(data.current)); } catch { /* storage unavailable */ }
-      }
       // The switch loader clears once the fresh app holds the roster again.
       try {
         if (sessionStorage.getItem('tos_branchSwitchPending')) {
@@ -2318,20 +2361,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch { /* no roster, no switcher; the screen stays as it is */ }
   };
 
+  // Batch 330: a switch is a real facility hand-over, never a front-end-only
+  // swap. The server hands back the branch's own centre id, the app re-enters
+  // through it on reload, and every list, cache and screen rebuilds inside
+  // the branch. The loader names the branch being entered.
   const switchBranch = async (branchId: string) => {
     const target = switchableBranches.find((b) => b.id === branchId) || null;
     const name = target?.name || 'the branch';
     setBranchLoaderName(name);
     try {
       if (!activeCentreId) throw new Error('Select your facility before switching branches.');
-      await authedFetch('/api/centre/switch-branch', { method: 'POST', body: JSON.stringify({ centreId: activeCentreId, branchId }) });
+      const out = await authedFetch('/api/centre/switch-branch', { method: 'POST', body: JSON.stringify({ centreId: activeCentreId, branchId }) }) as any;
+      const targetCentreId = String(out?.branchCentreId || '');
+      if (!targetCentreId) throw new Error('That branch could not be opened. Please try again.');
+      const facilityId = branchFacilityIdRef.current || activeCentreId;
       try {
         sessionStorage.setItem('tos_branchSwitchPending', name);
-        localStorage.setItem(scopedKey('activeBranch'), branchId);
+        sessionStorage.setItem('tos_activeCentreId', targetCentreId);
+        // Staff land in their last signed-in branch: the branch centre is
+        // remembered with its facility, and cleared when they switch back to
+        // branch one (the facility itself).
+        if (targetCentreId === facilityId) {
+          localStorage.removeItem(`${STORAGE_KEY}_activeBranchCentre_${facilityId}`);
+        } else {
+          localStorage.setItem(`${STORAGE_KEY}_activeBranchCentre_${facilityId}`, targetCentreId);
+        }
       } catch { /* storage unavailable */ }
-      setActiveBranchIdState(branchId);
-      // Batch 328: a switch is a real reload, so every screen, list and
-      // cache rebuilds inside the branch it now belongs to.
       window.location.reload();
     } catch (err: any) {
       setBranchLoaderName(null);

@@ -192,8 +192,8 @@ export const DashboardOverview: React.FC = () => {
             facility hub chip and the Term Active session chip) closes the
             card. The old bottom session tag was a duplicate of the Term
             Active chip and is gone. */}
-        <div className="relative z-10 flex items-center gap-5 px-6 py-6 sm:px-7 sm:py-7">
-          <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-600/70 bg-orange-50">
+        <div className="relative z-10 flex items-start sm:items-center gap-3 sm:gap-5 px-4 py-4 sm:px-7 sm:py-7">
+          <div className="relative w-11 h-11 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-600/70 bg-orange-50">
             {activeUser?.avatar ? (
               <img
                 src={activeUser.avatar}
@@ -201,25 +201,25 @@ export const DashboardOverview: React.FC = () => {
                 className="absolute inset-0 w-full h-full object-cover"
               />
             ) : (
-              <div className="absolute inset-0 bg-orange-50 flex items-center justify-center text-3xl font-black text-orange-600">
+              <div className="absolute inset-0 bg-orange-50 flex items-center justify-center text-sm sm:text-3xl font-black text-orange-600">
                 {(activeUser?.name || 'A').split(' ').map(n => n[0]).slice(0, 2).join('')}
               </div>
             )}
           </div>
           <div className="flex-1 min-w-0">
           <div className="space-y-2 max-w-3xl">
-            <h1 className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center justify-center gap-2">
+            <h1 className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center justify-start sm:justify-center gap-2">
               <span>{getGreeting()}, {activeUser?.name || 'Administrator'}</span>
               <span className="text-2xl">👋</span>
             </h1>
-            <p className="text-[11px] sm:text-xs font-bold text-orange-600 uppercase tracking-[0.15em] flex items-center justify-center gap-2">
+            <p className="text-[11px] sm:text-xs font-bold text-orange-600 uppercase tracking-[0.15em] flex items-center justify-start sm:justify-center gap-2">
               <Calendar className="w-3.5 h-3.5" />
               <span>{now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
             </p>
-            <p className="text-[13px] sm:text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-center">
+            <p className="text-[13px] sm:text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-left sm:text-center">
               A live snapshot of students, tutors, classes and money in {centreName}.
             </p>
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-start sm:justify-center gap-2.5">
               <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-600 border border-orange-200/80">
                 <Shield className="w-3.5 h-3.5" />
                 <span>{centreName} Admin Hub</span>

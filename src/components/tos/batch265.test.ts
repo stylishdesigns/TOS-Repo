@@ -57,7 +57,7 @@ ok((more.match(/text-\[11px\]/g) || []).length === 1, 'the version line is the o
 // the chain, so the scan starts beyond it.
 let newer = 0;
 for (const d of [tt, home, more]) {
-  if (/Batch\s*32[9]|Batch\s*3[3-9][0-9]|Batch\s*40[3-9]|Batch\s*4[1-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*33[0]|Batch\s*3[4-9][0-9]|Batch\s*40[3-9]|Batch\s*4[1-9][0-9]/.test(d)) newer++;
 }
 ok(newer === 0, 'no batch 329+ refs');
 

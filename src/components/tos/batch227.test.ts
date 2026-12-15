@@ -63,8 +63,8 @@ ok(admCard.includes('absolute inset-0 w-full h-full object-cover'), 'admin card 
 ok(admCard.includes('rounded-full overflow-hidden border-2 border-orange-600/70'), 'the admin card photo is a round avatar');
 ok(!admCard.includes('flex items-stretch') && !admCard.includes('border-r-2 border-orange-600/70'), 'the old full-height photo strip is gone from the admin card');
 ok(admCard.includes('justify-center gap-2.5'), 'the admin badge row centres');
-ok(admCard.includes('tracking-tight flex flex-wrap items-center justify-center gap-2'), 'the admin greeting centres');
-ok(admCard.includes('leading-relaxed text-center') && !admCard.includes('leading-relaxed text-right'), 'the admin snapshot line sits centred');
+ok(admCard.includes('tracking-tight flex flex-wrap items-center justify-start sm:justify-center gap-2'), 'the admin greeting centres');
+ok(admCard.includes('leading-relaxed text-left sm:text-center') && !admCard.includes('leading-relaxed text-right'), 'the admin snapshot line sits centred');
 ok(!admCard.includes('pt-4 flex justify-center'), 'the duplicate bottom session tag is gone; the badge row carries the session');
 ok(!admCard.includes('absolute top-6 right-6'), 'the duplicated top-right session text is gone');
 ok(!admCard.includes('w-1.5 h-full bg-orange-600'), 'the old left strip is gone under the photo');

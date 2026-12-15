@@ -884,6 +884,10 @@ export async function listUserCentresService(params: {
     const memberships = await listActiveMembershipsForUser(uid, userEmail);
     for (const m of memberships) {
       const centre = await getCentreDoc(m.centreId);
+      // Batch 330: a branch centre belongs to its facility. The facility
+      // picker lists the facility, never its branches; staff reach the
+      // branch through the branch switcher instead.
+      if ((centre as any)?.isBranch) continue;
       results.push({
         centreId: m.centreId,
         role: m.role,

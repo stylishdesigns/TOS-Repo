@@ -54,6 +54,9 @@ export interface Branch {
   accent?: string;
   /** The branch's own plan; every new branch starts on the free plan. */
   plan?: string;
+  /** Batch 330: the branch's own facility id. A switch re-enters the app
+   * through it, so every list, cache and screen rebuilds inside the branch. */
+  branchCentreId?: string;
   createdAt?: number;
   // Legacy fields, kept optional for old documents and the public website.
   state?: string;

@@ -23,10 +23,10 @@ const dash = src('components/dashboard/DashboardOverview.tsx');
 
 // 1. The greeting card: greeting first, then date, then snapshot, then badges.
 const admCard = dash.slice(dash.indexOf('admin-greeting-card'), dash.indexOf('My Pay flash'));
-ok(admCard.includes("className=\"text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center justify-center gap-2\""), 'the greeting leads the card at a smaller mobile size');
+ok(admCard.includes("className=\"text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center justify-start sm:justify-center gap-2\""), 'the greeting leads the card at a smaller mobile size');
 ok(admCard.indexOf('getGreeting()') < admCard.indexOf('Admin Hub'), 'the greeting sits above the badge row');
 ok(admCard.includes('text-[11px] sm:text-xs font-bold text-orange-600 uppercase tracking-[0.15em]'), 'the date line follows the greeting');
-ok(admCard.includes('text-[13px] sm:text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-center'), 'the snapshot line follows the date');
+ok(admCard.includes('text-[13px] sm:text-[15px] font-bold text-slate-700 mt-2 leading-relaxed text-left sm:text-center'), 'the snapshot line follows the date');
 ok(admCard.includes('justify-center gap-2.5'), 'the badge row still centres');
 ok(admCard.includes('{centreName} Admin Hub'), 'the hub chip stays');
 ok(admCard.includes('{settings.academicSession} • Term Active'), 'the session rides the Term Active chip');
@@ -54,14 +54,14 @@ ok(g227.includes("ok(!admCard.includes('pt-4 flex justify-center'), 'the duplica
 const g230 = src('components/tos/batch230.test.ts');
 ok(g230.includes("ok(!admCard.includes('pt-4 flex justify-center'), 'the duplicate bottom session tag is gone"), 'batch230 realigned to the short card');
 const g325 = src('components/tos/batch325.test.ts');
-ok(g325.includes("b262.includes('/Batch\\\\s*33[0-9]|Batch\\\\s*3[4-9][0-9]|Batch\\\\s*40[3-9]|Batch\\\\s*4[1-9][0-9]'), 'the horizon band starts past 329'"), 'batch325 rides the moved horizon band');
+ok(g325.includes("b262.includes('/Batch\\\\s*34[0-9]|Batch\\\\s*3[5-9][0-9]|Batch\\\\s*40[3-9]|Batch\\\\s*4[1-9][0-9]'), 'the horizon band starts past 330'"), 'batch325 rides the moved horizon band');
 const g276 = src('components/tos/batch276.test.ts');
-ok(g276.includes('beyond 329 exists yet') && g276.includes('330 + i'), 'batch276 guard moved to 329');
+ok(g276.includes('beyond 330 exists yet') && g276.includes('331 + i'), 'batch276 guard moved to 329');
 
 // 4. Chain placement: batch 329 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 330 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 331 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 329 exists yet');
+}), 'no batch number beyond 330 exists yet');
 
 console.log(`\nbatch329: checks complete`);
 if (process.exitCode === 1) process.exit(1);
