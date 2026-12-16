@@ -84,7 +84,7 @@ ok(!mockRoutes.includes(".doc(`mock-${d}`).get()"), 'no console route reads the 
 // 8. Prior batches still stand.
 ok(studentRoutes.includes("app.get('/api/student/mock/calendar-days'"), 'batch 927: the mock calendar route stands');
 ok(studentRoutes.includes('Batch 320: the exam-programme picker'), 'batch 320: the programme picker still stands');
-ok(!existsSync(join(root, 'src/components/tos/batch929.test.ts')), 'no batch 929 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch930.test.ts')), 'no batch 930 yet');
 
 console.log(`batch926: ${pass} checks passed`);
 if (fails.length) { console.error(fails.map((f) => `FAILED: ${f}`).join('\n')); process.exit(1); }

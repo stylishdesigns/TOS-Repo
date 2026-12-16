@@ -128,6 +128,12 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
   // a long saved list can pull their latest saves up or walk back through them.
   const [favSort, setFavSort] = useState<'newest' | 'oldest'>('newest');
 
+  // Batch 929: the Personal | Library toggle. The centre's own uploads and
+  // the Library that came with the system are two separate lists, so this
+  // picks which one the section shows and the facility never has to guess
+  // whose material they are looking at.
+  const [sourceView, setSourceView] = useState<'personal' | 'library'>('personal');
+
   const centreId = String(student.centreId || activeCentreId || '');
 
   const dropdownSubjects = useMemo(
@@ -200,27 +206,33 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
     void fetchPage(next, selectedSubject, 'page');
   };
 
-  // One list to read: the facility's page and the TOS library, sorted
-  // together by upload date. TOS materials carry the TOS label themselves,
-  // so no name ever appears for them here.
+  // One list to read: the facility's page and the TOS library merged, kept
+  // for the favourites popup so a saved item shows whichever side it came
+  // from.
   const mergedMaterials = useMemo(() => {
     const all = [...materials, ...tosMaterials];
     all.sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
     return all;
   }, [materials, tosMaterials]);
 
-  // Search runs inside the loaded page; the server decides what a page is.
+  // Batch 929: the shown list is the side the toggle picked, newest first.
+  const sideMaterials = useMemo(() => {
+    const base = sourceView === 'library' ? tosMaterials : materials;
+    return [...base].sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+  }, [sourceView, materials, tosMaterials]);
+
+  // Search runs inside the shown side; the server decides what a page is.
   const filteredMaterials = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return mergedMaterials;
-    return mergedMaterials.filter((m) => {
+    if (!q) return sideMaterials;
+    return sideMaterials.filter((m) => {
       const inTitle = m.title?.toLowerCase().includes(q);
       const inTopic = m.topic?.toLowerCase().includes(q);
       const inTutor = m.tutorName?.toLowerCase().includes(q);
       const inDesc = m.description?.toLowerCase().includes(q);
       return inTitle || inTopic || inTutor || inDesc;
     });
-  }, [mergedMaterials, searchQuery]);
+  }, [sideMaterials, searchQuery]);
 
   // Batch 290: the saved list, drawn from what the section has loaded.
   const favouriteMaterials = useMemo(
@@ -383,6 +395,24 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
         </div>
       )}
 
+      {/* Batch 929: the Personal | Library toggle. Light track; only the
+          active segment takes the facility brand colour. */}
+      {!err && (
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#f1f5f9] border border-[#E2E8F0]">
+          {([['personal', 'Personal'], ['library', 'Library']] as const).map(([seg, label]) => (
+            <button
+              key={seg}
+              type="button"
+              onClick={() => setSourceView(seg)}
+              aria-pressed={sourceView === seg}
+              className={`flex-1 h-9 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${sourceView === seg ? 'bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] shadow-2xs' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Subject dropdown (batch 43): the shared, app-branded filter that
           Study materials and Video classes keep in lockstep. */}
       {!err && (
@@ -401,7 +431,9 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
               <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed font-medium">
                 {searchQuery
                   ? `No materials matched "${searchQuery}". Try a different keyword.`
-                  : `No study materials have been added for ${selectedSubject === 'All' ? 'your subjects' : selectedSubject} yet. Check back soon.`}
+                  : sourceView === 'library'
+                    ? `No Library materials have been shared for ${selectedSubject === 'All' ? 'your subjects' : selectedSubject} yet. Check back soon.`
+                    : `No study materials have been added for ${selectedSubject === 'All' ? 'your subjects' : selectedSubject} yet. Check back soon.`}
               </p>
               {onSwitchToTimetable && (
                 <button
@@ -466,9 +498,13 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
                   {/* Footer Row: Tutor info & Action buttons */}
                   <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3 text-xs">
                     <div className="flex items-center space-x-1.5 text-slate-500 font-medium truncate">
-                      <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate">{material.tutorName || 'Course Tutor'}</span>
-                      <span className="text-slate-300">·</span>
+                      {sourceView === 'personal' ? (
+                        <>
+                          <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span className="truncate">{material.tutorName || 'Course Tutor'}</span>
+                          <span className="text-slate-300">·</span>
+                        </>
+                      ) : null}
                       <span className="text-[11px] text-slate-400 shrink-0">
                         {formatUploadedDate(material.uploadedAt)}
                       </span>
@@ -493,7 +529,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
 
       {/* Pager (batch 45): the server sends one page at a time and decides
           whether a next page exists; the buttons only ask for it. */}
-      {!err && materials.length > 0 && (hasMore || page > 1) && (
+      {!err && sourceView === 'personal' && materials.length > 0 && (hasMore || page > 1) && (
         <div className="flex items-center justify-center gap-2 pt-1">
           <button
             type="button"
@@ -538,7 +574,9 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
                   {readingMaterial.title}
                 </h3>
                 <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                  Uploaded by {readingMaterial.tutorName}{readingMaterial.pages ? ` · ${readingMaterial.pages} pages` : ''}
+                  {String((readingMaterial as any).source || '') === 'tos'
+                    ? (readingMaterial.pages ? `${readingMaterial.pages} pages` : '')
+                    : `Uploaded by ${readingMaterial.tutorName}${readingMaterial.pages ? ` · ${readingMaterial.pages} pages` : ''}`}
                 </p>
               </div>
 
@@ -689,8 +727,12 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
                     <h3 className="text-[15px] font-black text-[#0F172A] tracking-tight leading-snug">{material.title}</h3>
                     <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-3 text-xs">
                       <div className="flex items-center space-x-1.5 text-slate-500 font-medium truncate">
-                        <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="truncate">{material.tutorName || 'Course Tutor'}</span>
+                        {String((material as any).source || '') !== 'tos' ? (
+                          <>
+                            <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span className="truncate">{material.tutorName || 'Course Tutor'}</span>
+                          </>
+                        ) : null}
                       </div>
                       <button
                         type="button"
