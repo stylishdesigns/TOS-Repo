@@ -153,7 +153,7 @@ export function lagosToday(): string {
 // pipeline keys keep working when the registry has no match yet, so mocks
 // made before this change stay readable and editable.
 let examRegistryCache: { at: number; exams: Array<{ key: string; name: string; questionType: string; subjects: unknown }> } | null = null;
-async function loadExamRegistry(): Promise<Array<{ key: string; name: string; questionType: string; subjects: unknown }>> {
+export async function loadExamRegistry(): Promise<Array<{ key: string; name: string; questionType: string; subjects: unknown }>> {
   if (examRegistryCache && Date.now() - examRegistryCache.at < 60_000) return examRegistryCache.exams;
   const snap = await adminDb.collection('examTypes').get();
   const exams = snap.docs
@@ -170,7 +170,7 @@ async function loadExamRegistry(): Promise<Array<{ key: string; name: string; qu
 
 // Candidate bank keys for one exam: the old combined WAEC/NECO pipeline still
 // answers for WAEC and NECO mocks, exactly as the question bank reads do.
-function examCandidateKeysOf(key: string): string[] {
+export function examCandidateKeysOf(key: string): string[] {
   if (key === 'waec_neco') return ['waec', 'neco', 'waec_neco'];
   if (key === 'waec' || key === 'neco') return [key, 'waec_neco'];
   return [key];
@@ -719,7 +719,7 @@ export function countdownExams(settings: MockSettings): Array<{ name: string; da
 // Freezing: build the frozen paper (questions and options only) and the
 // server-only key from the mock stream of the question bank.
 // ---------------------------------------------------------------------------
-interface PaperQuestion {
+export interface PaperQuestion {
   id: string;
   subject: string;
   topic: string;
@@ -749,7 +749,7 @@ export interface KeyItem {
 
 // Question options are stored as { key, text } objects (A to D); the paper
 // carries the option texts in that order. Plain strings are accepted too.
-function optionTexts(v: unknown): string[] {
+export function optionTexts(v: unknown): string[] {
   if (!Array.isArray(v)) return [];
   return v.map((o: any) => String((o && typeof o === 'object' ? (o.text ?? o.value ?? '') : (o ?? ''))).trim());
 }
@@ -855,6 +855,230 @@ async function pickEssays(subject: string, count: number, examKeys: string[]): P
     });
   }
   return { paper: shuffle(paper), key };
+}
+
+async function uploadPrivatePaper(
+  mockId: string,
+  doc: { examType: string; date: string; durationMinutes: number; questionCount: number; scoreScale: number; questions: PaperQuestion[] },
+): Promise<{ publicId: string; version: string; uploadedAt: string }> {
+  const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
+  const apiKey = String(process.env.CLOUDINARY_API_KEY || '');
+  const apiSecret = String(process.env.CLOUDINARY_API_SECRET || '');
+  if (!cloud || !apiKey || !apiSecret) {
+    throw httpError(500, 'The private paper file could not be stored: Cloudinary credentials are missing on the server. The mock was not scheduled.');
+  }
+  const publicId = `tos/mock-papers/${mockId}`;
+  const timestamp = Math.floor(Date.now() / 1000);
+  // Signed-upload signature: the request params below, sorted alphabetically,
+  // joined as key=value with &, with the API secret appended, hashed SHA-1 hex.
+  const toSign = ['overwrite=true', `public_id=${publicId}`, `timestamp=${timestamp}`, 'type=authenticated'].join('&') + apiSecret;
+  const signature = crypto.createHash('sha1').update(toSign).digest('hex');
+  const form = new FormData();
+  const payload = Buffer.from(JSON.stringify(doc), 'utf8').toString('base64');
+  form.append('file', `data:application/json;charset=utf-8;base64,${payload}`);
+  form.append('overwrite', 'true');
+  form.append('public_id', publicId);
+  form.append('timestamp', String(timestamp));
+  form.append('type', 'authenticated');
+  form.append('api_key', apiKey);
+  form.append('signature', signature);
+  let resp: any = null;
+  try {
+    resp = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/raw/upload`, { method: 'POST', body: form });
+  } catch (err: any) {
+    throw httpError(502, `The private paper file could not be stored (the upload did not go through): ${err?.message || err}. The mock was not scheduled.`);
+  }
+  const data = (await resp.json().catch(() => null)) as any;
+  if (!resp.ok || !data || !data.public_id || !data.version) {
+    const detail = data?.error?.message ? ` (${data.error.message})` : '';
+    throw httpError(502, `The private paper file could not be stored${detail}. The mock was not scheduled.`);
+  }
+  return { publicId: String(data.public_id), version: String(data.version), uploadedAt: new Date().toISOString() };
+}
+
+
+// Removing the private paper file when a Scheduled mock is cancelled or
+// voided, so no frozen paper lingers for a mock that never runs. Best effort:
+// the file is authenticated (no URL reaches it without a signature), so a
+// failed delete never blocks or endangers the cancel/void; it is audited.
+async function destroyPrivatePaper(mockId: string): Promise<boolean> {
+  const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
+  const apiKey = String(process.env.CLOUDINARY_API_KEY || '');
+  const apiSecret = String(process.env.CLOUDINARY_API_SECRET || '');
+  if (!cloud || !apiKey || !apiSecret) return false;
+  const publicId = `tos/mock-papers/${mockId}`;
+  const timestamp = Math.floor(Date.now() / 1000);
+  const toSign = [`public_id=${publicId}`, `timestamp=${timestamp}`].join('&') + apiSecret;
+  const signature = crypto.createHash('sha1').update(toSign).digest('hex');
+  const form = new FormData();
+  form.append('public_id', publicId);
+  form.append('timestamp', String(timestamp));
+  form.append('api_key', apiKey);
+  form.append('signature', signature);
+  try {
+    const resp = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/raw/destroy`, { method: 'POST', body: form });
+    const data = (await resp.json().catch(() => null)) as any;
+    return Boolean(resp.ok && data?.result === 'deleted' || data?.result === 'not found');
+  } catch {
+    return false;
+  }
+}
+
+// Batch 334, piece 2: the freeze core. The schedule route and the daily
+// generator share one path: build the frozen paper and key, upload the
+// private paper file, then write the papers, keys and scheduled day
+// documents. The schedule route keeps its own checks (draft only, not in
+// the past); the generator pre-checks and calls this directly.
+export async function freezeScheduledMock(mock: any, caller: { uid: string }): Promise<{ ok: true; id: string; questionCount: number; durationMinutes: number; dates: string[] }> {
+  const { settings } = await readSettings();
+  // JAMB keeps its own settings shape; single-paper exams run the
+  // WAEC/NECO shape; every other registered exam follows the JAMB shape
+  // until per-exam settings arrive.
+  const singlePaper = isSinglePaperExam(String(mock.examType || ''));
+  const durationMinutes = singlePaper ? settings.waecNeco.durationMinutes : settings.jamb.durationMinutes;
+  const scoreScale = singlePaper ? settings.waecNeco.scoreScale : settings.jamb.scoreScale;
+  // Batch 316: the per-question clock freezes with the paper like every
+  // other value the mock needs; changing settings never alters a
+  // scheduled mock.
+  const perQuestionSeconds = singlePaper ? settings.waecNeco.perQuestionSeconds : settings.jamb.perQuestionSeconds;
+  // Batch 401: the programme's daily schedule freezes with the paper, so
+  // a scheduled mock keeps its own window and results time even if the
+  // settings change later. Mocks frozen before this batch carry no
+  // schedule and fall back to the settings at read time.
+  const schedule = scheduleOf(settings, String(mock.examType || ''));
+  const examKeys = examCandidateKeysOf(String(mock.examType || 'jamb'));
+  const allSubjects: SubjectSpec[] = mock.subjects || [];
+  const nowIso = new Date().toISOString();
+  // Batch 926: the day documents follow the mock's own id shape: a
+  // legacy mock keeps mock-<date> on every day it covers, a programme-
+  // scoped mock carries mock-<date>-<examKey>.
+  const mockKey = examKeyOf(mock.examType);
+  const legacyShape = !mockKey || String(mock.id || '') === `mock-${String(mock.date || '')}`;
+  const dates: string[] = Array.isArray(mock.dates) && mock.dates.length > 0
+    ? mock.dates.map((d: unknown) => String(d))
+    : [String(mock.date)];
+  if (dates[0] < lagosToday()) throw httpError(400, 'The mock date is in the past.');
+  const batch = adminDb.batch();
+  let totalQuestions = 0;
+  for (const d of dates) {
+    const childId = legacyShape ? `mock-${d}` : `mock-${d}-${mockKey}`;
+    // Batch 925: the day's own exam time. A day the admin timed opens at
+    // its own hour and minute (still inside the day, still Lagos); every
+    // other day keeps the programme's default window start.
+    const dayTime = (mock.dayTimes && typeof mock.dayTimes === 'object' ? (mock.dayTimes as Record<string, { hour: number; minute: number }>)[d] : null) || null;
+    const childSchedule = dayTime
+      ? { ...schedule, windowStartHourLagos: Math.max(0, Math.min(23, Math.trunc(Number(dayTime.hour) || 0))), windowStartMinuteLagos: Math.max(0, Math.min(59, Math.trunc(Number(dayTime.minute) || 0))) }
+      : schedule;
+    const daySubjects = allSubjects.filter((s) => (s.date || mock.date) === d);
+    if (daySubjects.length < 1) throw httpError(409, `No subject is set for ${d}.`);
+    const paper: PaperQuestion[] = [];
+    const key: KeyItem[] = [];
+    for (const s of daySubjects) {
+      const mcq = mock.questionSource === 'picked'
+        ? await pickPicked(s.subject, (s.questionIds || []).slice(0, QUESTION_IDS_MAX), examKeys)
+        : mock.questionSource === 'automation'
+          ? await pickAutomationMockQuestions(s.subject, s.count, examKeys, d)
+          : await pickRandom(s.subject, s.count, examKeys);
+      paper.push(...mcq.paper);
+      key.push(...mcq.key);
+      // Batch 317: the essay part draws from the shared practice bank at
+      // freeze, picked mocks included (hand-picked ids stay MCQ-only).
+      const essayCount = Number(s.essay) || 0;
+      if (essayCount > 0) {
+        const essays = await pickEssays(s.subject, essayCount, examKeys);
+        paper.push(...essays.paper);
+        key.push(...essays.key);
+      }
+    }
+    const expected = daySubjects.reduce((sum, s) => sum + s.count + (Number(s.essay) || 0), 0);
+    if (paper.length !== expected) {
+      throw httpError(409, `Freeze built ${paper.length} questions for ${d} but the mock declares ${expected}. Nothing was written.`);
+    }
+    totalQuestions += paper.length;
+    // MB1 Step 2: the paper itself is stored privately (authenticated
+    // Cloudinary asset, questions and options only) before anything is
+    // written to Firestore, so a failed upload never leaves a half-scheduled
+    // mock. The upload overwrites the same public id, so re-scheduling a
+    // date whose earlier mock was cancelled replaces the stale file.
+    const paperFile = await uploadPrivatePaper(childId, {
+      examType: mock.examType,
+      date: d,
+      durationMinutes,
+      questionCount: paper.length,
+      scoreScale,
+      questions: paper,
+    });
+    batch.set(adminDb.collection(MOCK_PAPERS).doc(childId), {
+      mockId: childId,
+      examType: mock.examType,
+      date: d,
+      durationMinutes,
+      questionCount: paper.length,
+      scoreScale,
+      questions: paper,
+    });
+    // Server-only marking key: correct answers and explanations. Stored in
+    // mockKeys, deny-all for browsers, read only by the marking code.
+    batch.set(adminDb.collection(MOCK_KEYS).doc(childId), {
+      mockId: childId,
+      examType: mock.examType,
+      date: d,
+      items: key,
+    });
+    const child = {
+      id: childId,
+      examType: mock.examType,
+      examQuestionType: mock.examQuestionType || null,
+      title: mock.title,
+      date: d,
+      dates,
+      // Batch 405: multi-day mocks link their days by group id (the
+      // draft's id), so cancel and void reach every day at once.
+      groupId: dates.length > 1 ? String(mock.id || '') : null,
+      status: 'scheduled' as MockStatus,
+      questionSource: mock.questionSource || 'random',
+      subjects: daySubjects,
+      // MB1 Step 2: the ids the paper froze, kept on the mock itself so the
+      // bank's lock gate and the hub's locked count never read whole papers.
+      frozenQuestionIds: paper.map((q) => q.id),
+      paperFilePublicId: paperFile.publicId,
+      paperFileVersion: paperFile.version,
+      paperFileUploadedAt: paperFile.uploadedAt,
+      durationMinutes,
+      questionCount: paper.length,
+      scoreScale,
+      perQuestionSeconds,
+      schedule: childSchedule,
+      tallyShards: settings.tallyShards,
+      createdAt: mock.createdAt || nowIso,
+      createdBy: mock.createdBy || caller.uid,
+      frozenAt: nowIso,
+      frozenBy: caller.uid,
+      updatedAt: nowIso,
+      updatedBy: caller.uid,
+      // Batch 334: the daily generator marks its own mocks, so the console
+      // and the sweeps can tell them apart from a hand-built one.
+      automated: mock.automated === true,
+    };
+    if (childId === String(mock.id || '')) batch.update(adminDb.collection(MOCKS).doc(childId), child as any);
+    else batch.set(adminDb.collection(MOCKS).doc(childId), child as any);
+  }
+  // Batch 405: a draft whose first date moved (the dates were edited)
+  // leaves its old doc behind; the children cover the real dates, so the
+  // stale draft doc goes away.
+  if (String(mock.id || '') !== (legacyShape ? `mock-${dates[0]}` : `mock-${dates[0]}-${mockKey}`)) batch.delete(adminDb.collection(MOCKS).doc(String(mock.id || '')));
+  await batch.commit();
+  void audit({ area: 'mocks', action: 'schedule', mockId: String(mock.id || ''), by: caller.uid, questionCount: totalQuestions, days: dates.length });
+  return { ok: true, id: String(mock.id || ''), questionCount: totalQuestions, durationMinutes, dates };
+}
+
+// Batch 334: the automated draw, served by the generator module. Loaded
+// through a dynamic import so the generator and this file can need each
+// other without a module cycle.
+async function pickAutomationMockQuestions(subject: string, count: number, examKeys: string[], dayKey: string): Promise<{ paper: PaperQuestion[]; key: KeyItem[] }> {
+  const mod: any = await import('./mockAutomationDaily');
+  if (normName(subject) === 'use of english') return mod.pickUseOfEnglish(subject, count, examKeys, dayKey);
+  return mod.pickPracticeHardMcq(subject, count, examKeys, dayKey);
 }
 
 async function pickPicked(subject: string, ids: string[], examKeys: string[]): Promise<{ paper: PaperQuestion[]; key: KeyItem[] }> {
@@ -1198,6 +1422,22 @@ export function registerMockRoutes(app: express.Express): void {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       console.error('[mocks] automation reshuffle failed:', error?.message || error);
       res.status(500).json({ error: 'Could not reshuffle the cycle.' });
+    }
+  });
+
+  // Batch 334, piece 2: a manual run of the daily generator. The same pass
+  // the hourly sweep runs, bounded to the HTTP timeout so the console always
+  // gets an answer; the sweep finishes the rest of the week.
+  app.post('/api/tos/mocks/automation/generate', async (req, res) => {
+    try {
+      requireTos(req);
+      const { runAutomationDailySweep } = await import('./mockAutomationDaily');
+      const result = await runAutomationDailySweep({ budgetMs: 45_000 });
+      res.json(result);
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[mocks] automation generate failed:', error?.message || error);
+      res.status(500).json({ error: 'The generator could not run.' });
     }
   });
 
@@ -1684,73 +1924,6 @@ export function registerMockRoutes(app: express.Express): void {
 // If the file cannot be stored, scheduling fails loudly and nothing is
 // written: a mock never goes live without its paper safely stored.
 // ---------------------------------------------------------------------------
-async function uploadPrivatePaper(
-  mockId: string,
-  doc: { examType: string; date: string; durationMinutes: number; questionCount: number; scoreScale: number; questions: PaperQuestion[] },
-): Promise<{ publicId: string; version: string; uploadedAt: string }> {
-  const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
-  const apiKey = String(process.env.CLOUDINARY_API_KEY || '');
-  const apiSecret = String(process.env.CLOUDINARY_API_SECRET || '');
-  if (!cloud || !apiKey || !apiSecret) {
-    throw httpError(500, 'The private paper file could not be stored: Cloudinary credentials are missing on the server. The mock was not scheduled.');
-  }
-  const publicId = `tos/mock-papers/${mockId}`;
-  const timestamp = Math.floor(Date.now() / 1000);
-  // Signed-upload signature: the request params below, sorted alphabetically,
-  // joined as key=value with &, with the API secret appended, hashed SHA-1 hex.
-  const toSign = ['overwrite=true', `public_id=${publicId}`, `timestamp=${timestamp}`, 'type=authenticated'].join('&') + apiSecret;
-  const signature = crypto.createHash('sha1').update(toSign).digest('hex');
-  const form = new FormData();
-  const payload = Buffer.from(JSON.stringify(doc), 'utf8').toString('base64');
-  form.append('file', `data:application/json;charset=utf-8;base64,${payload}`);
-  form.append('overwrite', 'true');
-  form.append('public_id', publicId);
-  form.append('timestamp', String(timestamp));
-  form.append('type', 'authenticated');
-  form.append('api_key', apiKey);
-  form.append('signature', signature);
-  let resp: any = null;
-  try {
-    resp = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/raw/upload`, { method: 'POST', body: form });
-  } catch (err: any) {
-    throw httpError(502, `The private paper file could not be stored (the upload did not go through): ${err?.message || err}. The mock was not scheduled.`);
-  }
-  const data = (await resp.json().catch(() => null)) as any;
-  if (!resp.ok || !data || !data.public_id || !data.version) {
-    const detail = data?.error?.message ? ` (${data.error.message})` : '';
-    throw httpError(502, `The private paper file could not be stored${detail}. The mock was not scheduled.`);
-  }
-  return { publicId: String(data.public_id), version: String(data.version), uploadedAt: new Date().toISOString() };
-}
-
-
-// Removing the private paper file when a Scheduled mock is cancelled or
-// voided, so no frozen paper lingers for a mock that never runs. Best effort:
-// the file is authenticated (no URL reaches it without a signature), so a
-// failed delete never blocks or endangers the cancel/void; it is audited.
-async function destroyPrivatePaper(mockId: string): Promise<boolean> {
-  const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
-  const apiKey = String(process.env.CLOUDINARY_API_KEY || '');
-  const apiSecret = String(process.env.CLOUDINARY_API_SECRET || '');
-  if (!cloud || !apiKey || !apiSecret) return false;
-  const publicId = `tos/mock-papers/${mockId}`;
-  const timestamp = Math.floor(Date.now() / 1000);
-  const toSign = [`public_id=${publicId}`, `timestamp=${timestamp}`].join('&') + apiSecret;
-  const signature = crypto.createHash('sha1').update(toSign).digest('hex');
-  const form = new FormData();
-  form.append('public_id', publicId);
-  form.append('timestamp', String(timestamp));
-  form.append('api_key', apiKey);
-  form.append('signature', signature);
-  try {
-    const resp = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/raw/destroy`, { method: 'POST', body: form });
-    const data = (await resp.json().catch(() => null)) as any;
-    return Boolean(resp.ok && data?.result === 'deleted' || data?.result === 'not found');
-  } catch {
-    return false;
-  }
-}
-
   // Schedule (freeze): build the frozen paper without answers, build the
   // server-only key, and lock the mock. One batch write: paper + key + mock
   // status land together or not at all.
@@ -1758,152 +1931,13 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
     try {
       const caller = requireTos(req);
       const id = String(req.params.id || '');
-      const { settings } = await readSettings();
       const mockSnap = await adminDb.collection(MOCKS).doc(id).get();
       if (!mockSnap.exists) throw httpError(404, 'Mock not found.');
       const mock = mockSnap.data() as any;
       if (mock.status !== 'draft') throw httpError(409, 'Only a Draft can be scheduled.');
       if (mock.date < lagosToday()) throw httpError(400, 'The mock date is in the past.');
-      // Batch 405: a multi-day mock freezes one day at a time. Every day it
-      // covers becomes its own scheduled mock (its own paper, key, board and
-      // release time), linked by a shared group id, so students always sit
-      // the day they are actually on and each day releases its own results.
-      // A single-date mock keeps the old shape exactly.
-      const dates: string[] = Array.isArray(mock.dates) && mock.dates.length > 0
-        ? mock.dates.map((d: unknown) => String(d))
-        : [String(mock.date)];
-      if (dates[0] < lagosToday()) throw httpError(400, 'The mock date is in the past.');
-      // JAMB keeps its own settings shape; single-paper exams run the
-      // WAEC/NECO shape; every other registered exam follows the JAMB shape
-      // until per-exam settings arrive.
-      const singlePaper = isSinglePaperExam(String(mock.examType || ''));
-      const durationMinutes = singlePaper ? settings.waecNeco.durationMinutes : settings.jamb.durationMinutes;
-      const scoreScale = singlePaper ? settings.waecNeco.scoreScale : settings.jamb.scoreScale;
-      // Batch 316: the per-question clock freezes with the paper like every
-      // other value the mock needs; changing settings never alters a
-      // scheduled mock.
-      const perQuestionSeconds = singlePaper ? settings.waecNeco.perQuestionSeconds : settings.jamb.perQuestionSeconds;
-      // Batch 401: the programme's daily schedule freezes with the paper, so
-      // a scheduled mock keeps its own window and results time even if the
-      // settings change later. Mocks frozen before this batch carry no
-      // schedule and fall back to the settings at read time.
-      const schedule = scheduleOf(settings, String(mock.examType || ''));
-      const examKeys = examCandidateKeysOf(String(mock.examType || 'jamb'));
-      const allSubjects: SubjectSpec[] = mock.subjects || [];
-      const nowIso = new Date().toISOString();
-      // Batch 926: the day documents follow the mock's own id shape: a
-      // legacy mock keeps mock-<date> on every day it covers, a programme-
-      // scoped mock carries mock-<date>-<examKey>.
-      const mockKey = examKeyOf(mock.examType);
-      const legacyShape = !mockKey || id === `mock-${String(mock.date || '')}`;
-      const batch = adminDb.batch();
-      let totalQuestions = 0;
-      for (const d of dates) {
-        const childId = legacyShape ? `mock-${d}` : `mock-${d}-${mockKey}`;
-        // Batch 925: the day's own exam time. A day the admin timed opens at
-        // its own hour and minute (still inside the day, still Lagos); every
-        // other day keeps the programme's default window start.
-        const dayTime = (mock.dayTimes && typeof mock.dayTimes === 'object' ? (mock.dayTimes as Record<string, { hour: number; minute: number }>)[d] : null) || null;
-        const childSchedule = dayTime
-          ? { ...schedule, windowStartHourLagos: Math.max(0, Math.min(23, Math.trunc(Number(dayTime.hour) || 0))), windowStartMinuteLagos: Math.max(0, Math.min(59, Math.trunc(Number(dayTime.minute) || 0))) }
-          : schedule;
-        const daySubjects = allSubjects.filter((s) => (s.date || mock.date) === d);
-        if (daySubjects.length < 1) throw httpError(409, `No subject is set for ${d}.`);
-        const paper: PaperQuestion[] = [];
-        const key: KeyItem[] = [];
-        for (const s of daySubjects) {
-          const mcq =
-            mock.questionSource === 'picked'
-              ? await pickPicked(s.subject, (s.questionIds || []).slice(0, QUESTION_IDS_MAX), examKeys)
-              : await pickRandom(s.subject, s.count, examKeys);
-          paper.push(...mcq.paper);
-          key.push(...mcq.key);
-          // Batch 317: the essay part draws from the shared practice bank at
-          // freeze, picked mocks included (hand-picked ids stay MCQ-only).
-          const essayCount = Number(s.essay) || 0;
-          if (essayCount > 0) {
-            const essays = await pickEssays(s.subject, essayCount, examKeys);
-            paper.push(...essays.paper);
-            key.push(...essays.key);
-          }
-        }
-        const expected = daySubjects.reduce((sum, s) => sum + s.count + (Number(s.essay) || 0), 0);
-        if (paper.length !== expected) {
-          throw httpError(409, `Freeze built ${paper.length} questions for ${d} but the mock declares ${expected}. Nothing was written.`);
-        }
-        totalQuestions += paper.length;
-        // MB1 Step 2: the paper itself is stored privately (authenticated
-        // Cloudinary asset, questions and options only) before anything is
-        // written to Firestore, so a failed upload never leaves a half-scheduled
-        // mock. The upload overwrites the same public id, so re-scheduling a
-        // date whose earlier mock was cancelled replaces the stale file.
-        const paperFile = await uploadPrivatePaper(childId, {
-          examType: mock.examType,
-          date: d,
-          durationMinutes,
-          questionCount: paper.length,
-          scoreScale,
-          questions: paper,
-        });
-        batch.set(adminDb.collection(MOCK_PAPERS).doc(childId), {
-          mockId: childId,
-          examType: mock.examType,
-          date: d,
-          durationMinutes,
-          questionCount: paper.length,
-          scoreScale,
-          questions: paper,
-        });
-        // Server-only marking key: correct answers and explanations. Stored in
-        // mockKeys, deny-all for browsers, read only by the marking code.
-        batch.set(adminDb.collection(MOCK_KEYS).doc(childId), {
-          mockId: childId,
-          examType: mock.examType,
-          date: d,
-          items: key,
-        });
-        const child = {
-          id: childId,
-          examType: mock.examType,
-          examQuestionType: mock.examQuestionType || null,
-          title: mock.title,
-          date: d,
-          dates,
-          // Batch 405: multi-day mocks link their days by group id (the
-          // draft's id), so cancel and void reach every day at once.
-          groupId: dates.length > 1 ? id : null,
-          status: 'scheduled' as MockStatus,
-          questionSource: mock.questionSource || 'random',
-          subjects: daySubjects,
-          // MB1 Step 2: the ids the paper froze, kept on the mock itself so the
-          // bank's lock gate and the hub's locked count never read whole papers.
-          frozenQuestionIds: paper.map((q) => q.id),
-          paperFilePublicId: paperFile.publicId,
-          paperFileVersion: paperFile.version,
-          paperFileUploadedAt: paperFile.uploadedAt,
-          durationMinutes,
-          questionCount: paper.length,
-          scoreScale,
-          perQuestionSeconds,
-          schedule: childSchedule,
-          tallyShards: settings.tallyShards,
-          createdAt: mock.createdAt || nowIso,
-          createdBy: mock.createdBy || caller.uid,
-          frozenAt: nowIso,
-          frozenBy: caller.uid,
-          updatedAt: nowIso,
-          updatedBy: caller.uid,
-        };
-        if (childId === id) batch.update(adminDb.collection(MOCKS).doc(childId), child as any);
-        else batch.set(adminDb.collection(MOCKS).doc(childId), child as any);
-      }
-      // Batch 405: a draft whose first date moved (the dates were edited)
-      // leaves its old doc behind; the children cover the real dates, so the
-      // stale draft doc goes away.
-      if (id !== (legacyShape ? `mock-${dates[0]}` : `mock-${dates[0]}-${mockKey}`)) batch.delete(adminDb.collection(MOCKS).doc(id));
-      await batch.commit();
-      void audit({ area: 'mocks', action: 'schedule', mockId: id, by: caller.uid, questionCount: totalQuestions, days: dates.length });
-      res.json({ ok: true, id, questionCount: totalQuestions, durationMinutes, dates });
+      const out = await freezeScheduledMock(mock, caller);
+      res.json(out);
     } catch (error: any) {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       console.error('[mocks] schedule failed:', error?.message || error);

@@ -36,13 +36,13 @@ const proposal = readFileSync('src/server/proposalPage.ts', 'utf8');
 ok(proposal.includes("split(',')[0]"), 'guard: proposalPage keeps reading the header the same way');
 
 // 6. No batch number beyond 312 exists yet.
-ok(!Array.from({ length: 24 }, (_, i) => 334 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 335 + i).some((n) => {
   try {
     return readFileSync(`src/components/tos/batch${n}.test.ts`, 'utf8').length > 0;
   } catch {
     return false;
   }
-}), 'no batch number beyond 333 exists yet');
+}), 'no batch number beyond 334 exists yet');
 
 if (fails.length) {
   console.log(`batch303: ${pass} passed, ${fails.length} failed`);

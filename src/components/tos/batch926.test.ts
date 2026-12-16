@@ -40,7 +40,7 @@ ok(mockRoutes.includes("where('date', 'in', dates.slice(0, 30))"), 'the single-d
 ok(mockRoutes.includes('function mockChildIdsOf(mock: any): string[]'), 'the day-document helper exists');
 ok(mockRoutes.includes('? mockChildIdsOf(mock)\n        : [id];'), 'cancel and void walk every day through the helper', );
 ok(mockRoutes.includes('const childId = legacyShape ? `mock-${d}` : `mock-${d}-${mockKey}`;'), 'the scheduler\'s day documents follow the mock\'s own id shape');
-ok(mockRoutes.includes("id !== (legacyShape ? `mock-${dates[0]}` : `mock-${dates[0]}-${mockKey}`)"), 'the stale draft cleanup follows the id shape too');
+ok(mockRoutes.includes("String(mock.id || '') !== (legacyShape ? `mock-${dates[0]}` : `mock-${dates[0]}-${mockKey}`)"), 'the stale draft cleanup follows the id shape too');
 
 // 3. The series plans one programme's papers, so its day check is per programme.
 ok(mockRoutes.includes("existingStatuses(papers, 'waec_neco')"), 'the series reads its own programme\'s mocks');

@@ -1428,6 +1428,22 @@ const AutomationPanel: React.FC = () => {
     setBusy('');
   };
 
+  const generateNow = async () => {
+    setBusy('generate'); setErr(''); setNotice('');
+    try {
+      const r = await api('/api/tos/mocks/automation/generate', { method: 'POST', body: {} });
+      if (r?.error) setErr(String(r.error));
+      else if (r?.enabled === false) setErr('JAMB automation is off. Switch it on and save first.');
+      else if (Array.isArray(r?.created) && r.created.length > 0) {
+        setNotice(`Generated ${r.created.length} day${r.created.length === 1 ? '' : 's'} of mocks. The hourly sweep fills the rest of the week.`);
+        const first = Array.isArray(r?.errors) && r.errors.length > 0 ? String(r.errors[0]?.error || '') : '';
+        if (first) setErr(first.slice(0, 220));
+      } else if (Array.isArray(r?.errors) && r.errors.length > 0) setErr(String(r.errors[0]?.error || 'The generator could not run.').slice(0, 220));
+      else setNotice('Nothing to generate; the coming days already have their mocks.');
+    } catch (e: any) { setErr(String(e?.message || 'The generator could not run.')); }
+    setBusy('');
+  };
+
   const gridTable = (g: Json, heading: string) => (
     <div>
       <p className="text-sm font-bold text-white mb-2">{heading}</p>
@@ -1530,6 +1546,9 @@ const AutomationPanel: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={save} disabled={busy !== ''} className={btnPrimary}>
           {busy === 'save' ? 'Saving…' : 'Save automation'}
+        </button>
+        <button type="button" onClick={generateNow} disabled={busy !== ''} className={btnGhost}>
+          <RefreshCw className={`w-4 h-4 ${busy === 'generate' ? 'animate-spin' : ''}`} /> Run the daily generator now
         </button>
       </div>
     </div>

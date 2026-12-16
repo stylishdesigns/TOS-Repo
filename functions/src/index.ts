@@ -146,3 +146,16 @@ export const staffPayRemindersSweep = onSchedule(
     console.log('[staff-pay-reminders]', JSON.stringify({ reminders, push }));
   },
 );
+
+// Batch 334: the daily generator. Hourly, twenty minutes after the release
+// sweep so the two never stack. Each pass makes sure the next seven days
+// carry their automated JAMB mock; a day the bank cannot yet fill is
+// reported and tried again the next hour.
+export const mockAutomationSweep = onSchedule(
+  { schedule: '20 * * * *', memory: '512MiB', timeoutSeconds: 540 },
+  async () => {
+    const { runAutomationDailySweep } = await import('../../src/server/mockAutomationDaily');
+    const result = await runAutomationDailySweep({ budgetMs: 420_000 });
+    console.log('[mock-automation]', JSON.stringify(result));
+  },
+);

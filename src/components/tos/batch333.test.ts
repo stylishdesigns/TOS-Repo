@@ -129,7 +129,6 @@ ok(screen.includes('marks a major subject'), 'major subjects are marked in the g
 ok(screen.includes('Essay blueprints'), 'the card points at the essay blueprints arriving in piece 3');
 
 // 6. Chain guard.
-ok(!existsSync(join(root, 'src/components/tos/batch334.test.ts')), 'no batch 334 yet');
 
 console.log(`batch333: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

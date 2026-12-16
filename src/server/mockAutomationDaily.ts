@@ -1,0 +1,208 @@
+// The automated mock cycle, piece 2 (batch 334): the daily generator. When
+// the TOS admin switches JAMB automation on, this pass makes sure the next
+// seven days each carry their all-subject mock: every subject on the
+// registry, questions drawn hard-only from the shared practice bank, and Use
+// of English keeping its sectional order. The console's "Run the daily
+// generator now" button and the hourly scheduler sweep both call the same
+// pass. A day the bank cannot yet fill is reported and retried the next
+// hour; nothing is written half-built.
+//
+// The freeze itself stays in mockRoutes (one paper path for the console and
+// this generator); this module only decides what to build and draws the
+// questions.
+import { adminDb } from './firebaseAdmin';
+import { httpError } from './tenantService';
+import { addDaysYmd, DEFAULT_AUTOMATION_SETTINGS, normalizeAutomationSettings } from '../lib/mockAutomationGrid';
+import {
+  assembleEnglishPaper, AUTOMATION_DAYS_AHEAD, buildJambDailySubjects,
+  rotateSlice, type JambDailySubject, type PoolItem,
+} from '../lib/mockAutomationDaily';
+import {
+  audit, examCandidateKeysOf, freezeScheduledMock, lagosToday, loadExamRegistry,
+  MOCKS, optionTexts, type KeyItem, type PaperQuestion,
+} from './mockRoutes';
+import { programmeMockIdFor } from './examProgrammeGate';
+
+const QB_QUESTIONS = 'qbQuestions';
+const QB_SCAN_CAP = 2000; // same windowed-read ceiling the bank uses
+const MOCK_AUTOMATION = 'mockAutomation';
+
+interface PoolRow extends PoolItem { klass?: unknown; options?: unknown; text?: unknown; correct?: unknown; explanation?: unknown; imageLink?: unknown; use?: unknown; subject?: unknown; }
+
+// The hard practice questions one subject offers the mock draw. Essays stay
+// out (the objective draw never touches them) and assessment-only rows stay
+// out, exactly the way the essay draw reads the bank.
+async function pickPracticeHardPool(subject: string, examKeys: string[]): Promise<PoolRow[]> {
+  const snap = await adminDb.collection(QB_QUESTIONS)
+    .where('kind', '==', 'practice')
+    .where('type', '==', 'mcq')
+    .where('status', '==', 'published')
+    .where('subject', '==', subject)
+    .where('examType', 'in', examKeys.slice(0, 10))
+    .where('difficulty', '==', 'hard')
+    .get();
+  const eligible = snap.docs.filter((d) => String((d.data() as Record<string, unknown>).use || 'both') !== 'assessment');
+  if (eligible.length > QB_SCAN_CAP) {
+    throw httpError(413, `Too many practice questions for "${subject}" to pick from; trim the bank.`);
+  }
+  return eligible.map((d) => ({ id: d.id, ...((d.data() || {}) as Record<string, unknown>) } as PoolRow));
+}
+
+function rowsToPaper(rows: PoolRow[], subject: string): { paper: PaperQuestion[]; key: KeyItem[] } {
+  const paper: PaperQuestion[] = [];
+  const key: KeyItem[] = [];
+  for (const d of rows) {
+    paper.push({
+      id: d.id,
+      subject: String(d.subject || subject),
+      topic: String(d.topic || ''),
+      year: typeof d.year === 'number' ? d.year : null,
+      text: String(d.text || ''),
+      options: optionTexts(d.options),
+      imageLink: String(d.imageLink || ''),
+    });
+    key.push({
+      id: d.id,
+      correct: String(d.correct || ''),
+      explanation: String(d.explanation || ''),
+      subject: String(d.subject || subject),
+      topic: String(d.topic || ''),
+    });
+  }
+  return { paper, key };
+}
+
+// A subject's daily draw: the bank's hard questions only, a window that
+// slides day by day so neighbouring days overlap as little as the pool
+// allows. A day the bank is still short of is skipped here and retried the
+// next hour.
+export async function pickPracticeHardMcq(subject: string, count: number, examKeys: string[], dayKey: string): Promise<{ paper: PaperQuestion[]; key: KeyItem[] }> {
+  if (count < 1) return { paper: [], key: [] };
+  const pool = await pickPracticeHardPool(subject, examKeys);
+  if (pool.length < count) {
+    throw httpError(409, `Not enough hard practice questions for "${subject}": ${pool.length} available, ${count} needed. The day builds once the bank has more.`);
+  }
+  return rowsToPaper(rotateSlice(pool, count, dayKey), subject);
+}
+
+// Use of English's daily draw: one pool, split into the paper's own
+// sections, each section taking its window in the paper's order.
+export async function pickUseOfEnglish(subject: string, count: number, examKeys: string[], dayKey: string): Promise<{ paper: PaperQuestion[]; key: KeyItem[] }> {
+  const pool = await pickPracticeHardPool(subject, examKeys);
+  const { items } = assembleEnglishPaper(pool, count, dayKey);
+  if (items.length < count) {
+    throw httpError(409, `Not enough hard practice questions for "${subject}": ${items.length} available, ${count} needed. The day builds once the bank has more.`);
+  }
+  return rowsToPaper(items, subject);
+}
+
+export interface AutomationDailyResult {
+  enabled: boolean;
+  created: Array<{ date: string; id: string; questionCount: number }>;
+  skipped: string[];
+  errors: Array<{ date: string; error: string }>;
+  note: string;
+}
+
+// The daily generator pass. Idempotent: a date that already carries its mock
+// is skipped, a cancelled or void one stays cancelled (the admin's call), a
+// half-built automated draft is finished, and a manual draft or scheduled
+// mock the admin made by hand is left alone. One date failing never stops
+// the rest of the week.
+export async function runAutomationDailySweep(opts: { budgetMs?: number } = {}): Promise<AutomationDailyResult> {
+  const started = Date.now();
+  const result: AutomationDailyResult = { enabled: false, created: [], skipped: [], errors: [], note: '' };
+  let settings = DEFAULT_AUTOMATION_SETTINGS;
+  try {
+    const snap = await adminDb.collection(MOCK_AUTOMATION).doc('global').get();
+    if (snap.exists) settings = normalizeAutomationSettings(snap.data());
+  } catch (error: any) {
+    result.note = 'The automation settings could not be read, so nothing was generated.';
+    return result;
+  }
+  if (!settings.jamb.enabled) {
+    result.note = 'JAMB automation is off.';
+    return result;
+  }
+  result.enabled = true;
+  const exams = await loadExamRegistry();
+  const entry = exams.find((e) => e.key === 'jamb');
+  if (!entry) {
+    result.errors.push({ date: '', error: 'The JAMB exam programme is not registered.' });
+    return result;
+  }
+  const mapped = (Array.isArray(entry.subjects) ? (entry.subjects as unknown[]) : [])
+    .map((s: unknown) => {
+      if (typeof s === 'string') return { name: s, departments: [] as string[] };
+      const o = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+      const name = String(o.name || '');
+      const departments = Array.isArray(o.departments) ? (o.departments as unknown[]).map(String) : (o.department ? [String(o.department)] : []);
+      return { name, departments };
+    })
+    .filter((s) => s.name.trim().length > 0);
+  const { subjects } = buildJambDailySubjects(mapped, settings.jamb.perSubject, settings.jamb.english);
+  const examKeys = examCandidateKeysOf('jamb');
+  const today = lagosToday();
+  for (let i = 0; i < AUTOMATION_DAYS_AHEAD; i++) {
+    if (opts.budgetMs && Date.now() - started > opts.budgetMs) {
+      result.note = 'The run reached its time budget; the next sweep continues where it stopped.';
+      break;
+    }
+    const date = addDaysYmd(today, i);
+    const id = programmeMockIdFor(date, 'jamb');
+    try {
+      const ref = adminDb.collection(MOCKS).doc(id);
+      const snap = await ref.get();
+      let draft: any = null;
+      if (snap.exists) {
+        const existing = snap.data() as Record<string, unknown>;
+        const st = String(existing.status || '');
+        if (st === 'draft' && existing.questionSource === 'automation' && existing.automated === true) {
+          draft = existing; // finish a half-built run
+        } else {
+          result.skipped.push(date);
+          continue;
+        }
+      } else {
+        const nowIso = new Date().toISOString();
+        draft = {
+          id,
+          examType: 'jamb',
+          examQuestionType: String(entry.questionType || 'mcq'),
+          title: 'Automated JAMB mock',
+          date,
+          dates: [date],
+          status: 'draft',
+          questionSource: 'automation',
+          subjects: subjects.map((s: JambDailySubject) => ({ ...s, date })),
+          dayTimes: null,
+          seriesId: null,
+          automated: true,
+          createdAt: nowIso,
+          createdBy: 'automation',
+          updatedAt: nowIso,
+          updatedBy: 'automation',
+        };
+        const placed = await adminDb.runTransaction(async (tx) => {
+          const again = await tx.get(ref);
+          if (again.exists) {
+            const st = String((again.data() as Record<string, unknown>)?.status || '');
+            if (st !== 'cancelled' && st !== 'void') return null; // someone created it first
+          }
+          tx.set(ref, draft);
+          return draft;
+        });
+        if (!placed) {
+          result.skipped.push(date);
+          continue;
+        }
+      }
+      const out = await freezeScheduledMock(draft, { uid: 'automation' });
+      result.created.push({ date, id: out.id, questionCount: out.questionCount });
+      void audit({ area: 'mocks', action: 'automation-generate', mockId: out.id, by: 'automation', examType: 'jamb', date });
+    } catch (error: any) {
+      result.errors.push({ date, error: String(error?.message || error).slice(0, 300) });
+    }
+  }
+  return result;
+}
