@@ -1076,6 +1076,13 @@ export async function freezeScheduledMock(mock: any, caller: { uid: string }): P
 // through a dynamic import so the generator and this file can need each
 // other without a module cycle.
 async function pickAutomationMockQuestions(subject: string, count: number, examKeys: string[], dayKey: string): Promise<{ paper: PaperQuestion[]; key: KeyItem[] }> {
+  // Batch 335: JAMB keeps the practice-hard draw; WAEC and NECO ride the
+  // cycle draw from the published WAEC/NECO bank, seeded per programme and
+  // day so the two programmes never show the same paper.
+  if (!examKeys.includes('jamb')) {
+    const cyc: any = await import('./mockAutomationCycle');
+    return cyc.pickCycleMockMcq(subject, count, examKeys, dayKey);
+  }
   const mod: any = await import('./mockAutomationDaily');
   if (normName(subject) === 'use of english') return mod.pickUseOfEnglish(subject, count, examKeys, dayKey);
   return mod.pickPracticeHardMcq(subject, count, examKeys, dayKey);
@@ -1438,6 +1445,20 @@ export function registerMockRoutes(app: express.Express): void {
       if (error?.status) return res.status(error.status).json({ error: error.message });
       console.error('[mocks] automation generate failed:', error?.message || error);
       res.status(500).json({ error: 'The generator could not run.' });
+    }
+  });
+
+  // Batch 335: the WAEC/NECO cycle generator, same shape as the daily one.
+  app.post('/api/tos/mocks/automation/generate-cycle', async (req, res) => {
+    try {
+      requireTos(req);
+      const { runAutomationCycleSweep } = await import('./mockAutomationCycle');
+      const result = await runAutomationCycleSweep({ budgetMs: 90_000 });
+      res.json(result);
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[mocks] automation cycle generate failed:', error?.message || error);
+      res.status(500).json({ error: 'The cycle generator could not run.' });
     }
   });
 

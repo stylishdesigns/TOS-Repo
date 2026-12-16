@@ -155,7 +155,11 @@ export const mockAutomationSweep = onSchedule(
   { schedule: '20 * * * *', memory: '512MiB', timeoutSeconds: 540 },
   async () => {
     const { runAutomationDailySweep } = await import('../../src/server/mockAutomationDaily');
-    const result = await runAutomationDailySweep({ budgetMs: 420_000 });
-    console.log('[mock-automation]', JSON.stringify(result));
+    const daily = await runAutomationDailySweep({ budgetMs: 240_000 });
+    // Batch 335: the WAEC/NECO cycle rides the same hourly sweep. The two
+    // budgets together stay inside the function's 540s ceiling.
+    const { runAutomationCycleSweep } = await import('../../src/server/mockAutomationCycle');
+    const cycle = await runAutomationCycleSweep({ budgetMs: 240_000 });
+    console.log('[mock-automation]', JSON.stringify({ daily, cycle }));
   },
 );

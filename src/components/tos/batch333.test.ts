@@ -126,7 +126,7 @@ ok(screen.includes('/api/tos/mocks/automation') && screen.includes('/api/tos/moc
 ok(screen.includes('Reshuffle the coming cycle'), 'the reshuffle button is on the card');
 ok(screen.includes('Rest day'), 'rest days are labelled');
 ok(screen.includes('marks a major subject'), 'major subjects are marked in the grid');
-ok(screen.includes('Essay blueprints'), 'the card points at the essay blueprints arriving in piece 3');
+ok(screen.includes('runs MCQ-only until the bank fills'), 'the card explains the essay gap honestly');
 
 // 6. Chain guard.
 

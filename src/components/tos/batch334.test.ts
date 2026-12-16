@@ -179,8 +179,6 @@ const functions = readFileSync(join(root, 'functions/src/index.ts'), 'utf8');
 ok(functions.includes('export const mockAutomationSweep'), 'the hourly sweep is registered');
 ok(functions.includes("schedule: '20 * * * *'"), 'the sweep runs hourly, off the release sweep\u2019s minute');
 
-// 11. Chain guard.
-ok(!existsSync(join(root, 'src/components/tos/batch335.test.ts')), 'no batch 335 yet');
 
 console.log(`batch334: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

@@ -1444,6 +1444,23 @@ const AutomationPanel: React.FC = () => {
     setBusy('');
   };
 
+  const generateCycle = async () => {
+    setBusy('cycle'); setErr(''); setNotice('');
+    try {
+      const r = await api('/api/tos/mocks/automation/generate-cycle', { method: 'POST', body: {} });
+      if (r?.error) setErr(String(r.error));
+      else if (r?.enabled === false) setErr('WAEC and NECO automation is off. Switch it on and save first.');
+      else if (Array.isArray(r?.created) && r.created.length > 0) {
+        const short = Array.isArray(r?.shortfalls) && r.shortfalls.length > 0 ? ` ${r.shortfalls.length} bank gap${r.shortfalls.length === 1 ? '' : 's'} noted.` : '';
+        setNotice(`Generated ${r.created.length} cycle mock${r.created.length === 1 ? '' : 's'} on the coming days.${short}`);
+        const first = Array.isArray(r?.errors) && r.errors.length > 0 ? String(r.errors[0]?.error || '') : '';
+        if (first) setErr(first.slice(0, 220));
+      } else if (Array.isArray(r?.errors) && r.errors.length > 0) setErr(String(r.errors[0]?.error || 'The cycle generator could not run.').slice(0, 220));
+      else setNotice('Nothing to generate; the coming cycle already has its mocks.');
+    } catch (e: any) { setErr(String(e?.message || 'The cycle generator could not run.')); }
+    setBusy('');
+  };
+
   const gridTable = (g: Json, heading: string) => (
     <div>
       <p className="text-sm font-bold text-white mb-2">{heading}</p>
@@ -1517,6 +1534,16 @@ const AutomationPanel: React.FC = () => {
         </Field>
         {s.waecNeco?.enabled === true && (
           <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="MCQ questions per subject">
+                <input type="number" min={0} max={200} className={inputCls} value={String(s.waecNeco?.mcqPerSubject ?? 20)}
+                  onChange={(e) => patch({ waecNeco: { ...s.waecNeco, mcqPerSubject: Number(e.target.value) } })} />
+              </Field>
+              <Field label="Essay questions per subject">
+                <input type="number" min={0} max={50} className={inputCls} value={String(s.waecNeco?.essayPerSubject ?? 5)}
+                  onChange={(e) => patch({ waecNeco: { ...s.waecNeco, essayPerSubject: Number(e.target.value) } })} />
+              </Field>
+            </div>
             {grid && gridTable(grid, `This cycle · starts Monday ${fmtDay(grid.startMonday)}`)}
             {nextGrid && (
               <details>
@@ -1542,13 +1569,16 @@ const AutomationPanel: React.FC = () => {
         </div>
       </div>
 
-      <p className="text-[11px] text-slate-500">Essay blueprints, each subject&apos;s real paper shape, arrive with the essay generator (piece 3).</p>
+      <p className="text-[11px] text-slate-500">Essays draw from the shared bank&apos;s essay shelf; a subject without published essays yet runs MCQ-only until the bank fills.</p>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={save} disabled={busy !== ''} className={btnPrimary}>
           {busy === 'save' ? 'Saving…' : 'Save automation'}
         </button>
         <button type="button" onClick={generateNow} disabled={busy !== ''} className={btnGhost}>
           <RefreshCw className={`w-4 h-4 ${busy === 'generate' ? 'animate-spin' : ''}`} /> Run the daily generator now
+        </button>
+        <button type="button" onClick={generateCycle} disabled={busy !== ''} className={btnGhost}>
+          <RefreshCw className={`w-4 h-4 ${busy === 'cycle' ? 'animate-spin' : ''}`} /> Run the cycle generator now
         </button>
       </div>
     </div>

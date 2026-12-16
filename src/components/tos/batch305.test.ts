@@ -38,13 +38,13 @@ ok(src.includes('draftRemove(ex, i)'), 'removing a subject still works from the 
 ok(src.includes('const subjects = normalizeExamSubjects(draftOf(ex));'), 'save still normalises the draft-or-saved list');
 
 // 6. No batch number beyond 312 exists yet.
-ok(!Array.from({ length: 24 }, (_, i) => 335 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 336 + i).some((n) => {
   try {
     return readFileSync(`src/components/tos/batch${n}.test.ts`, 'utf8').length > 0;
   } catch {
     return false;
   }
-}), 'no batch number beyond 334 exists yet');
+}), 'no batch number beyond 335 exists yet');
 
 if (fails.length) {
   console.log(`batch305: ${pass} passed, ${fails.length} failed`);

@@ -28,7 +28,7 @@ export interface AutomationSubject {
 
 export interface AutomationSettings {
   jamb: { enabled: boolean; perSubject: number; english: number };
-  waecNeco: { enabled: boolean; anchorMonday: string; salt: number; majors: string[] };
+  waecNeco: { enabled: boolean; anchorMonday: string; salt: number; majors: string[]; mcqPerSubject: number; essayPerSubject: number };
 }
 
 export interface GridSubject { name: string; department: string; major: boolean; combined: boolean; }
@@ -57,7 +57,7 @@ export const DEFAULT_MAJORS: string[] = [
 
 export const DEFAULT_AUTOMATION_SETTINGS: AutomationSettings = {
   jamb: { enabled: false, perSubject: 40, english: 60 },
-  waecNeco: { enabled: false, anchorMonday: '2026-12-21', salt: 0, majors: DEFAULT_MAJORS.slice() },
+  waecNeco: { enabled: false, anchorMonday: '2026-12-21', salt: 0, majors: DEFAULT_MAJORS.slice(), mcqPerSubject: 20, essayPerSubject: 5 },
 };
 
 export function mulberry32(seed: number): () => number {
@@ -158,9 +158,12 @@ export function normalizeAutomationSettings(raw: unknown): AutomationSettings {
     : DEFAULT_AUTOMATION_SETTINGS.waecNeco.majors.slice();
   if (majors.length === 0) throw new Error('Pick at least one subject as major.');
   const salt = intIn(waecNeco.salt, 0, 0, 1_000_000_000);
+  // Piece 3 (batch 335): the cycle's per-subject paper counts. MCQs come
+  // from the published bank (20 a subject today), essays from the shared
+  // practice bank's essay shelf (default 5 a subject, the blueprint).
   return {
     jamb: { enabled: jamb.enabled === true, perSubject, english },
-    waecNeco: { enabled: waecNeco.enabled === true, anchorMonday: anchor || DEFAULT_AUTOMATION_SETTINGS.waecNeco.anchorMonday, salt, majors },
+    waecNeco: { enabled: waecNeco.enabled === true, anchorMonday: anchor || DEFAULT_AUTOMATION_SETTINGS.waecNeco.anchorMonday, salt, majors, mcqPerSubject: intIn(waecNeco.mcqPerSubject, DEFAULT_AUTOMATION_SETTINGS.waecNeco.mcqPerSubject, 0, 200), essayPerSubject: intIn(waecNeco.essayPerSubject, DEFAULT_AUTOMATION_SETTINGS.waecNeco.essayPerSubject, 0, 50) },
   };
 }
 

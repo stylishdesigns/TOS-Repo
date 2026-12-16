@@ -48,7 +48,7 @@ async function pickPracticeHardPool(subject: string, examKeys: string[]): Promis
   return eligible.map((d) => ({ id: d.id, ...((d.data() || {}) as Record<string, unknown>) } as PoolRow));
 }
 
-function rowsToPaper(rows: PoolRow[], subject: string): { paper: PaperQuestion[]; key: KeyItem[] } {
+export function rowsToPaper(rows: PoolRow[], subject: string): { paper: PaperQuestion[]; key: KeyItem[] } {
   const paper: PaperQuestion[] = [];
   const key: KeyItem[] = [];
   for (const d of rows) {
