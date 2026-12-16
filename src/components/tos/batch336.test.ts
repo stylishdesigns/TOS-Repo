@@ -33,7 +33,7 @@ ok(Array.isArray(got.tokens) && (got.tokens as string[]).length > 0, 'search tok
 ok((got.tokens as string[]).includes('organelle'), 'tokens come from the question text');
 ok(Array.isArray(got.paths) && (got.paths as string[]).includes('e:jamb'), 'paths carry the exam key');
 ok((got.paths as string[]).includes('y:2019'), 'paths carry the year');
-ok((got.paths as string[]).includes('d:easy'), 'paths carry the difficulty');
+ok((got.paths as string[]).includes(`s:${mapKey('Biology')}`), 'paths carry the subject key');
 ok(typeof got.hash === 'string' && (got.hash as string).length === 64, 'the content hash is a sha-256 hex');
 
 // 2. Enrichment is a pure addition: none of the caller's own fields ride back.

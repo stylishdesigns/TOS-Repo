@@ -24,6 +24,7 @@ import { buildEssayQuestionFromBlock } from '../../../utils/essay';
 import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText } from './MathText';
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
+import { drawReadingText, isReadingTextTopic, isUseOfEnglishSubject, READING_TEXT_DRAW } from '../../../lib/qbReadingDraw';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -502,12 +503,23 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     return true;
   }), [questions, pipeline, subject, year, topic, difficulty]);
 
+  // Batch 337: the approved reading text never serves whole. On the
+  // reading-text topic every session draws a random 10 of the pool, and a
+  // mixed pool (no topic picked) still caps the reading text at one block of
+  // 10, so all 154 never surface in one go.
+  const readingTextActive = useMemo(
+    () => (subject === 'all' || isUseOfEnglishSubject(subject)) && isReadingTextTopic(topic),
+    [subject, topic],
+  );
+
   // Batch 166: the old "All questions" chip becomes a dropdown of adaptive
   // sizes bounded by the pool the current choices can fill. The step tracks
   // about a tenth of the pool snapped to a clean ladder (100 -> tens, 500 ->
   // fifties, 1000 -> hundreds) and the last entry is always the full pool.
   const lengthDropdownOptions = useMemo(() => {
-    const available = filtered.length;
+    // Batch 337: on the reading-text topic the pool never offers more than
+    // the draw, so the adaptive dropdown cannot offer a bigger session.
+    const available = readingTextActive ? Math.min(READING_TEXT_DRAW, filtered.length) : filtered.length;
     if (available <= 0) return [] as number[];
     const ladder = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
     let step = 10;
@@ -521,13 +533,19 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     let opts = build(step);
     while (opts.length > 12) { step *= 2; opts = build(step); }
     return opts;
-  }, [filtered.length]);
+  }, [filtered.length, readingTextActive]);
 
   // Session length (P4a + batch 166): chips 10/20/40 plus the adaptive
   // dropdown; a choice the current pool cannot fill is simply disabled.
   useEffect(() => {
     if (length !== 'all' && filtered.length < Number(length)) setLength('10');
   }, [length, filtered.length]);
+
+  // Batch 337: on the reading-text topic the session length is always the
+  // draw (10); a longer choice remembered from another topic never sticks.
+  useEffect(() => {
+    if (readingTextActive && length !== String(READING_TEXT_DRAW)) setLength(String(READING_TEXT_DRAW));
+  }, [readingTextActive, length]);
 
   // Quiet refresh (P4a): while the student sits on the setup screen, re-check
   // the published pointer every few minutes and on returning to the tab. The
@@ -776,8 +794,24 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   const startSession = () => {
     if (filtered.length === 0) return;
     clearResume();
-    const shuffled = shuffle(filtered);
-    const picked = length === 'all' ? shuffled : shuffled.slice(0, Math.min(Number(length), shuffled.length));
+    // Batch 337: the approved reading text never serves whole. On its own
+    // topic the session is one random 10 of the pool; in a mixed pool the
+    // reading text still rides as one capped block of 10 at the end of the
+    // picked questions, so no session ever presents all of it.
+    let picked: BankQuestion[];
+    if (readingTextActive) {
+      picked = drawReadingText<BankQuestion>(filtered as BankQuestion[]);
+    } else {
+      const shuffled = shuffle(filtered as BankQuestion[]);
+      const base: BankQuestion[] = shuffled.slice(0, 3);
+      const reading: BankQuestion[] = base.filter((row: BankQuestion) => isReadingTextTopic(row.topic));
+      if (reading.length > READING_TEXT_DRAW) {
+        const others = shuffle(base.filter((row: BankQuestion) => !isReadingTextTopic(row.topic)));
+        picked = [...others, ...drawReadingText(reading)];
+      } else {
+        picked = base;
+      }
+    }
     setSession(picked);
     setQIndex(0);
     setPicked(null);

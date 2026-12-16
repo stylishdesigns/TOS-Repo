@@ -5,6 +5,7 @@
 // insufficient permissions"), while the published file needs no permission,
 // so the picker reads that file now.
 import type { BankSourceQuestion } from '../utils/bankPick';
+import { drawReadingText, isReadingTextTopic, isUseOfEnglishSubject } from './qbReadingDraw';
 
 const PUBLIC_BANK_CACHE_KEY = 'TOS_practice_bank_cache';
 
@@ -111,6 +112,19 @@ export async function loadBankForSubject(subject: string): Promise<BankSourceQue
     const mapped = mapPublicBankQuestion(q as PublicBankQuestion, i);
     if (mapped) out.push(mapped);
   });
+  // Batch 337: the approved reading text is one shared pool and no activity
+  // serves the whole topic at once. The assessment picker (tutor and admin)
+  // loads through here, so a Use of English load caps the reading-text topic
+  // at a fresh random 10 and leaves every other topic whole.
+  if (isUseOfEnglishSubject(subject)) {
+    const reading: BankSourceQuestion[] = [];
+    const rest: BankSourceQuestion[] = [];
+    out.forEach((row) => { (isReadingTextTopic(row.topic) ? reading : rest).push(row); });
+    if (reading.length > 10) {
+      out.length = 0;
+      out.push(...rest, ...drawReadingText(reading));
+    }
+  }
   out.sort((a, b) => a.topic.localeCompare(b.topic) || a.text.localeCompare(b.text));
   return out;
 }
