@@ -61,10 +61,10 @@ ok(types.includes('branchCentreId?: string'), 'the Branch type carries the branc
 
 // Chain guards.
 ok(existsSync(join(root, 'src/components/tos/batch330.test.ts')), 'batch330 exists');
-ok(!existsSync(join(root, 'src/components/tos/batch331.test.ts')), 'no batch number beyond 330 exists yet');
+ok(!existsSync(join(root, 'src/components/tos/batch333.test.ts')), 'no batch number beyond 332 exists yet');
 for (const f of ['batch320', 'batch321', 'batch322']) {
   const g = src(`src/components/tos/${f}.test.ts`);
-  ok(g.includes("'batch331 is the newest chain file'"), `the ${f} guard rides the new chain end`);
+  ok(g.includes("'batch332 is the newest chain file'"), `the ${f} guard rides the new chain end`);
 }
 const b262 = src('src/components/tos/batch262.test.ts');
 ok(b262.includes('/Batch\\s*34[0-9]|Batch\\s*3[5-9][0-9]|Batch\\s*40[3-9]|Batch\\s*4[1-9][0-9]/'), 'the horizon band starts past 330');

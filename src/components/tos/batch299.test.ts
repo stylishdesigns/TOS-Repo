@@ -42,7 +42,7 @@ ok('the empty tree is cached too', qbl.includes('readCacheSetPayload(treeCacheKe
 ok("a topic's questions cache per topic", qbl.includes('`qb:topicq:${kind}|${subjectKey}|${topicKey}`') && qbl.includes('if (cachedTopic) { res.json(cachedTopic); return; }'));
 
 // 4. Every question-bank write drops the cache.
-ok('library writes drop the cache (12 sites)', (qbl.match(/readCacheDrop\('qb:'\)/g) || []).length === 12);
+ok('library writes drop the cache (14 sites)', (qbl.match(/readCacheDrop\('qb:'\)/g) || []).length === 14);
 ok('route writes drop the cache (6 sites)', (qbr.match(/readCacheDrop\('qb:'\)/g) || []).length === 6);
 ok('the trash purge drops only when it deleted something', qbl.includes("if (purged) readCacheDrop('qb:');"));
 ok('the Fo proxy bulk insert drops the cache', (proxy.match(/readCacheDrop\('qb:'\)/g) || []).length === 1);
@@ -52,11 +52,11 @@ ok("the editor's single-question read is not cached", !qbl.includes('qb:item'));
 ok('the mock engine stays outside this cache', !readFileSync('src/server/mockRoutes.ts', 'utf8').includes('readCache'));
 
 // 6. Chain placement: batch 298 is the newest test in the chain.
-ok('no batch number beyond 330 exists yet', !Array.from({ length: 24 }, (_, i) => 331 + i).some((n) => {
+ok('no batch number beyond 332 exists yet', !Array.from({ length: 24 }, (_, i) => 333 + i).some((n) => {
   const f = join('src/components/tos', `batch${n}.test.ts`);
   return existsSync(f) && readFileSync(f, 'utf8').includes(`batch${n}`);
 }));
-ok('batch331 is the newest chain file', existsSync('src/components/tos/batch331.test.ts') && !existsSync('src/components/tos/batch332.test.ts'));
+ok('batch332 is the newest chain file', existsSync('src/components/tos/batch332.test.ts') && !existsSync('src/components/tos/batch333.test.ts'));
 
 if (fails.length) { console.error(`batch298: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch298: ${pass.length} passed`);
