@@ -65,7 +65,7 @@ ok(loader.includes('Switching to'), 'the loader names the branch being entered')
 ok(!loader.includes('#F97316'), 'the loader never falls back to the platform orange');
 
 // Chain placement: batch 328 is the newest test in the chain.
-ok(existsSync('src/components/tos/batch330.test.ts') && !existsSync('src/components/tos/batch331.test.ts'), 'batch330 is the newest chain file');
+ok(existsSync('src/components/tos/batch331.test.ts') && !existsSync('src/components/tos/batch332.test.ts'), 'batch331 is the newest chain file');
 ok(!Array.from({ length: 24 }, (_, i) => 331 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
 }), 'no batch number beyond 330 exists yet');

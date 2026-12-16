@@ -71,7 +71,7 @@ ok('no batch number beyond 330 exists yet', !Array.from({ length: 24 }, (_, i) =
   return existsSync(f) && readFileSync(f, 'utf8').includes(`batch${n}`);
 }));
 // Batch 293 rides on top, so the chain-end marker moves with it.
-ok('batch330 is the newest chain file', existsSync('src/components/tos/batch330.test.ts') && !existsSync('src/components/tos/batch331.test.ts'));
+ok('batch331 is the newest chain file', existsSync('src/components/tos/batch331.test.ts') && !existsSync('src/components/tos/batch332.test.ts'));
 
 if (fails.length) { console.error(`batch292: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch292: ${pass} passed`);

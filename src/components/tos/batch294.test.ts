@@ -62,7 +62,7 @@ ok(!Array.from({ length: 24 }, (_, i) => 331 + i).some((n) => {
   const f = join('src/components/tos', `batch${n}.test.ts`);
   return existsSync(f) && readFileSync(f, 'utf8').includes(`batch${n}`);
 }), 'no batch number beyond 330 exists yet');
-ok(existsSync('src/components/tos/batch330.test.ts') && !existsSync('src/components/tos/batch331.test.ts'), 'batch330 is the newest chain file');
+ok(existsSync('src/components/tos/batch331.test.ts') && !existsSync('src/components/tos/batch332.test.ts'), 'batch331 is the newest chain file');
 
 console.log(`batch294: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

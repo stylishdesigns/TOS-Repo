@@ -81,7 +81,7 @@ ok(portal.includes('Enter the email on your account.'), 'the email step explains
 ok(student.includes('Forgot password?'), 'the student card keeps its own Forgot password? link');
 
 // --- chain guard ---
-ok(existsSync('src/components/tos/batch330.test.ts') && !existsSync('src/components/tos/batch331.test.ts'), 'batch330 is the newest chain file');
+ok(existsSync('src/components/tos/batch331.test.ts') && !existsSync('src/components/tos/batch332.test.ts'), 'batch331 is the newest chain file');
 ok(!Array.from({ length: 24 }, (_, i) => 331 + i).some((n) => {
   const files = [
     `src/components/tos/batch${n}.test.ts`,

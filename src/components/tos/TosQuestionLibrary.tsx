@@ -133,6 +133,12 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupMsg, setSetupMsg] = useState('');
   const [setupPreview, setSetupPreview] = useState<Json | null>(null);
+  // Batch 331: the answer-spread repair and the legacy-subject purge live on
+  // the Library screen. Dry run first, confirm-gated real run second.
+  const [fixSubjects, setFixSubjects] = useState('');
+  const [purgeSubject, setPurgeSubject] = useState('');
+  const [fixBusy, setFixBusy] = useState<'' | 'shuffle' | 'purge'>('');
+  const [fixMsg, setFixMsg] = useState('');
   const [setupStage, setSetupStage] = useState<'backfill' | 'recount' | null>(null);
   const setupNeeded = Boolean(tree?.setupNeeded || tree?.repairNeeded);
   const countsHidden = setupNeeded;
@@ -232,6 +238,46 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
       await loadList('replace');
     } catch (e: any) { setSetupMsg(e.message); }
     setSetupBusy(false);
+  };
+
+  const summariseSubjectRows = (rows: Json[]): string =>
+    (rows || []).map((r) => {
+      const before = (r.before || {}) as Json;
+      const after = (r.after || {}) as Json;
+      const n = (v: unknown) => Number(v) || 0;
+      const extra = (n(r.skippedSelfRef) || n(r.skippedShape))
+        ? ` (left alone: ${n(r.skippedSelfRef)} self-referencing, ${n(r.skippedShape)} unusable)`
+        : '';
+      return `${String(r.subject)}: ${n(r.total)} questions, answers A${n(before.A)}/B${n(before.B)}/C${n(before.C)}/D${n(before.D)} -> A${n(after.A)}/B${n(after.B)}/C${n(after.C)}/D${n(after.D)}${extra}`;
+    }).join('\n');
+
+  const runShuffle = async (dryRun: boolean) => {
+    setFixBusy('shuffle'); setFixMsg('');
+    try {
+      const subjects = fixSubjects.split(',').map((s) => s.trim()).filter(Boolean);
+      const r: Json = await api('/api/tos/questionbank/shuffle-options', {
+        method: 'POST',
+        body: { kind, subjects, dryRun, ...(dryRun ? {} : { confirm: 'SHUFFLE-OPTIONS' }) },
+      });
+      setFixMsg(`${dryRun ? 'Dry run: nothing written.' : 'Done: shuffled.'} ${Number(r.planned) || 0} questions ${dryRun ? 'would change' : 'changed'}.\n${summariseSubjectRows((r.subjects || []) as Json[])}`);
+      if (!dryRun) { await loadTree(); await loadList('replace'); }
+    } catch (e: any) { setFixMsg(e.message); }
+    setFixBusy('');
+  };
+
+  const runPurge = async (dryRun: boolean) => {
+    setFixBusy('purge'); setFixMsg('');
+    try {
+      const subject = purgeSubject.trim();
+      const r: Json = await api('/api/tos/questionbank/purge-subject', {
+        method: 'POST',
+        body: { kind, subject, dryRun, ...(dryRun ? {} : { confirm: 'PURGE-SUBJECT' }) },
+      });
+      const st = (r.byStatus || {}) as Json;
+      setFixMsg(`${dryRun ? 'Dry run: nothing written.' : 'Done: retired.'} ${Number(r.found) || 0} questions under "${subject}" ${dryRun ? 'would move to the removed bin' : 'moved to the removed bin'} (drafts ${Number(st.draft) || 0}, published ${Number(st.published) || 0}).`);
+      if (!dryRun) { await loadTree(); await loadList('replace'); }
+    } catch (e: any) { setFixMsg(e.message); }
+    setFixBusy('');
   };
 
   const openEditor = async (id: string) => {
@@ -953,6 +999,23 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
         </div>
       )}
 
+      <Card>
+        <p className="text-sm font-bold text-slate-200 mb-1">Answer spread &amp; legacy cleanup</p>
+        <p className="text-xs text-slate-400 mb-3">Repair tools for this bank. The dry run writes nothing; the real run asks for its confirm afterwards. Retired questions keep the 30-day restore window.</p>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input value={fixSubjects} onChange={(e) => setFixSubjects(e.target.value)} placeholder="Subjects to shuffle, comma separated. Blank = the whole stream" className={`${inputCls} flex-1 min-w-[220px]`} />
+            <button onClick={() => runShuffle(true)} disabled={fixBusy !== ''} className="px-4 py-2.5 rounded-xl border border-slate-600 text-slate-200 text-sm font-bold disabled:opacity-50">Dry run shuffle</button>
+            <button onClick={() => runShuffle(false)} disabled={fixBusy !== ''} className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white text-sm font-bold">{fixBusy === 'shuffle' ? 'Working...' : 'Shuffle for real'}</button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input value={purgeSubject} onChange={(e) => setPurgeSubject(e.target.value)} placeholder="Legacy subject to retire, exact spelling" className={`${inputCls} flex-1 min-w-[220px]`} />
+            <button onClick={() => runPurge(true)} disabled={fixBusy !== ''} className="px-4 py-2.5 rounded-xl border border-slate-600 text-slate-200 text-sm font-bold disabled:opacity-50">Dry run purge</button>
+            <button onClick={() => runPurge(false)} disabled={fixBusy !== ''} className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white text-sm font-bold">{fixBusy === 'purge' ? 'Working...' : 'Retire for real'}</button>
+          </div>
+          {fixMsg && <pre className="text-xs text-slate-300 whitespace-pre-wrap max-h-48 overflow-auto bg-slate-900/60 rounded-xl p-3">{fixMsg}</pre>}
+        </div>
+      </Card>
       <Card>
         <div className="flex flex-wrap gap-1.5">
           {STATUS_TABS.map((t) => (

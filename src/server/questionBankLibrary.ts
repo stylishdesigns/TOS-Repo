@@ -11,6 +11,7 @@ import {
 } from 'firebase-admin/firestore';
 import type { Caller } from './tenantService';
 import { httpError } from './tenantService';
+import { shuffleMcqOptions, hasSelfRefOption, mulberry32, hashSeed } from '../utils/optionShuffle';
 
 /**
  * Platform question bank library (Prompt L, piece L2).
@@ -976,6 +977,161 @@ export function registerQuestionBankLibraryRoutes(
   // Empty the removed bin: permanently delete every soft-removed question in
   // this stream. Preview is one aggregated count plus a few samples; the run
   // is typed-confirm gated and processes 200 per call until done.
+  // Batch 331: the answer-spread repair. The seeded bank and the first
+  // generated imports landed the correct answer on one letter far too often
+  // (Physics: 396 of 400 on A; Mathematics: 355 of 480 on A), so the option
+  // letter itself gave the answer away. This re-homes each matching
+  // question's correct option text under a fresh letter, deterministically
+  // per question, and re-hashes the question so duplicate checks stay
+  // honest. Questions whose options reference the other options, and
+  // questions carrying two identical option texts, are left untouched.
+  // Read-only until confirm: the dry run reports what would change and
+  // writes nothing.
+  app.post('/api/tos/questionbank/shuffle-options', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const kind = parseKind(req.body?.kind);
+      const dryRun = Boolean(req.body?.dryRun);
+      if (!dryRun && req.body?.confirm !== 'SHUFFLE-OPTIONS') {
+        throw httpError(400, 'Missing confirm. Call this route with confirm:"SHUFFLE-OPTIONS" from the Library screen after reviewing the dry run.');
+      }
+      const subjects: string[] = Array.isArray(req.body?.subjects)
+        ? req.body.subjects.map((s: unknown) => String(s).trim()).filter(Boolean)
+        : [];
+      const examTypeRaw = String(req.body?.examType ?? '').trim().toLowerCase();
+      const LETTERS = ['A', 'B', 'C', 'D'];
+      const idx = (letter: string) => Math.max(0, LETTERS.indexOf(String(letter || '').toUpperCase()));
+      interface SubjStat { total: number; before: number[]; after: number[]; skippedSelfRef: number; skippedShape: number }
+      const stats = new Map<string, SubjStat>();
+      const plan = new Map<string, { ref: any; next: { options: unknown; correct: string; hash: string; updatedAt: string } }>();
+      let cursor: any = null;
+      for (;;) {
+        let q: any = adminDb.collection(QB_QUESTIONS).where('kind', '==', kind).orderBy('__name__').limit(300);
+        if (cursor) q = q.startAfter(cursor);
+        const snap = await q.get();
+        if (snap.empty) break;
+        snap.docs.forEach((doc) => {
+          const d = doc.data() as any;
+          const subject = String(d.subject || '');
+          if (subjects.length > 0 && !subjects.includes(subject)) return;
+          if (examTypeRaw && String(d.examType || '').toLowerCase() !== examTypeRaw) return;
+          if (String(d.status || '') === 'removed') return;
+          const s: SubjStat = stats.get(subject) || { total: 0, before: [0, 0, 0, 0], after: [0, 0, 0, 0], skippedSelfRef: 0, skippedShape: 0 };
+          stats.set(subject, s);
+          s.total += 1;
+          const options = Array.isArray(d.options) ? d.options : [];
+          if (hasSelfRefOption(options)) { s.skippedSelfRef += 1; return; }
+          const shuffled = shuffleMcqOptions(options, String(d.correct || ''), mulberry32(hashSeed(doc.id)));
+          if (!shuffled) { s.skippedShape += 1; return; }
+          s.before[idx(String(d.correct || ''))] += 1;
+          s.after[idx(shuffled.correct)] += 1;
+          const enriched = enrichFields({ kind, examType: d.examType, subject, topic: d.topic, year: d.year, text: d.text, correct: shuffled.correct });
+          plan.set(doc.id, {
+            ref: doc.ref,
+            next: { options: shuffled.options, correct: shuffled.correct, hash: enriched.hash, updatedAt: new Date().toISOString() },
+          });
+        });
+        cursor = snap.docs[snap.docs.length - 1];
+        if (snap.docs.length < 300) break;
+      }
+      if (!dryRun) {
+        const updates = Array.from(plan.values());
+        for (let i = 0; i < updates.length; i += 400) {
+          const batch = adminDb.batch();
+          updates.slice(i, i + 400).forEach((u) => batch.update(u.ref, u.next));
+          await batch.commit();
+        }
+        await auditSafe(caller, 'QB_SHUFFLE_OPTIONS', { kind, subjects: subjects.length ? subjects : 'all', examType: examTypeRaw || 'all', shuffled: updates.length });
+        readCacheDrop('qb:');
+      }
+      const rows = Array.from(stats.entries()).map(([subject, s]) => ({
+        subject,
+        total: s.total,
+        before: { A: s.before[0], B: s.before[1], C: s.before[2], D: s.before[3] },
+        after: { A: s.after[0], B: s.after[1], C: s.after[2], D: s.after[3] },
+        skippedSelfRef: s.skippedSelfRef,
+        skippedShape: s.skippedShape,
+      }));
+      res.json({ ok: true, dryRun, planned: plan.size, shuffled: dryRun ? undefined : plan.size, subjects: rows });
+    } catch (error: any) {
+      console.error('[tos/questionbank/shuffle-options] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'The shuffle failed.' });
+    }
+  });
+
+  // Batch 331: retire a whole legacy subject entry in one step. The old
+  // seeded entries can carry a different capitalisation than the registry
+  // name ('CHEMISTRY' beside 'Chemistry'), so the shelf stitches them into
+  // one card and a per-topic clear never reaches them. Exact match on the
+  // subject string; drafts and published questions alike go to the removed
+  // bin with the same 30-day restore window as any other removal.
+  app.post('/api/tos/questionbank/purge-subject', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const kind = parseKind(req.body?.kind);
+      const subject = String(req.body?.subject ?? '').trim();
+      if (!subject) throw httpError(400, 'Name the subject to retire, exactly as it is spelled in the bank.');
+      const examTypeRaw = String(req.body?.examType ?? '').trim().toLowerCase();
+      const dryRun = Boolean(req.body?.dryRun);
+      if (!dryRun && req.body?.confirm !== 'PURGE-SUBJECT') {
+        throw httpError(400, 'Missing confirm. Call this route with confirm:"PURGE-SUBJECT" from the Library screen after reviewing the dry run.');
+      }
+      const hits: { doc: any; d: any }[] = [];
+      let cursor: any = null;
+      for (;;) {
+        let q: any = adminDb.collection(QB_QUESTIONS).where('kind', '==', kind).orderBy('__name__').limit(300);
+        if (cursor) q = q.startAfter(cursor);
+        const snap = await q.get();
+        if (snap.empty) break;
+        snap.docs.forEach((doc) => {
+          const d = doc.data() as any;
+          if (String(d.subject || '') !== subject) return;
+          if (examTypeRaw && String(d.examType || '').toLowerCase() !== examTypeRaw) return;
+          if (String(d.status || '') === 'removed') return;
+          hits.push({ doc, d });
+        });
+        cursor = snap.docs[snap.docs.length - 1];
+        if (snap.docs.length < 300) break;
+      }
+      if (!dryRun) {
+        const now = new Date().toISOString();
+        const acc = createCounterAcc();
+        for (let i = 0; i < hits.length; i += 400) {
+          const batch = adminDb.batch();
+          hits.slice(i, i + 400).forEach(({ doc, d }) => {
+            const prev = String(d.status || 'published');
+            const next = { ...d, status: 'removed', prevStatus: prev, removedAt: now, removedByUid: caller.uid, updatedAt: now };
+            batch.update(doc.ref, next);
+            acc.change(d, next);
+          });
+          acc.flush(batch, kind);
+          await batch.commit();
+        }
+        await auditSafe(caller, 'QB_PURGE_SUBJECT', { kind, subject, examType: examTypeRaw || 'all', removed: hits.length });
+        readCacheDrop('qb:');
+      }
+      const byStatus: Record<string, number> = {};
+      const byExam = new Map<string, number>();
+      hits.forEach(({ d }) => {
+        const st = String(d.status || 'published');
+        byStatus[st] = (byStatus[st] || 0) + 1;
+        const ex = String(d.examType || '');
+        byExam.set(ex, (byExam.get(ex) || 0) + 1);
+      });
+      res.json({
+        ok: true,
+        dryRun,
+        found: hits.length,
+        removed: dryRun ? undefined : hits.length,
+        byStatus,
+        byExam: Array.from(byExam.entries()),
+      });
+    } catch (error: any) {
+      console.error('[tos/questionbank/purge-subject] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'The purge failed.' });
+    }
+  });
+
   app.get('/api/tos/questionbank/empty-removed-preview', async (req, res) => {
     try {
       requireTos(req);
