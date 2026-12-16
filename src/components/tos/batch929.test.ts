@@ -44,8 +44,8 @@ ok(modalIdx > -1 && !section.includes('Uploaded by {readingMaterial.tutorName}')
 ok(section.includes("No Library materials have been shared for"), 'the Library side has its own quiet empty note');
 ok(section.includes("sourceView === 'personal' && materials.length > 0 && (hasMore || page > 1)"), 'the pager only rides the Personal side, which the server pages');
 
-// 7. Chain discipline: no batch 930 yet.
-ok(!existsSync(join(root, 'src/components/tos/batch930.test.ts')), 'no batch 930 yet');
+// 7. Chain discipline: no batch 931 yet.
+ok(!existsSync(join(root, 'src/components/tos/batch931.test.ts')), 'no batch 931 yet');
 
 console.log(`batch929: ${pass} checks passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL ' + f)); process.exit(1); }

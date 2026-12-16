@@ -969,6 +969,58 @@ async function loadReadStates(gid: string): Promise<Record<string, { deliveredAt
 
 // Batch 278: tickFor moved to src/server/chatTicks.ts (floors added).
 
+/** Batch 930: chat reference cards. A staff or console message can carry a
+ *  reference to a study material instead of a raw upload. The caller sends
+ *  only the material's id; the server reads the material itself and writes a
+ *  compact snapshot into the message, so the card in the thread always shows
+ *  what the material still is and no client payload can ride along. */
+const cleanRefStr = (v: unknown, max: number): string =>
+  typeof v === 'string' ? v.trim().slice(0, max) : '';
+const cleanRefUrl = (v: unknown): string => {
+  const u = cleanRefStr(v, 2048);
+  return u.startsWith('https://') ? u : '';
+};
+function materialRefPayload(id: string, d: any, source: 'centre' | 'tos') {
+  const files = Array.isArray(d?.files)
+    ? d.files.slice(0, 20).map((f: any) => ({ url: cleanRefUrl(f?.url), name: cleanRefStr(f?.name, 120) })).filter((f: { url: string }) => f.url)
+    : [];
+  const uploadedAt = typeof d?.uploadedAt === 'string' ? d.uploadedAt.slice(0, 64)
+    : d?.uploadedAt && typeof d.uploadedAt.toDate === 'function' ? d.uploadedAt.toDate().toISOString() : '';
+  return {
+    id: id.slice(0, 128),
+    title: cleanRefStr(d?.title, 200) || 'Study material',
+    subject: cleanRefStr(d?.subject, 80) || 'General',
+    topic: cleanRefStr(d?.topic, 120) || '',
+    description: cleanRefStr(d?.description, 600) || '',
+    type: cleanRefStr(d?.type, 20) || '',
+    videoUrl: cleanRefUrl(d?.videoUrl) || '',
+    downloadUrl: cleanRefUrl(d?.downloadUrl) || '',
+    fileName: cleanRefStr(d?.fileName, 120) || '',
+    files,
+    uploadedAt,
+    source,
+  };
+}
+function readMaterialRefValue(v: any) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const id = cleanRefStr(v.id, 128);
+  if (!id) return null;
+  return {
+    id,
+    title: cleanRefStr(v.title, 200) || 'Study material',
+    subject: cleanRefStr(v.subject, 80) || 'General',
+    topic: cleanRefStr(v.topic, 120) || '',
+    description: cleanRefStr(v.description, 600) || '',
+    type: cleanRefStr(v.type, 20) || '',
+    videoUrl: cleanRefUrl(v.videoUrl) || '',
+    downloadUrl: cleanRefUrl(v.downloadUrl) || '',
+    fileName: cleanRefStr(v.fileName, 120) || '',
+    files: Array.isArray(v.files) ? v.files.slice(0, 20).map((f: any) => ({ url: cleanRefUrl(f?.url), name: cleanRefStr(f?.name, 120) })).filter((f: { url: string }) => f.url) : [],
+    uploadedAt: cleanRefStr(v.uploadedAt, 64) || '',
+    source: v.source === 'tos' ? 'tos' as const : 'centre' as const,
+  };
+}
+
 /** Messages stored before file kinds existed still read as videos when the
  *  URL itself is one. */
 const VIDEO_URL_RE = /\.(mp4|mov|webm|m4v|3gp|avi|mkv)(\?|#|$)/i;
@@ -1369,7 +1421,7 @@ export function registerChatRoutes(app: express.Express): void {
         const snap = await adminRtdb.ref(`chat/groups/${group.id}/messages`).limitToLast(1).get();
         snap.forEach((c) => {
           const v = c.val() || {};
-          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) };
+          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) };
         });
         groups.push({
           id: group.id,
@@ -1412,7 +1464,7 @@ export function registerChatRoutes(app: express.Express): void {
         const snap = await adminRtdb.ref(`chat/groups/${p.id}/messages`).limitToLast(1).get();
         snap.forEach((c) => {
           const v = c.val() || {};
-          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) };
+          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) };
         });
         groups.push({
           id: p.id,
@@ -2236,6 +2288,8 @@ export function registerChatRoutes(app: express.Express): void {
             statusId: cleanStr(v.statusReply.statusId, 64),
             ownerUid: cleanStr(v.statusReply.ownerUid, 64),
           } : null,
+          // Batch 930: a study material reference rides with its snapshot.
+          materialRef: readMaterialRefValue(v.materialRef),
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });
@@ -3688,6 +3742,8 @@ async function staffStatusContext(caller: Caller, centreId: string) {
             statusId: cleanStr(v.statusReply.statusId, 64),
             ownerUid: cleanStr(v.statusReply.ownerUid, 64),
           } : null,
+          // Batch 930: a study material reference rides with its snapshot.
+          materialRef: readMaterialRefValue(v.materialRef),
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });
@@ -3766,13 +3822,26 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (fileUrl && (fileKind === 'video' || VIDEO_URL_RE.test(fileUrl)) && !ctx.centreChat.videosAllowed) {
         throw httpError(403, 'Your facility has turned video sharing off.');
       }
-      if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
+      // Batch 930: a study material referenced from the plus menu. The
+      // caller sends the id; the server reads the facility's own material
+      // and writes the snapshot itself, so a card in the thread always
+      // shows the real thing and only their facility's materials pass.
+      let materialRef: Record<string, unknown> | null = null;
+      const wantedMaterial = cleanRefStr(body.materialId ?? '', 128);
+      if (wantedMaterial) {
+        const doc = await adminDb.collection('studyMaterials').doc(wantedMaterial).get();
+        if (!doc.exists) throw httpError(404, "That study material is not in your facility's materials anymore.");
+        const d = doc.data() as any;
+        if (cleanRefStr(d?.centreId, 120) !== centreId) throw httpError(403, "That study material belongs to another facility.");
+        materialRef = materialRefPayload(wantedMaterial, d, 'centre');
+      }
+      if (!text && !photoUrl && !fileUrl && !materialRef) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
       const username = (await staffDisplayName(caller)).slice(0, 16);
       const role = ctx.membership.role === 'tutor' ? 'tutor' : 'admin';
       const replyTo = await buildReplyTo(ctx.group.id, body.replyTo);
       const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
-      await writeMessage(ctx.group, { uid: caller.uid, username, role }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras });
+      await writeMessage(ctx.group, { uid: caller.uid, username, role }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras, ...(materialRef ? { materialRef } : {}) });
       const meta = await readMeta(ctx.group.id);
       res.json({ ok: true, meta });
     } catch (error: any) {
@@ -4045,7 +4114,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           let last: any = null;
           s.forEach((c) => {
             const v = c.val() || {};
-            last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) };
+            last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) };
           });
           return last;
         } catch { return null; }
@@ -4518,6 +4587,8 @@ async function staffStatusContext(caller: Caller, centreId: string) {
             statusId: cleanStr(v.statusReply.statusId, 64),
             ownerUid: cleanStr(v.statusReply.ownerUid, 64),
           } : null,
+          // Batch 930: a study material reference rides with its snapshot.
+          materialRef: readMaterialRefValue(v.materialRef),
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });
@@ -4568,11 +4639,21 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         fileKind = cleanStr(String(body.fileKind ?? ''), 20) || 'file';
         fileSize = Math.max(0, Math.round(Number(body.fileSize) || 0)) || null;
       }
-      if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
+      // Batch 930: the console can reference a Library study material in a
+      // channel post. Same snapshot rule: the server reads the material
+      // itself and writes the compact payload.
+      let materialRef: Record<string, unknown> | null = null;
+      const wantedMaterial = cleanRefStr(body.materialId ?? '', 128);
+      if (wantedMaterial) {
+        const doc = await adminDb.collection('tosMaterials').doc(wantedMaterial).get();
+        if (!doc.exists) throw httpError(404, 'That study material is no longer in the Library.');
+        materialRef = materialRefPayload(wantedMaterial, doc.data() as any, 'tos');
+      }
+      if (!text && !photoUrl && !fileUrl && !materialRef) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
       const replyTo = await buildReplyTo(group.id, body.replyTo);
       const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
-      await writeMessage(group, { uid: caller.uid, username: 'Admin', role: 'tos' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras });
+      await writeMessage(group, { uid: caller.uid, username: 'Admin', role: 'tos' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras, ...(materialRef ? { materialRef } : {}) });
       res.json({ ok: true });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] tos post failed');

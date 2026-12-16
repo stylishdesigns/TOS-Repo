@@ -27,6 +27,10 @@ import {
   Zap,
 } from 'lucide-react';
 import { Student } from '../../../types';
+// Batch 930: a study material reference renders as its own card.
+import { MaterialRefCard, refToStudyMaterial, type MaterialRef } from '../../communications/materialRef';
+import { MaterialViewer } from '../../common/MaterialViewer';
+import type { StudyMaterial } from '../../../types';
 import { api } from '../../tos/tosShared';
 import { channelPhotoOrTile } from '../../../lib/subjectTile';
 import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
@@ -42,7 +46,7 @@ const lastLineFor = (g: { lastMessage: { text: string; removed: boolean; fileKin
   g.lastMessage
     ? g.lastMessage.removed
       ? 'Message removed'
-      : g.lastMessage.text || (g.lastMessage.fileKind === 'video' ? 'Video' : g.lastMessage.fileKind ? 'File' : 'Photo')
+      : g.lastMessage.text || (g.lastMessage.fileKind === 'video' ? 'Video' : g.lastMessage.fileKind === 'material' ? 'Study material' : g.lastMessage.fileKind ? 'File' : 'Photo')
     : 'No messages yet';
 
 // ============================================================================
@@ -106,6 +110,8 @@ interface ChatMessage {
   pending?: boolean;
   progress?: number;
   localUrl?: string;
+  // Batch 930: a study material reference carried with its snapshot.
+  materialRef?: MaterialRef | null;
   forwardedFrom?: string | null;
   replyTo?: { id: string; username: string; excerpt: string } | null;
   // Batch 255: context for a message that mirrors a status reply, so the
@@ -757,6 +763,8 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   // Full-screen photo viewer: tapping an image message opens it the same way
   // a video opens, with a back button and nothing else on the screen.
   const [imageViewerUrl, setImageViewerUrl] = useState('');
+  // Batch 930: the viewer a reference card opens.
+  const [refViewer, setRefViewer] = useState<StudyMaterial | null>(null);
   // Full-screen video playback without native controls: only a centre
   // play/pause icon and the timeline, nothing else on the player.
   const vvRef = useRef<HTMLVideoElement | null>(null);
@@ -1420,6 +1428,15 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               className={`text-[13px] leading-relaxed font-medium whitespace-pre-wrap break-words ${m.mine ? 'text-white' : 'text-slate-800'}`}
             />
           ) : null}
+          {!m.removed && m.materialRef && (
+            <MaterialRefCard
+              mat={m.materialRef}
+              mine={m.mine}
+              pending={m.pending}
+              onOpen={() => { if (!m.pending) setRefViewer(refToStudyMaterial(m.materialRef as MaterialRef)); }}
+              pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+            />
+          )}
           {!m.removed && mediaUrl && mediaKind === 'image' && (
             <span className="relative block rounded-xl overflow-hidden w-44 h-64">
               <img
@@ -1917,6 +1934,8 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
           <img src={imageViewerUrl} alt="Shared photo" className="max-h-full max-w-full object-contain" />
         </div>
       )}
+
+      {refViewer && <MaterialViewer material={refViewer} onClose={() => setRefViewer(null)} />}
 
       {profileCardUid && (
         <MemberProfileCard uid={profileCardUid} onClose={() => setProfileCardUid(null)} />

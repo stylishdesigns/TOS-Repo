@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -30,6 +30,10 @@ import { senderNameColor, readTickColor } from '../../lib/chatColors';
 import { api } from '../tos/tosShared';
 import { copyText, EmojiText, isEmojiOnly, makeLongPress, MessageActionSheet, ReactionChips } from './chatActions';
 import { loadLastGood, saveLastGood } from '../../lib/lastGood';
+// Batch 930: chat reference cards for study materials.
+import { MaterialRefCard, MaterialPickerSheet, refToStudyMaterial, studyMaterialToRef, type MaterialRef } from './materialRef';
+import { MaterialViewer } from '../common/MaterialViewer';
+import type { StudyMaterial } from '../../types';
 
 // ============================================================================
 // CH1 centre admin chat screens (Step 4). Groups, settings and the reports
@@ -1005,6 +1009,8 @@ interface ThreadMsg {
   pending?: boolean;
   localUrl?: string;
   progress?: number;
+  // Batch 930: a study material reference carried with its snapshot.
+  materialRef?: MaterialRef | null;
   status?: 'sent' | 'delivered' | 'seen';
 }
 
@@ -1029,7 +1035,7 @@ function lastLineFor(g: { lastMessage?: { text: string; removed: boolean; fileKi
   const lm = g.lastMessage;
   if (!lm) return '';
   if (lm.removed) return 'Message removed';
-  return lm.text || (lm.fileKind === 'video' ? 'Video' : lm.fileKind ? 'File' : 'Photo');
+  return lm.text || (lm.fileKind === 'video' ? 'Video' : lm.fileKind === 'material' ? 'Study material' : lm.fileKind ? 'File' : 'Photo');
 }
 
 function fmtListTime(at: number): string {
@@ -1080,7 +1086,7 @@ const ThreadPanel: React.FC<{
 }> = ({ group, centreId, messageMaxChars, videosAllowed, forwardOptions, addToast, onBack, onOpenStatusReply }) => {
   // Batch 160: facility brand colours for sender names and read ticks, the
   // roster that resolves a sender's photo, and the clock under each message.
-  const { brandAccent, students } = useApp();
+  const { brandAccent, students, studyMaterials } = useApp();
   const nameColor = senderNameColor(String(brandAccent || ''));
   const tickColor = readTickColor(String(brandAccent || ''));
   const fmtClock = (at: number): string => (at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
@@ -1100,6 +1106,20 @@ const ThreadPanel: React.FC<{
   const [attachCaption, setAttachCaption] = useState('');
   const [attachProgress, setAttachProgress] = useState(0);
   const [attachSheet, setAttachSheet] = useState(false);
+  // Batch 930: reference a study material instead of re-uploading one.
+  const [refSheetOpen, setRefSheetOpen] = useState(false);
+  const [refModal, setRefModal] = useState<StudyMaterial | null>(null);
+  const [refCaption, setRefCaption] = useState('');
+  const [refViewer, setRefViewer] = useState<StudyMaterial | null>(null);
+  // The picker lists the facility's own materials from the last 30 days,
+  // newest first, capped so the sheet never runs long.
+  const pickerItems = useMemo(() => {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return (studyMaterials || [])
+      .filter((m) => m.uploadedAt && Date.parse(String(m.uploadedAt)) >= cutoff)
+      .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')))
+      .slice(0, 10);
+  }, [studyMaterials]);
   const [videoViewerUrl, setVideoViewerUrl] = useState('');
   const [videoPaused, setVideoPaused] = useState(false);
   const [vvAt, setVvAt] = useState(0);
@@ -1272,13 +1292,14 @@ const ThreadPanel: React.FC<{
     });
   };
 
-  const send = async (override?: { preview?: string; file?: File | null; text?: string }) => {
+  const send = async (override?: { preview?: string; file?: File | null; text?: string; material?: StudyMaterial }) => {
     if (busy) return;
     const value = (override && override.text !== undefined ? override.text : text).trim();
     const preview = override ? override.preview ?? '' : attachPreview;
     const file = override ? override.file ?? null : attachFile;
+    const material = override ? override.material ?? null : null;
     const rt = replyTo;
-    if (!value && !preview && !file) return;
+    if (!value && !preview && !file && !material) return;
     setBusy(true);
     // The message shows in the room straight away, media included, with the
     // upload percentage on the media itself instead of a loading screen.
@@ -1302,6 +1323,8 @@ const ThreadPanel: React.FC<{
       pending: true,
       progress: 0,
       localUrl,
+      // Batch 930: the card shows the same snapshot the server will store.
+      materialRef: material ? studyMaterialToRef(material, 'centre') : null,
     };
     setMessages((prev) => [...(prev || []), pen]);
     setText('');
@@ -1331,6 +1354,8 @@ const ThreadPanel: React.FC<{
           fileName: file ? file.name : undefined,
           fileSize: file ? file.size : undefined,
           fileKind: file ? kindOf(file) : undefined,
+          // Batch 930: only the id travels; the server writes the snapshot.
+          materialId: material ? material.id : undefined,
           replyTo: rt ? rt.id : undefined,
         },
       });
@@ -1557,6 +1582,16 @@ const ThreadPanel: React.FC<{
             </div>
             {m.forwardedFrom && (
               <p className={`text-[9px] font-bold italic ${m.mine ? 'text-orange-100' : 'text-slate-400'}`}>Forwarded from {m.forwardedFrom}</p>
+            )}
+            {/* Batch 930: a study material reference renders as its own card. */}
+            {!m.removed && m.materialRef && (
+              <MaterialRefCard
+                mat={m.materialRef}
+                mine={m.mine}
+                pending={m.pending}
+                onOpen={() => { if (!m.pending) setRefViewer(refToStudyMaterial(m.materialRef as MaterialRef)); }}
+                pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+              />
             )}
             {!m.removed && mediaUrl && mediaKind === 'image' && (
               <span
@@ -1821,10 +1856,51 @@ const ThreadPanel: React.FC<{
                 <span className="block text-[11px] text-slate-500 font-medium">PDF, slides, anything else</span>
               </span>
             </button>
+            {/* Batch 930: reference a study material already on file. */}
+            <button onClick={() => { setAttachSheet(false); setRefSheetOpen(true); }} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
+              <span className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center"><BookOpen className="w-4 h-4" /></span>
+              <span>
+                <span className="block text-sm font-black text-slate-900">Study material</span>
+                <span className="block text-[11px] text-slate-500 font-medium">Share one from your facility's materials</span>
+              </span>
+            </button>
           </div>
         </div>
       )}
 
+      {/* Batch 930: the study material picker and its preview. */}
+      <MaterialPickerSheet
+        open={refSheetOpen}
+        items={pickerItems}
+        emptyNote="Nothing shared in the last 30 days. Upload one from the Study materials tab first."
+        onPick={(m) => { setRefSheetOpen(false); setRefModal(m); setRefCaption(''); }}
+        onClose={() => setRefSheetOpen(false)}
+      />
+      {refModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={() => setRefModal(null)}>
+          <div className="bg-white rounded-t-3xl w-full max-w-md p-4 space-y-3 animate-in slide-in-from-bottom duration-300" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-1 pb-1">
+              <p className="text-sm font-black text-slate-900">Share study material</p>
+              <button onClick={() => setRefModal(null)} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="flex justify-center py-1">
+              <MaterialRefCard mat={refToStudyMaterial(studyMaterialToRef(refModal, 'centre'))} mine={false} onOpen={() => {}} />
+            </div>
+            <textarea value={refCaption} onChange={(e) => setRefCaption(e.target.value)} rows={2} placeholder="Add a caption (optional)" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-200 resize-none" />
+            <div className="flex gap-2">
+              <button onClick={() => setRefModal(null)} className="flex-1 h-11 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-extrabold text-xs transition cursor-pointer">Cancel</button>
+              <button
+                onClick={() => { const m = refModal; setRefModal(null); setRefCaption(''); send({ material: m, text: refCaption.trim() }); }}
+                disabled={busy}
+                className="flex-1 h-11 rounded-xl bg-orange-600 text-white hover:bg-orange-500 font-extrabold text-xs transition cursor-pointer disabled:opacity-40"
+              >
+                Send
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {refViewer && <MaterialViewer material={refViewer} onClose={() => setRefViewer(null)} />}
       {infoOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={() => setInfoOpen(false)}>
           <div className="bg-white rounded-t-3xl w-full max-w-md p-5 space-y-3 animate-in slide-in-from-bottom duration-300" onClick={(e) => e.stopPropagation()}>

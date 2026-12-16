@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { loadLastGood, saveLastGood } from '../../lib/lastGood';
 import { channelPhotoOrTile } from '../../lib/subjectTile';
-import { Loader2, RefreshCw, Send, Ban, Check, Plus, Megaphone, Settings2, ShieldAlert, Users, X, Camera, Paperclip } from 'lucide-react';
+import { Loader2, RefreshCw, Send, Ban, Check, Plus, Megaphone, Settings2, ShieldAlert, Users, X, Camera, Paperclip, BookOpen } from 'lucide-react';
 import { copyText, makeLongPress, MessageActionSheet, ReactionChips } from '../communications/chatActions';
 import { api, Json } from './tosShared';
+// Batch 930: the console references Library study materials in channel posts.
+import { MaterialRefCard, MaterialPickerSheet, refToStudyMaterial, type MaterialRef } from '../communications/materialRef';
+import { MaterialViewer } from '../common/MaterialViewer';
+import type { StudyMaterial } from '../../types';
 import { ModernSelect } from '../ui/ModernSelect';
 import { TextComposer, MediaComposer, StatusViewer, Overlay } from '../student-portal/tabs/StatusTab';
 import { getAuth } from 'firebase/auth';
@@ -52,6 +56,8 @@ type ChannelMessage = {
   fileName?: string | null;
   fileKind?: string | null;
   fileSize?: number | null;
+  // Batch 930: a study material reference carried with its snapshot.
+  materialRef?: MaterialRef | null;
   at: number;
   removed: any;
   forwardedFrom?: string | null;
@@ -167,6 +173,12 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const [planBusy, setPlanBusy] = useState<'' | 'preview' | 'run' | 'cleanup-preview' | 'cleanup-run'>('');
   // Batch 161: the console can attach a photo, a video or any file to a post.
   const [attachFile, setAttachFile] = useState<File | null>(null);
+  // Batch 930: reference a Library study material in a channel post.
+  const [refSheetOpen, setRefSheetOpen] = useState(false);
+  const [refItems, setRefItems] = useState<StudyMaterial[]>([]);
+  const [refLoading, setRefLoading] = useState(false);
+  const [pendingRef, setPendingRef] = useState<StudyMaterial | null>(null);
+  const [refViewer, setRefViewer] = useState<StudyMaterial | null>(null);
   const [attachUploading, setAttachUploading] = useState(false);
   const [attachProgress, setAttachProgress] = useState(0);
   const attachInputRef = useRef<HTMLInputElement | null>(null);
@@ -449,13 +461,32 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     } finally { setPlanBusy(''); }
   };
 
+  // Batch 930: the picker reads the Library (last 30 days, capped) when it
+  // opens, so the sheet never runs long and never shows stale shares.
+  const openRefSheet = async () => {
+    setRefSheetOpen(true);
+    setRefLoading(true);
+    try {
+      const r = await api('/api/tos/tos-materials');
+      const list = ((r as any)?.materials || (r as any)?.items || []) as StudyMaterial[];
+      const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      setRefItems(list
+        .filter((m) => m.uploadedAt && Date.parse(String(m.uploadedAt)) >= cutoff)
+        .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')))
+        .slice(0, 10));
+    } catch { setRefItems([]); }
+    finally { setRefLoading(false); }
+  };
+
   const post = async () => {
     const text = draft.trim();
-    if (!text && !attachFile) return;
+    if (!text && !attachFile && !pendingRef) return;
     setPosting(true);
     setError('');
     try {
       const body: Record<string, unknown> = { text, channelId: state?.channel?.id, replyTo: replyTo ? replyTo.id : undefined };
+      // Batch 930: only the id travels; the server writes the snapshot.
+      if (pendingRef) body.materialId = pendingRef.id;
       if (attachFile) {
         setAttachUploading(true);
         const url = await uploadAttach(attachFile);
@@ -468,7 +499,7 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
         }
       }
       const r: Json = await api('/api/tos/chat/channel/messages', { method: 'POST', body });
-      if (r && r.ok) { setDraft(''); setReplyTo(null); setAttachFile(null); await loadChannel(state?.channel?.id || undefined); }
+      if (r && r.ok) { setDraft(''); setReplyTo(null); setAttachFile(null); setPendingRef(null); await loadChannel(state?.channel?.id || undefined); }
       else setError((r && (r as any).error) || 'Could not post.');
     } catch (e: any) {
       setError(e?.message || 'Could not post.');
@@ -769,6 +800,11 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
                           <p className="text-[10px] truncate text-slate-400">{m.replyTo.excerpt}</p>
                         </div>
                       )}
+                      {m.materialRef && (
+                        <div className="mt-1.5">
+                          <MaterialRefCard mat={m.materialRef} mine={m.role === 'tos'} onOpen={() => setRefViewer(refToStudyMaterial(m.materialRef as MaterialRef))} />
+                        </div>
+                      )}
                       {(m.photoUrl || m.fileUrl) && (
                         <div className="mt-1.5">
                           {m.photoUrl && <img src={m.photoUrl} alt="Attached photo" className="rounded-lg max-h-64 w-auto max-w-full block cursor-pointer" onClick={() => window.open(m.photoUrl as string, '_blank', 'noopener')} />}
@@ -810,8 +846,24 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
             <button onClick={() => setAttachFile(null)} disabled={attachUploading} className="rounded-full p-1 text-slate-400 hover:bg-white/10 disabled:opacity-40" aria-label="Remove attachment"><X className="w-3.5 h-3.5" /></button>
           </div>
         )}
+        {pendingRef && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2">
+            <BookOpen className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+            <span className="text-[11px] text-slate-300 truncate flex-1">{pendingRef.title || 'Study material'}</span>
+            <button onClick={() => setPendingRef(null)} className="rounded-full p-1 text-slate-400 hover:bg-white/10" aria-label="Remove reference"><X className="w-3.5 h-3.5" /></button>
+          </div>
+        )}
         <div className="mt-3 flex items-end gap-2">
           <input ref={attachInputRef} type="file" className="hidden" onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) { setAttachFile(f); setError(''); } }} />
+          <button
+            onClick={() => { void openRefSheet(); }}
+            disabled={posting || attachUploading}
+            className="shrink-0 w-10 h-10 rounded-xl border border-white/15 bg-slate-950/40 text-slate-300 hover:border-white/30 hover:text-white flex items-center justify-center disabled:opacity-40"
+            title="Reference a study material"
+            aria-label="Reference a study material"
+          >
+            <BookOpen className="w-4 h-4" />
+          </button>
           <button
             onClick={() => { if (attachInputRef.current) attachInputRef.current.click(); }}
             disabled={posting || attachUploading}
@@ -822,13 +874,23 @@ const ChannelTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
             <Plus className="w-4 h-4" />
           </button>
           <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} placeholder="Write to every facility..." className={inputCls + ' resize-none'} />
-          <button onClick={post} disabled={posting || (!draft.trim() && !attachFile)} className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600 disabled:opacity-40">
+          <button onClick={post} disabled={posting || (!draft.trim() && !attachFile && !pendingRef)} className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600 disabled:opacity-40">
             {posting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Post
           </button>
         </div>
         {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
       </Card>
 
+      {/* Batch 930: the Library picker and the material viewer. */}
+      <MaterialPickerSheet
+        open={refSheetOpen}
+        items={refItems}
+        emptyNote={refLoading ? 'Loading the Library…' : 'Nothing in the Library yet for the last 30 days.'}
+        dark
+        onPick={(m) => { setRefSheetOpen(false); setPendingRef(m); }}
+        onClose={() => setRefSheetOpen(false)}
+      />
+      {refViewer && <MaterialViewer material={refViewer} onClose={() => setRefViewer(null)} />}
       {actionMsg && (
         <MessageActionSheet
           message={actionMsg}
