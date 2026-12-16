@@ -1,0 +1,199 @@
+1. The organ of government that makes laws is the
+A: executive
+B: legislature
+C: judiciary
+D: civil service
+Answer: B
+Year: 2007
+Difficulty: easy
+Explanation: Law-making is the primary function of the legislature.
+
+2. The organ responsible for implementing and enforcing laws is the
+A: legislature
+B: press
+C: judiciary
+D: executive
+Answer: D
+Year: 2008
+Difficulty: easy
+Explanation: The executive executes the laws through ministries, departments and agencies.
+
+3. The interpretation and application of laws in disputes is the function of the
+A: legislature
+B: judiciary
+C: executive
+D: police
+Answer: B
+Year: 2009
+Difficulty: easy
+Explanation: Courts interpret the law; the police merely enforce it.
+
+4. A legislature with two chambers is described as
+A: bicameral
+B: tricameral
+C: non-cameral
+D: unicameral
+Answer: A
+Year: 2010
+Difficulty: easy
+Explanation: Two chambers, such as Nigeria's Senate and House of Representatives, make a bicameral legislature.
+
+5. Which of these is a function of the legislature?
+A: adjudicating disputes
+B: interpreting laws
+C: executing laws
+D: making laws
+Answer: D
+Year: 2011
+Difficulty: easy
+Explanation: The legislature deliberates and makes law; courts interpret and the executive executes.
+
+6. The judiciary safeguards the constitution mainly through
+A: law-making
+B: budget approval
+C: judicial review
+D: treaty signing
+Answer: C
+Year: 2012
+Difficulty: easy
+Explanation: Judicial review lets courts test laws and actions against the constitution.
+
+7. The legislature's control over government spending is exercised through its
+A: veto
+B: prerogative of mercy
+C: power of appointment
+D: power of the purse
+Answer: D
+Year: 2013
+Difficulty: easy
+Explanation: No money may be spent without appropriation by the legislature, its power of the purse.
+
+8. The Senate and the House of Representatives together form Nigeria's
+A: cabinet
+B: National Assembly
+C: council of state
+D: executive council
+Answer: B
+Year: 2014
+Difficulty: easy
+Explanation: Nigeria's bicameral federal legislature is the National Assembly.
+
+9. The prerogative of mercy is exercised by the
+A: judiciary
+B: legislature
+C: head of the executive
+D: civil service
+Answer: C
+Year: 2015
+Difficulty: easy
+Explanation: Pardons and commutations are executive acts of mercy.
+
+10. Oversight of the executive by the legislature is carried out through
+A: questions, debates and committee hearings
+B: judicial review
+C: decrees
+D: referendums
+Answer: A
+Year: 2016
+Difficulty: easy
+Explanation: Question time, debates and committees are the standard oversight instruments.
+
+11. A bill becomes an Act of parliament after it
+A: is drafted by civil servants
+B: passes both chambers and receives executive assent
+C: receives its first reading
+D: is published in a newspaper
+Answer: B
+Year: 2017
+Difficulty: hard
+Explanation: Passage through both chambers plus formal assent completes the legislative process.
+
+12. Judicial independence is strengthened by
+A: executive direction of judges' rulings
+B: legislative confirmation of every judgment
+C: police control of court sittings
+D: security of tenure for judges
+Answer: D
+Year: 2018
+Difficulty: hard
+Explanation: Security of tenure means judges cannot be removed for their decisions.
+
+13. The doctrine of the separation of powers is associated with
+A: Montesquieu
+B: Hobbes
+C: Rousseau
+D: Marx
+Answer: A
+Year: 2019
+Difficulty: hard
+Explanation: Montesquieu systematised the doctrine in The Spirit of the Laws.
+
+14. In a parliamentary system, the executive remains in office as long as it
+A: wins the judiciary's support
+B: commands the armed forces
+C: retains the confidence of the legislature
+D: enjoys the monarch's personal favour
+Answer: C
+Year: 2020
+Difficulty: hard
+Explanation: Loss of parliamentary confidence brings the government down.
+
+15. The key judicial role in a federal system is
+A: tax collection
+B: law-making
+C: conducting elections
+D: settling disputes between levels of government
+Answer: D
+Year: 2021
+Difficulty: hard
+Explanation: In federalism the courts arbitrate between centre and units and among units.
+
+16. Delegated legislation is made by
+A: parliament directly
+B: persons or bodies given the power by an Act of parliament
+C: the courts
+D: the electorate in a referendum
+Answer: B
+Year: 2022
+Difficulty: hard
+Explanation: Subsidiary bodies, such as ministers and agencies, make delegated legislation under an enabling Act.
+
+17. A vote of no confidence is used by the legislature to
+A: remove a government that has lost its support
+B: pass the annual budget
+C: appoint judges
+D: amend the constitution
+Answer: A
+Year: 2023
+Difficulty: hard
+Explanation: The confidence vote is the legislature's ultimate sanction over a parliamentary government.
+
+18. The power to declare a law unconstitutional is exercised by the
+A: legislature
+B: executive
+C: judiciary
+D: electorate
+Answer: C
+Year: 2024
+Difficulty: hard
+Explanation: Courts hold that power of judicial review.
+
+19. A major weakness of the system of checks and balances is that it can
+A: slow down government action
+B: abolish elections
+C: strengthen tyranny
+D: end federalism
+Answer: A
+Year: 2025
+Difficulty: hard
+Explanation: Inter-organ friction can produce deadlock and slow government.
+
+20. Legislative committees are important because they
+A: replace the courts
+B: execute the laws
+C: scrutinise government business in detail
+D: select the president
+Answer: C
+Year: 2026
+Difficulty: hard
+Explanation: Committees do the detailed examination of bills, budgets and ministries that plenary cannot.

@@ -1,0 +1,199 @@
+1. A constitution is best defined as
+A: a book of court judgments
+B: the list of civil servants
+C: the fundamental rules according to which a country is governed
+D: a party manifesto
+Answer: C
+Year: 2007
+Difficulty: easy
+Explanation: A constitution sets out the fundamental principles and structures of government.
+
+2. A written constitution is one contained in
+A: judicial decisions only
+B: a single formal document
+C: newspapers
+D: customary practice
+Answer: B
+Year: 2008
+Difficulty: easy
+Explanation: A written constitution is codified in one document, like Nigeria's 1999 Constitution.
+
+3. An unwritten constitution draws mainly from
+A: foreign laws
+B: one single document
+C: military decrees alone
+D: statutes, conventions and judicial decisions
+Answer: D
+Year: 2009
+Difficulty: easy
+Explanation: Britain's constitution is unwritten: statutes, conventions and case law supply it.
+
+4. A flexible constitution can be amended by
+A: a special two-thirds national vote only
+B: the same process as ordinary laws
+C: a military decree
+D: a referendum in all states
+Answer: B
+Year: 2010
+Difficulty: easy
+Explanation: Flexibility means ordinary legislative procedure suffices for amendment.
+
+5. A rigid constitution requires
+A: a special, more difficult amendment process
+B: no amendment procedure
+C: annual rewriting
+D: presidential decree
+Answer: A
+Year: 2011
+Difficulty: easy
+Explanation: Rigidity protects the constitution behind a harder amendment route.
+
+6. The supremacy of the constitution means that
+A: parliament may amend it casually
+B: the army interprets it
+C: the president outranks it
+D: any law inconsistent with it is void
+Answer: D
+Year: 2012
+Difficulty: easy
+Explanation: Section 1 of Nigeria's 1999 Constitution voids inconsistent laws.
+
+7. Constitutionalism means
+A: merely having a constitution
+B: rule by constitutional lawyers
+C: government limited by and loyal to the constitution
+D: frequent constitutional amendments
+Answer: C
+Year: 2013
+Difficulty: easy
+Explanation: Constitutionalism is adherence to limited government under law.
+
+8. A convention of the constitution is
+A: a written court rule
+B: a political party's charter
+C: a treaty with another state
+D: an unwritten practice regarded as binding
+Answer: D
+Year: 2014
+Difficulty: easy
+Explanation: Conventions are binding customs, like the British cabinet's collective responsibility.
+
+9. Which document served as Nigeria's constitution at independence in 1960?
+A: The Clifford Constitution
+B: The Independence Constitution
+C: The Macpherson Constitution
+D: The Richards Constitution
+Answer: B
+Year: 2015
+Difficulty: easy
+Explanation: Nigeria's 1960 Independence Constitution marked full sovereignty.
+
+10. The preamble of a constitution states
+A: the punishment for crimes
+B: the salaries of officials
+C: the purposes and guiding values of the document
+D: the court hierarchy
+Answer: C
+Year: 2016
+Difficulty: easy
+Explanation: A preamble declares the constitution's aims and foundations.
+
+11. A distinguishing feature of a federal constitution is
+A: division of powers between levels of government
+B: a single legislature
+C: an unwritten form
+D: the absence of a supreme court
+Answer: A
+Year: 2017
+Difficulty: hard
+Explanation: Federal constitutions entrench the division of powers.
+
+12. An unconstitutional act is one that
+A: was passed quickly
+B: lacks validity because it breaches the constitution
+C: was passed by a large majority
+D: is popular with the public
+Answer: B
+Year: 2018
+Difficulty: hard
+Explanation: Unconstitutionality voids the act regardless of popularity.
+
+13. The procedure for altering Nigeria's 1999 Constitution generally requires
+A: a simple majority in the Senate
+B: a local government resolution
+C: a presidential decree
+D: two-thirds approval of both chambers and approval by two-thirds of the states
+Answer: D
+Year: 2019
+Difficulty: hard
+Explanation: Section 9 lays out the special amendment process, including state ratification for some clauses.
+
+14. The rule of law means
+A: supremacy of law over arbitrary power
+B: the army rules directly
+C: the president's word is final
+D: traditional rulers make the laws
+Answer: A
+Year: 2020
+Difficulty: hard
+Explanation: A.V. Dicey's rule of law subjects everyone to ordinary law and courts.
+
+15. Which of these is a limitation on the rule of law?
+A: press freedom
+B: independent courts
+C: emergency powers
+D: free elections
+Answer: C
+Year: 2021
+Difficulty: hard
+Explanation: Emergency powers can suspend ordinary legal limits, a recognised exception.
+
+16. Entrenchment of provisions in a constitution means
+A: printing extra copies
+B: translating them
+C: deleting obsolete sections
+D: protecting them from ordinary amendment
+Answer: D
+Year: 2022
+Difficulty: hard
+Explanation: Entrenched clauses demand special procedures to change.
+
+17. A unitary constitution typically
+A: shares power with provinces
+B: vests sovereign power in one central government
+C: creates autonomous regions
+D: requires state ratification
+Answer: B
+Year: 2023
+Difficulty: hard
+Explanation: Unitary constitutions concentrate authority at the centre.
+
+18. The 1999 Nigerian Constitution derives its authority from
+A: "We the People of the Federal Republic of Nigeria"
+B: the military council
+C: the British Parliament
+D: the Commonwealth
+Answer: A
+Year: 2024
+Difficulty: hard
+Explanation: Its preamble grounds authority in the Nigerian people.
+
+19. An uncodified constitution's conventions may change through
+A: judicial decree only
+B: military order
+C: evolving political practice
+D: referendum only
+Answer: C
+Year: 2025
+Difficulty: hard
+Explanation: Conventions evolve as practice shifts, as British history shows.
+
+20. Judicial interpretation expands a constitution's meaning through
+A: precedent-setting decisions
+B: amendment
+C: newspaper debate
+D: cabinet reshuffle
+Answer: A
+Year: 2026
+Difficulty: hard
+Explanation: Court rulings build the living meaning of constitutional text.

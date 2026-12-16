@@ -1,0 +1,199 @@
+1. A system in which all powers are concentrated in the central government is
+A: confederal
+B: federal
+C: unitary
+D: dual
+Answer: C
+Year: 2007
+Difficulty: easy
+Explanation: In a unitary system the centre holds supreme power and devolves only what it chooses.
+
+2. Rule by a king or queen is called
+A: theocracy
+B: monarchy
+C: oligarchy
+D: aristocracy
+Answer: B
+Year: 2008
+Difficulty: easy
+Explanation: Monarchy is hereditary rule by a sovereign such as a king or emir.
+
+3. A state ruled by religious leaders claiming divine authority is a
+A: monarchy
+B: republic
+C: plutocracy
+D: theocracy
+Answer: D
+Year: 2009
+Difficulty: easy
+Explanation: In a theocracy, religious law and clerics direct the state.
+
+4. Democracy as a system of government allows
+A: one-party rule
+B: popular participation
+C: hereditary succession
+D: rule by military decree
+Answer: B
+Year: 2010
+Difficulty: easy
+Explanation: Democracy rests on participation, choice and accountability of rulers to the ruled.
+
+5. In a presidential system, the president is
+A: both head of state and head of government
+B: only head of state
+C: the leader of the legislature
+D: appointed by the judiciary
+Answer: A
+Year: 2011
+Difficulty: easy
+Explanation: The presidential executive fuses the two roles of head of state and head of government.
+
+6. A confederation is
+A: a unitary state
+B: a military regime
+C: a one-party state
+D: a loose union of states that keeps most powers
+Answer: D
+Year: 2012
+Difficulty: easy
+Explanation: In a confederation the centre is weak and member states retain their sovereignty.
+
+7. A country where political power rests with a small wealthy class is a
+A: democracy
+B: monarchy
+C: plutocracy
+D: meritocracy
+Answer: C
+Year: 2013
+Difficulty: easy
+Explanation: Plutocracy is rule by the rich; oligarchy is the wider term for rule by the few.
+
+8. In a parliamentary system, the head of government is the
+A: monarch
+B: president
+C: chief justice
+D: prime minister
+Answer: D
+Year: 2014
+Difficulty: easy
+Explanation: The prime minister leads government while a separate head of state performs ceremonial duties.
+
+9. Government by a small self-serving group is
+A: direct democracy
+B: oligarchy
+C: mob rule
+D: universal suffrage
+Answer: B
+Year: 2015
+Difficulty: easy
+Explanation: Oligarchy is rule by a few, whether wealth, family or military based.
+
+10. A republic is a state in which the head of state is
+A: a king who rules for life
+B: a military commander
+C: elected, usually for a fixed term
+D: a religious leader
+Answer: C
+Year: 2016
+Difficulty: easy
+Explanation: In a republic the head of state is elected rather than hereditary.
+
+11. The feature that most distinguishes presidential from parliamentary systems is
+A: the separation of the executive from the legislature
+B: the size of the legislature
+C: the number of parties
+D: the existence of a judiciary
+Answer: A
+Year: 2017
+Difficulty: hard
+Explanation: Presidential systems separate executive and legislature; parliamentary systems fuse them.
+
+12. A government that controls all aspects of public and private life is
+A: laissez-faire
+B: totalitarian
+C: constitutional
+D: limited
+Answer: B
+Year: 2018
+Difficulty: hard
+Explanation: Totalitarian government seeks total control over politics, economy and private life.
+
+13. Rule by citizens of the highest merit and ability is
+A: anarchy
+B: democracy
+C: autocracy
+D: aristocracy
+Answer: D
+Year: 2019
+Difficulty: hard
+Explanation: In Aristotle's classification aristocracy is rule by the best few.
+
+14. In a federal system, the component units
+A: share powers with the centre as the constitution provides
+B: can secede at will
+C: have no constitutions of their own
+D: are mere administrative units of the centre
+Answer: A
+Year: 2020
+Difficulty: hard
+Explanation: Federalism divides powers between centre and units by a supreme constitution; neither side created the other.
+
+15. A government of laws and not of men means
+A: military rule
+B: rule by decree
+C: constitutional government
+D: absolute monarchy
+Answer: C
+Year: 2021
+Difficulty: hard
+Explanation: Constitutional government binds rulers to law rather than personal will.
+
+16. The doctrine that ultimate authority rests with the people is called
+A: absolutism
+B: feudalism
+C: theocracy
+D: popular sovereignty
+Answer: D
+Year: 2022
+Difficulty: hard
+Explanation: Popular sovereignty locates supreme power in the people, exercised through consent.
+
+17. Which system lets citizens approve laws directly through referendums?
+A: representative democracy
+B: direct democracy
+C: constitutional monarchy
+D: oligarchy
+Answer: B
+Year: 2023
+Difficulty: hard
+Explanation: Direct democracy places law-making decisions in citizens' hands through referenda.
+
+18. In a parliamentary system, the executive
+A: is drawn from and responsible to the legislature
+B: is elected separately from the legislature
+C: is appointed by the military
+D: is hereditary
+Answer: A
+Year: 2024
+Difficulty: hard
+Explanation: Ministers sit in parliament and hold office while they command its confidence.
+
+19. Absolute monarchy differs from constitutional monarchy in that the absolute monarch
+A: shares power with parliament
+B: is elected
+C: holds unrestricted power
+D: is merely ceremonial
+Answer: C
+Year: 2025
+Difficulty: hard
+Explanation: Absolute monarchy concentrates all governing power in the monarch.
+
+20. A political system dominated by two major parties competing for power is a
+A: two-party system
+B: one-party system
+C: no-party system
+D: multi-party system
+Answer: A
+Year: 2026
+Difficulty: hard
+Explanation: In a two-party system two parties alternate in power, as in the classic British and American models.

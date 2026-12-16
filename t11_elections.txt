@@ -1,0 +1,199 @@
+1. An election is
+A: an appointment by the president
+B: a process of choosing representatives by vote
+C: a military selection
+D: a traditional rite
+Answer: B
+Year: 2007
+Difficulty: easy
+Explanation: Elections let citizens choose who governs them.
+
+2. Universal adult suffrage means
+A: only men may vote
+B: only taxpayers vote
+C: only literates vote
+D: all adult citizens may vote regardless of class, sex or religion
+Answer: D
+Year: 2008
+Difficulty: easy
+Explanation: Universal suffrage removes property, sex and literacy bars on the vote.
+
+3. The body that conducts elections in Nigeria is
+A: the Senate
+B: INEC
+C: the police
+D: the customs service
+Answer: B
+Year: 2009
+Difficulty: easy
+Explanation: The Independent National Electoral Commission runs federal elections.
+
+4. A secret ballot protects the voter from
+A: intimidation and reprisal
+B: taxation
+C: military service
+D: census counts
+Answer: A
+Year: 2010
+Difficulty: easy
+Explanation: Voting in secret shields the choice from coercion.
+
+5. Constituency delimitation refers to
+A: swearing in winners
+B: counting votes
+C: printing ballots
+D: drawing electoral district boundaries
+Answer: D
+Year: 2011
+Difficulty: easy
+Explanation: Delimitation carves the territory into constituencies of roughly equal population.
+
+6. Under the simple majority (first-past-the-post) system, the winner is the candidate with
+A: the approval of the judiciary
+B: over half of registered voters
+C: the most votes among the votes cast
+D: the party leader's blessing
+Answer: C
+Year: 2012
+Difficulty: easy
+Explanation: FPTP awards the seat to the largest single vote share.
+
+7. Proportional representation allocates seats according to
+A: the age of candidates
+B: the order of declaration
+C: the size of constituencies
+D: each party's share of the vote
+Answer: D
+Year: 2013
+Difficulty: easy
+Explanation: PR translates vote shares into seat shares.
+
+8. A bye-election is held
+A: every weekend
+B: when a seat falls vacant between general elections
+C: to test the army
+D: to choose the chief justice
+Answer: B
+Year: 2014
+Difficulty: easy
+Explanation: Vacancies from death, resignation or invalidation trigger bye-elections.
+
+9. Voter registration is important because it
+A: fixes the exchange rate
+B: sets ministers' salaries
+C: determines who may vote in the poll
+D: appoints judges
+Answer: C
+Year: 2015
+Difficulty: easy
+Explanation: Only registered voters appear on the roll and may cast ballots.
+
+10. An electoral college is
+A: a body of electors who formally choose an office holder
+B: a university faculty
+C: a voters' register
+D: a polling booth
+Answer: A
+Year: 2016
+Difficulty: easy
+Explanation: Indirect elections pass the choice through an intermediate college of electors.
+
+11. Which malpractice involves stuffing ballot boxes with fake votes?
+A: abstention
+B: rigging
+C: delegate voting
+D: proxy war
+Answer: B
+Year: 2017
+Difficulty: hard
+Explanation: Ballot stuffing is a classic form of electoral rigging.
+
+12. The main purpose of an independent electoral commission is to
+A: campaign for a party
+B: draft constitutions
+C: announce budgets
+D: ensure impartial administration of elections
+Answer: D
+Year: 2018
+Difficulty: hard
+Explanation: Independence guards the umpire against partisan capture.
+
+13. Election petition tribunals exist to
+A: adjudicate disputes over election results
+B: collect taxes
+C: train soldiers
+D: issue passports
+Answer: A
+Year: 2019
+Difficulty: hard
+Explanation: Tribunals hear challenges to outcomes and conduct.
+
+14. Voter apathy refers to
+A: ballot printing errors
+B: excess turnout
+C: citizens' unwillingness to participate in elections
+D: strong turnout
+Answer: C
+Year: 2020
+Difficulty: hard
+Explanation: Apathy shows in low registration or turnout.
+
+15. Which is a feature of a free and fair election?
+A: intimidation of opponents
+B: hidden results
+C: multiple voting
+D: transparent counting and equal access for all parties
+Answer: D
+Year: 2021
+Difficulty: hard
+Explanation: Fairness requires neutrality, transparency and equal opportunity.
+
+16. Direct election means citizens
+A: let the legislature choose them
+B: choose their representatives themselves by vote
+C: let the army choose them
+D: let traditional rulers choose them
+Answer: B
+Year: 2022
+Difficulty: hard
+Explanation: Direct election runs from voter to representative without intermediaries.
+
+17. Biometric voter verification was introduced in Nigeria mainly to
+A: curb impersonation and multiple voting
+B: raise revenue
+C: reduce the voting age
+D: shorten campaigns
+Answer: A
+Year: 2023
+Difficulty: hard
+Explanation: Fingerprint and card-reader checks attack identity fraud.
+
+18. Under the 2022 Electoral Act innovation, results are transmitted
+A: through royal messengers
+B: by postal letters only
+C: electronically from polling units to the collation centre
+D: after party approval
+Answer: C
+Year: 2024
+Difficulty: hard
+Explanation: Electronic transmission strengthens result integrity.
+
+19. A runoff (second ballot) is held when
+A: no candidate meets the required threshold in the first round
+B: a candidate wins overwhelmingly
+C: the court voids nothing
+D: turnout is perfect
+Answer: A
+Year: 2025
+Difficulty: hard
+Explanation: Runoffs ensure winners command the required majority.
+
+20. Citizenship voting rights in Nigeria require a voter to be at least
+A: 16 years old
+B: 21 years old
+C: 18 years old
+D: 25 years old
+Answer: C
+Year: 2026
+Difficulty: hard
+Explanation: The voting age is 18.
