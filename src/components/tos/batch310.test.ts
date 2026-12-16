@@ -71,9 +71,9 @@ ok(login.includes('window.setInterval(() => setTick((n) => n + 1), 1000)'), 'the
 ok(login.includes('Enter the email on your student account.'), 'the email step explains which email to use');
 ok(login.includes('{!isSignUp && ('), 'the Forgot password? link hides on the sign-up form');
 
-// --- chain guard: no batch number beyond 332 exists yet ---
-ok(existsSync('src/components/tos/batch332.test.ts') && !existsSync('src/components/tos/batch333.test.ts'), 'batch332 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 333 + i).some((n) => {
+// --- chain guard: no batch number beyond 333 exists yet ---
+ok(existsSync('src/components/tos/batch333.test.ts') && !existsSync('src/components/tos/batch334.test.ts'), 'batch333 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 334 + i).some((n) => {
   const files = [
     `src/components/tos/batch${n}.test.ts`,
     `src/lib/batch${n}.test.ts`,
@@ -81,6 +81,6 @@ ok(!Array.from({ length: 24 }, (_, i) => 333 + i).some((n) => {
     `src/components/tos/batch${n}.ts`,
   ];
   return files.some((f) => existsSync(f));
-}), 'no batch number beyond 332 exists yet');
+}), 'no batch number beyond 333 exists yet');
 
 console.log(`batch310: ${pass} passed, ${fails.length} failed`);

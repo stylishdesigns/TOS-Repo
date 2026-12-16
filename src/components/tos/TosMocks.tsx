@@ -1361,6 +1361,181 @@ const UpcomingMocks: React.FC<{
 };
 
 
+
+// Batch 333, piece 1: the Automation card. One place where TOS switches the
+// year-round cycle on: JAMB daily, WAEC and NECO on the shared two-week
+// Monday grid. Only this console saves; facilities see the results
+// read-only. The grid is computed from (anchor Monday, cycle, salt,
+// majors), so every reader of a cycle agrees without storing it.
+const fmtDay = (ymd: string) => {
+  const parts = String(ymd || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return ymd;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${parts[2]} ${months[parts[1] - 1] || ''} ${parts[0]}`;
+};
+
+const AutomationToggle: React.FC<{ on: boolean; label: string; onClick: () => void }> = ({ on, label, onClick }) => (
+  <button type="button" role="switch" aria-checked={on} onClick={onClick} title={label}
+    className={`relative w-12 h-7 rounded-full border transition-colors shrink-0 ${on ? 'bg-emerald-500/80 border-emerald-300/40' : 'bg-slate-700 border-white/15'}`}>
+    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${on ? 'left-6' : 'left-0.5'}`} />
+    <span className="sr-only">{label}</span>
+  </button>
+);
+
+const AutomationPanel: React.FC = () => {
+  const [data, setData] = useState<Json>(null);
+  const [draft, setDraft] = useState<Json>(null);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const load = useCallback(async () => {
+    setBusy('load'); setErr(''); setNotice('');
+    try {
+      const r = await api('/api/tos/mocks/automation');
+      if (r?.ok) { setData(r); setDraft(r.settings); } else setErr(String(r?.error || 'Could not load the automation.'));
+    } catch (e: any) { setErr(String(e?.message || 'Could not load the automation.')); }
+    setBusy('');
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  if (!data || !draft) {
+    return <p className="text-sm text-slate-500">{err || 'Loading the automation…'}</p>;
+  }
+  const s = draft;
+  const grid = data.grid as Json | null;
+  const nextGrid = data.nextGrid as Json | null;
+  const patch = (part: Json) => setDraft((d: Json) => {
+    const merged = { ...d, ...part };
+    return merged;
+  });
+  const save = async () => {
+    setBusy('save'); setErr(''); setNotice('');
+    try {
+      const r = await api('/api/tos/mocks/automation', { method: 'POST', body: s });
+      if (r?.ok) { setData(r); setDraft(r.settings); setNotice('Automation saved.'); }
+      else setErr(String(r?.error || 'Could not save the automation.'));
+    } catch (e: any) { setErr(String(e?.message || 'Could not save the automation.')); }
+    setBusy('');
+  };
+  const reshuffle = async () => {
+    setBusy('reshuffle'); setErr(''); setNotice('');
+    try {
+      const r = await api('/api/tos/mocks/automation/reshuffle', { method: 'POST', body: {} });
+      if (r?.ok) { setData(r); setDraft(r.settings); setNotice('The coming cycle takes a fresh arrangement.'); }
+      else setErr(String(r?.error || 'Could not reshuffle.'));
+    } catch (e: any) { setErr(String(e?.message || 'Could not reshuffle.')); }
+    setBusy('');
+  };
+
+  const gridTable = (g: Json, heading: string) => (
+    <div>
+      <p className="text-sm font-bold text-white mb-2">{heading}</p>
+      <div className="rounded-xl border border-white/10 overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-slate-500 text-left">
+              <th className="px-3 py-2 font-bold uppercase tracking-wider text-[10px]">Day</th>
+              <th className="px-3 py-2 font-bold uppercase tracking-wider text-[10px]">Subjects</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(g.days as Json[]).map((d) => (
+              <tr key={d.date} className={d.rest ? 'text-slate-600' : 'text-slate-200 border-t border-white/5'}>
+                <td className="px-3 py-2 whitespace-nowrap">{d.weekday} {fmtDay(d.date)}</td>
+                <td className="px-3 py-2">{d.rest ? 'Rest day' : (d.subjects as Json[]).map((x) => `${x.name}${x.major ? ' ●' : ''}`).join(' · ')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-[11px] text-slate-500 mt-1">● marks a major subject. Majors and minors stay mixed across both weeks; the core subjects never sit back to back.</p>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-slate-500">TOS sets the whole year-round cycle here; facilities and tutors see the results read-only. Release time, attempt window and timer stay on each programme&apos;s settings card.</p>
+      {err && <p className="text-xs text-rose-300">{err}</p>}
+      {notice && <p className="text-xs text-emerald-300">{notice}</p>}
+
+      <div className="rounded-xl border border-white/10 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-white">JAMB · every day</p>
+            <p className="text-[11px] text-slate-500">All 25 subjects set up daily; students see only their registered subjects.</p>
+          </div>
+          <AutomationToggle on={s.jamb?.enabled === true} label="JAMB automation"
+            onClick={() => patch({ jamb: { ...s.jamb, enabled: !(s.jamb?.enabled === true) } })} />
+        </div>
+        {s.jamb?.enabled === true && (
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Field label="Questions per subject">
+              <input type="number" min={1} max={200} className={inputCls} value={String(s.jamb?.perSubject ?? 40)}
+                onChange={(e) => patch({ jamb: { ...s.jamb, perSubject: Number(e.target.value) } })} />
+            </Field>
+            <Field label="Use of English questions">
+              <input type="number" min={1} max={200} className={inputCls} value={String(s.jamb?.english ?? 60)}
+                onChange={(e) => patch({ jamb: { ...s.jamb, english: Number(e.target.value) } })} />
+            </Field>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-white/10 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-white">WAEC · two-week cycle</p>
+            <p className="text-[11px] text-slate-500">The 33-subject grid, Monday to Sunday; every Sunday rests.</p>
+          </div>
+          <AutomationToggle on={s.waecNeco?.enabled === true} label="WAEC/NECO automation"
+            onClick={() => patch({ waecNeco: { ...s.waecNeco, enabled: !(s.waecNeco?.enabled === true) } })} />
+        </div>
+        <Field label="Cycle starts on (a Monday)">
+          <BrandDatePicker
+            ariaLabel="Automation cycle start Monday"
+            dark
+            value={String(s.waecNeco?.anchorMonday || '')}
+            onChange={(v) => patch({ waecNeco: { ...s.waecNeco, anchorMonday: v || s.waecNeco?.anchorMonday || '2026-12-21' } })}
+          />
+        </Field>
+        {s.waecNeco?.enabled === true && (
+          <div className="space-y-3">
+            {grid && gridTable(grid, `This cycle · starts Monday ${fmtDay(grid.startMonday)}`)}
+            {nextGrid && (
+              <details>
+                <summary className="text-xs text-slate-400 cursor-pointer select-none">Next cycle preview</summary>
+                <div className="mt-2">{gridTable(nextGrid, `Next cycle · starts Monday ${fmtDay(nextGrid.startMonday)}`)}</div>
+              </details>
+            )}
+            <button type="button" onClick={reshuffle} disabled={busy !== ''} className={btnGhost}>
+              <RefreshCw className={`w-4 h-4 ${busy === 'reshuffle' ? 'animate-spin' : ''}`} /> Reshuffle the coming cycle
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-white/10 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-white">NECO · shares the WAEC timetable</p>
+            <p className="text-[11px] text-slate-500">Draws its own questions from the shared bank, so NECO never shows the same paper as WAEC on the same day.</p>
+          </div>
+          <AutomationToggle on={s.waecNeco?.enabled === true} label="NECO rides the WAEC cycle"
+            onClick={() => patch({ waecNeco: { ...s.waecNeco, enabled: !(s.waecNeco?.enabled === true) } })} />
+        </div>
+      </div>
+
+      <p className="text-[11px] text-slate-500">Essay blueprints, each subject&apos;s real paper shape, arrive with the essay generator (piece 3).</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={save} disabled={busy !== ''} className={btnPrimary}>
+          {busy === 'save' ? 'Saving…' : 'Save automation'}
+        </button>
+      </div>
+    </div>
+  );
+};
+
 // MB2: the last create-open signal this device has handled (survives remounts).
 let mocksCreateHandled = -1;
 
@@ -1370,10 +1545,10 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [panel, setPanel] = useState<Json>(null); // {mode:'create', date} | {mode:'detail', id}
-  // N2: the Mocks screen carries three tabs; the last one is remembered on
+  // N2: the Mocks screen carries four tabs; the last one is remembered on
   // this device. A refresh still never closes an open panel.
   const [subTab, setSubTabState] = useState<string>(() => {
-    try { const v = localStorage.getItem('TOS_mocks_subtab'); return v === 'settings' || v === 'leaderboard' ? v : 'calendar'; } catch { return 'calendar'; }
+    try { const v = localStorage.getItem('TOS_mocks_subtab'); return v === 'settings' || v === 'leaderboard' || v === 'automation' ? v : 'calendar'; } catch { return 'calendar'; }
   });
   const setSubTab = (s: string) => {
     setSubTabState(s);
@@ -1505,6 +1680,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     { id: 'calendar', label: 'Calendar' },
     { id: 'leaderboard', label: 'Leaderboard' },
     { id: 'settings', label: 'Settings' },
+    { id: 'automation', label: 'Automation' },
   ] as const;
 
   const chipIdle = 'px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors text-slate-300 border-white/10 hover:border-white/25 bg-slate-950/40';
@@ -1634,6 +1810,12 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
       {subTab === 'settings' && (
         <Card title="Mock settings">
           <SettingsPanel examKey={examPick} />
+        </Card>
+      )}
+
+      {subTab === 'automation' && (
+        <Card title="Mock automation">
+          <AutomationPanel />
         </Card>
       )}
 

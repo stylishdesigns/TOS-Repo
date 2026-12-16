@@ -7,6 +7,7 @@ import * as crypto from 'crypto';
 import { compulsorySubjectNames } from '../lib/examSubjects';
 // Batch 926: the programme-scoped mock id (the exam key lives here already).
 import { examKeyOf, programmeMockIdFor } from './examProgrammeGate';
+import { AutomationCycleGrid, AutomationSettings, AutomationSubject, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, normName, normalizeAutomationSettings } from '../lib/mockAutomationGrid';
 
 /**
  * TOS Mocks (Prompt M, piece M2): the data model and the TOS-only management
@@ -1077,6 +1078,129 @@ export function registerMockRoutes(app: express.Express): void {
   });
 
   // -----------------------------------------------------------------------
+
+  // -----------------------------------------------------------------------
+  // Batch 333, piece 1: the mock automation. One place where TOS switches
+  // the year-round cycle on: JAMB daily, WAEC and NECO on a shared two-week
+  // Monday grid. The grid is computed, never stored: the same (anchor,
+  // cycle, salt, majors) always builds the same arrangement, so every
+  // reader of a cycle agrees without a write. The only write here is the
+  // settings document, and only from the TOS console; a GET never writes.
+  // Facility admins and tutors see the results read-only.
+  // -----------------------------------------------------------------------
+
+  const MOCK_AUTOMATION = 'mockAutomation'; // doc id 'global'
+
+  let automationCache: { at: number; settings: AutomationSettings; stored: boolean } | null = null;
+  async function readAutomationSettings(): Promise<{ settings: AutomationSettings; stored: boolean }> {
+    if (automationCache && Date.now() - automationCache.at < 60_000) return automationCache;
+    let stored = false;
+    let raw: unknown = null;
+    try {
+      const snap = await adminDb.collection(MOCK_AUTOMATION).doc('global').get();
+      if (snap.exists) {
+        stored = true;
+        raw = snap.data();
+      }
+    } catch (error: any) {
+      // A read failure never blocks the console: defaults serve, a GET
+      // still never writes.
+      console.error('[mocks] automation settings read failed:', error?.message || error);
+    }
+    const settings = raw ? normalizeAutomationSettings(raw) : DEFAULT_AUTOMATION_SETTINGS;
+    automationCache = { at: Date.now(), settings, stored };
+    return automationCache;
+  }
+
+  // The WAEC/NECO arranger reads the registry subjects, so a subject added
+  // to the registry flows into the next cycle automatically.
+  async function waecNecoArrangerSubjects(): Promise<AutomationSubject[]> {
+    const exams = await loadExamRegistry();
+    const entry = exams.find((e) => e.key === 'waec') || exams.find((e) => e.key === 'neco') || exams.find((e) => e.key === 'waec_neco');
+    const raw = Array.isArray(entry?.subjects) ? (entry!.subjects as unknown[]) : [];
+    return raw
+      .map((s: unknown) => {
+        if (typeof s === 'string') return { name: s, departments: [] as string[] };
+        const o = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+        const name = String(o.name || '');
+        const departments = Array.isArray(o.departments)
+          ? (o.departments as unknown[]).map(String)
+          : (o.department ? [String(o.department)] : []);
+        return { name, departments };
+      })
+      .filter((s: AutomationSubject) => s.name.trim().length > 0);
+  }
+
+  function cycleGrids(settings: AutomationSettings, subjects: AutomationSubject[]): { grid: AutomationCycleGrid | null; nextGrid: AutomationCycleGrid | null } {
+    if (!settings.waecNeco.enabled || subjects.length === 0) return { grid: null, nextGrid: null };
+    const build = (cycleIndex: number) =>
+      buildCycleGrid(subjects, settings.waecNeco.anchorMonday, cycleIndex, settings.waecNeco.salt, settings.waecNeco.majors);
+    const current = cycleForDate(settings.waecNeco.anchorMonday, lagosToday()).cycleIndex;
+    return { grid: build(current), nextGrid: build(current + 1) };
+  }
+
+  app.get('/api/tos/mocks/automation', async (req, res) => {
+    try {
+      requireTos(req);
+      const { settings, stored } = await readAutomationSettings();
+      const subjects = await waecNecoArrangerSubjects();
+      res.set('Cache-Control', 'no-store');
+      res.json({ ok: true, settings, stored, subjects: subjects.map((s) => s.name), ...cycleGrids(settings, subjects) });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[mocks] automation read failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not load the mock automation.' });
+    }
+  });
+
+  app.post('/api/tos/mocks/automation', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const settings = normalizeAutomationSettings(req.body || {});
+      const subjects = await waecNecoArrangerSubjects();
+      const known = new Set(subjects.map((s) => normName(s.name)));
+      const unknown = settings.waecNeco.majors.filter((m) => known.size > 0 && !known.has(normName(m)));
+      if (unknown.length > 0) {
+        return res.status(400).json({ error: `Unknown major subjects: ${unknown.join(', ')}. Pick majors from the WAEC/NECO registry.` });
+      }
+      automationCache = null;
+      await adminDb.collection(MOCK_AUTOMATION).doc('global').set({
+        ...settings,
+        updatedAt: new Date().toISOString(),
+        updatedBy: caller.uid,
+      });
+      void audit({ area: 'mocks', action: 'automation', by: caller.uid });
+      res.json({ ok: true, settings, ...cycleGrids(settings, subjects) });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[mocks] automation write failed:', error?.message || error);
+      res.status(500).json({ error: error?.message || 'Could not save the mock automation.' });
+    }
+  });
+
+  // Reshuffle: the coming cycle takes a fresh arrangement on demand. The
+  // seed moves, nothing else changes.
+  app.post('/api/tos/mocks/automation/reshuffle', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const { settings } = await readAutomationSettings();
+      const next = normalizeAutomationSettings({ ...settings, waecNeco: { ...settings.waecNeco, salt: settings.waecNeco.salt + 1 } });
+      automationCache = null;
+      await adminDb.collection(MOCK_AUTOMATION).doc('global').set({
+        ...next,
+        updatedAt: new Date().toISOString(),
+        updatedBy: caller.uid,
+      });
+      void audit({ area: 'mocks', action: 'automation-reshuffle', by: caller.uid });
+      const subjects = await waecNecoArrangerSubjects();
+      res.json({ ok: true, settings: next, ...cycleGrids(next, subjects) });
+    } catch (error: any) {
+      if (error?.status) return res.status(error.status).json({ error: error.message });
+      console.error('[mocks] automation reshuffle failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not reshuffle the cycle.' });
+    }
+  });
+
   // M5b: the leaderboard view and the username register tools.
   // -----------------------------------------------------------------------
 

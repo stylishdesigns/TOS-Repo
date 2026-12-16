@@ -72,9 +72,9 @@ ok(!lib.includes('window.confirm'), 'the confirm step is an app-branded modal, n
 // ---- guard: no newer batch in the guarded files
 let newer = 0;
 for (const d of [routes, server, aiClient, lib]) {
-  if (/Batch\s*333|Batch\s*33[4-9]|Batch\s*3[4-9][0-9]|Batch\s*409|Batch\s*4[1-9][0-9]/.test(d)) newer++;
+  if (/Batch\s*334|Batch\s*33[5-9]|Batch\s*3[4-9][0-9]|Batch\s*409|Batch\s*4[1-9][0-9]/.test(d)) newer++;
 }
-ok(newer === 0, 'no batch 333+ refs');
+ok(newer === 0, 'no batch 334+ refs');
 
 if (fails.length) { console.error(fails.map((f) => `FAIL ${f}`).join('\n')); process.exit(1); }
 console.log(`batch279: ${pass} passed, 0 failed`);
