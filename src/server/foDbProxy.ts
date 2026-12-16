@@ -2,7 +2,7 @@ import express from "express";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminDb, adminAuth } from "./firebaseAdmin";
 import { FieldValue } from "firebase-admin/firestore";
-import { buildCounters, examCandidateKeys, mapKey } from "./questionBankLibrary";
+import { buildCounters, enrichFields, examCandidateKeys, mapKey } from "./questionBankLibrary";
 import { readCacheDrop } from "./readCache";
 import { BULK_MAX_ITEMS, bulkPairKey, dedupeBulkItems, planBulkPairs, validateBulkItems } from "../lib/qbBulk";
 import { planEssayTopics } from "../lib/qbEssay";
@@ -767,6 +767,11 @@ export function registerFoDbProxy(app: express.Express): void {
             text: item.text, options: [], correct: "",
             explanation: item.explanation, imageLink: item.imageLink,
             markingGuide: item.markingGuide, marks: item.marks,
+            // Batch 336: bulk inserts now carry the derived fields the topic
+            // drawers and search need (subject/topic keys, tokens, paths,
+            // hash), the same fields the console backfill writes, so an
+            // inserted topic never opens as an empty drawer again.
+            ...enrichFields({ kind, examType: item.examType, subject: item.subject, topic: item.topic, year: item.year, text: item.text, correct: "" }),
             status: "draft", createdBy: "fo-db-proxy", createdAt: now, updatedAt: now,
           });
         } else {
@@ -775,6 +780,8 @@ export function registerFoDbProxy(app: express.Express): void {
             klass: item.klass, type: "mcq", difficulty: item.difficulty, year: item.year,
             text: item.text, options: item.options, correct: item.correct,
             explanation: item.explanation, imageLink: item.imageLink,
+            // Batch 336: the derived fields ride with every inserted question.
+            ...enrichFields({ kind, examType: item.examType, subject: item.subject, topic: item.topic, year: item.year, text: item.text, correct: item.correct }),
             status: "draft", createdBy: "fo-db-proxy", createdAt: now, updatedAt: now,
           });
         }
@@ -818,6 +825,74 @@ export function registerFoDbProxy(app: express.Express): void {
     } catch (err: any) {
       console.error("[fo-db-proxy] qb-bulk-insert failed:", err?.message || err);
       reject(res, 500, "The bulk insert failed on the server.");
+    }
+  });
+
+  // BATCH 336: Fo backfill door. The console's own backfill route sits
+  // behind TOS staff auth, and the Fo bulk insert marks setup backfilled as
+  // part of its recount, so a bank filled through the Fo door could never
+  // re-run the one-time setup and its topic drawers read empty. This door
+  // mirrors that route: it adds the derived subject/topic keys, search
+  // tokens, paths and content hash to every question of the kind missing
+  // them, in bounded chunks. It writes derived fields only and never
+  // touches question content; confirm:"QB-BACKFILL" is required.
+  app.post("/api/internal/fs/qb-backfill", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (body.confirm !== "QB-BACKFILL") {
+      return reject(res, 400, 'Confirm with confirm:"QB-BACKFILL".');
+    }
+    const kindRaw = String(body.kind ?? "practice").trim().toLowerCase();
+    if (kindRaw !== "practice" && kindRaw !== "mock") {
+      return reject(res, 400, "kind is practice or mock only.");
+    }
+    const maxDocs = typeof body.maxDocs === "number" && body.maxDocs >= 1
+      ? Math.min(Math.floor(body.maxDocs), 400)
+      : 400;
+    const PAGE = 200;
+    const cursorId = typeof body.cursor === "string" && body.cursor ? body.cursor : null;
+    try {
+      const collected: { ref: any; data: Record<string, unknown> }[] = [];
+      let reachedEnd = false;
+      let cursor: string | null = cursorId;
+      for (let page = 0; page < 60 && collected.length < maxDocs && !reachedEnd; page += 1) {
+        let q: any = adminDb.collection("qbQuestions").orderBy("__name__").limit(PAGE);
+        if (cursor) q = q.startAfter(adminDb.collection("qbQuestions").doc(cursor));
+        const snap = await q.get();
+        if (snap.empty) { reachedEnd = true; break; }
+        for (const s of snap.docs) {
+          cursor = s.id;
+          const d = s.data() as Record<string, unknown>;
+          if (String(d.kind || "practice") !== kindRaw) continue;
+          const tokens = Array.isArray(d.tokens) ? (d.tokens as unknown[]).length : 0;
+          const paths = Array.isArray(d.paths) ? (d.paths as unknown[]).length : 0;
+          const missing = !d.subjectKey || !d.topicKey || tokens === 0 || paths === 0 || !d.hash;
+          if (!missing) continue;
+          collected.push({
+            ref: s.ref,
+            data: enrichFields({ kind: d.kind, examType: d.examType, subject: d.subject, topic: d.topic, year: d.year, text: d.text, correct: d.correct }),
+          });
+          if (collected.length >= maxDocs) break;
+        }
+        if (snap.size < PAGE) reachedEnd = true;
+      }
+      if (collected.length > 0) {
+        const batch = adminDb.batch();
+        collected.forEach((c) => batch.update(c.ref, c.data));
+        await batch.commit();
+      }
+      readCacheDrop("qb:");
+      const done = reachedEnd && collected.length < maxDocs;
+      if (done) {
+        await adminDb.collection("qbCounts").doc(kindRaw).set(
+          { setup: { backfilled: true, recounted: true, updatedAt: new Date().toISOString() } },
+          { merge: true },
+        );
+      }
+      console.log(`[fo-db-proxy] qb-backfill(${kindRaw}): enriched ${collected.length} question(s), done=${done}`);
+      res.json({ ok: true, updated: collected.length, nextCursor: done ? null : cursor, done });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] qb-backfill failed:", err?.message || err);
+      reject(res, 500, "The backfill failed on the server.");
     }
   });
 
