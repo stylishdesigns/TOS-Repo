@@ -798,6 +798,63 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   // never read another centre's materials. The subject filter is applied
   // before the page is cut, so a filtered page is still a full page.
   // ==========================================================================
+  // Batch 931: the subject cards the study-materials section opens on. One
+  // grouped read over the same cached snapshot the list route serves, so the
+  // browser learns every subject that holds materials, how many sit in it,
+  // and when the newest landed, without paging through the library first.
+  // requireMembership runs the same way, so one centre never reads another's
+  // subject list.
+  app.get('/api/student/study-materials/subjects', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.query.centreId || '').trim().slice(0, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId);
+      const materialsCacheKey = `studyMaterials:${centreId}`;
+      let all = readCacheGet(materialsCacheKey, MATERIALS_CACHE_TTL_MS);
+      if (!all) {
+        const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
+        all = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+          .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+        readCacheSet(materialsCacheKey, all);
+      }
+      // Batch 931: the handout cards preview the subject, so each group
+      // also carries who shared the newest material and the two most recent
+      // titles. all is already newest first, so the first rows per key are
+      // the newest.
+      const groups = new Map<string, { subject: string; count: number; latestAt: string; tutor: string; recent: Array<{ title: string; topic: string; type?: string }> }>();
+      const previewRow = (m: Record<string, any>) => ({
+        title: String(m.title || '').trim().slice(0, 120),
+        topic: String(m.topic || '').trim().slice(0, 120),
+        type: String(m.type || '').trim().slice(0, 20) || undefined,
+      });
+      for (const m of all) {
+        const key = subjectKey(m.subject);
+        if (!key) continue;
+        const cur = groups.get(key);
+        if (cur) {
+          cur.count += 1;
+          if (cur.recent.length < 2) cur.recent.push(previewRow(m));
+          continue;
+        }
+        groups.set(key, {
+          subject: String(m.subject || '').trim(),
+          count: 1,
+          latestAt: String(m.uploadedAt || ''),
+          tutor: String(m.tutorName || '').trim().slice(0, 80),
+          recent: [previewRow(m)],
+        });
+      }
+      const subjects = Array.from(groups.values()).sort((a, b) => b.count - a.count
+        || String(b.latestAt || '').localeCompare(String(a.latestAt || '')));
+      res.json({ ok: true, subjects });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Study-material subjects failed.' });
+    }
+  });
+
   app.get('/api/student/study-materials', async (req, res) => {
     try {
       const caller = getCaller(req);
@@ -807,6 +864,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
       const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit || '10'), 10) || 10));
       const subjectQ = subjectKey(String(req.query.subject || ''));
+      // Batch 931: an optional search query. When one is present the route
+      // hands back every matching row (capped at 50) instead of a page, so
+      // the browser's search results never hide a match behind pagination.
+      const searchQ = String(req.query.q || '').trim().toLowerCase().slice(0, 80);
       // Batch 297: the centre's material snapshot is served from the server
       // read cache for MATERIALS_CACHE_TTL_MS, so the opens a centre's
       // students and staff make in that window share ONE Firestore read.
@@ -824,6 +885,11 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const rows = subjectQ && subjectQ !== 'all'
         ? all.filter((m) => subjectKey(m.subject) === subjectQ)
         : all;
+      if (searchQ) {
+        const hits = rows.filter((m) => [m.title, m.topic, m.tutorName, m.description, m.subject]
+          .some((v) => String(v || '').toLowerCase().includes(searchQ)));
+        return res.json({ ok: true, materials: hits.slice(0, 50), page: 1, limit: 50, hasMore: false, total: hits.length });
+      }
       const total = rows.length;
       const paged = rows.slice((page - 1) * limit, page * limit);
       res.json({ ok: true, materials: paged, page, limit, hasMore: page * limit < total, total });

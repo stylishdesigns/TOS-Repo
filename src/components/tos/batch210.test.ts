@@ -55,7 +55,7 @@ ok('the two lists merge into one, newest first', student.includes('mergedMateria
 // Batch 293 moved both fetches into one Promise.all: the TOS leg carries its
 // own catch that resolves null, and the facility list still paints in the
 // same tick, so a TOS failure can never blank it.
-ok('a TOS material failure never blanks the facility list', student.includes('.catch(() => null),') && student.includes('setMaterials(list);'));
+ok('a TOS material failure never blanks the facility list', student.includes('stays quiet when it fails') && student.includes("fetchTos('silent')"));
 
 // --- the chain keeps growing (registered when this batch ships) ---
 const pkg = readFileSync('package.json', 'utf8');

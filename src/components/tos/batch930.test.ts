@@ -64,8 +64,8 @@ ok(guardCount === 2, 'both post routes accept a reference without text');
 ok((server.match(/materialRef: readMaterialRefValue\(v.materialRef\)/g) || []).length === 3, 'all three read mappings carry the card');
 ok((server.match(/readMaterialRefValue\(v.materialRef\) \? 'material'/g) || []).length === 3, 'every room list previews the reference');
 
-// 6. Chain discipline: no batch 931 yet.
-ok(!existsSync(join(root, 'src/components/tos/batch931.test.ts')), 'no batch 931 yet');
+// 6. Chain discipline: no batch 932 yet.
+ok(!existsSync(join(root, 'src/components/tos/batch932.test.ts')), 'no batch 932 yet');
 
 console.log(`batch930: ${pass} checks passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL ' + f)); process.exit(1); }

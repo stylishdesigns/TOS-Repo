@@ -8,11 +8,40 @@ import {
   WifiOff,
   PlayCircle,
   Star,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { Student, StudyMaterial } from '../../../../types';
-import { SubjectDropdown } from './SubjectDropdown';
 import { useApp } from '../../../../context/AppContext';
 import { MaterialViewer } from '../../../common/MaterialViewer';
+import { subjectKey } from '../../../../lib/subjectFamilies';
+import { groupSubjectRows, topicDiffersFromTitle, type SubjectSummary } from '../../../../lib/materialGroups';
+
+export { groupSubjectRows, topicDiffersFromTitle };
+export type { SubjectSummary };
+
+/**
+ * Batch 931: the section opens on SUBJECT CARDS, one card per subject that
+ * holds materials on the shown side. Tapping a card opens the taller
+ * bottom-sheet splash for that subject, which carries the familiar material
+ * cards and the server pagination inside it (a subject can hold 20-40
+ * materials, so the pager moved in here and the endless scroll is gone).
+ *
+ * The splash-return rule: opening a material from the splash shows the
+ * centred popup ON TOP of the splash; closing it lands back on the splash
+ * with its page still held. The splash only closes when the student closes
+ * it themselves.
+ *
+ * The two sides look different on purpose: Personal cards take the
+ * facility's subject palette and its tutors' names, Library cards are orange
+ * (the colour set aside for TOS's own things) and carry a small Library chip.
+ * The platform's name still never renders on a facility surface; the chip
+ * and the colour carry the difference.
+ *
+ * One title system on both sides: the topic line shows only when the topic
+ * says something the title does not, so the Library stops printing the same
+ * name twice.
+ */
 
 /** One small type label per file on a material (batch 43, fixed in batch
  *  45). The type is read from each saved file's extension: first from the
@@ -59,26 +88,6 @@ export const materialTypes = (m: StudyMaterial): string[] => {
   return Array.from(out);
 };
 
-/** One cached page: the materials the server sent for one subject at one
- *  page number, plus whether a next page exists. Pagination is decided on
- *  the server (batch 45); the browser only shows the page it was given. */
-interface MaterialCache { page: number; subject: string; materials: StudyMaterial[]; hasMore: boolean; tosMaterials: StudyMaterial[]; }
-let cache: MaterialCache | null = null;
-const PAGE_SIZE = 10;
-
-interface StudyMaterialsSectionProps {
-  student: Student;
-  initialSubject?: string | null;
-  onSwitchToTimetable?: () => void;
-  /** Batch 43: one subject dropdown shared with Video classes. When the
-   *  parent passes subject/onSubjectChange the two views stay in lockstep:
-   *  a pick in either is the pick in both. */
-  subject?: string;
-  onSubjectChange?: (next: string) => void;
-  /** The subjects the student is registered for. */
-  registeredSubjects?: string[];
-}
-
 export const SUBJECT_COLORS: Record<string, { bg: string; text: string; border: string }> = {
   Mathematics: { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200' },
   Physics: { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200' },
@@ -89,150 +98,250 @@ export const SUBJECT_COLORS: Record<string, { bg: string; text: string; border: 
   General: { bg: 'bg-orange-50', text: 'text-orange-700', border: 'border-orange-200' },
 };
 
+/** One cached page per subject: what the server sent for one subject at one
+ *  page number, plus whether a next page exists and how many the subject
+ *  holds. Pagination stays decided on the server (batch 45). The library
+ *  side holds its whole filtered list, so the browser slices its pages. */
+interface SubjectPage { page: number; materials: StudyMaterial[]; hasMore: boolean; total: number; }
+interface MaterialCache { centreId: string; subjects: SubjectSummary[]; tosMaterials: StudyMaterial[]; pages: Record<string, SubjectPage>; }
+let cache: MaterialCache | null = null;
+const PAGE_SIZE = 10;
+
+interface StudyMaterialsSectionProps {
+  student: Student;
+  initialSubject?: string | null;
+  onSwitchToTimetable?: () => void;
+  /** Retired in batch 931: the subject cards are the picker now, so the
+   *  shared dropdown prop stays accepted for the parent's signature but the
+   *  section no longer renders or consumes it. Video classes keeps its own
+   *  subject dropdown. */
+  subject?: string;
+  onSubjectChange?: (next: string) => void;
+  /** Retired with the dropdown; the Library's subject gating happens on the
+   *  server against the student's own registration. */
+  registeredSubjects?: string[];
+}
+
 export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
   student,
-  initialSubject,
   onSwitchToTimetable,
-  subject,
-  onSubjectChange,
-  registeredSubjects,
 }) => {
-  const { addToast, activeCentreId } = useApp();
-  const [internalSubject, setInternalSubject] = useState<string>(initialSubject || 'All');
-  const selectedSubject = subject !== undefined ? subject : internalSubject;
-  const setSelectedSubject = (next: string) =>
-    onSubjectChange ? onSubjectChange(next) : setInternalSubject(next);
-  const seed = cache && cache.subject === selectedSubject ? cache : null;
-  const [materials, setMaterials] = useState<StudyMaterial[]>(seed?.materials || []);
-  const [page, setPage] = useState<number>(seed?.page || 1);
-  const [hasMore, setHasMore] = useState<boolean>(!!seed?.hasMore);
-  const [loading, setLoading] = useState(!seed);
-  const [paging, setPaging] = useState(false);
-  const [err, setErr] = useState('');
-  // Batch 210: the platform's own materials (TOS), fetched alongside the
-  // facility's and merged into one list. Their server route is students
-  // only, so a tutor or admin never reads them, and every one of them
-  // arrives labelled TOS instead of a person's name.
-  // Batch 293: the TOS page rides the same module cache as the facility's, so
-  // re-entry paints both lists instantly instead of the TOS half arriving late.
-  const [tosMaterials, setTosMaterials] = useState<StudyMaterial[]>(seed?.tosMaterials || []);
+  const { addToast, activeCentreId } = useApp() as any;
+
+  // Batch 293: the module cache paints a re-entry instantly and the silent
+  // refresh behind it keeps the lists honest.
+  const [subjects, setSubjects] = useState<SubjectSummary[]>(cache && cache.centreId === String(student.centreId || activeCentreId || '') ? cache.subjects : []);
+  const [tosMaterials, setTosMaterials] = useState<StudyMaterial[]>(cache && cache.centreId === String(student.centreId || activeCentreId || '') ? cache.tosMaterials : []);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchResults, setSearchResults] = useState<StudyMaterial[] | null>(null);
   const [readingMaterial, setReadingMaterial] = useState<StudyMaterial | null>(null);
   const [viewing, setViewing] = useState<StudyMaterial | null>(null);
+  const [loading, setLoading] = useState(!(cache && cache.centreId === String(student.centreId || activeCentreId || '')));
+  const [err, setErr] = useState('');
   // Batch 290: a student's own favourites for study materials, loaded once
   // from the server and toggled optimistically with a toast both ways.
   const [favMaterials, setFavMaterials] = useState<Set<string>>(new Set());
   const [favsOpen, setFavsOpen] = useState(false);
-
-  // Batch 321: newest/oldest inside the favourites popup, so a student with
-  // a long saved list can pull their latest saves up or walk back through them.
+  // Batch 321: newest/oldest inside the favourites popup.
   const [favSort, setFavSort] = useState<'newest' | 'oldest'>('newest');
-
-  // Batch 929: the Personal | Library toggle. The centre's own uploads and
-  // the Library that came with the system are two separate lists, so this
-  // picks which one the section shows and the facility never has to guess
-  // whose material they are looking at.
+  // Batch 929: the Personal | Library toggle.
   const [sourceView, setSourceView] = useState<'personal' | 'library'>('personal');
+  // Batch 931: the open subject splash and its page. The splash is the
+  // subject's bottom sheet; it stays mounted under the centred material
+  // popups so closing one lands back here.
+  const [splashSubject, setSplashSubject] = useState<string | null>(null);
+  const [splashPage, setSplashPage] = useState<SubjectPage | null>(null);
+  const [libPage, setLibPage] = useState(1);
+  const [paging, setPaging] = useState(false);
 
   const centreId = String(student.centreId || activeCentreId || '');
 
-  const dropdownSubjects = useMemo(
-    () => (registeredSubjects && registeredSubjects.length ? registeredSubjects : []),
-    [registeredSubjects],
-  );
-
-  const fetchPage = useCallback(async (nextPage: number, nextSubject: string, mode: 'full' | 'silent' | 'page') => {
+  const fetchSubjects = useCallback(async (mode: 'full' | 'silent') => {
     const user = getAuth().currentUser;
     if (!user) {
       setErr('You are signed out. Sign in again to continue.');
-      setLoading(false);
-      setPaging(false);
+      if (mode === 'full') setLoading(false);
       return;
     }
     if (mode === 'full') { setLoading(true); setErr(''); }
-    if (mode === 'page') { setPaging(true); setErr(''); }
     try {
       const token = await user.getIdToken();
-      const qs = new URLSearchParams({ centreId, page: String(nextPage), limit: String(PAGE_SIZE) });
-      if (nextSubject && nextSubject !== 'All') qs.set('subject', nextSubject);
-      // Batch 293: the facility library and the TOS library load together now,
-      // one Promise.all with both states set in the same tick, so the
-      // facility's list never paints a beat ahead of the TOS library. A TOS
-      // failure still never blanks the facility list below it.
-      const [res, tosRes] = await Promise.all([
-        fetch(`/api/student/study-materials?${qs.toString()}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        }),
-        fetch(`/api/student/tos-materials?${qs.toString()}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-      ]);
-      if (!res.ok) throw new Error('Could not load the study materials. Pull down to retry.');
-      const data: any = await res.json().catch(() => null);
-      const list = Array.isArray(data?.materials) ? data.materials : [];
-      const tosList = Array.isArray(tosRes?.materials) ? tosRes.materials : [];
-      const hasMoreNext = !!data?.hasMore;
-      cache = { page: nextPage, subject: nextSubject, materials: list, hasMore: hasMoreNext, tosMaterials: tosList };
-      setMaterials(list);
-      setTosMaterials(tosList);
-      setPage(nextPage);
-      setHasMore(hasMoreNext);
+      const r = await fetch(`/api/student/study-materials/subjects?centreId=${encodeURIComponent(centreId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!r.ok) throw new Error('Could not load the study materials. Pull down to retry.');
+      const d: any = await r.json().catch(() => null);
+      const list: SubjectSummary[] = Array.isArray(d?.subjects) ? d.subjects : [];
+      setSubjects(list);
+      cache = { centreId, subjects: list, tosMaterials: (cache && cache.centreId === centreId ? cache.tosMaterials : []), pages: (cache && cache.centreId === centreId ? cache.pages : {}) };
       setErr('');
     } catch (e: any) {
       if (mode !== 'silent') setErr(e?.message || 'Could not load the study materials. Pull down to retry.');
     } finally {
       if (mode === 'full') setLoading(false);
-      if (mode === 'page') setPaging(false);
     }
   }, [centreId]);
 
-  // First open: render the cached page instantly when it matches the current
-  // subject, otherwise fetch. Any subject change re-queries from page 1.
+  // The Library list arrives whole (the server filters it to this student's
+  // programmes and registration), so the browser groups and pages it itself.
+  const fetchTos = useCallback(async (mode: 'full' | 'silent') => {
+    const user = getAuth().currentUser;
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const r = await fetch('/api/student/tos-materials', { headers: { Authorization: `Bearer ${token}` } });
+      const d: any = r.ok ? await r.json().catch(() => null) : null;
+      const list = Array.isArray(d?.materials) ? d.materials : [];
+      setTosMaterials(list);
+      if (cache && cache.centreId === centreId) cache = { ...cache, tosMaterials: list };
+    } catch { /* the Library half stays quiet when it fails */ }
+  }, [centreId]);
+
+  // First open: paint the cached lists instantly, then refresh silently.
+  // A cold open runs the full load so the first paint has data to show.
   const firstRun = useRef(true);
   useEffect(() => {
     if (firstRun.current) {
       firstRun.current = false;
-      if (cache && cache.subject === selectedSubject) void fetchPage(cache.page, selectedSubject, 'silent');
-      else void fetchPage(1, selectedSubject, 'full');
+      const warm = cache && cache.centreId === centreId;
+      void Promise.all([fetchSubjects(warm ? 'silent' : 'full'), fetchTos('silent')]);
+    }
+  }, [centreId, fetchSubjects, fetchTos]);
+
+  // One subject's page from the server. The splash paints the cached page
+  // first and this refreshes the same page behind it, so a re-open never
+  // flashes empty.
+  const fetchSubjectPage = useCallback(async (subject: string, nextPage: number, mode: 'full' | 'page' | 'silent') => {
+    const user = getAuth().currentUser;
+    if (!user) {
+      setErr('You are signed out. Sign in again to continue.');
+      setPaging(false);
       return;
     }
-    void fetchPage(1, selectedSubject, cache && cache.subject === selectedSubject ? 'silent' : 'full');
-  }, [selectedSubject, fetchPage]);
+    if (mode === 'page') setPaging(true);
+    try {
+      const token = await user.getIdToken();
+      const qs = new URLSearchParams({ centreId, page: String(nextPage), limit: String(PAGE_SIZE), subject });
+      const r = await fetch(`/api/student/study-materials?${qs.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!r.ok) throw new Error('Could not load the study materials. Pull down to retry.');
+      const data: any = await r.json().catch(() => null);
+      const list = Array.isArray(data?.materials) ? data.materials : [];
+      const next: SubjectPage = { page: nextPage, materials: list, hasMore: !!data?.hasMore, total: Number(data?.total || list.length) };
+      setSplashPage(next);
+      if (cache && cache.centreId === centreId) cache = { ...cache, pages: { ...cache.pages, [subject]: next } };
+      setErr('');
+    } catch (e: any) {
+      if (mode !== 'silent') setErr(e?.message || 'Could not load the study materials. Pull down to retry.');
+    } finally {
+      if (mode === 'page') setPaging(false);
+    }
+  }, [centreId]);
 
-  const gotoPage = (next: number) => {
-    if (next < 1 || paging) return;
-    void fetchPage(next, selectedSubject, 'page');
+  // Search: the Library filters its own list; the centre's side asks the
+  // server (batch 931), which hands back matches instead of a page, so a
+  // match can never sit behind pagination. Quiet while it waits.
+  const searchTimer = useRef<number | null>(null);
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (searchTimer.current) window.clearTimeout(searchTimer.current);
+    if (!q) { setSearchResults(null); return; }
+    if (sourceView === 'library') { setSearchResults(null); return; }
+    searchTimer.current = window.setTimeout(async () => {
+      const user = getAuth().currentUser;
+      if (!user) return;
+      try {
+        const token = await user.getIdToken();
+        const qs = new URLSearchParams({ centreId, q, page: '1', limit: '50' });
+        const r = await fetch(`/api/student/study-materials?${qs.toString()}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const d: any = r.ok ? await r.json().catch(() => null) : null;
+        setSearchResults(Array.isArray(d?.materials) ? d.materials : []);
+      } catch { setSearchResults([]); }
+      finally { /* quiet */ }
+    }, 300);
+    return () => { if (searchTimer.current) window.clearTimeout(searchTimer.current); };
+  }, [searchQuery, sourceView, centreId]);
+
+  // The card grid for the shown side. Personal comes grouped from the server;
+  // the Library groups its own list here with the same family key.
+  const sideSubjects = useMemo(() => (
+    sourceView === 'personal'
+      ? subjects
+      : groupSubjectRows(tosMaterials)
+  ), [sourceView, subjects, tosMaterials]);
+
+  const librarySearch = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q || sourceView !== 'library') return null;
+    return tosMaterials.filter((m) => [m.title, m.topic, m.tutorName, m.description, m.subject]
+      .some((v) => String(v || '').toLowerCase().includes(q)));
+  }, [searchQuery, sourceView, tosMaterials]);
+
+  const searchHits: StudyMaterial[] | null = sourceView === 'library' ? librarySearch : searchResults;
+
+  // The open splash's materials. Personal: the server page for the subject.
+  // Library: a client slice of the library list.
+  const splashLibraryAll = useMemo(() => (
+    splashSubject && sourceView === 'library'
+      ? tosMaterials.filter((m) => subjectKey(m.subject) === subjectKey(splashSubject))
+      : []
+  ), [splashSubject, sourceView, tosMaterials]);
+  const splashMaterials: StudyMaterial[] = sourceView === 'personal'
+    ? (splashPage?.materials || [])
+    : splashLibraryAll.slice((libPage - 1) * PAGE_SIZE, libPage * PAGE_SIZE);
+  const splashHasMore = sourceView === 'personal'
+    ? !!splashPage?.hasMore
+    : libPage * PAGE_SIZE < splashLibraryAll.length;
+  const splashPageNum = sourceView === 'personal' ? (splashPage?.page || 1) : libPage;
+  const splashPagesTotal = sourceView === 'personal'
+    ? Math.max(1, Math.ceil((splashPage?.total || 0) / PAGE_SIZE))
+    : Math.max(1, Math.ceil(splashLibraryAll.length / PAGE_SIZE));
+  const splashCount = sourceView === 'personal'
+    ? (splashPage?.total ?? splashMaterials.length)
+    : splashLibraryAll.length;
+
+  const openSplash = (subject: string) => {
+    setSplashSubject(subject);
+    setLibPage(1);
+    if (sourceView === 'personal') {
+      const cached = cache && cache.centreId === centreId ? cache.pages[subject] : null;
+      setSplashPage(cached || { page: 1, materials: [], hasMore: false, total: 0 });
+      void fetchSubjectPage(subject, cached?.page || 1, 'silent');
+    } else {
+      setSplashPage(null);
+    }
   };
 
-  // One list to read: the facility's page and the TOS library merged, kept
-  // for the favourites popup so a saved item shows whichever side it came
-  // from.
+  const closeSplash = () => {
+    setSplashSubject(null);
+    setSplashPage(null);
+    setLibPage(1);
+  };
+
+  const goSplashPage = (next: number) => {
+    if (!splashSubject || paging) return;
+    if (next < 1) return;
+    if (sourceView === 'personal') void fetchSubjectPage(splashSubject, next, 'page');
+    else setLibPage(next);
+  };
+
+  // One list for the favourites popup: everything the section has shown,
+  // library always complete, centre's side from the splash pages and search.
   const mergedMaterials = useMemo(() => {
-    const all = [...materials, ...tosMaterials];
+    const seen = new Set<string>();
+    const all: StudyMaterial[] = [];
+    for (const m of [...(splashPage?.materials || []), ...splashLibraryAll, ...(searchResults || []), ...tosMaterials]) {
+      const id = String(m.id || '');
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      all.push(m);
+    }
     all.sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
     return all;
-  }, [materials, tosMaterials]);
-
-  // Batch 929: the shown list is the side the toggle picked, newest first.
-  const sideMaterials = useMemo(() => {
-    const base = sourceView === 'library' ? tosMaterials : materials;
-    return [...base].sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
-  }, [sourceView, materials, tosMaterials]);
-
-  // Search runs inside the shown side; the server decides what a page is.
-  const filteredMaterials = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return sideMaterials;
-    return sideMaterials.filter((m) => {
-      const inTitle = m.title?.toLowerCase().includes(q);
-      const inTopic = m.topic?.toLowerCase().includes(q);
-      const inTutor = m.tutorName?.toLowerCase().includes(q);
-      const inDesc = m.description?.toLowerCase().includes(q);
-      return inTitle || inTopic || inTutor || inDesc;
-    });
-  }, [sideMaterials, searchQuery]);
+  }, [splashPage, splashLibraryAll, searchResults, tosMaterials]);
 
   // Batch 290: the saved list, drawn from what the section has loaded.
   const favouriteMaterials = useMemo(
@@ -240,9 +349,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
     [mergedMaterials, favMaterials],
   );
 
-  // Batch 321: the favourites popup honours the newest/oldest pick. The merged
-  // list is already newest first (sorted on uploadedAt), so oldest walks it
-  // backwards.
+  // Batch 321: the favourites popup honours the newest/oldest pick.
   const shownFavouriteMaterials = useMemo(
     () => (favSort === 'newest' ? favouriteMaterials : [...favouriteMaterials].reverse()),
     [favouriteMaterials, favSort],
@@ -324,9 +431,108 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
     return 'Recently';
   };
 
+  const shortUploadedDate = (isoStr: string) => {
+    try {
+      const d = new Date(isoStr);
+      if (!isNaN(d.getTime())) {
+        return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      }
+    } catch {}
+    return '';
+  };
+
   const cardBg = 'bg-white border-[#E2E8F0]';
   const textMain = 'text-[#0F172A]';
   const textSub = 'text-[#64748B]';
+  const isLibrary = sourceView === 'library';
+  const openBtnClass = 'bg-[var(--brand,#0F172A)] hover:brightness-110';
+  const accentText = 'text-[var(--brand,#0F172A)]';
+
+  /** Batch 931: the familiar material card, now shared by the splash and the
+   *  search results, with the side's identity on it. */
+  const renderMaterialCard = (material: StudyMaterial) => {
+    const style = SUBJECT_COLORS[material.subject] || { bg: 'bg-slate-50', text: 'text-slate-700', border: 'border-slate-200' };
+    const showTopic = topicDiffersFromTitle(material.title, material.topic || '');
+    return (
+      <div
+        key={material.id}
+        onClick={() => setReadingMaterial(material)}
+        className="bg-white rounded-[20px] p-4.5 border border-[#E2E8F0] shadow-2xs hover:border-slate-300 transition-all cursor-pointer space-y-3 group active:scale-[0.99]"
+      >
+        {/* Top Row: Subject Badge (+ Library chip) + Type chips */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <span
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${style.bg} ${style.text} ${style.border}`}
+            >
+              {material.subject}
+            </span>
+            {isLibrary && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-orange-100 text-orange-700 border border-orange-200">
+                Library
+              </span>
+            )}
+          </span>
+
+          {/* One small chip per type on the material, read from each file's
+              real extension (batch 45 fix). */}
+          <span className="flex flex-wrap gap-1 justify-end shrink-0">
+            {materialTypes(material).map((t) => (
+              <span key={t} className="text-[10px] font-black uppercase tracking-wider text-slate-500 bg-slate-50 px-2 py-0.5 rounded-md border border-slate-200/60">
+                {t}
+              </span>
+            ))}
+          </span>
+        </div>
+
+        {/* Title & Topic: one title system. The topic only shows when it
+            says something the title does not. */}
+        <div className="space-y-1">
+          <h3 className={`text-[15px] font-black text-[#0F172A] tracking-tight transition-colors leading-snug group-hover:text-[var(--brand,#EA580C)]`}>
+            {material.title}
+          </h3>
+          {showTopic && (
+            <p className={`text-xs font-extrabold ${accentText}`}>
+              Topic: {material.topic}
+            </p>
+          )}
+          {material.description && (
+            <p className="text-xs text-slate-500 font-medium line-clamp-2 leading-relaxed">
+              {material.description}
+            </p>
+          )}
+        </div>
+
+        {/* Footer Row: Tutor info & Action buttons */}
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center space-x-1.5 text-slate-500 font-medium truncate">
+            {!isLibrary ? (
+              <>
+                <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="truncate">{material.tutorName || 'Course Tutor'}</span>
+                <span className="text-slate-300">·</span>
+              </>
+            ) : (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-orange-100 text-orange-700 border border-orange-200 shrink-0">Library</span>
+            )}
+            <span className="text-[11px] text-slate-400 shrink-0">
+              {formatUploadedDate(material.uploadedAt)}
+            </span>
+          </div>
+
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={(e) => handleDownload(material, e)}
+              className={`px-3 py-1.5 rounded-lg text-white font-extrabold text-[11px] shadow-2xs cursor-pointer transition-all active:scale-95 ${openBtnClass}`}
+            >
+              <span>Open</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   if (loading) {
     return (
@@ -353,7 +559,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
           <p className={`text-xs font-bold ${textMain}`}>{err}</p>
           <button
             type="button"
-            onClick={() => fetchPage(page, selectedSubject, 'page')}
+            onClick={() => { void fetchSubjects('full'); void fetchTos('silent'); }}
             className={`mt-3 inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] text-xs font-extrabold cursor-pointer`}
           >
             Try again
@@ -372,7 +578,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by topic, keyword, or tutor name..."
-            className="w-full h-11 pl-10 pr-4 rounded-xl bg-[#f8fafc] border border-[#E2E8F0] text-xs font-semibold text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none focus:border-orange-500 shadow-2xs transition-all"
+            className="w-full h-11 pl-10 pr-4 rounded-xl bg-[#f8fafc] border border-[#E2E8F0] text-xs font-semibold text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none focus:border-[var(--brand,#94a3b8)] shadow-2xs transition-all"
           />
           {searchQuery && (
             <button
@@ -395,8 +601,10 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
         </div>
       )}
 
-      {/* Batch 929: the Personal | Library toggle. Light track; only the
-          active segment takes the facility brand colour. */}
+      {/* Batch 929/931: the Personal | Library toggle is the white knob: a
+          white active segment with dark text on a quiet slate track, on both
+          sides. The two sides never differ by colour; they differ by
+          structure, the way video lessons and shorts do. */}
       {!err && (
         <div className="flex items-center gap-1 p-1 rounded-xl bg-[#f1f5f9] border border-[#E2E8F0]">
           {([['personal', 'Personal'], ['library', 'Library']] as const).map(([seg, label]) => (
@@ -405,7 +613,9 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
               type="button"
               onClick={() => setSourceView(seg)}
               aria-pressed={sourceView === seg}
-              className={`flex-1 h-9 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${sourceView === seg ? 'bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] shadow-2xs' : 'text-slate-500 hover:text-slate-700'}`}
+              className={`flex-1 h-9 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${sourceView === seg
+                ? 'bg-white border border-black/5 text-[#0F172A] shadow-md'
+                : 'text-slate-500 hover:text-slate-700'}`}
             >
               {label}
             </button>
@@ -413,145 +623,190 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
         </div>
       )}
 
-      {/* Subject dropdown (batch 43): the shared, app-branded filter that
-          Study materials and Video classes keep in lockstep. */}
-      {!err && (
-        <SubjectDropdown dark={false} subjects={dropdownSubjects} value={selectedSubject} onChange={setSelectedSubject} />
-      )}
-
-      {/* Materials List */}
-      {!err && (
-        <div className="space-y-3">
-          {filteredMaterials.length === 0 ? (
-            <div className="text-center py-12 bg-white rounded-2xl border border-slate-200/90 p-6 space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center mx-auto">
-                <BookOpen className="w-6 h-6" />
-              </div>
-              <h4 className="text-sm font-black text-slate-900">No Study Materials Found</h4>
-              <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed font-medium">
-                {searchQuery
-                  ? `No materials matched "${searchQuery}". Try a different keyword.`
-                  : sourceView === 'library'
-                    ? `No Library materials have been shared for ${selectedSubject === 'All' ? 'your subjects' : selectedSubject} yet. Check back soon.`
-                    : `No study materials have been added for ${selectedSubject === 'All' ? 'your subjects' : selectedSubject} yet. Check back soon.`}
-              </p>
-              {onSwitchToTimetable && (
-                <button
-                  type="button"
-                  onClick={onSwitchToTimetable}
-                  className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] font-extrabold text-xs shadow-sm hover:brightness-110 transition-all cursor-pointer"
-                >
-                  <span>View Timetable</span>
-                </button>
-              )}
+      {/* Subject cards (batch 931): one card per subject that holds
+          materials on the shown side. Tapping one opens the splash. */}
+      {!err && !searchHits && (
+        sideSubjects.length === 0 ? (
+          <div className="text-center py-12 bg-white rounded-2xl border border-slate-200/90 p-6 space-y-3">
+            <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center mx-auto ${'bg-[var(--brand-soft,#f1f5f9)] border-[var(--brand-border,#e2e8f0)] text-[var(--brand,#64748B)]'}`}>
+              <BookOpen className="w-6 h-6" />
+            </div>
+            <h4 className="text-sm font-black text-slate-900">
+              {searchQuery ? 'No Materials Found' : isLibrary ? 'No Library Materials Yet' : 'No Study Materials Yet'}
+            </h4>
+            <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed font-medium">
+              {searchQuery
+                ? `No materials matched "${searchQuery}". Try a different keyword.`
+                : isLibrary
+                  ? 'Materials that come with the system will appear here, grouped by subject. Check back soon.'
+                  : 'Materials your centre\u2019s tutors upload will appear here, grouped by subject. Check back soon.'}
+            </p>
+            {!isLibrary && !searchQuery && onSwitchToTimetable && (
+              <button
+                type="button"
+                onClick={onSwitchToTimetable}
+                className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] font-extrabold text-xs shadow-sm hover:brightness-110 transition-all cursor-pointer"
+              >
+                <span>View Timetable</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          isLibrary ? (
+            /* Batch 931: the Library side reads as a shelf — compact portrait
+               covers in two columns with a count and the small Library chip;
+               no person's name renders anywhere on this side. */
+            <div className="grid grid-cols-2 gap-3">
+              {sideSubjects.map((s) => {
+                const initial = (s.subject || '?').trim().charAt(0).toUpperCase() || '?';
+                return (
+                  <button
+                    key={s.subject}
+                    type="button"
+                    onClick={() => openSplash(s.subject)}
+                    className="text-left bg-white rounded-[18px] border border-[#E2E8F0] shadow-2xs active:scale-[0.98] hover:border-slate-300 transition-all cursor-pointer overflow-hidden flex flex-col"
+                  >
+                    <span className="h-20 flex items-center justify-center bg-slate-100 text-3xl font-black text-slate-400 tracking-tight shrink-0">
+                      {initial}
+                    </span>
+                    <span className="p-3 space-y-1 flex-1 flex flex-col">
+                      <span className="text-[13px] font-black text-[#0F172A] tracking-tight leading-tight">{s.subject}</span>
+                      <span className="text-[11px] font-bold text-slate-500">{s.count} material{s.count === 1 ? '' : 's'}</span>
+                      <span className="inline-flex items-center self-start px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-orange-100 text-orange-700 border border-orange-200">Library</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           ) : (
-            filteredMaterials.map((material) => {
-              const style = SUBJECT_COLORS[material.subject] || {
-                bg: 'bg-slate-50',
-                text: 'text-slate-700',
-                border: 'border-slate-200',
-              };
-
-              return (
-                <div
-                  key={material.id}
-                  onClick={() => setReadingMaterial(material)}
-                  className="bg-white rounded-[20px] p-4.5 border border-[#E2E8F0] shadow-2xs hover:border-slate-300 transition-all cursor-pointer space-y-3 group active:scale-[0.99]"
-                >
-                  {/* Top Row: Subject Badge + Type chips */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${style.bg} ${style.text} ${style.border}`}
-                    >
-                      {material.subject}
-                    </span>
-
-                    {/* One small chip per type on the material, read from
-                        each file's real extension (batch 45 fix). */}
-                    <span className="flex flex-wrap gap-1 justify-end shrink-0">
-                      {materialTypes(material).map((t) => (
-                        <span key={t} className="text-[10px] font-black uppercase tracking-wider text-slate-500 bg-slate-50 px-2 py-0.5 rounded-md border border-slate-200/60">
-                          {t}
+            /* The Personal side reads as handouts: one full-width landscape
+               card per subject — who shared it, how many sit inside, and the
+               two most recent titles right on the card. */
+            <div className="space-y-3">
+              {sideSubjects.map((s) => {
+                const initial = (s.subject || '?').trim().charAt(0).toUpperCase() || '?';
+                const initials = String(s.tutor || '').split(/\s+/).filter(Boolean).map((w) => w.charAt(0).toUpperCase()).slice(0, 2).join('');
+                return (
+                  <button
+                    key={s.subject}
+                    type="button"
+                    onClick={() => openSplash(s.subject)}
+                    className="w-full text-left bg-white rounded-[18px] p-4 border border-[#E2E8F0] shadow-2xs active:scale-[0.98] hover:border-slate-300 transition-all cursor-pointer flex items-start gap-3.5"
+                  >
+                    <span className="w-12 h-12 rounded-2xl flex items-center justify-center text-lg font-black shrink-0 bg-[var(--brand-soft,#f1f5f9)] text-[var(--brand,#0F172A)]">{initial}</span>
+                    <span className="min-w-0 flex-1 space-y-1.5">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="text-[15px] font-black text-[#0F172A] tracking-tight truncate">{s.subject}</span>
+                        <span className="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black bg-slate-100 text-slate-600 border border-slate-200/70">
+                          {s.count} material{s.count === 1 ? '' : 's'}
+                        </span>
+                      </span>
+                      {s.tutor ? (
+                        <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 min-w-0">
+                          <span className="w-4.5 h-4.5 rounded-full bg-slate-200 text-slate-600 text-[8px] font-black flex items-center justify-center shrink-0">{initials || '?'}</span>
+                          <span className="truncate">{s.tutor}</span>
+                          {s.latestAt && <span className="text-slate-400 shrink-0">· {shortUploadedDate(s.latestAt)}</span>}
+                        </span>
+                      ) : (s.latestAt ? (
+                        <span className="block text-[11px] font-bold text-slate-400">Updated {shortUploadedDate(s.latestAt)}</span>
+                      ) : null)}
+                      {(s.recent || []).slice(0, 2).map((r, i) => (
+                        <span key={i} className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 min-w-0">
+                          <span className="shrink-0 text-slate-400">{r.type === 'video' ? '\u25B6' : '\u25A4'}</span>
+                          <span className="truncate">{r.title}</span>
                         </span>
                       ))}
                     </span>
-                  </div>
+                    <ChevronRight className="w-4 h-4 text-slate-300 shrink-0 self-center" />
+                  </button>
+                );
+              })}
+            </div>
+          )
+        )
+      )}
 
-                  {/* Title & Topic */}
-                  <div className="space-y-1">
-                    <h3 className="text-[15px] font-black text-[#0F172A] tracking-tight group-hover:text-[var(--brand,#EA580C)] transition-colors leading-snug">
-                      {material.title}
-                    </h3>
-                    {material.topic && (
-                      <p className="text-xs text-orange-600 font-extrabold">
-                        Topic: {material.topic}
-                      </p>
-                    )}
-                    {material.description && (
-                      <p className="text-xs text-slate-500 font-medium line-clamp-2 leading-relaxed">
-                        {material.description}
-                      </p>
-                    )}
-                  </div>
+      {/* Search results (batch 931): typing shows matching material cards
+          across every subject on the shown side. */}
+      {!err && searchHits && (
+        <div className="space-y-3">
+          {searchHits.length === 0 ? (
+            <div className="text-center py-12 bg-white rounded-2xl border border-slate-200/90 p-6 space-y-3">
+              <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center mx-auto ${'bg-[var(--brand-soft,#f1f5f9)] border-[var(--brand-border,#e2e8f0)] text-[var(--brand,#64748B)]'}`}>
+                <BookOpen className="w-6 h-6" />
+              </div>
+              <h4 className="text-sm font-black text-slate-900">No Materials Found</h4>
+              <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed font-medium">
+                {`No materials matched "${searchQuery}". Try a different keyword.`}
+              </p>
+            </div>
+          ) : searchHits.map((m) => renderMaterialCard(m))}
+        </div>
+      )}
 
-                  {/* Footer Row: Tutor info & Action buttons */}
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center space-x-1.5 text-slate-500 font-medium truncate">
-                      {sourceView === 'personal' ? (
-                        <>
-                          <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span className="truncate">{material.tutorName || 'Course Tutor'}</span>
-                          <span className="text-slate-300">·</span>
-                        </>
-                      ) : null}
-                      <span className="text-[11px] text-slate-400 shrink-0">
-                        {formatUploadedDate(material.uploadedAt)}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center shrink-0">
-                      <button
-                        type="button"
-                        onClick={(e) => handleDownload(material, e)}
-                        className="px-3 py-1.5 rounded-lg bg-orange-700 hover:bg-orange-600 text-white font-extrabold text-[11px] shadow-2xs cursor-pointer transition-all active:scale-95"
-                      >
-                        <span>Open</span>
-                      </button>
-                    </div>
-                  </div>
+      {/* Subject splash (batch 931): the taller bottom sheet holding one
+          subject's materials and its pagination. The centred material popups
+          render above it, so closing one lands back here with the page
+          still held; only the student closing it ends it. */}
+      {splashSubject && (
+        <div className="fixed inset-0 z-40">
+          <div className="absolute inset-0 bg-slate-950/45" onClick={closeSplash} />
+          <div className="absolute left-0 right-0 bottom-0 h-[86%] bg-[#f8fafc] rounded-t-[24px] shadow-[0_-12px_40px_rgba(15,23,42,0.3)] flex flex-col animate-in slide-in-from-bottom duration-300">
+            <div className="px-4 pt-2.5 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto" />
+            </div>
+            <div className="px-4 py-3 flex items-center justify-between gap-3 shrink-0 bg-white border-b border-[#E2E8F0]">
+              <div className="min-w-0">
+                <div className="text-base font-black tracking-tight truncate text-[#0F172A]">{splashSubject}</div>
+                <div className="text-[11px] font-bold text-slate-500">
+                  {splashCount} material{splashCount === 1 ? '' : 's'}
                 </div>
-              );
-            })
-          )}
+              </div>
+              <button
+                type="button"
+                onClick={closeSplash}
+                aria-label="Close"
+                className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center cursor-pointer shrink-0 transition-colors hover:bg-slate-200 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+              {splashMaterials.length === 0 ? (
+                <p className="text-center text-xs text-slate-500 py-10 font-medium">
+                  No materials here yet.
+                </p>
+              ) : splashMaterials.map((m) => renderMaterialCard(m))}
+            </div>
+            <div className="px-4 py-3 border-t border-[#E2E8F0] flex items-center justify-between gap-3 shrink-0 bg-[#f8fafc] rounded-b-none">
+              <button
+                type="button"
+                onClick={() => goSplashPage(splashPageNum - 1)}
+                disabled={splashPageNum <= 1 || paging}
+                className="h-9 px-3.5 rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] text-[11px] font-extrabold transition-all cursor-pointer inline-flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Prev
+              </button>
+              <span className={`text-[11px] font-extrabold ${textSub}`}>
+                {paging ? 'Loading' : `Page ${splashPageNum} of ${splashPagesTotal}`}
+              </span>
+              <button
+                type="button"
+                onClick={() => goSplashPage(splashPageNum + 1)}
+                disabled={!splashHasMore || paging}
+                className="h-9 px-3.5 rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] text-[11px] font-extrabold transition-all cursor-pointer inline-flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Next
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Pager (batch 45): the server sends one page at a time and decides
-          whether a next page exists; the buttons only ask for it. */}
-      {!err && sourceView === 'personal' && materials.length > 0 && (hasMore || page > 1) && (
-        <div className="flex items-center justify-center gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => gotoPage(page - 1)}
-            disabled={page <= 1 || paging}
-            className="h-9 px-3.5 rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] text-[11px] font-extrabold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Previous
-          </button>
-          <span className={`text-[11px] font-extrabold px-1 ${textSub}`}>{paging ? 'Loading' : `Page ${page}`}</span>
-          <button
-            type="button"
-            onClick={() => gotoPage(page + 1)}
-            disabled={!hasMore || paging}
-            className="h-9 px-3.5 rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] text-[11px] font-extrabold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Next page
-          </button>
-        </div>
-      )}
-
-      {/* Reading Handout Modal */}
+      {/* Reading Handout Modal: renders above the splash (z-50), so closing
+          it returns to the splash underneath (batch 931 rule). */}
       {readingMaterial && (
         <div
           role="dialog"
@@ -568,7 +823,8 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
               <div className="min-w-0 flex-1">
                 <span className="text-[10px] font-black uppercase text-orange-700 tracking-wider block">
-                  {readingMaterial.subject} · {readingMaterial.topic || 'Lecture Note'}
+                  {readingMaterial.subject}
+                  {topicDiffersFromTitle(readingMaterial.title, readingMaterial.topic || '') ? ` · ${readingMaterial.topic}` : ''}
                 </span>
                 <h3 className="text-base font-black text-slate-900 tracking-tight leading-snug mt-0.5">
                   {readingMaterial.title}
@@ -604,7 +860,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
             <div className="flex-1 overflow-y-auto py-4 space-y-4 text-xs text-slate-700 leading-relaxed font-medium">
               <div className="p-3.5 bg-orange-50/60 rounded-2xl border border-orange-100 space-y-1">
                 <h4 className="text-xs font-black text-orange-700 uppercase tracking-wider flex items-center gap-1.5">
-                  <span>Overview & Objectives</span>
+                  <span>Overview &amp; Objectives</span>
                 </h4>
                 <p className="text-slate-600">
                   {readingMaterial.description || 'The tutor has not added a description for this material yet.'}
@@ -709,7 +965,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
                   <div
                     key={material.id}
                     onClick={() => { setFavsOpen(false); setReadingMaterial(material); }}
-                    className="bg-white rounded-[20px] p-4 border border-[#E2E8F0] shadow-2xs hover:border-slate-300 transition-all cursor-pointer space-y-2.5 active:scale-[0.99]"
+                    className="bg-white rounded-[20px] p-4 border border-[#E2E8F0] shadow-2xs hover:border-slate-300 transition-all cursor-pointer space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${style.bg} ${style.text} ${style.border}`}>
