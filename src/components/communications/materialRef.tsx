@@ -6,7 +6,7 @@
 // and never shows the platform's own label on a facility surface.
 
 import React from 'react';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, Loader2 } from 'lucide-react';
 import type { StudyMaterial } from '../../types';
 
 export interface MaterialRef {
@@ -96,10 +96,11 @@ export const MaterialRefCard: React.FC<{
     type="button"
     {...(pressAttrs || {})}
     onClick={onOpen}
-    className={`block text-left w-[248px] rounded-xl px-3 py-2.5 border transition ${mine ? 'bg-white/10 border-white/20' : 'bg-white border-slate-200 shadow-sm'} ${pending ? 'opacity-70' : 'cursor-pointer'}`}
+    className={`block text-left w-[248px] rounded-xl px-3 py-2.5 border transition ${mine ? 'bg-[var(--brand,#EA580C)] border-transparent' : 'bg-white border-slate-200 shadow-sm'} ${pending ? 'opacity-70' : 'cursor-pointer'}`}
+    disabled={pending}
   >
     <span className="flex items-center gap-2.5">
-      <span className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${mine ? 'bg-white/15 text-white' : 'bg-orange-50 text-orange-600 border border-orange-100'}`}>
+      <span className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${mine ? 'bg-white/20 text-white' : 'bg-orange-50 text-orange-600 border border-orange-100'}`}>
         <BookOpen className="w-4 h-4" />
       </span>
       <span className="min-w-0 flex-1">
@@ -107,9 +108,9 @@ export const MaterialRefCard: React.FC<{
         <span className={`block text-[10px] font-bold uppercase tracking-wide truncate ${mine ? 'text-white/70' : 'text-slate-400'}`}>{[mat.subject, typeLabelOfRef(mat)].filter(Boolean).join(' · ')}</span>
       </span>
     </span>
-    <span className={`mt-1.5 pt-1.5 border-t flex items-center justify-between ${mine ? 'border-white/15' : 'border-slate-100'}`}>
-      <span className={`text-[9px] font-black uppercase tracking-wider ${mine ? 'text-white/60' : 'text-orange-600'}`}>{pending ? 'Sending…' : 'Tap to open'}</span>
-      <span className={`text-[9px] font-medium ${mine ? 'text-white/50' : 'text-slate-400'}`}>{dateOfRef(mat)}</span>
+    <span className={`mt-1.5 pt-1.5 border-t flex items-center justify-between ${mine ? 'border-white/20' : 'border-slate-100'}`}>
+      <span className={`text-[9px] font-black uppercase tracking-wider ${mine ? 'text-white/90' : 'text-orange-600'}`}>{!pending ? 'Tap to open' : <Loader2 className="w-3 h-3 animate-spin inline" />}</span>
+      <span className={`text-[9px] font-medium ${mine ? 'text-white/70' : 'text-slate-400'}`}>{dateOfRef(mat)}</span>
     </span>
   </button>
 );

@@ -94,7 +94,7 @@ ok(!admin.includes('shiftDate(today, -366)'), 'the leaderboard\u2019s year-back 
 ok(admin.includes('start?: string; end?: string; window?: string;'), 'the admin board type carries the window band');
 
 // 9. Chain placement: batch 922 is the newest test in this lane.
-ok(!existsSync('src/components/tos/batch932.test.ts'), 'no batch 932 yet');
+ok(!existsSync('src/components/tos/batch933.test.ts'), 'no batch 933 yet');
 
 console.log(`batch922: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

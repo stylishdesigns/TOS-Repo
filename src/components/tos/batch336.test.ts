@@ -8,10 +8,14 @@
 // the assistant already drives, in bounded chunks, derived fields only.
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { enrichFields, mapKey, tokensOf } from '../../server/questionBankLibrary';
+process.env.FIREBASE_PROJECT_ID ||= 'tos-tests';
+process.env.FIRESTORE_DATABASE_ID ||= 'tos-tests';
+// Batch 337: the library helpers are pure, but the module initialises the
+// admin config on import, so the chain reads them with a placeholder project
+// and database and never touches Firestore.
+const { enrichFields, mapKey, tokensOf } = await import('../../server/questionBankLibrary');
 
-const here = __dirname;
-const root = join(here, '..', '..');
+const root = join(import.meta.dirname, '..', '..', '..');
 
 let pass = 0; const fails: string[] = [];
 const ok = (cond: unknown, msg: string) => { if (cond) pass++; else fails.push(msg); };
@@ -19,7 +23,7 @@ const ok = (cond: unknown, msg: string) => { if (cond) pass++; else fails.push(m
 // 1. The derived fields an insert must carry.
 const item = {
   kind: 'practice', examType: 'JAMB', subject: 'Biology', topic: 'Cell Biology',
-  klass: 'SS1', year: 2019, text: 'The organelle that controls the cell is the',
+  klass: 'SS1', year: 2019, difficulty: 'easy', text: 'The organelle that controls the cell is the',
   options: ['nucleus', 'vacuole', 'ribosome', 'lysosome'], correct: 'A',
 };
 const got = enrichFields(item) as Record<string, unknown>;
@@ -56,7 +60,7 @@ ok(backfillBlock.includes('readCacheDrop("qb:")'), 'the cache is dropped so draw
 ok(backfillBlock.includes('backfilled: true, recounted: true'), 'done marks both one-time setups set');
 
 // 5. Chain guard.
-ok(!readFileSync(join(root, 'src/server/foDbProxy.ts'), 'utf8').includes('batch337'), 'no batch 337 yet');
+ok(!readFileSync(join(root, 'src/server/foDbProxy.ts'), 'utf8').includes('batch338'), 'no batch 338 yet');
 
 console.log(`batch336: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

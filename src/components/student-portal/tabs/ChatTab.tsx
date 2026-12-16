@@ -29,6 +29,8 @@ import {
 import { Student } from '../../../types';
 // Batch 930: a study material reference renders as its own card.
 import { MaterialRefCard, refToStudyMaterial, type MaterialRef } from '../../communications/materialRef';
+import { AssessmentRefCard, AssessmentRefViewer, type AssessmentRef } from '../../communications/assessmentRef';
+import { TimetableRefCard, TimetableRefViewer, type TimetableRef } from '../../communications/timetableRef';
 import { MaterialViewer } from '../../common/MaterialViewer';
 import type { StudyMaterial } from '../../../types';
 import { api } from '../../tos/tosShared';
@@ -46,7 +48,7 @@ const lastLineFor = (g: { lastMessage: { text: string; removed: boolean; fileKin
   g.lastMessage
     ? g.lastMessage.removed
       ? 'Message removed'
-      : g.lastMessage.text || (g.lastMessage.fileKind === 'video' ? 'Video' : g.lastMessage.fileKind === 'material' ? 'Study material' : g.lastMessage.fileKind ? 'File' : 'Photo')
+      : g.lastMessage.text || (g.lastMessage.fileKind === 'video' ? 'Video' : g.lastMessage.fileKind === 'material' ? 'Study material' : g.lastMessage.fileKind === 'assessment' ? 'Assessment' : g.lastMessage.fileKind === 'timetable' ? 'Timetable class' : g.lastMessage.fileKind ? 'File' : 'Photo')
     : 'No messages yet';
 
 // ============================================================================
@@ -112,6 +114,9 @@ interface ChatMessage {
   localUrl?: string;
   // Batch 930: a study material reference carried with its snapshot.
   materialRef?: MaterialRef | null;
+  // Batch 932: assessment and timetable references ride the same way.
+  assessmentRef?: AssessmentRef | null;
+  timetableRef?: TimetableRef | null;
   forwardedFrom?: string | null;
   replyTo?: { id: string; username: string; excerpt: string } | null;
   // Batch 255: context for a message that mirrors a status reply, so the
@@ -765,6 +770,9 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   const [imageViewerUrl, setImageViewerUrl] = useState('');
   // Batch 930: the viewer a reference card opens.
   const [refViewer, setRefViewer] = useState<StudyMaterial | null>(null);
+  // Batch 932: the popups tapping a shared assessment or timetable card opens.
+  const [assessViewer, setAssessViewer] = useState<AssessmentRef | null>(null);
+  const [ttViewer, setTtViewer] = useState<TimetableRef | null>(null);
   // Full-screen video playback without native controls: only a centre
   // play/pause icon and the timeline, nothing else on the player.
   const vvRef = useRef<HTMLVideoElement | null>(null);
@@ -1437,6 +1445,24 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
             />
           )}
+          {!m.removed && m.assessmentRef && (
+            <AssessmentRefCard
+              item={m.assessmentRef}
+              mine={m.mine}
+              pending={m.pending}
+              onOpen={() => { if (!m.pending) setAssessViewer(m.assessmentRef as AssessmentRef); }}
+              pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+            />
+          )}
+          {!m.removed && m.timetableRef && (
+            <TimetableRefCard
+              item={m.timetableRef}
+              mine={m.mine}
+              pending={m.pending}
+              onOpen={() => { if (!m.pending) setTtViewer(m.timetableRef as TimetableRef); }}
+              pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+            />
+          )}
           {!m.removed && mediaUrl && mediaKind === 'image' && (
             <span className="relative block rounded-xl overflow-hidden w-44 h-64">
               <img
@@ -1936,6 +1962,8 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
       )}
 
       {refViewer && <MaterialViewer material={refViewer} onClose={() => setRefViewer(null)} />}
+      {assessViewer && <AssessmentRefViewer item={assessViewer} onClose={() => setAssessViewer(null)} />}
+      {ttViewer && <TimetableRefViewer item={ttViewer} onClose={() => setTtViewer(null)} />}
 
       {profileCardUid && (
         <MemberProfileCard uid={profileCardUid} onClose={() => setProfileCardUid(null)} />

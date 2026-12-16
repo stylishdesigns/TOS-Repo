@@ -80,7 +80,7 @@ ok(tab.includes("pqWarn ? 'bg-rose-600 tos-pq-blink'"), 'the blink class rides t
 ok(tab.includes('Exam {mmss(remaining)}'), 'the overall countdown stays visible in timer mode');
 
 // 5. Chain position.
-ok(existsSync('src/components/tos/batch335.test.ts') && !existsSync('src/components/tos/batch336.test.ts'), 'batch335 is the newest chain file');
+ok(existsSync('src/components/tos/batch337.test.ts') && !existsSync('src/components/tos/batch338.test.ts'), 'batch337 is the newest chain file');
 
 if (fails.length) { console.error(`batch316: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch316: ${pass} passed`);

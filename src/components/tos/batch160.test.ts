@@ -44,7 +44,7 @@ ok(tab.includes('const { brandAccent, students } = useApp();'), 'the student roo
 ok(tab.includes('senderAvatar(m.uid)'), 'student group messages show the sender picture');
 ok(tab.includes("style={isPersonal ? undefined : { color: nameColor }}"), 'student sender names wear the facility colour outside personal chats');
 ok(tab.includes("className={`text-[10px] font-black hover:underline ${isPersonal ? 'text-slate-500' : ''}`}"), 'personal chat names keep their old colour');
-ok(mgr.includes('const { brandAccent, students, studyMaterials } = useApp();'), 'the staff room reads the facility accent and roster');
+ok(mgr.includes('const { brandAccent, students, studyMaterials, exams, timetable } = useApp();'), 'the staff room reads the facility accent and roster');
 ok(mgr.includes('senderAvatar(m.uid)'), 'staff group messages show the sender picture');
 ok(mgr.includes("group.kind !== 'personal' && (\n                <span"), 'staff avatars stay out of personal chats');
 

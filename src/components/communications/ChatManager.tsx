@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  CalendarDays,
   Check,
   CheckCheck,
+  ClipboardList,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -32,8 +34,10 @@ import { copyText, EmojiText, isEmojiOnly, makeLongPress, MessageActionSheet, Re
 import { loadLastGood, saveLastGood } from '../../lib/lastGood';
 // Batch 930: chat reference cards for study materials.
 import { MaterialRefCard, MaterialPickerSheet, refToStudyMaterial, studyMaterialToRef, type MaterialRef } from './materialRef';
+import { AssessmentRefCard, AssessmentPickerSheet, AssessmentRefViewer, cbtExamToRef, type AssessmentRef } from './assessmentRef';
+import { TimetableRefCard, TimetablePickerSheet, TimetableRefViewer, timetableSlotToRef, type TimetableRef } from './timetableRef';
 import { MaterialViewer } from '../common/MaterialViewer';
-import type { StudyMaterial } from '../../types';
+import type { StudyMaterial, CBTExam, TimetableSlot } from '../../types';
 
 // ============================================================================
 // CH1 centre admin chat screens (Step 4). Groups, settings and the reports
@@ -457,6 +461,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
           addToast={addToast}
           onBack={() => setOpenId(null)}
           onOpenStatusReply={onOpenStatusReply}
+          isAdmin={isAdmin}
         />
       ) : (
       <>
@@ -1011,6 +1016,9 @@ interface ThreadMsg {
   progress?: number;
   // Batch 930: a study material reference carried with its snapshot.
   materialRef?: MaterialRef | null;
+  // Batch 932: assessment and timetable references ride the same way.
+  assessmentRef?: AssessmentRef | null;
+  timetableRef?: TimetableRef | null;
   status?: 'sent' | 'delivered' | 'seen';
 }
 
@@ -1035,7 +1043,7 @@ function lastLineFor(g: { lastMessage?: { text: string; removed: boolean; fileKi
   const lm = g.lastMessage;
   if (!lm) return '';
   if (lm.removed) return 'Message removed';
-  return lm.text || (lm.fileKind === 'video' ? 'Video' : lm.fileKind === 'material' ? 'Study material' : lm.fileKind ? 'File' : 'Photo');
+  return lm.text || (lm.fileKind === 'video' ? 'Video' : lm.fileKind === 'material' ? 'Study material' : lm.fileKind === 'assessment' ? 'Assessment' : lm.fileKind === 'timetable' ? 'Timetable class' : lm.fileKind ? 'File' : 'Photo');
 }
 
 function fmtListTime(at: number): string {
@@ -1083,10 +1091,13 @@ const ThreadPanel: React.FC<{
   onBack: () => void;
   // Batch 278: tapping a status-reply quote opens the status it answers.
   onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
-}> = ({ group, centreId, messageMaxChars, videosAllowed, forwardOptions, addToast, onBack, onOpenStatusReply }) => {
+  // Batch 932: only staff reach the plus menu, and only a facility admin
+  // reaches the timetable reference row.
+  isAdmin?: boolean;
+}> = ({ group, centreId, messageMaxChars, videosAllowed, forwardOptions, addToast, onBack, onOpenStatusReply, isAdmin }) => {
   // Batch 160: facility brand colours for sender names and read ticks, the
   // roster that resolves a sender's photo, and the clock under each message.
-  const { brandAccent, students, studyMaterials } = useApp();
+  const { brandAccent, students, studyMaterials, exams, timetable } = useApp();
   const nameColor = senderNameColor(String(brandAccent || ''));
   const tickColor = readTickColor(String(brandAccent || ''));
   const fmtClock = (at: number): string => (at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
@@ -1111,6 +1122,16 @@ const ThreadPanel: React.FC<{
   const [refModal, setRefModal] = useState<StudyMaterial | null>(null);
   const [refCaption, setRefCaption] = useState('');
   const [refViewer, setRefViewer] = useState<StudyMaterial | null>(null);
+  // Batch 932: assessment and timetable references from the plus menu, and
+  // the popups tapping a shared card opens.
+  const [assessSheetOpen, setAssessSheetOpen] = useState(false);
+  const [assessModal, setAssessModal] = useState<CBTExam | null>(null);
+  const [assessCaption, setAssessCaption] = useState('');
+  const [assessViewer, setAssessViewer] = useState<AssessmentRef | null>(null);
+  const [ttSheetOpen, setTtSheetOpen] = useState(false);
+  const [ttModal, setTtModal] = useState<TimetableSlot | null>(null);
+  const [ttCaption, setTtCaption] = useState('');
+  const [ttViewer, setTtViewer] = useState<TimetableRef | null>(null);
   // The picker lists the facility's own materials from the last 30 days,
   // newest first, capped so the sheet never runs long.
   const pickerItems = useMemo(() => {
@@ -1120,6 +1141,35 @@ const ThreadPanel: React.FC<{
       .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')))
       .slice(0, 10);
   }, [studyMaterials]);
+  // Batch 932: the assessment picker lists the facility's active assessments
+  // (drafts and anything already past are not shareable), newest first,
+  // capped at ten.
+  const assessmentItems = useMemo(() => {
+    const nowMs = Date.now();
+    const today = new Date(nowMs);
+    const todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    return (exams || [])
+      .filter((e: any) => e && e.status !== 'Draft' && e.frequency !== 'Mock')
+      .filter((e: any) => {
+        const end = e.endTime ? Date.parse(String(e.endTime)) : NaN;
+        if (Number.isFinite(end) && end < nowMs) return false;
+        const start = e.startTime ? Date.parse(String(e.startTime)) : NaN;
+        return !(Number.isFinite(start) && start < todayMid);
+      })
+      .sort((a: any, b: any) => String(b.createdAt || b.startTime || '').localeCompare(String(a.createdAt || a.startTime || '')))
+      .slice(0, 10);
+  }, [exams]);
+  // The timetable picker lists the facility's upcoming active classes,
+  // soonest first, capped at ten.
+  const timetableItems = useMemo(() => {
+    const today = new Date();
+    const y = today.getFullYear(); const mo = String(today.getMonth() + 1).padStart(2, '0'); const d = String(today.getDate()).padStart(2, '0');
+    const todayIso = `${y}-${mo}-${d}`;
+    return (timetable || [])
+      .filter((sl: any) => sl && sl.status === 'active' && String(sl.date || '') >= todayIso)
+      .sort((a: any, b: any) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.time || '').localeCompare(String(b.time || '')))
+      .slice(0, 10);
+  }, [timetable]);
   const [videoViewerUrl, setVideoViewerUrl] = useState('');
   const [videoPaused, setVideoPaused] = useState(false);
   const [vvAt, setVvAt] = useState(0);
@@ -1292,14 +1342,16 @@ const ThreadPanel: React.FC<{
     });
   };
 
-  const send = async (override?: { preview?: string; file?: File | null; text?: string; material?: StudyMaterial }) => {
+  const send = async (override?: { preview?: string; file?: File | null; text?: string; material?: StudyMaterial; assessment?: CBTExam | null; timetableSlot?: TimetableSlot | null }) => {
     if (busy) return;
     const value = (override && override.text !== undefined ? override.text : text).trim();
     const preview = override ? override.preview ?? '' : attachPreview;
     const file = override ? override.file ?? null : attachFile;
     const material = override ? override.material ?? null : null;
+    const assessment = override ? override.assessment ?? null : null;
+    const timetableSlot = override ? override.timetableSlot ?? null : null;
     const rt = replyTo;
-    if (!value && !preview && !file && !material) return;
+    if (!value && !preview && !file && !material && !assessment && !timetableSlot) return;
     setBusy(true);
     // The message shows in the room straight away, media included, with the
     // upload percentage on the media itself instead of a loading screen.
@@ -1325,6 +1377,9 @@ const ThreadPanel: React.FC<{
       localUrl,
       // Batch 930: the card shows the same snapshot the server will store.
       materialRef: material ? studyMaterialToRef(material, 'centre') : null,
+      // Batch 932: assessment and timetable references ride the same way.
+      assessmentRef: assessment ? cbtExamToRef(assessment) : null,
+      timetableRef: timetableSlot ? timetableSlotToRef(timetableSlot) : null,
     };
     setMessages((prev) => [...(prev || []), pen]);
     setText('');
@@ -1356,6 +1411,9 @@ const ThreadPanel: React.FC<{
           fileKind: file ? kindOf(file) : undefined,
           // Batch 930: only the id travels; the server writes the snapshot.
           materialId: material ? material.id : undefined,
+          // Batch 932: only the id travels; the server writes the snapshot.
+          assessmentId: assessment ? assessment.id : undefined,
+          timetableId: timetableSlot ? timetableSlot.id : undefined,
           replyTo: rt ? rt.id : undefined,
         },
       });
@@ -1590,6 +1648,25 @@ const ThreadPanel: React.FC<{
                 mine={m.mine}
                 pending={m.pending}
                 onOpen={() => { if (!m.pending) setRefViewer(refToStudyMaterial(m.materialRef as MaterialRef)); }}
+                pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+              />
+            )}
+            {/* Batch 932: assessment and timetable references render as their own cards. */}
+            {!m.removed && m.assessmentRef && (
+              <AssessmentRefCard
+                item={m.assessmentRef}
+                mine={m.mine}
+                pending={m.pending}
+                onOpen={() => { if (!m.pending) setAssessViewer(m.assessmentRef as AssessmentRef); }}
+                pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+              />
+            )}
+            {!m.removed && m.timetableRef && (
+              <TimetableRefCard
+                item={m.timetableRef}
+                mine={m.mine}
+                pending={m.pending}
+                onOpen={() => { if (!m.pending) setTtViewer(m.timetableRef as TimetableRef); }}
                 pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
               />
             )}
@@ -1864,10 +1941,91 @@ const ThreadPanel: React.FC<{
                 <span className="block text-[11px] text-slate-500 font-medium">Share one from your facility's materials</span>
               </span>
             </button>
+            {/* Batch 932: reference an active assessment. */}
+            <button onClick={() => { setAttachSheet(false); setAssessSheetOpen(true); }} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
+              <span className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center"><ClipboardList className="w-4 h-4" /></span>
+              <span>
+                <span className="block text-sm font-black text-slate-900">Assessment</span>
+                <span className="block text-[11px] text-slate-500 font-medium">Share one of your facility's active assessments</span>
+              </span>
+            </button>
+            {/* Batch 932: an admin can reference an upcoming timetable class. */}
+            {isAdmin && (
+              <button onClick={() => { setAttachSheet(false); setTtSheetOpen(true); }} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
+                <span className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-100 text-sky-600 flex items-center justify-center"><CalendarDays className="w-4 h-4" /></span>
+                <span>
+                  <span className="block text-sm font-black text-slate-900">Timetable</span>
+                  <span className="block text-[11px] text-slate-500 font-medium">Share an upcoming class from your timetable</span>
+                </span>
+              </button>
+            )}
           </div>
         </div>
       )}
 
+      {/* Batch 932: the assessment and timetable pickers and their previews. */}
+      <AssessmentPickerSheet
+        open={assessSheetOpen}
+        items={assessmentItems}
+        emptyNote="No active assessments in your facility yet. Assessments set in the Assessments section appear here once they are live or scheduled."
+        onPick={(e) => { setAssessSheetOpen(false); setAssessModal(e); setAssessCaption(''); }}
+        onClose={() => setAssessSheetOpen(false)}
+      />
+      <TimetablePickerSheet
+        open={ttSheetOpen}
+        items={timetableItems}
+        emptyNote="No upcoming classes on your facility's timetable yet."
+        onPick={(sl) => { setTtSheetOpen(false); setTtModal(sl); setTtCaption(''); }}
+        onClose={() => setTtSheetOpen(false)}
+      />
+      {assessModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={() => setAssessModal(null)}>
+          <div className="bg-white rounded-t-3xl w-full max-w-md p-4 space-y-3 animate-in slide-in-from-bottom duration-300" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-1 pb-1">
+              <p className="text-sm font-black text-slate-900">Share assessment</p>
+              <button onClick={() => setAssessModal(null)} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="flex justify-center py-1">
+              <AssessmentRefCard item={cbtExamToRef(assessModal)} mine={false} onOpen={() => {}} />
+            </div>
+            <textarea value={assessCaption} onChange={(e) => setAssessCaption(e.target.value)} rows={2} placeholder="Add a caption (optional)" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-200 resize-none" />
+            <div className="flex gap-2">
+              <button onClick={() => setAssessModal(null)} className="flex-1 h-11 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-extrabold text-xs transition cursor-pointer">Cancel</button>
+              <button
+                onClick={() => { const e = assessModal; setAssessModal(null); setAssessCaption(''); send({ assessment: e, text: assessCaption.trim() }); }}
+                disabled={busy}
+                className="flex-1 h-11 rounded-xl bg-orange-600 text-white hover:bg-orange-500 font-extrabold text-xs transition cursor-pointer disabled:opacity-40"
+              >
+                Send
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {ttModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={() => setTtModal(null)}>
+          <div className="bg-white rounded-t-3xl w-full max-w-md p-4 space-y-3 animate-in slide-in-from-bottom duration-300" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-1 pb-1">
+              <p className="text-sm font-black text-slate-900">Share timetable class</p>
+              <button onClick={() => setTtModal(null)} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="flex justify-center py-1">
+              <TimetableRefCard item={timetableSlotToRef(ttModal)} mine={false} onOpen={() => {}} />
+            </div>
+            <textarea value={ttCaption} onChange={(e) => setTtCaption(e.target.value)} rows={2} placeholder="Add a caption (optional)" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-200 resize-none" />
+            <div className="flex gap-2">
+              <button onClick={() => setTtModal(null)} className="flex-1 h-11 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-extrabold text-xs transition cursor-pointer">Cancel</button>
+              <button
+                onClick={() => { const sl = ttModal; setTtModal(null); setTtCaption(''); send({ timetableSlot: sl, text: ttCaption.trim() }); }}
+                disabled={busy}
+                className="flex-1 h-11 rounded-xl bg-orange-600 text-white hover:bg-orange-500 font-extrabold text-xs transition cursor-pointer disabled:opacity-40"
+              >
+                Send
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Batch 930: the study material picker and its preview. */}
       <MaterialPickerSheet
         open={refSheetOpen}
@@ -1901,6 +2059,8 @@ const ThreadPanel: React.FC<{
         </div>
       )}
       {refViewer && <MaterialViewer material={refViewer} onClose={() => setRefViewer(null)} />}
+      {assessViewer && <AssessmentRefViewer item={assessViewer} onClose={() => setAssessViewer(null)} />}
+      {ttViewer && <TimetableRefViewer item={ttViewer} onClose={() => setTtViewer(null)} />}
       {infoOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={() => setInfoOpen(false)}>
           <div className="bg-white rounded-t-3xl w-full max-w-md p-5 space-y-3 animate-in slide-in-from-bottom duration-300" onClick={(e) => e.stopPropagation()}>

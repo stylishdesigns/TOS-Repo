@@ -105,8 +105,8 @@ ok(section.includes('aria-label="Saved materials"'), 'the saved-materials popup 
 ok(section.includes('shownFavouriteMaterials.map'), 'it still shows the sorted saved list');
 ok(section.includes('Tap the star on any study material to save it here for next time.'), 'its empty note is unchanged');
 
-// 8. Chain discipline: no batch 932 yet.
-ok(!existsSync(join(root, 'src/components/tos/batch932.test.ts')), 'no batch 932 yet');
+// 8. Chain discipline: no batch 933 yet.
+ok(!existsSync(join(root, 'src/components/tos/batch933.test.ts')), 'no batch 933 yet');
 
 console.log(`batch931: ${pass} checks passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL ' + f)); process.exit(1); }

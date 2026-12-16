@@ -1020,6 +1020,85 @@ function readMaterialRefValue(v: any) {
     source: v.source === 'tos' ? 'tos' as const : 'centre' as const,
   };
 }
+/** Batch 932: an assessment reference snapshot. Only ids travel; the server
+ *  reads the facility's assessment itself, so a card always shows the real
+ *  thing and no client payload can ride along. */
+function assessmentRefPayload(id: string, d: any) {
+  const subjects = Array.isArray(d?.subjects)
+    ? d.subjects.slice(0, 8).map((x: any) => cleanRefStr(x, 80)).filter(Boolean)
+    : [];
+  const num = (v: any) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : undefined);
+  const iso = (v: any) => (typeof v === 'string' ? v.slice(0, 64) : v && typeof v.toDate === 'function' ? v.toDate().toISOString() : '');
+  return {
+    id: id.slice(0, 128),
+    title: cleanRefStr(d?.title, 200) || 'Assessment',
+    subjects,
+    questionCount: num(d?.questionCount),
+    durationMinutes: num(d?.durationMinutes),
+    mode: cleanRefStr(d?.mode, 20) || '',
+    status: cleanRefStr(d?.status, 20) || '',
+    startTime: iso(d?.startTime),
+    endTime: iso(d?.endTime),
+    tutorName: cleanRefStr(d?.tutorName, 80) || '',
+    createdAt: iso(d?.createdAt),
+  };
+}
+function readAssessmentRefValue(v: any) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const id = cleanRefStr(v.id, 128);
+  if (!id) return null;
+  const subjects = Array.isArray(v.subjects)
+    ? v.subjects.slice(0, 8).map((x: any) => cleanRefStr(x, 80)).filter(Boolean)
+    : [];
+  return {
+    id,
+    title: cleanRefStr(v.title, 200) || 'Assessment',
+    subjects,
+    questionCount: Number.isFinite(Number(v.questionCount)) ? Math.max(0, Math.round(Number(v.questionCount))) : undefined,
+    durationMinutes: Number.isFinite(Number(v.durationMinutes)) ? Math.max(0, Math.round(Number(v.durationMinutes))) : undefined,
+    mode: cleanRefStr(v.mode, 20) || '',
+    status: cleanRefStr(v.status, 20) || '',
+    startTime: cleanRefStr(v.startTime, 64) || '',
+    endTime: cleanRefStr(v.endTime, 64) || '',
+    tutorName: cleanRefStr(v.tutorName, 80) || '',
+    createdAt: cleanRefStr(v.createdAt, 64) || '',
+  };
+}
+
+/** Batch 932: a timetable class reference snapshot, the same rule: the id
+ *  travels, the server reads the facility's class itself. */
+function timetableRefPayload(id: string, d: any) {
+  return {
+    id: id.slice(0, 128),
+    subject: cleanRefStr(d?.subject, 80) || 'Class',
+    day: cleanRefStr(d?.day, 12) || '',
+    date: cleanRefStr(d?.date, 32) || '',
+    time: cleanRefStr(d?.time, 40) || '',
+    tutorName: cleanRefStr(d?.tutorName, 80) || '',
+    programmeName: cleanRefStr(d?.programmeName, 80) || '',
+    room: cleanRefStr(d?.room, 80) || '',
+    topic: cleanRefStr(d?.topic, 120) || '',
+    status: cleanRefStr(d?.status, 32) || '',
+  };
+}
+function readTimetableRefValue(v: any) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const id = cleanRefStr(v.id, 128);
+  if (!id) return null;
+  return {
+    id,
+    subject: cleanRefStr(v.subject, 80) || 'Class',
+    day: cleanRefStr(v.day, 12) || '',
+    date: cleanRefStr(v.date, 32) || '',
+    time: cleanRefStr(v.time, 40) || '',
+    tutorName: cleanRefStr(v.tutorName, 80) || '',
+    programmeName: cleanRefStr(v.programmeName, 80) || '',
+    room: cleanRefStr(v.room, 80) || '',
+    topic: cleanRefStr(v.topic, 120) || '',
+    status: cleanRefStr(v.status, 32) || '',
+  };
+}
+
 
 /** Messages stored before file kinds existed still read as videos when the
  *  URL itself is one. */
@@ -1421,7 +1500,7 @@ export function registerChatRoutes(app: express.Express): void {
         const snap = await adminRtdb.ref(`chat/groups/${group.id}/messages`).limitToLast(1).get();
         snap.forEach((c) => {
           const v = c.val() || {};
-          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) };
+          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) || (readAssessmentRefValue(v.assessmentRef) ? 'assessment' : null) || (readTimetableRefValue(v.timetableRef) ? 'timetable' : null) };
         });
         groups.push({
           id: group.id,
@@ -1464,7 +1543,7 @@ export function registerChatRoutes(app: express.Express): void {
         const snap = await adminRtdb.ref(`chat/groups/${p.id}/messages`).limitToLast(1).get();
         snap.forEach((c) => {
           const v = c.val() || {};
-          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) };
+          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) || (readAssessmentRefValue(v.assessmentRef) ? 'assessment' : null) || (readTimetableRefValue(v.timetableRef) ? 'timetable' : null) };
         });
         groups.push({
           id: p.id,
@@ -2290,6 +2369,9 @@ export function registerChatRoutes(app: express.Express): void {
           } : null,
           // Batch 930: a study material reference rides with its snapshot.
           materialRef: readMaterialRefValue(v.materialRef),
+          // Batch 932: assessment and timetable references ride the same way.
+          assessmentRef: readAssessmentRefValue(v.assessmentRef),
+          timetableRef: readTimetableRefValue(v.timetableRef),
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });
@@ -3744,6 +3826,9 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           } : null,
           // Batch 930: a study material reference rides with its snapshot.
           materialRef: readMaterialRefValue(v.materialRef),
+          // Batch 932: assessment and timetable references ride the same way.
+          assessmentRef: readAssessmentRefValue(v.assessmentRef),
+          timetableRef: readTimetableRefValue(v.timetableRef),
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });
@@ -3835,13 +3920,40 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         if (cleanRefStr(d?.centreId, 120) !== centreId) throw httpError(403, "That study material belongs to another facility.");
         materialRef = materialRefPayload(wantedMaterial, d, 'centre');
       }
-      if (!text && !photoUrl && !fileUrl && !materialRef) throw httpError(400, 'Write a message first.');
+      // Batch 932: an assessment referenced from the plus menu. Same
+      // snapshot rule: the server reads the facility's assessment, checks
+      // it belongs to the poster's facility and is not a draft, so a card
+      // always shows the real thing.
+      let assessmentRef: Record<string, unknown> | null = null;
+      const wantedAssessment = cleanRefStr(body.assessmentId ?? '', 128);
+      if (wantedAssessment) {
+        const doc = await adminDb.collection('cbt_exams').doc(wantedAssessment).get();
+        if (!doc.exists) throw httpError(404, "That assessment is not in your facility's assessments anymore.");
+        const d = doc.data() as any;
+        if (cleanRefStr(d?.centreId, 120) !== centreId) throw httpError(403, "That assessment belongs to another facility.");
+        if (cleanRefStr(d?.status, 20) === 'Draft') throw httpError(403, 'Draft assessments cannot be shared yet.');
+        assessmentRef = assessmentRefPayload(wantedAssessment, d);
+      }
+      // Batch 932: an upcoming timetable class referenced from the plus
+      // menu. Only active classes can be shared, and only from the poster's
+      // facility.
+      let timetableRef: Record<string, unknown> | null = null;
+      const wantedSlot = cleanRefStr(body.timetableId ?? '', 128);
+      if (wantedSlot) {
+        const doc = await adminDb.collection('timetable').doc(wantedSlot).get();
+        if (!doc.exists) throw httpError(404, "That class is not on your facility's timetable anymore.");
+        const d = doc.data() as any;
+        if (cleanRefStr(d?.centreId, 120) !== centreId) throw httpError(403, "That class belongs to another facility.");
+        if (cleanRefStr(d?.status, 32) !== 'active') throw httpError(403, 'Only active classes can be shared.');
+        timetableRef = timetableRefPayload(wantedSlot, d);
+      }
+      if (!text && !photoUrl && !fileUrl && !materialRef && !assessmentRef && !timetableRef) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
       const username = (await staffDisplayName(caller)).slice(0, 16);
       const role = ctx.membership.role === 'tutor' ? 'tutor' : 'admin';
       const replyTo = await buildReplyTo(ctx.group.id, body.replyTo);
       const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
-      await writeMessage(ctx.group, { uid: caller.uid, username, role }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras, ...(materialRef ? { materialRef } : {}) });
+      await writeMessage(ctx.group, { uid: caller.uid, username, role }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras, ...(materialRef ? { materialRef } : {}), ...(assessmentRef ? { assessmentRef } : {}), ...(timetableRef ? { timetableRef } : {}) });
       const meta = await readMeta(ctx.group.id);
       res.json({ ok: true, meta });
     } catch (error: any) {
@@ -4114,7 +4226,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           let last: any = null;
           s.forEach((c) => {
             const v = c.val() || {};
-            last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) };
+            last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) || (readAssessmentRefValue(v.assessmentRef) ? 'assessment' : null) || (readTimetableRefValue(v.timetableRef) ? 'timetable' : null) };
           });
           return last;
         } catch { return null; }
@@ -4589,6 +4701,9 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           } : null,
           // Batch 930: a study material reference rides with its snapshot.
           materialRef: readMaterialRefValue(v.materialRef),
+          // Batch 932: assessment and timetable references ride the same way.
+          assessmentRef: readAssessmentRefValue(v.assessmentRef),
+          timetableRef: readTimetableRefValue(v.timetableRef),
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });

@@ -100,7 +100,7 @@ ok(screen.includes('runs MCQ-only until the bank fills'), 'the card explains the
 ok(!screen.includes('arrive with the essay generator'), 'the piece-3 placeholder line is gone');
 
 // 7. Chain guard.
-ok(!existsSync(join(root, 'src/components/tos/batch337.test.ts')), 'no batch 337 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch338.test.ts')), 'no batch 338 yet');
 
 console.log(`batch335: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {
