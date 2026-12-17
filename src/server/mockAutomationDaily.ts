@@ -44,14 +44,24 @@ interface PoolRow extends PoolItem { klass?: unknown; options?: unknown; text?: 
 async function hardPoolRows(field: 'subjectKey' | 'subject', value: string, examKeys: string[]): Promise<PoolRow[]> {
   const snap = await adminDb.collection(QB_QUESTIONS)
     .where('kind', '==', 'practice')
-    .where('type', '==', 'mcq')
     .where('status', '==', 'published')
     .where(field, '==', value)
     .where('examType', 'in', examKeys.slice(0, 10))
     .where('difficulty', '==', 'hard')
     .get();
   return snap.docs
-    .filter((d) => String((d.data() as Record<string, unknown>).use || 'both') !== 'assessment')
+    // Batch 341: the type filter left the query. Firestore equality never
+    // matches a field a row does not carry, and the rebuild-wave rows store
+    // their MCQ shape without a type field, so the old query saw zero for
+    // MATHEMATICS, PHYSICS, CHEMISTRY, BIOLOGY and AGRICULTURAL SCIENCE and
+    // every JAMB day kept refusing. A missing type now reads as MCQ, the
+    // same rule the WAEC/NECO pool read applies, and only rows marked essay
+    // drop out.
+    .filter((d) => {
+      const v = d.data() as Record<string, unknown>;
+      return String(v.type || 'mcq') !== 'essay'
+        && String(v.use || 'both') !== 'assessment';
+    })
     .map((d) => ({ id: d.id, ...((d.data() || {}) as Record<string, unknown>) } as PoolRow));
 }
 

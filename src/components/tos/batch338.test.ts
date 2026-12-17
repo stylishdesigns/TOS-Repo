@@ -27,9 +27,12 @@ const lib = read('src/server/questionBankLibrary.ts');
 ok(lib.includes("String(raw ?? '').replace(/\\s+/g, ' ').trim().toLowerCase()"), 'normKey lowercases, collapses spaces and trims');
 ok(lib.includes('export function mapKey'), 'mapKey is the bank normaliser');
 
-// 3. The pool keeps its hard-only rules.
+// 3. The pool keeps its hard-only rules. Realigned in batch 341: the type
+// filter left the query (the rebuild-wave rows carry no type field) and a
+// missing type now reads as MCQ, the rule the WAEC/NECO pool read applies.
 ok(daily.includes(".where('kind', '==', 'practice')"), 'practice only');
-ok(daily.includes(".where('type', '==', 'mcq')"), 'mcq only');
+ok(!daily.includes(".where('type', '==', 'mcq')"), 'no type query filter (batch 341)');
+ok(daily.includes("String(v.type || 'mcq') !== 'essay'"), 'a missing type reads as MCQ; only essay rows drop out');
 ok(daily.includes(".where('status', '==', 'published')"), 'published only');
 ok(daily.includes(".where('difficulty', '==', 'hard')"), 'hard only');
 ok(daily.includes("!== 'assessment'"), 'assessment-only rows stay out');
@@ -39,7 +42,7 @@ ok(daily.includes('const QB_SCAN_CAP = 2000'), 'the windowed-read ceiling holds'
 ok(read('src/lib/mockAutomationDaily.ts').includes("{ key: 'readingText', want: 10 }"), 'the daily generator keeps its ten reading-text questions');
 
 // 5. Chain guard.
-ok(!daily.includes('batch341'), 'no batch 341 yet');
+ok(!daily.includes('batch342'), 'no batch 342 yet in the draw');
 
 console.log(`batch338: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

@@ -168,7 +168,8 @@ ok(dailySrc.includes("buildJambDailySubjects(mapped, settings.jamb.perSubject, s
 ok(dailySrc.includes("existing.questionSource === 'automation' && existing.automated === true"), 'a half-built automated draft is finished, never duplicated');
 ok(dailySrc.includes("st !== 'cancelled' && st !== 'void'"), 'a cancelled or void day stays the admin\u2019s call');
 ok(dailySrc.includes("where('difficulty', '==', 'hard')"), 'the draw reads hard questions only');
-ok(dailySrc.includes("String((d.data() as Record<string, unknown>).use || 'both') !== 'assessment'"), 'assessment-only questions stay out of the draw');
+ok(dailySrc.includes("String(v.type || 'mcq') !== 'essay'"), 'essay questions stay out of the draw (batch 341)');
+ok(dailySrc.includes("String(v.use || 'both') !== 'assessment'"), 'assessment-only questions stay out of the draw');
 ok(dailySrc.includes('freezeScheduledMock(draft, { uid: \'automation\' })'), 'the generator freezes through the one shared path');
 
 const screen = readFileSync(join(root, 'src/components/tos/TosMocks.tsx'), 'utf8');

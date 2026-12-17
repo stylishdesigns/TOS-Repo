@@ -56,12 +56,12 @@ ok(g230.includes("ok(!admCard.includes('pt-4 flex justify-center'), 'the duplica
 const g325 = src('components/tos/batch325.test.ts');
 ok(g325.includes("b262.includes('/Batch\\\\s*34[0-9]|Batch\\\\s*3[5-9][0-9]|Batch\\\\s*40[3-9]|Batch\\\\s*4[1-9][0-9]'), 'the horizon band starts past 330'"), 'batch325 rides the moved horizon band');
 const g276 = src('components/tos/batch276.test.ts');
-ok(g276.includes('beyond 341 exists yet') && g276.includes('341 + i'), 'batch276 guard moved to 329');
+ok(g276.includes('beyond 342 exists yet') && g276.includes('342 + i'), 'batch276 guard moved to 329');
 
 // 4. Chain placement: batch 329 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 341 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 342 + i).some((n) => {
   try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 341 exists yet');
+}), 'no batch number beyond 342 exists yet');
 
 console.log(`\nbatch329: checks complete`);
 if (process.exitCode === 1) process.exit(1);

@@ -50,6 +50,6 @@ ok(mocks.includes("if (!out.some((x) => sameSubject(x, name))) out.push(name);")
 ok(mocks.includes("if (!fam.includes(examKeyOf(e.name))) continue;"), 'the family gate keeps other programmes\u2019 pins out of the computation');
 
 // ---- Chain guard: batch 326 is the newest chain file ----
-ok(existsSync('src/components/tos/batch340.test.ts') && !existsSync('src/components/tos/batch341.test.ts'), 'batch340 is the newest chain file');
+ok(existsSync('src/components/tos/batch341.test.ts') && !existsSync('src/components/tos/batch342.test.ts'), 'batch341 is the newest chain file');
 ok(existsSync('src/components/tos/batch326.test.ts'), 'batch326.test.ts is on the branch');
 console.log('batch326: checks complete');
