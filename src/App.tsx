@@ -1,5 +1,6 @@
 import React, { useRef,  useState, useEffect, Component, ErrorInfo, ReactNode, lazy, Suspense } from 'react';
 import { isSectionInList } from './lib/roleAccess';
+import './lib/insertBeforeProbe';
 import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { AppOnlyGate } from './components/portal/AppOnlyGate';
@@ -1514,7 +1515,9 @@ class ErrorBoundary extends Component<any, any> {
         `Page: ${typeof window !== 'undefined' ? window.location.href : ''}`,
         `Error: ${err?.toString() || 'Unknown error'}`,
         err?.stack ? `Stack:\n${err.stack}` : '',
-        this.crashInfo?.componentStack ? `Component stack:\n${this.crashInfo.componentStack}` : ''
+        this.crashInfo?.componentStack ? `Component stack:\n${this.crashInfo.componentStack}` : '',
+        // Batch 941: the insertBefore probe's report when it fired.
+        (typeof window !== 'undefined' && (window as any).__insertBeforeProbe) ? `insertBefore probe:\n${JSON.stringify((window as any).__insertBeforeProbe, null, 1)}` : ''
       ].filter(Boolean);
       const details = parts.join('\n\n');
       const copyDetails = () => {

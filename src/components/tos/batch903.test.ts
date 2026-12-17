@@ -71,7 +71,7 @@ ok(b901.includes("'no batch 941 yet'"), 'batch901 ahead-guard moved to 925');
 ok(!b901.includes("'no batch 903 yet'"), 'batch901 no longer guards 903');
 const b902 = readFileSync('src/components/tos/batch902.test.ts', 'utf8');
 ok(b902.includes("'no batch 941 yet'"), 'batch902 ahead-guard moved to 925');
-ok(!existsSync('src/components/tos/batch941.test.ts'), 'no batch 941 yet');
+ok(!existsSync('src/components/tos/batch942.test.ts'), 'no batch 942 yet');
 
 console.log(`batch903: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL: ' + f)); process.exit(1); }

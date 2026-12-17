@@ -94,7 +94,7 @@ ok(settings.includes('Tap the box to open the list, then tick the exam programme
 ok(!settings.includes('accent-orange-600"\n                    />'), 'the old plain checkboxes are gone from the exam programme pick');
 
 // 8. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch941.test.ts')), 'no batch 941 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch942.test.ts')), 'no batch 942 yet');
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908', 'batch909', 'batch910', 'batch911']) {
   ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 941 yet'"), `${n}: ahead-guard moved to 937`);
 }

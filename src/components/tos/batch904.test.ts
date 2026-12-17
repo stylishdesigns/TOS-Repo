@@ -61,7 +61,7 @@ for (const [n, src] of [['batch901', b901], ['batch902', b902], ['batch903', b90
   ok(src.includes("'no batch 941 yet'"), `${n}: ahead-guard moved to 925`);
   ok(!src.includes("'no batch 904 yet'"), `${n}: no longer guards 904`);
 }
-ok(!existsSync('src/components/tos/batch941.test.ts'), 'no batch 941 yet');
+ok(!existsSync('src/components/tos/batch942.test.ts'), 'no batch 942 yet');
 
 console.log(`batch904: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL: ' + f)); process.exit(1); }
