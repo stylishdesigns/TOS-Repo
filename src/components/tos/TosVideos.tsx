@@ -43,7 +43,6 @@ const matTypeLabel = (m: TosMaterial): string =>
   (m.materialType || m.type) === 'video' ? 'Video link'
   : (m.materialType || m.type) === 'image' ? 'Image' : 'PDF';
 
-
 /**
  * Resources (batch 42): the TOS console where platform staff build
  * the learning library every facility's students read. Two halves behind one
@@ -234,6 +233,27 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
   useEffect(() => {
     if (view === 'materials' && !materialsLoaded) loadMaterials();
   }, [view, materialsLoaded, loadMaterials]);
+
+  // Batch 940: the video performance table (best performers first). Fetched
+  // only when the videos segment is first opened, like the shorts and
+  // materials lists, and read-only: it shows which lessons hold students
+  // (views, average watch-through, completions) and the score the student
+  // list ranks them by, so weak videos can be found and removed by hand.
+  const [perfRows, setPerfRows] = useState<Array<any>>([]);
+  const [perfLoaded, setPerfLoaded] = useState(false);
+  const [perfErr, setPerfErr] = useState('');
+  const loadPerf = useCallback(() => {
+    setPerfErr('');
+    api('/api/tos/video-performance')
+      .then((d: any) => {
+        setPerfRows(Array.isArray(d?.videos) ? d.videos : []);
+        setPerfLoaded(true);
+      })
+      .catch((e: any) => setPerfErr(e?.message || 'Loading video performance failed.'));
+  }, []);
+  useEffect(() => {
+    if (view === 'videos' && !perfLoaded) loadPerf();
+  }, [view, perfLoaded, loadPerf]);
 
   const matSubjects = useMemo(
     () => Array.from(new Set<string>(materials.map((m) => String(m.subject || '')).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
@@ -1010,6 +1030,50 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
               <p className="text-xs text-slate-400 mt-1">Try another subject or clear the search.</p>
             </div>
           )}
+        <div className={view === 'videos' ? 'contents' : 'hidden'}>
+<div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Play className="w-4 h-4 text-orange-400" /> Video performance
+            </h3>
+            <button
+              onClick={loadPerf}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-white/10 bg-white/5 text-xs font-semibold text-slate-300 hover:bg-white/10 transition-colors"
+            >
+              Refresh
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-500 mb-3">
+            Best performers first, the order students see. Watch-through counts most, completions next, views least; brand-new videos stay visible while they gather their first viewers.
+          </p>
+          {perfErr ? (
+            <p className="text-xs text-rose-300">{perfErr}</p>
+          ) : !perfLoaded ? (
+            <p className="text-xs text-slate-500">Loading…</p>
+          ) : perfRows.length === 0 ? (
+            <p className="text-xs text-slate-500">No videos on the registry yet.</p>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-[1.4rem_1fr_5.5rem_4rem_5rem_5rem] gap-2 px-2 text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+                <span>#</span><span>Lesson</span><span>Subject</span><span className="text-right">Views</span><span className="text-right">Watch</span><span className="text-right">Done</span>
+              </div>
+              {perfRows.slice(0, 40).map((r: any, i: number) => (
+                <div key={r.id || i} className="grid grid-cols-[1.4rem_1fr_5.5rem_4rem_5rem_5rem] gap-2 px-2 py-2 rounded-lg bg-white/[0.02] border border-white/5 items-center">
+                  <span className="text-xs font-extrabold text-slate-500">{i + 1}</span>
+                  <span className="text-xs font-bold text-white truncate" title={r.topic}>{r.topic || 'Untitled'}</span>
+                  <span className="text-[11px] text-slate-400 truncate">{subjectLabel(String(r.subject || ''))}</span>
+                  <span className="text-[11px] text-slate-300 text-right">{Number(r.views) || 0}</span>
+                  <span className={`text-[11px] text-right ${Number(r.avgWatchPct) >= 60 ? 'text-emerald-300' : Number(r.avgWatchPct) >= 30 ? 'text-amber-300' : 'text-rose-300'}`}>{Number(r.avgWatchPct) || 0}%</span>
+                  <span className={`text-[11px] text-right ${Number(r.completionPct) >= 30 ? 'text-emerald-300' : Number(r.completionPct) >= 10 ? 'text-amber-300' : 'text-rose-300'}`}>{Number(r.completionPct) || 0}%</span>
+                </div>
+              ))}
+              {perfRows.length > 40 && (
+                <p className="text-[11px] text-slate-500 px-2 pt-1">Showing the top 40 of {perfRows.length} videos.</p>
+              )}
+            </div>
+          )}
+        </div>
+        </div>
         </>
       )}
 

@@ -71,9 +71,9 @@ ok(tab.includes('const FortnightTimetable'), 'the full timetable sheet exists');
 ok(tab.includes("end.setUTCDate(end.getUTCDate() + 13)"), 'the timetable covers two weeks from today');
 
 // 8. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch940.test.ts')), 'no batch 940 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch941.test.ts')), 'no batch 941 yet');
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908', 'batch909', 'batch910', 'batch911']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 940 yet'"), `${n}: ahead-guard moved to 925`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 941 yet'"), `${n}: ahead-guard moved to 925`);
 }
 
 if (failures.length) {

@@ -3,7 +3,7 @@ import { familyLabelOf, subjectKey } from '../../../../lib/subjectFamilies';
 import { getAuth } from 'firebase/auth';
 import {
   Search, Play, X, MonitorPlay, RefreshCw, BookOpen, WifiOff,
-  ChevronUp, ChevronDown, RotateCcw, Maximize, Minimize, Star,
+  ChevronUp, ChevronDown, RotateCcw, Maximize, Minimize, Star, Eye,
 } from 'lucide-react';
 import { tiktokPlayerUrl } from '../../../../lib/videoLinks';
 import type { VideoResource } from '../../../../types';
@@ -51,6 +51,17 @@ const thumbUrl = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 /** Player URL: captions on by default (cc_load_policy=1), suggestions
  *  limited to the same channel (rel=0), the JS API enabled so the end screen
  *  can be covered when the lesson finishes, playsinline for phones. */
+/** Batch 940: the view count under each card reads the way people say it:
+ *  940 views, 1.2k views. A video nobody has opened yet shows no count. */
+const humanViews = (n: unknown): string => {
+  const v = Math.max(0, Math.floor(Number(n) || 0));
+  if (v >= 1000) {
+    const k = v / 1000;
+    return `${k >= 10 ? Math.round(k) : Math.round(k * 10) / 10}k`;
+  }
+  return String(v);
+};
+
 const playerUrl = (id: string) =>
   `https://www.youtube-nocookie.com/embed/${id}?rel=0&autoplay=1&playsinline=1&cc_load_policy=1&cc_lang_pref=en&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
 
@@ -157,6 +168,38 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [isFs, setIsFs] = useState(false);
 
+  // Batch 940: the engagement beacon behind the best-performers-first list.
+  // The server counts one view per open and, when the session closes (or the
+  // lesson finishes), the furthest watch-through percent the player reached,
+  // read off the same progress messages that already drive the end screen.
+  // Fire-and-forget: a beacon that fails never disturbs the player, and the
+  // percent only ever climbs, so a session reports itself at most once per
+  // milestone. TikTok embeds carry no progress events, so they count opens
+  // only.
+  const videoKey = video.videoId || parseVideoId(video.youtubeUrl) || '';
+  const bestPctRef = useRef(0);
+  const sentPctRef = useRef(-1);
+  const sendPct = useCallback((pct: number) => {
+    const p = Math.round(pct);
+    if (!videoKey || p <= 0 || sentPctRef.current >= p) return;
+    sentPctRef.current = p;
+    fetch('/api/student/video-stats', {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videoId: videoKey, pct: p }),
+    }).catch(() => {});
+  }, [videoKey]);
+  useEffect(() => {
+    if (!videoKey) return;
+    fetch('/api/student/video-stats', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videoId: videoKey, open: true }),
+    }).catch(() => {});
+    return () => sendPct(bestPctRef.current);
+  }, [videoKey, sendPct]);
+
   // Full screen (batch 45, retargeted batch 172): YouTube's own button pulls
   // ONLY the video out of the page, which leaves the shield behind. So that
   // button is covered and this one opens full screen on the player box
@@ -202,11 +245,24 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
           : (data?.event === 'onStateChange' && typeof data?.info === 'number' ? data.info : undefined);
         if (state === 0) setEnded(true);
         else if (state === 1 || state === 2 || state === 3) setEnded(false);
+        // Batch 940: the progress feed rides the same messages. The furthest
+        // point reached this session is what the ranking reads, scrubbing
+        // ahead counts, but only what was actually reached is sent.
+        const info = data?.info;
+        if (info && typeof info === 'object') {
+          const t = Number(info.currentTime);
+          const d = Number(info.duration);
+          if (Number.isFinite(t) && Number.isFinite(d) && d > 0) {
+            const pct = Math.min(100, Math.max(0, (t / d) * 100));
+            if (pct > bestPctRef.current) bestPctRef.current = pct;
+          }
+        }
+        if (state === 0) sendPct(100);
       } catch { /* messages that are not YouTube's are ignored */ }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, []);
+  }, [sendPct]);
 
   const replay = () => {
     setEnded(false);
@@ -692,6 +748,11 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
                   <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 h-6 px-2 rounded-full bg-black/70 text-[10px] font-bold text-white">
                     <BookOpen className="w-3 h-3" /> {v.subject}
                   </span>
+                  {(Number(v.views) || 0) >= 1 && (
+                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 h-6 px-2 rounded-full bg-black/70 text-[10px] font-bold text-white">
+                      <Eye className="w-3 h-3" /> {humanViews(v.views)}
+                    </span>
+                  )}
                 </button>
                 {/* Batch 184: the topic always shows. Batch 195: the arrow
                     points DOWN while closed so it reads as "there is more

@@ -46,7 +46,7 @@ ok(section.includes("isLibrary ? 'No Library Materials Yet' : 'No Study Material
 ok(section.includes("const splashHasMore = sourceView === 'personal'") && section.includes("'Materials that come with the system will appear here, grouped by subject. Check back soon.'"), 'the splash pages from the server on the Personal side and pages the Library list beside it');
 
 // 7. Chain discipline: no batch 935 yet.
-ok(!existsSync(join(root, 'src/components/tos/batch940.test.ts')), 'no batch 940 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch941.test.ts')), 'no batch 941 yet');
 
 console.log(`batch929: ${pass} checks passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL ' + f)); process.exit(1); }

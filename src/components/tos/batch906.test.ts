@@ -87,9 +87,9 @@ ok(b301.includes("readFileSync('src/components/auth/StudentSignupFlow.tsx', 'utf
 
 // 9. chain guards realigned to 912
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 940 yet'"), `${n}: ahead-guard moved to 925`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 941 yet'"), `${n}: ahead-guard moved to 925`);
 }
-ok(!existsSync(join(root, 'src/components/tos/batch940.test.ts')), 'no batch 940 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch941.test.ts')), 'no batch 941 yet');
 
 console.log(`batch906: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { failures.forEach((f) => console.log(`  FAIL: ${f}`)); process.exit(1); }

@@ -9,7 +9,8 @@ import { ENGLISH_STARTER_PACKS } from './data/englishStarterPack';
 import { CIVIC_STARTER_PACKS } from './data/civicStarterPack';
 import { canonicalVideoSubjectName, familyLabelOf, subjectKey } from '../lib/subjectFamilies';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
-import { MATERIALS_CACHE_TTL_MS, REGISTRY_CACHE_TTL_MS, readCacheDrop, readCacheGet, readCacheSet } from './readCache';
+import { MATERIALS_CACHE_TTL_MS, REGISTRY_CACHE_TTL_MS, readCacheDrop, readCacheGet, readCacheGetPayload, readCacheSet, readCacheSetPayload } from './readCache';
+import { applyVideoBeacon, clampWatchPct, computeVideoScore, humanViews, rankCompare, videoRankConfigFrom, videoStatKey, VIDEO_RANK_DEFAULTS, type VideoRankConfig } from './videoRanking';
 import { checkMarkingRate, markEssays, validateMarkingBody } from './essayMarking';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
@@ -106,6 +107,10 @@ function parseYoutubeId(raw: string): string | null {
 /** Short-lived in-memory cache for the public question-bank pointer. */
 const qbPointerCache = new Map<string, { at: number; value: unknown }>();
 const QB_POINTER_TTL_MS = 60 * 1000;
+
+function cleanStr(v: unknown, max: number): string {
+  return typeof v === 'string' ? v.trim().slice(0, max) : '';
+}
 
 function getCaller(req: express.Request): Caller {
   const caller = (req as any).caller as Caller | undefined;
@@ -1097,6 +1102,35 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     return rows;
   }
 
+  // Batch 940: the engagement stats behind the best-performers-first video
+  // list. One stats document per video (id = the video's YouTube id) holding
+  // views, watch sessions and completions; written only by the beacon route
+  // below with the Admin SDK behind the verified-caller gate, so no Firestore
+  // rules release is involved. Reads sit behind the same short shared cache
+  // the material lists use, and the beacon route drops it, so scores move
+  // within a minute of a student watching.
+  async function videoStatsCached(): Promise<Record<string, Record<string, any>>> {
+    const cached = readCacheGetPayload('videoStats:all', MATERIALS_CACHE_TTL_MS);
+    if (cached) return cached as Record<string, Record<string, any>>;
+    const snap = await adminDb.collection('videoStats').get();
+    const map: Record<string, Record<string, any>> = {};
+    for (const d of snap.docs) map[d.id] = d.data() as Record<string, any>;
+    readCacheSetPayload('videoStats:all', map);
+    return map;
+  }
+
+  // Batch 940: the ranking weights live as platform settings data
+  // (platformConfig.videoRank), sanitised per field; when nothing is set the
+  // defaults in videoRanking.ts carry the whole system.
+  async function videoRankCfg(): Promise<VideoRankConfig> {
+    try {
+      const cfg: any = await getPlatformConfig();
+      return videoRankConfigFrom(cfg?.videoRank);
+    } catch {
+      return VIDEO_RANK_DEFAULTS;
+    }
+  }
+
   // Batch 297: the same shared-cache shape for the shorts registry.
   async function shortRowsCached(): Promise<Record<string, any>[]> {
     const cached = readCacheGet('shortResources:all', REGISTRY_CACHE_TTL_MS);
@@ -1462,18 +1496,112 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           return Number.isFinite(sec) && sec > 0 && sec <= maxDur * 60;
         });
       }
-      const total = finalRows.length;
+      // Batch 940: best performers first. The rows are scored against the
+      // engagement stats (watch-through weighted above raw opens, a small
+      // capped views term, a freshness floor so a brand-new video is never
+      // buried before it has numbers) and sorted best-first; ties keep the
+      // registry's newest-first order because the sort is stable. The
+      // filters and pagination above are untouched: ranking orders the rows
+      // a student can already see, never widens or shrinks the set. Every
+      // row carries its view count so the card can show it.
+      let statsMap: Record<string, Record<string, any>> = {};
+      try { statsMap = await videoStatsCached(); } catch { statsMap = {}; }
+      const rankCfg = await videoRankCfg();
+      const ranked = finalRows
+        .map((v) => {
+          const stat = statsMap[videoStatKey(v as Record<string, any>)] || {};
+          return { ...(v as Record<string, any>), rankScore: computeVideoScore(stat, rankCfg), views: Math.max(0, Number(stat.views) || 0) };
+        })
+        .sort(rankCompare);
+      const total = ranked.length;
       // Batch 249: the paged rows carry their slashed family label
       // ("Financial Accounting / Principles of Accounts") when the subject
       // is one exam bodies name two ways, so the student screens show the
       // merged name without any Firestore rewrite.
-      const paged = finalRows
+      const paged = ranked
         .slice((page - 1) * limit, page * limit)
-        .map((v) => ({ ...(v as Record<string, any>), subjectLabel: familyLabelOf(v.subject) }));
+        .map((v) => {
+          const { rankScore: _rankScore, ...rest } = v;
+          void _rankScore;
+          return { ...rest, subjectLabel: familyLabelOf((rest as Record<string, any>).subject) };
+        });
       res.json({ ok: true, videos: paged, hidden, page, limit, hasMore: page * limit < total, total, topics });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Video list failed.' });
+    }
+  });
+
+  // Batch 940: the student-side engagement beacon. The player reports one
+  // open per pop-up session and, when the session closes (or the lesson
+  // finishes), the furthest watch-through percent it reached. Both are
+  // folded into the video's stats document inside a transaction, so two
+  // students beaconing the same video at once cannot lose a count. TikTok
+  // embeds carry no progress events, so they report opens only. The caller
+  // must be a verified portal user (student, tutor or centre admin), the
+  // same gate the video list itself sits behind.
+  app.post('/api/student/video-stats', async (req, res) => {
+    try {
+      getCaller(req);
+      const videoId = cleanStr(req.body?.videoId, 64);
+      if (!videoId) throw httpError(400, 'videoId is required.');
+      const open = req.body?.open === true;
+      const pct = req.body?.pct === undefined || req.body?.pct === null || req.body?.pct === ''
+        ? null
+        : clampWatchPct(req.body?.pct);
+      if (!open && (pct === null || pct <= 0)) throw httpError(400, 'Nothing to record.');
+      const ref = adminDb.collection('videoStats').doc(videoId);
+      const now = new Date().toISOString();
+      await adminDb.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const stat = snap.exists ? (snap.data() as Record<string, any>) : {};
+        const next = applyVideoBeacon(stat, { open, pct }, now);
+        tx.set(ref, next, { merge: true });
+      });
+      readCacheDrop('videoStats');
+      res.json({ ok: true });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Video stats failed.' });
+    }
+  });
+
+  // Batch 940: the console's read-only performance table. Every registry
+  // video with its views, average watch-through, completion share and rank
+  // score, best first, so the platform owner can see which lessons hold
+  // students and which never do. Reads only; nothing here writes.
+  app.get('/api/tos/video-performance', async (req, res) => {
+    try {
+      requireTos(req);
+      const videos = await videoRowsCached();
+      let statsMap: Record<string, Record<string, any>> = {};
+      try { statsMap = await videoStatsCached(); } catch { statsMap = {}; }
+      const rankCfg = await videoRankCfg();
+      const rows = videos
+        .map((v) => {
+          const stat = statsMap[videoStatKey(v)] || {};
+          const views = Math.max(0, Number(stat.views) || 0);
+          const watchCount = Math.max(0, Number(stat.watchCount) || 0);
+          const watchSum = Math.max(0, Number(stat.watchSum) || 0);
+          const completions = Math.max(0, Number(stat.completions) || 0);
+          const avgWatchPct = watchCount > 0 ? Math.round((watchSum / watchCount) * 10) / 10 : 0;
+          const completionPct = views > 0 ? Math.round((completions / views) * 1000) / 10 : 0;
+          return {
+            id: String(v.id || ''),
+            topic: String(v.topic || ''),
+            subject: familyLabelOf(v.subject),
+            views,
+            avgWatchPct,
+            completionPct,
+            score: computeVideoScore(stat, rankCfg),
+            addedAt: String(v.addedAt || ''),
+          };
+        })
+        .sort((a, b) => b.score - a.score || String(b.addedAt).localeCompare(String(a.addedAt)));
+      res.json({ ok: true, videos: rows, config: rankCfg });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Video performance failed.' });
     }
   });
 
