@@ -119,10 +119,15 @@ const ShieldPatches: React.FC<{ ended: boolean; onReplay: () => void; onToggleFu
          the bottom edge up to just below the timeline, set in from the
          left so pause/play stays live, so the copy-link button, the
          More-videos label and the YouTube logo stop responding. The
-         timeline scrubs, pause/play and our own fullscreen button work. */
+         timeline scrubs, pause/play and our own fullscreen button work.
+
+         Batch 944: the full-screen side also carries the right rail band (the
+         batch 183 study-materials geometry), so the copy-link row that sits
+         below the letterboxed video in full view stops responding too. */
       <>
         <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
         <span aria-hidden className="absolute" style={{ left: `${FS_LEFT_GAP}%`, right: 0, bottom: 0, height: `${FS_BOTTOM_STRIP}%`, pointerEvents: 'auto' }} />
+        <span aria-hidden className="absolute" style={{ top: '46%', height: '24%', right: 0, width: '24%', pointerEvents: 'auto' }} />
       </>
     ) : (
       <>

@@ -349,7 +349,7 @@ export const MaterialViewer: React.FC<{
 
       {/* Thumbnail strip */}
       {files.length > 1 && (
-        <div className="flex gap-2 overflow-x-auto scrollbar-none p-3 border-t border-white/10 shrink-0">
+        <div className={`flex gap-2 overflow-x-auto scrollbar-none p-3 border-t border-white/10 shrink-0 ${files.length >= 2 && files.length <= 4 ? 'justify-center' : ''}`}>
           {files.map((f, i) => (
             <button
               key={i}
