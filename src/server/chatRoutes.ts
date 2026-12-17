@@ -901,6 +901,25 @@ async function unreadFor(groupId: string, uid: string, opts?: { seedIfNew?: bool
   return Math.max(0, meta.msgCount - meta.pruned - read);
 }
 
+// Batch 934: one number for the unread badges: the caller's unread across
+// their personal chats only. Groups, subject rooms and channels never count.
+// The same personal-list rule the chat home and the staff bootstrap use
+// drives it: kind 'personal', active, exactly two members including caller.
+async function personalUnreadTotal(callerUid: string): Promise<number> {
+  const snap = await adminDb.collection('chatGroups')
+    .where('members', 'array-contains', callerUid).limit(100).get();
+  const ids: string[] = [];
+  snap.forEach((d) => {
+    const v = d.data() as any;
+    if (v.kind !== 'personal' || v.active === false) return;
+    const members = Array.isArray(v.members) ? v.members.map((x: any) => cleanStr(x, 64)).filter(Boolean) : [];
+    if (members.length !== 2 || !members.includes(callerUid)) return;
+    ids.push(d.id);
+  });
+  const unreadList = await Promise.all(ids.map((id) => unreadFor(id, callerUid, { seedIfNew: true })));
+  return unreadList.reduce((sum, n) => sum + Math.max(0, n), 0);
+}
+
 async function mutedUntil(uid: string, centreId: string): Promise<number | null> {
   const snap = await adminDb.collection('chatMutes').doc(`${centreId}__${uid}`).get();
   if (!snap.exists) return null;
@@ -4257,6 +4276,44 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] facility bootstrap failed');
+    }
+  });
+
+  // Batch 934: the live badge behind the student's chat orb. One number, the
+  // unread total across the student's PERSONAL chats only (groups, subject
+  // rooms and channels never count), cheap enough for the hub to poll every
+  // few seconds without ever opening the chat screen.
+  app.get('/api/student/chat/unread-badge', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const stuSnap = await getStudentDoc(caller.uid);
+      if (!stuSnap) return res.status(403).json({ error: 'No student record is linked to this account.' });
+      const student = stuSnap.data() as any;
+      const centreId = cleanStr(student.centreId, 120);
+      if (!centreId) return res.status(403).json({ error: 'No facility is linked to this account.' });
+      await requireMembership(caller, centreId);
+      const entitlements = await getCentreEntitlements(centreId);
+      if (entitlements.chat !== true) return res.json({ ok: true, unread: 0 });
+      const unread = await personalUnreadTotal(caller.uid);
+      res.json({ ok: true, unread });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] student unread badge failed');
+    }
+  });
+
+  // The same badge for the facility side: admins see it beside Chat in the
+  // sidebar, tutors on the chat button in their bottom navigation. Personal
+  // chats only, the same rule the chat lists themselves use.
+  app.get('/api/centre/chat/unread-badge', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = cleanStr(req.query.centreId, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
+      const unread = await personalUnreadTotal(caller.uid);
+      res.json({ ok: true, unread });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] staff unread badge failed');
     }
   });
 

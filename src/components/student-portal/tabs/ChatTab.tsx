@@ -36,7 +36,7 @@ import type { StudyMaterial } from '../../../types';
 import { api } from '../../tos/tosShared';
 import { channelPhotoOrTile } from '../../../lib/subjectTile';
 import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
-import { splitGroupsAndChannels, totalUnread } from './chatNav';
+import { personalUnread, splitGroupsAndChannels } from './chatNav';
 import { PersonalNewChatSheet } from './PersonalChat';
 import { copyText, EmojiText, isEmojiOnly, makeLongPress, MessageActionSheet, ReactionChips } from '../../communications/chatActions';
 import { useApp } from '../../../context/AppContext';
@@ -272,7 +272,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
       const res = await api('/api/student/chat/overview');
       saveLastGood(`chat:overview:${student.id}`, res);
       setOverview(res as ChatOverview);
-      onUnreadTotal?.(totalUnread((res as ChatOverview).groups || []));
+      onUnreadTotal?.(personalUnread((res as ChatOverview).groups || []));
       setError('');
     } catch (e: any) {
       setError(String(e?.message || 'Chat could not be loaded. Try again.'));
@@ -303,7 +303,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
     api('/api/student/chat/overview')
       .then((res) => {
         setOverview(res as ChatOverview);
-        onUnreadTotal?.(totalUnread((res as ChatOverview).groups || []));
+        onUnreadTotal?.(personalUnread((res as ChatOverview).groups || []));
       })
       .catch(() => undefined);
   }, [onUnreadTotal]);
@@ -505,12 +505,14 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
       )}
 
       {isChannelsView && (
-        <div className="flex gap-2 w-full" aria-label="Channels filter">
+        // Batch 934: the toggle is a plain white knob on a quiet track, the
+        // same look as the Personal/Library toggle; no brand fill.
+        <div className="flex w-full rounded-full bg-slate-100 p-1" aria-label="Channels filter">
           <button
             type="button"
             aria-pressed={channelFilter === 'general'}
             onClick={() => setChannelFilter('general')}
-            className={`flex-1 py-2 rounded-full text-xs font-black shadow-sm transition ${channelFilter === 'general' ? 'bg-orange-600 text-white' : 'bg-white border border-slate-200 text-slate-500'}`}
+            className={`flex-1 py-2 rounded-full text-xs font-black transition ${channelFilter === 'general' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
           >
             General
           </button>
@@ -518,7 +520,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
             type="button"
             aria-pressed={channelFilter === 'subjects'}
             onClick={() => setChannelFilter('subjects')}
-            className={`flex-1 py-2 rounded-full text-xs font-black shadow-sm transition ${channelFilter === 'subjects' ? 'bg-orange-600 text-white' : 'bg-white border border-slate-200 text-slate-500'}`}
+            className={`flex-1 py-2 rounded-full text-xs font-black transition ${channelFilter === 'subjects' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
           >
             Subjects
           </button>

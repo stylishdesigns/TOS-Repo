@@ -79,7 +79,7 @@ ok(calBlock.length > 500 && !calBlock.includes('setInterval'), 'the calendar nev
 ok(routeText.includes('// nothing here writes.'), 'the route reads only');
 
 // 5. Chain placement.
-ok(!existsSync(join(root, 'src/components/tos/batch934.test.ts')), 'no batch 934 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch935.test.ts')), 'no batch 935 yet');
 
 console.log(`batch927: ${pass} checks passed`);
 if (fails.length) { console.error(fails.map((f) => `FAILED: ${f}`).join('\n')); process.exit(1); }

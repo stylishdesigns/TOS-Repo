@@ -44,7 +44,8 @@ import {
 } from 'lucide-react';
 import { evaluateAccessGate } from '../../lib/access';
 
-import { orbBadgeLabel, totalUnread } from './tabs/chatNav';
+import { api } from '../tos/tosShared';
+import { orbBadgeLabel, personalUnread } from './tabs/chatNav';
 
 // Phase 1 chat orb icon: bubble with a plus and a small sparkle (design spec).
 const ChatOrbIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -596,10 +597,41 @@ export const StudentPortal: React.FC = () => {
   // Seed the orb badge from this student's last good chat overview.
   useEffect(() => {
     if (!activeStudent) return;
-    const cached = loadLastGood<{ groups?: { unread?: number; locked?: boolean }[] }>(
+    const cached = loadLastGood<{ groups?: { unread?: number; kind?: string; locked?: boolean }[] }>(
       `chat:overview:${activeStudent.id}`,
     );
-    if (cached?.groups) setOrbUnread(totalUnread(cached.groups));
+    if (cached?.groups) setOrbUnread(personalUnread(cached.groups));
+  }, [activeStudent?.id]);
+
+  // Batch 934: the orb badge lives on its own now. A light poll keeps the
+  // personal-chat count current whether or not the chat screen is open:
+  // every 12 seconds while the app is visible (the chat tab drives the badge
+  // itself while it is open), and at once whenever the app comes back into
+  // focus. Only the badge endpoint is polled, so this never doubles the
+  // chat screen's own overview reads.
+  const activeTabRef = React.useRef(activeTab);
+  React.useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
+  useEffect(() => {
+    if (!activeStudent) return;
+    let alive = true;
+    const pull = async () => {
+      try {
+        const d: any = await api('/api/student/chat/unread-badge');
+        if (alive && typeof d?.unread === 'number') setOrbUnread(d.unread);
+      } catch { /* the badge keeps its last good number */ }
+    };
+    pull();
+    const tick = () => { if (document.visibilityState === 'visible' && activeTabRef.current !== 'chat') pull(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') pull(); };
+    const t = setInterval(tick, 12000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [activeStudent?.id]);
 
   // The shell pins to the stable small viewport (100svh), so the bottom nav

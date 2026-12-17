@@ -103,8 +103,8 @@ ok((server.match(/readTimetableRefValue\(v.timetableRef\) \? 'timetable'/g) || [
 const consoleBlock = server.split("collection('tosMaterials').doc(wantedMaterial)")[1] || '';
 ok(!!consoleBlock && !consoleBlock.includes('assessmentId'), 'the console route stays study-material only');
 
-// 6. Chain discipline: no batch 933 yet.
-ok(!existsSync(join(root, 'src/components/tos/batch933.test.ts')), 'no batch 933 yet');
+// 6. Chain discipline: no batch 935 yet.
+ok(!existsSync(join(root, 'src/components/tos/batch935.test.ts')), 'no batch 935 yet');
 
 console.log(`batch932: ${pass} checks passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL ' + f)); process.exit(1); }
