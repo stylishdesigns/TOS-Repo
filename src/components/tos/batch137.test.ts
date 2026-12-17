@@ -111,8 +111,13 @@ const record = (db: FakeDb, who: { c: PaymentCaller; a: any }, studentId: string
   submitPayment(db as any, who.c, who.a, { studentId, amount, method: 'Bank Transfer' });
 const claim = (db: FakeDb, who: { c: PaymentCaller; a: any }, studentId: string, amount: number) =>
   submitPayment(db as any, who.c, who.a, { studentId, amount, method: 'Bank Transfer' });
+// BATCH 342: the confirm path's overdue-lock release reaches the real Admin
+// SDK through a lazy import in production. The tests get a stub so this file
+// never touches live Firebase either (the same seam paymentService.test.ts
+// stubs).
+const releaseStub = async () => ({ restored: false });
 const decide = (db: FakeDb, who: { c: PaymentCaller; a: any }, paymentId: string, action: 'confirm' | 'reject', win?: { effectiveFrom: string; expiresAt: string }) =>
-  decidePayment(db as any, who.c, who.a, { paymentId, action, effectiveFrom: win?.effectiveFrom, expiresAt: win?.expiresAt });
+  decidePayment(db as any, who.c, who.a, { paymentId, action, effectiveFrom: win?.effectiveFrom, expiresAt: win?.expiresAt, releaseLock: releaseStub });
 const rejectsWith = async (p: Promise<unknown>, status: number, message?: string) => {
   await assert.rejects(p, (e: unknown) => {
     const ok = e instanceof PaymentError && e.status === status && (!message || e.message.includes(message));

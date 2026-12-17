@@ -95,9 +95,20 @@ const user = (uid: string, tos = false): PaymentCaller => ({ uid, email: `${uid}
 const as = async (db: FakeDb, c: PaymentCaller) => ({ c, a: await loadPaymentActor(db as any, c) });
 const claim = (db: FakeDb, who: { c: PaymentCaller; a: any }, studentId: string, amount: number) =>
   submitPayment(db as any, who.c, who.a, { studentId, amount, method: 'Bank Transfer' });
+// BATCH 342: the confirm's overdue-lock release used to reach the real Admin
+// SDK through the service's lazy import, which hung the daily CI run for ten
+// minutes and made this file crash wherever no Firebase env is set. A
+// recording stub now covers that step, so the release path gets real
+// assertions instead of a silent catch.
+const releaseCalls: Array<Record<string, unknown>> = [];
+let releaseResult: { restored: boolean } = { restored: false };
+const releaseStub = async (p: Record<string, unknown>) => {
+  releaseCalls.push({ ...p });
+  return releaseResult;
+};
 const WIN = { effectiveFrom: '2026-12-10', expiresAt: '2027-01-10' };
 const decide = (db: FakeDb, who: { c: PaymentCaller; a: any }, paymentId: string, action: 'confirm' | 'reject', reason?: string, win?: { effectiveFrom: string; expiresAt: string }) =>
-  decidePayment(db as any, who.c, who.a, { paymentId, action, reason, effectiveFrom: win?.effectiveFrom, expiresAt: win?.expiresAt });
+  decidePayment(db as any, who.c, who.a, { paymentId, action, reason, effectiveFrom: win?.effectiveFrom, expiresAt: win?.expiresAt, releaseLock: releaseStub });
 const setFee = (db: FakeDb, who: { c: PaymentCaller; a: any }, studentId: string, totalFee: number) =>
   setStudentFee(db as any, who.c, who.a, { studentId, totalFee });
 const rejectsWith = async (p: Promise<unknown>, status: number) => {
@@ -348,6 +359,36 @@ const test = async (name: string, fn: () => Promise<void>) => {
     assert.deepEqual(feesOf(db, 'stu-1'), { paid: 0, out: 0, status: 'Pending' });
   });
 
+  // BATCH 342: every confirm runs the overdue-lock release. It used to die
+  // silently against the real Admin SDK; the injected stub makes the step
+  // observable.
+  releaseCalls.length = 0;
+  releaseResult = { restored: false };
+  await test('a confirm calls the overdue-lock release with the confirmed window', async () => {
+    const db = fresh();
+    const r: any = await claim(db, await as(db, user('u-stu1')), 'stu-1', 40000);
+    const out: any = await decide(db, await as(db, user('u-adm1')), r.payment.id, 'confirm', undefined, WIN);
+    assert.equal(releaseCalls.length, 1);
+    const call: any = releaseCalls[0];
+    assert.equal(call.studentUid, 'stu-1');
+    assert.equal(call.centreId, 'c1');
+    assert.equal(call.actorUid, 'u-adm1');
+    assert.equal(call.actorEmail, 'u-adm1@test.com');
+    assert.equal(call.newDue, WIN.expiresAt);
+    assert.equal(out.accessRestored, undefined);
+  });
+
+  releaseCalls.length = 0;
+  releaseResult = { restored: true };
+  await test('a restored overdue lock surfaces accessRestored on the confirm result', async () => {
+    const db = fresh();
+    const r: any = await claim(db, await as(db, user('u-stu1')), 'stu-1', 40000);
+    const out: any = await decide(db, await as(db, user('u-adm1')), r.payment.id, 'confirm', undefined, WIN);
+    assert.equal(out.accessRestored, true);
+    releaseResult = { restored: false };
+  });
+
+  releaseResult = { restored: false };
   console.log(`--- ALL ${passed} PAYMENT SERVICE TESTS PASSED SUCCESSFULLY ---`);
 })().catch((e) => {
   console.error('✗ FAILED:', e);

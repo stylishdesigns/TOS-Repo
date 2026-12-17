@@ -394,6 +394,20 @@ export interface DecidePaymentInput {
   /** Admin may set the payment window when confirming (YYYY-MM-DD). */
   effectiveFrom?: unknown;
   expiresAt?: unknown;
+  /**
+   * BATCH 342: test seam for the post-confirmation overdue-lock release.
+   * When set, the confirm path calls this instead of the real lock service,
+   * so the unit tests exercise the release step without the live Admin SDK.
+   * Production routes never send it.
+   */
+  releaseLock?: (params: {
+    studentUid: string;
+    centreId: string;
+    actorUid: string;
+    actorEmail: string;
+    newDue: string;
+    tos: boolean;
+  }) => Promise<{ restored: boolean }>;
 }
 
 /** Admin: confirm or reject a pending claim, exactly once. */
@@ -544,7 +558,10 @@ export async function decidePayment(
     try {
       // Imported lazily: the unit tests run this service against an in-memory
       // Firestore, and the lock's own module pulls the real Admin SDK.
-      const { releaseOverdueLock } = await import('./tenantService');
+      // BATCH 342: the tests inject a stub through input.releaseLock;
+      // production keeps the lazy real-SDK import.
+      const releaseOverdueLock =
+        input.releaseLock ?? (await import('./tenantService')).releaseOverdueLock;
       const release = await releaseOverdueLock({
         studentUid: confirmStudentId,
         centreId: confirmCentreId,

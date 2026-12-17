@@ -57,7 +57,7 @@ ok(door.includes('stemGroup: String(d.stemGroup || ""),'), 'the published file c
 ok(!read('src/lib/qbBulk.ts').includes('batch341'), 'no batch 341 yet in qbBulk');
 ok(!read('src/server/foDbProxy.ts').includes('batch341'), 'no batch 341 yet in the door');
 ok(!read('src/server/questionBankRoutes.ts').includes('batch341'), 'no batch 341 yet in the console routes');
-ok(existsSync('src/components/tos/batch341.test.ts') && !existsSync('src/components/tos/batch342.test.ts'), 'batch341 is the newest chain file');
+ok(existsSync('src/components/tos/batch342.test.ts') && !existsSync('src/components/tos/batch343.test.ts'), 'batch342 is the newest chain file');
 
 console.log(`batch340: ${passes.length} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { console.error(`batch340: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }

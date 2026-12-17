@@ -42,7 +42,7 @@ ok(daily.includes('const QB_SCAN_CAP = 2000'), 'the windowed-read ceiling holds'
 ok(read('src/lib/mockAutomationDaily.ts').includes("{ key: 'readingText', want: 10 }"), 'the daily generator keeps its ten reading-text questions');
 
 // 5. Chain guard.
-ok(!daily.includes('batch342'), 'no batch 342 yet in the draw');
+ok(!daily.includes('batch342'), 'no batch 343 yet in the draw');
 
 console.log(`batch338: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {
