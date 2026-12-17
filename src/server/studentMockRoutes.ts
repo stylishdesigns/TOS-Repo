@@ -964,7 +964,7 @@ async function dayStatus(
       && (past || !qProg || examMatchesProgramme(String(m.examType || ''), qProg));
     const mock = usable && allowed ? {
       id: String(m.id),
-      title: String(m.title || ''),
+      title: studentMockTitle(m.title || ''),
       examType: String(m.examType || ''),
       subjects: (m.subjects || []).map((x: any) => String(x.subject || x)),
       questionCount: Number(m.questionCount || 0),

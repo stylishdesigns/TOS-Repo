@@ -80,7 +80,7 @@ ok(adminTab.includes('function clock12Of(hour?: number, minute?: number): string
 ok(adminTab.includes('Exam starts {clock12Of(day.startAt.hour, day.startAt.minute)}'), 'the day card names the exam start');
 
 // 7. Chain placement.
-ok(!existsSync(join(root, 'src/components/tos/batch938.test.ts')), 'no batch 938 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch940.test.ts')), 'no batch 940 yet');
 
 console.log(`batch925: ${pass} checks passed`);
 if (fails.length) { console.error(fails.map((f) => `FAILED: ${f}`).join('\n')); process.exit(1); }
