@@ -36,13 +36,13 @@ ok(!server.includes('originHost !== host'), 'guard: the whole-string equality st
 ok(server.includes('Cross-origin requests are not allowed on the API.'), 'guard: the refusal message is unchanged');
 
 // 6. No batch number beyond 312 exists yet.
-ok(!Array.from({ length: 24 }, (_, i) => 340 + i).some((n) => {
+ok(!Array.from({ length: 24 }, (_, i) => 341 + i).some((n) => {
   try {
     return readFileSync(`src/components/tos/batch${n}.test.ts`, 'utf8').length > 0;
   } catch {
     return false;
   }
-}), 'no batch number beyond 339 exists yet');
+}), 'no batch number beyond 341 exists yet');
 
 if (fails.length) {
   console.log(`batch304: ${pass} passed, ${fails.length} failed`);

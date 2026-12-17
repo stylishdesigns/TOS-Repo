@@ -66,9 +66,9 @@ ok(mockTab.includes('{(q as any).table ? <QbTable table={(q as any).table} /> : 
 ok(mockTab.includes('{(r as any).table ? <QbTable table={(r as any).table} /> : null}'), 'the mock review renders the table');
 
 // ---- Chain horizon ---------------------------------------------------------
-ok(!read('src/server/questionBankRoutes.ts').includes('batch340'), 'no batch 340 yet');
-ok(!read('src/components/student-portal/tabs/StudentPractice.tsx').includes('batch340'), 'no batch 340 yet');
-ok(!read('src/server/studentMockRoutes.ts').includes('batch340'), 'no batch 340 yet');
+ok(!read('src/server/questionBankRoutes.ts').includes('batch341'), 'no batch 341 yet');
+ok(!read('src/components/student-portal/tabs/StudentPractice.tsx').includes('batch341'), 'no batch 341 yet');
+ok(!read('src/server/studentMockRoutes.ts').includes('batch341'), 'no batch 341 yet');
 
 console.log(`batch339: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

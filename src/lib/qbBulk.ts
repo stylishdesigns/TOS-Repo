@@ -29,6 +29,29 @@ export type BulkKind = (typeof BULK_KINDS)[number];
 export const BULK_QTYPES = ['mcq', 'essay'] as const;
 export type BulkQType = (typeof BULK_QTYPES)[number];
 export const BULK_MARKS_MAX = 100;
+export const BULK_STEM_GROUP_MAX = 80;
+
+// Batch 340: the same table rules the console validator applies (batch 339):
+// 2 to 6 headings, at most 14 rows, every row the heading's width, cells and
+// the title within their caps. Absent or null stays absent.
+export const validateBulkQbTable = (raw: unknown): BulkQbTable | null => {
+  if (raw == null) return null;
+  if (typeof raw !== 'object') throw new Error('Table must be an object with title, head and rows.');
+  const t = raw as Record<string, unknown>;
+  const title = String(t.title ?? '').trim().slice(0, 160);
+  if (!title) throw new Error('A table needs a title.');
+  const head = (Array.isArray(t.head) ? t.head : []).map((h) => String(h ?? '').trim().slice(0, 60));
+  if (head.length < 2 || head.length > 6) throw new Error('A table needs 2 to 6 headings.');
+  if (head.some((h) => !h)) throw new Error('Every table heading needs text.');
+  const rows = (Array.isArray(t.rows) ? t.rows : []).map((r) =>
+    (Array.isArray(r) ? r : []).map((c) => String(c ?? '').trim()),
+  );
+  if (rows.length === 0) throw new Error('A table needs at least one row.');
+  if (rows.length > 14) throw new Error('A table carries at most 14 rows.');
+  if (rows.some((r) => r.length !== head.length)) throw new Error('Every table row must match the heading width.');
+  if (rows.some((r) => r.some((c) => c.length > 60))) throw new Error('A table cell is too long (max 60 characters).');
+  return { title, head, rows };
+};
 
 export interface BulkQuestionItem {
   examType: string;
@@ -45,6 +68,16 @@ export interface BulkQuestionItem {
   imageLink: string;
   markingGuide: string;
   marks: number | null;
+  // Batch 340: an optional data table (a ledger extract, a cash book, a
+  // T-account) and the shared stem id for combined stems ride the item.
+  table: BulkQbTable | null;
+  stemGroup: string;
+}
+
+export interface BulkQbTable {
+  title: string;
+  head: string[];
+  rows: string[][];
 }
 
 export interface BulkItemError { index: number; message: string; }
@@ -117,10 +150,12 @@ export const validateBulkItems = (raw: unknown, kind: BulkKind = 'practice'): { 
       const imageLink = String(body.imageLink ?? '').trim();
       if (imageLink && !/^https:\/\//i.test(imageLink)) throw new Error('Image link must be an https:// URL.');
       if (imageLink.length > 2048) throw new Error('Image link is too long.');
+      const table = validateBulkQbTable(body.table);
+      const stemGroup = String(body.stemGroup ?? '').trim().slice(0, BULK_STEM_GROUP_MAX);
       valid.push({
         examType, subject, topic, text, klass, type: typeRaw as BulkQType,
         difficulty, year, options,
-        correct, explanation, imageLink, markingGuide, marks,
+        correct, explanation, imageLink, markingGuide, marks, table, stemGroup,
       });
     } catch (err) {
       errors.push({ index, message: String((err as Error)?.message || 'Invalid question.') });

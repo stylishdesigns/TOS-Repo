@@ -767,6 +767,8 @@ export function registerFoDbProxy(app: express.Express): void {
             text: item.text, options: [], correct: "",
             explanation: item.explanation, imageLink: item.imageLink,
             markingGuide: item.markingGuide, marks: item.marks,
+            // Batch 340: the optional data table and stem group ride the item.
+            table: item.table ?? null, stemGroup: item.stemGroup || '',
             // Batch 336: bulk inserts now carry the derived fields the topic
             // drawers and search need (subject/topic keys, tokens, paths,
             // hash), the same fields the console backfill writes, so an
@@ -780,6 +782,8 @@ export function registerFoDbProxy(app: express.Express): void {
             klass: item.klass, type: "mcq", difficulty: item.difficulty, year: item.year,
             text: item.text, options: item.options, correct: item.correct,
             explanation: item.explanation, imageLink: item.imageLink,
+            // Batch 340: the optional data table and stem group ride the item.
+            table: item.table ?? null, stemGroup: item.stemGroup || '',
             // Batch 336: the derived fields ride with every inserted question.
             ...enrichFields({ kind, examType: item.examType, subject: item.subject, topic: item.topic, year: item.year, text: item.text, correct: item.correct }),
             status: "draft", createdBy: "fo-db-proxy", createdAt: now, updatedAt: now,
@@ -1143,6 +1147,10 @@ export function registerFoDbProxy(app: express.Express): void {
           correct: String(d.correct || ""),
           explanation: String(d.explanation || ""),
           imageLink: String(d.imageLink || ""),
+          // Batch 340: the published file carries the optional table and the
+          // shared stem id so practice and mocks render them.
+          table: d.table ?? null,
+          stemGroup: String(d.stemGroup || ""),
         };
       });
       const bySubject: Record<string, number> = {};
