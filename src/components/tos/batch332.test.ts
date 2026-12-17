@@ -42,17 +42,17 @@ for (const f of readdirSync(chainDir)) {
 ok(staleHits.length === 0, `no stale horizon guard remains (${staleHits.slice(0, 3).join('; ') || 'clean'})`);
 
 const moved = readFileSync(join(root, 'src/components/tos/batch276.test.ts'), 'utf8');
-ok(moved.includes('339 + i') && moved.includes('beyond 338 exists yet'), 'an old guard file now reads beyond 337');
+ok(moved.includes('340 + i') && moved.includes('beyond 339 exists yet'), 'an old guard file now reads beyond 339');
 
 const cross = readFileSync(join(root, 'src/components/tos/batch289.test.ts'), 'utf8');
 ok(!cross.includes('beyond 330 exists yet'), 'the cross-file string checks follow the realignment');
 
 const b331 = readFileSync(join(root, 'src/components/tos/batch331.test.ts'), 'utf8');
-const pin = 'batch' + '339' + '.test.ts';
-ok(b331.includes(pin) && b331.includes('no batch 339 yet'), 'batch 331 end-guard moved to 338');
+const pin = 'batch' + '340' + '.test.ts';
+ok(b331.includes(pin) && b331.includes('no batch 340 yet'), 'batch 331 end-guard moved to 339');
 
 // 4. Chain guard.
-ok(existsSync(join(root, 'src/components/tos/batch338.test.ts')) && !existsSync(join(root, 'src/components/tos/batch339.test.ts')), 'batch338 is the newest chain file');
+ok(existsSync(join(root, 'src/components/tos/batch339.test.ts')) && !existsSync(join(root, 'src/components/tos/batch340.test.ts')), 'batch339 is the newest chain file');
 
 console.log(`batch332: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

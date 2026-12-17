@@ -70,7 +70,7 @@ const util = readFileSync(join(root, 'src/utils/optionShuffle.ts'), 'utf8');
 ok(!/\nimport /.test(util), 'the option-shuffle helper imports nothing');
 
 // 6. Chain guard.
-ok(!existsSync(join(root, 'src/components/tos/batch339.test.ts')), 'no batch 339 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch340.test.ts')), 'no batch 340 yet');
 
 console.log(`batch331: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

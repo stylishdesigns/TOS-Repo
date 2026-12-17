@@ -23,6 +23,7 @@ import { gradeAllEssays, type EssayGrade } from '../../../utils/essayGrading';
 import { buildEssayQuestionFromBlock } from '../../../utils/essay';
 import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText } from './MathText';
+import { QbTable, type QbTableData } from '../../common/QbTable';
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
 import { drawReadingText, isReadingTextTopic, isUseOfEnglishSubject, READING_TEXT_DRAW } from '../../../lib/qbReadingDraw';
 import {
@@ -49,6 +50,10 @@ interface BankQuestion {
    * options; marks is the per-question total the library composer saved. */
   type?: string;
   marks?: number | null;
+  /** Batch 339: the optional data table (extract, T-account, schedule) and
+   * the combined-stem group id a session keeps together. */
+  table?: QbTableData | null;
+  stemGroup?: string;
 }
 
 interface BankPayload {
@@ -250,6 +255,8 @@ const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boole
       </span>
     </div>
     <MathText text={sq.text} className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap" />
+    {/* Batch 339: the review keeps the stem's table with the question. */}
+    {sq.table ? <QbTable table={sq.table} /> : null}
     {sq.imageLink ? (
       <img
         src={sq.imageLink}
@@ -812,6 +819,22 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
         picked = base;
       }
     }
+    // Batch 339: a combined stem (one table feeding two or three questions)
+    // never shuffles apart. Members that share a stemGroup are pulled back
+    // into one block, first-appeared order kept, and the blocks reshuffle
+    // around them before the session starts.
+    const blocks: BankQuestion[][] = [];
+    const stemIndex = new Map<string, number>();
+    picked.forEach((row: BankQuestion) => {
+      const key = row.stemGroup ? `sg:${row.stemGroup}` : '';
+      if (key && stemIndex.has(key)) blocks[stemIndex.get(key) as number].push(row);
+      else {
+        if (key) stemIndex.set(key, blocks.length);
+        blocks.push([row]);
+      }
+    });
+    if (blocks.length !== picked.length) picked = shuffle(blocks).flat();
+
     setSession(picked);
     setQIndex(0);
     setPicked(null);
@@ -1020,6 +1043,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
         {/* Question */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
           <MathText text={q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />
+          {/* Batch 339: the question's own table renders under its text, a
+              real table never a text paste. */}
+          {q.table ? <QbTable table={q.table} /> : null}
           {q.imageLink ? (
             <img
               src={q.imageLink}

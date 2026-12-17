@@ -25,7 +25,7 @@ ok(routes.includes("const rawOptions: any[] = qtype === 'essay' ? [] : (Array.is
 ok(routes.includes("const options = qtype === 'essay' ? [] : OPTION_KEYS.map((key, i) => {"), 'essays save with no options');
 ok(routes.includes("const correct = qtype === 'essay' ? '' : String(body.correct ?? '').trim().toUpperCase();"), 'essays carry no single correct answer');
 ok(routes.includes("kind === 'mock' || qtype === 'essay' ? null : parseYear(body.year, true)"), 'essays carry no year');
-ok(routes.includes('return { kind, examType, year, topic, subject, klass, difficulty: (kind === \'mock\' ? null : difficulty) as Difficulty | null, text, options, correct: correct as OptionKey, explanation, imageLink, use, type: qtype, markingGuide, marks };'), 'validated questions carry type, markingGuide and marks');
+ok(routes.includes('return { kind, examType, year, topic, subject, klass, difficulty: (kind === \'mock\' ? null : difficulty) as Difficulty | null, text, options, correct: correct as OptionKey, explanation, imageLink, use, type: qtype, markingGuide, marks, table, stemGroup };'), 'validated questions carry type, markingGuide and marks');
 
 // 2. Server: the fields reach the library, the topic view and the published file.
 ok(routes.includes("    type: String(d.type || 'mcq'),\n    markingGuide: String(d.markingGuide || ''),\n    marks: d.marks ?? null,"), 'publicQuestion carries type, markingGuide and marks');
@@ -64,9 +64,9 @@ ok(ui.includes("type: String(it.type || 'mcq'), markingGuide: String(it.markingG
 const guarded = ['src/server/questionBankRoutes.ts', 'src/server/questionBankLibrary.ts', 'src/components/tos/TosQuestionLibrary.tsx'];
 let newer = 0;
 for (const f of guarded) {
-  if (/Batch\s*33[4-9]|Batch\s*3[4-9][0-9]|Batch\s*409|Batch\s*4[1-9][0-9]/.test(readFileSync(f, 'utf8'))) newer += 1;
+  if (/Batch\s*340|Batch\s*34[1-9]|Batch\s*3[5-9][0-9]|Batch\s*409|Batch\s*4[1-9][0-9]/.test(readFileSync(f, 'utf8'))) newer += 1;
 }
-ok(newer === 0, 'no batch 334+ refs');
+ok(newer === 0, 'no batch 340+ refs');
 
 console.log(`batch275: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

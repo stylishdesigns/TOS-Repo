@@ -105,6 +105,30 @@ function audit(entry: Record<string, any>): Promise<unknown> {
 const TEXT_MAX = 4000;
 const OPTION_TEXT_MAX = 800;
 
+// Batch 339: a question may carry one small table as data, the shape the
+// approved Principles of Accounts model drew: ledger extracts, T-accounts,
+// schedules and statements all render from one matrix. The bank stores only
+// what is safe and well-formed; rendering is the reader's job. A combined
+// stem's questions share a stemGroup id so a session can keep them together.
+interface QbTableData { title: string; head: string[]; rows: string[][] }
+
+function normalizeQbTable(raw: any): QbTableData {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw httpError(400, 'A table must be an object with title, head and rows.');
+  const title = String(raw.title ?? '').trim();
+  if (title.length > 160) throw httpError(400, 'Table title is too long (max 160 characters).');
+  const head: string[] = Array.isArray(raw.head) ? raw.head.map((c: any) => String(c ?? '').trim()) : [];
+  if (head.length < 2 || head.length > 6) throw httpError(400, 'A table needs 2 to 6 headings.');
+  if (head.some((c: string) => c.length > 40)) throw httpError(400, 'A table heading is too long (max 40 characters).');
+  if (!Array.isArray(raw.rows) || raw.rows.length < 1 || raw.rows.length > 14) throw httpError(400, 'A table needs 1 to 14 rows.');
+  const rows: string[][] = raw.rows.map((r: any) => {
+    if (!Array.isArray(r) || r.length !== head.length) throw httpError(400, 'Every table row must match the heading width.');
+    const out = r.map((c: any) => String(c ?? '').trim());
+    if (out.some((c: string) => c.length > 60)) throw httpError(400, 'A table cell is too long (max 60 characters).');
+    return out;
+  });
+  return { title, head, rows };
+}
+
 interface ValidatedQuestion {
   kind: Kind;
   examType: ExamType;
@@ -124,6 +148,9 @@ interface ValidatedQuestion {
   type: QuestionType;
   markingGuide: string;
   marks: number | null;
+  // Batch 339: the optional data table and the combined-stem group id.
+  table: QbTableData | null;
+  stemGroup: string;
 }
 
 function parseYear(raw: any, required: boolean): number | null {
@@ -214,6 +241,12 @@ async function validateQuestion(body: any): Promise<ValidatedQuestion> {
     return { key, text: t };
   });
 
+  // Batch 339: the optional table and stem-group id. Absent on every legacy
+  // question; the parser rejects a malformed table loudly.
+  const table = body.table != null ? normalizeQbTable(body.table) : null;
+  const stemGroup = String(body.stemGroup ?? '').trim();
+  if (stemGroup.length > 80) throw httpError(400, 'Stem group is too long (max 80 characters).');
+
   // Batch 235: where this question may serve. Default both.
   const useRaw = String(body.use ?? 'both').trim().toLowerCase();
   if (!(USE_KINDS as readonly string[]).includes(useRaw)) {
@@ -226,7 +259,7 @@ async function validateQuestion(body: any): Promise<ValidatedQuestion> {
     throw httpError(400, 'The correct answer must be one of A, B, C or D.');
   }
 
-  return { kind, examType, year, topic, subject, klass, difficulty: (kind === 'mock' ? null : difficulty) as Difficulty | null, text, options, correct: correct as OptionKey, explanation, imageLink, use, type: qtype, markingGuide, marks };
+  return { kind, examType, year, topic, subject, klass, difficulty: (kind === 'mock' ? null : difficulty) as Difficulty | null, text, options, correct: correct as OptionKey, explanation, imageLink, use, type: qtype, markingGuide, marks, table, stemGroup };
 }
 
 // ---------------------------------------------------------------------------
@@ -272,6 +305,9 @@ function publicQuestion(d: DocumentData, id: string) {
     status: String(d.status || 'draft'),
     updatedAt: d.updatedAt || d.createdAt || '',
     publishedVersion: d.publishedVersion ?? null,
+    // Batch 339: the optional table and stem-group id ride to every reader.
+    table: d.table ?? null,
+    stemGroup: String(d.stemGroup || ''),
   };
 }
 
@@ -782,10 +818,16 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         const itemDifficulty = kind === 'practice' && ['easy', 'hard'].includes(itemDifficultyRaw)
           ? itemDifficultyRaw
           : difficultyRaw;
+        // Batch 339: imports may carry a data table and a stem-group id per
+        // item. A malformed table fails the whole import loudly rather than
+        // landing a half-shaped stem in the bank.
+        const itemTable = item?.table != null ? normalizeQbTable(item.table) : null;
+        const itemStemGroup = String(item?.stemGroup ?? '').trim().slice(0, 80);
         valid.push({
           enriched: enrichFields({ kind, examType, subject, topic, year: itemYear, text, correct, batchId }),
           itemYear, itemDifficulty,
           text, options, correct: correct as OptionKey, explanation,
+          itemTable, itemStemGroup,
         });
       });
       if (valid.length === 0) throw httpError(400, 'None of the parsed questions passed validation. Check the paste format and try again.');
@@ -835,6 +877,8 @@ export function registerQuestionBankRoutes(app: express.Express): void {
           ...v.enriched,
           batchId,
           text: v.text, options: v.options, correct: v.correct, explanation: v.explanation, imageLink: '',
+          // Batch 339: the optional table and stem-group id ride the import.
+          table: v.itemTable ?? null, stemGroup: v.itemStemGroup,
           status: 'draft', createdAt: now, updatedAt: now, publishedVersion: null,
           createdByUid: caller.uid, createdByEmail: caller.email || '',
         });
@@ -999,6 +1043,10 @@ export function registerQuestionBankRoutes(app: express.Express): void {
           markingGuide: String(d.markingGuide || ''),
           marks: d.marks ?? null,
           use: String(d.use || 'both'),
+          // Batch 339: the optional data table and stem-group id publish with
+          // the row, so every reader of the bank file can render the stem.
+          table: d.table ?? null,
+          stemGroup: String(d.stemGroup || ''),
         };
       });
       const bySubject: Record<string, number> = {};

@@ -9,6 +9,7 @@ import { initialsAvatar } from '../../../lib/avatar';
 // readers: the phone and the server routes agree on every rule).
 import { PqState, pqAdvance, pqCatchUp, PQ_BLINK_FRACTION } from '../../../lib/mockTimer';
 import { MathText, cleanOptionText } from '../../common/MathText';
+import { QbTable } from '../../common/QbTable';
 import { useApp } from '../../../context/AppContext';
 import type { Student } from '../../../types';
 
@@ -479,6 +480,9 @@ const MockExam: React.FC<{
         </div>
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
           <MathText text={q.text} className="text-[17px] font-black text-slate-900 leading-relaxed" />
+          {/* Batch 339: an accounting stem's table renders with the question,
+              a real table never a text paste. */}
+          {(q as any).table ? <QbTable table={(q as any).table} /> : null}
         </div>
         {qIsEssay ? (
           <div className="bg-white rounded-3xl border-2 border-slate-200 focus-within:border-orange-600 p-4">
@@ -760,6 +764,8 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
               {r.topic && <span className="text-[11px] font-bold text-slate-400 uppercase">{r.topic}</span>}
             </div>
             <MathText text={r.text} className="text-[16px] font-black text-slate-900 leading-relaxed" />
+            {/* Batch 339: the review keeps the stem's table with the question. */}
+            {(r as any).table ? <QbTable table={(r as any).table} /> : null}
             {r.type === 'essay' ? (
               <div className="space-y-3">
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">

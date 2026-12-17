@@ -2086,6 +2086,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
           questions: questions.map((q: any) => ({
             id: q.id, subject: q.subject, topic: q.topic, year: q.year ?? null,
             text: q.text, options: q.options || [], imageLink: q.imageLink || '',
+            // Batch 339: the optional data table and stem-group id ride the
+            // served paper, so accounting questions can render their stem.
+            table: q.table ?? null, stemGroup: String(q.stemGroup || ''),
             // Batch 319: essays answer with a typed answer, not choices, and
             // carry their own marks for the exam screen's chip.
             type: String(q.type || 'mcq'),
@@ -2539,6 +2542,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
           questions: questions.map((q: any) => ({
             id: q.id, subject: q.subject, topic: q.topic, year: q.year ?? null,
             text: q.text, options: q.options || [], imageLink: q.imageLink || '',
+            // Batch 339: the optional data table and stem-group id ride the
+            // served paper, so accounting questions can render their stem.
+            table: q.table ?? null, stemGroup: String(q.stemGroup || ''),
           })),
         },
       });
