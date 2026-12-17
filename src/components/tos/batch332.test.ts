@@ -48,7 +48,7 @@ const cross = readFileSync(join(root, 'src/components/tos/batch289.test.ts'), 'u
 ok(!cross.includes('beyond 330 exists yet'), 'the cross-file string checks follow the realignment');
 
 const b331 = readFileSync(join(root, 'src/components/tos/batch331.test.ts'), 'utf8');
-const pin = 'batch' + '342' + '.test.ts';
+const pin = 'batch' + '343' + '.test.ts';
 ok(b331.includes(pin) && b331.includes('no batch 343 yet'), 'batch 331 end-guard moved to 340');
 
 // 4. Chain guard.

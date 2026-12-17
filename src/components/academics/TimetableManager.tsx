@@ -489,7 +489,8 @@ export const TimetableManager: React.FC = () => {
             onChange={setSelectedProgramme}
             options={[
               { value: 'All', label: 'All Exams' },
-              ...programmes.map(p => ({ value: p.id, label: p.name }))
+              // Batch 936: removed (archived) programmes never appear again.
+              ...programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || ''))).map((p: any) => ({ value: p.id, label: p.name }))
             ]}
             className="w-full"
           />
@@ -728,7 +729,7 @@ export const TimetableManager: React.FC = () => {
                   label="Programme *"
                   value={formData.programmeId}
                   onChange={(val) => setFormData({ ...formData, programmeId: val })}
-                  options={programmes.map(p => ({ value: p.id, label: p.name }))}
+                  options={programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || ''))).map((p: any) => ({ value: p.id, label: p.name }))}
                 />
               </div>
 

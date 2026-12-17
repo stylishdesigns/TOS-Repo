@@ -1818,7 +1818,11 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                         }}
                         options={[
                           { value: '', label: 'Select Programme...' },
-                          ...(setupData.mode === 'Essay' ? programmes.filter((p) => programmeSupportsEssay(registryExams, p)) : programmes).map(p => ({ value: p.id, label: p.name }))
+                          // Batch 936: removed (archived) programmes never appear again.
+                          ...(setupData.mode === 'Essay'
+                            ? programmes.filter((p: any) => programmeSupportsEssay(registryExams, p) && !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || '')))
+                            : programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || '')))
+                          ).map(p => ({ value: p.id, label: p.name }))
                         ]}
                       />
                     </div>
@@ -2631,7 +2635,7 @@ Number of Questions: ${setupData.questionCount}`;
 
             <div className="p-8 space-y-6">
               <div className="space-y-4 max-h-[400px] overflow-y-auto pr-2">
-                {programmes.map((prog) => {
+                {programmes.filter((prog: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((prog as any).status || ''))).map((prog) => {
                   const current = globalMockGrading.find(g => g.programmeId === prog.id) || { programmeId: prog.id, mcqScore: 1, essayScore: 5 };
                   return (
                     <div key={prog.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-4">

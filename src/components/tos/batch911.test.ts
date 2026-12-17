@@ -24,7 +24,8 @@ ok(smr.includes('export function visibleMockSubjects'), 'visibleMockSubjects hel
 ok(smr.includes('export function mockSubjectCap'), 'mockSubjectCap helper exported');
 ok(smr.includes('export function selectedQuestionCount'), 'selectedQuestionCount helper exported');
 ok(smr.includes('registered.includes(normSubject(s))'), 'the combination filter matches registered subjects case-insensitively');
-ok(smr.includes('return open.length > 0 ? open : all;'), 'an empty intersection never locks a student out: the full list answers');
+ok(smr.includes('return all.filter((s) => registered.includes(normSubject(s)));'), 'batch 936: an empty intersection IS the answer, the guidance state replaces the fallback');
+ok(!smr.includes('return open.length > 0 ? open : all;'), 'the old full-list fallback is gone');
 ok(smr.includes('if (registered.length === 0) return all;'), 'no registered subjects means the full subject list');
 ok(smr.includes('mock.dates.length > 1'), 'a multi-day mock serves only the day in question');
 
@@ -66,13 +67,13 @@ ok(!tab.includes('body.selectedSubjects'), 'Start sends no selection; the server
 ok(!tab.includes('status.week'), 'the day-circle strip is gone from the today card');
 ok(tab.includes("selectables.map((s: any) => s.subject).join(' · ')"), 'the card lists the registered subjects read-only');
 ok(tab.includes('View full timetable'), 'the calendar opens the full fortnight timetable');
-ok(tab.includes('const TimetableSheet'), 'the full timetable sheet exists');
+ok(tab.includes('const FortnightTimetable'), 'the full timetable sheet exists');
 ok(tab.includes("end.setUTCDate(end.getUTCDate() + 13)"), 'the timetable covers two weeks from today');
 
 // 8. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch936.test.ts')), 'no batch 936 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch938.test.ts')), 'no batch 938 yet');
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908', 'batch909', 'batch910', 'batch911']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 936 yet'"), `${n}: ahead-guard moved to 925`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 938 yet'"), `${n}: ahead-guard moved to 925`);
 }
 
 if (failures.length) {

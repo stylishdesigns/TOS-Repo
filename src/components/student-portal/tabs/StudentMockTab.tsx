@@ -123,6 +123,23 @@ const MockExam: React.FC<{
   const { paper, attempt } = data;
   const { bgTheme } = useApp();
   const dark = bgTheme === 'dark';
+  // Batch 936: a paper that arrived with no questions (a release glitch or
+  // an empty bank slice) used to crash this screen. It answers instead.
+  const paperOk = Array.isArray(paper?.questions) && paper.questions.length > 0;
+  if (!paperOk) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center p-6 ${dark ? 'bg-slate-900' : 'bg-slate-100'}`}>
+        <div className={`${dark ? 'bg-slate-800' : 'bg-white'} rounded-3xl border ${dark ? 'border-slate-700' : 'border-slate-200'} p-6 text-center space-y-3 max-w-sm`}>
+          <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
+          <p className="text-base font-black text-slate-900">The paper did not load</p>
+          <p className="text-sm text-slate-500">Go back and try starting again. If it keeps happening, tell your centre.</p>
+          <button onClick={onExit} className="min-h-[48px] px-6 rounded-2xl bg-orange-600 text-white font-black text-sm">
+            Go back
+          </button>
+        </div>
+      </div>
+    );
+  }
   const skew = useRef(Date.parse(data.serverNow) - Date.now()).current;
   // Batch 916: subjects sit in their own blocks; the seeded shuffle runs
   // inside each subject only, never across subjects.
@@ -434,7 +451,7 @@ const MockExam: React.FC<{
         <div className="mt-3 flex items-center justify-between gap-2">
           {pq && idx !== pq.index ? (
             <button onClick={() => { void flush(); setIdx(pq.index); }} className="flex items-center gap-1.5 min-h-[32px] px-3 rounded-xl bg-black/20 active:scale-95">
-              <span className="text-[13px] font-bold text-white/90">Now on Q{pq.index + 1} · {paper.questions[order[pq.index]].subject}</span>
+              <span className="text-[13px] font-bold text-white/90">Now on Q{pq.index + 1}{paper.questions[order[pq.index]] ? ` · ${paper.questions[order[pq.index]].subject}` : ''}</span>
               <ChevronRight className="w-4 h-4 text-white/80" />
             </button>
           ) : (
@@ -866,7 +883,7 @@ const ttClock = (hour: number, minute: number) => {
 // mocks opens on a quiet note. The floating button is gone.
 // ---------------------------------------------------------------------------
 
-interface CalDayRow { examType: string; label: string; closes: { hour: number; minute: number }; subjects: string[] }
+interface CalDayRow { examType: string; label: string; closes: { hour: number; minute: number }; subjects: string[]; yours?: string[] }
 
 const CAL_DOT_COLOURS = ['var(--brand, #EA580C)', '#0D9488', '#4F46E5', '#D97706', '#DB2777', '#0284C7'];
 
@@ -980,7 +997,7 @@ const MockTimetableCalendar: React.FC<{
                   <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                     {r.label} <span className="text-slate-400 font-bold">•</span> <span className={`font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>closes {ttClock(r.closes.hour, r.closes.minute)}</span>
                   </p>
-                  <p className={`text-xs mt-0.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{(r.subjects || []).join(', ') || 'Your registered subjects'}</p>
+                  <p className={`text-xs mt-0.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{(r.yours || []).join(', ') || 'None of your subjects that day'}</p>
                 </button>
               ))}
             </div>
@@ -998,10 +1015,10 @@ const MockTimetableCalendar: React.FC<{
   );
 };
 
-// Batch 935: "View full timetable" opens the whole fortnight at once:
-// one card per day for the next two weeks, every row still carrying only
-// the subjects this student registered for, so the mock page itself can
-// stay quiet and the full picture lives one tap deeper.
+// Batch 936 user ruling: "View full timetable" opens the whole fortnight
+// at once: one card per day for the next two weeks, every row carrying the
+// FULL subject combination writing that day, the student's own registered
+// subjects marked with a check, so they can see what else writes too.
 const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () => void }> = ({ today, dark, onClose }) => {
   const [days, setDays] = useState<Record<string, CalDayRow[]> | null>(null);
   const [err, setErr] = useState('');
@@ -1038,10 +1055,11 @@ const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () =
           </button>
           <div className="min-w-0">
             <p className="text-xs font-black uppercase tracking-widest text-slate-400">Mock timetable</p>
-            <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>Next two weeks · your subjects</p>
+            <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>Next two weeks · every subject writing</p>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
+          <p className={`text-xs font-semibold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>The checked ones are the subjects you registered for.</p>
           {err && <p className="text-sm font-bold text-rose-600">{err}</p>}
           {!err && days === null && <p className="text-center text-xs font-bold text-slate-400 py-6">Loading the timetable…</p>}
           {fortnight.map((d) => {
@@ -1064,7 +1082,21 @@ const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () =
                         <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                           {r.label} <span className="text-slate-400 font-bold">•</span> <span className={`font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>closes {ttClock(r.closes.hour, r.closes.minute)}</span>
                         </p>
-                        <p className={`text-xs mt-0.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{(r.subjects || []).join(', ') || 'Your registered subjects'}</p>
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                          {(r.subjects || []).map((sub) => {
+                            const mine = (r.yours || []).some((y) => y.toLowerCase() === sub.toLowerCase());
+                            return (
+                              <span
+                                key={sub}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold ${mine ? 'text-white' : dark ? 'text-slate-300 bg-slate-800' : 'text-slate-600 bg-slate-100'}`}
+                                style={mine ? { background: 'var(--brand, #EA580C)' } : undefined}
+                              >
+                                {mine && <Check className="w-3 h-3" />}
+                                {sub}
+                              </span>
+                            );
+                          })}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1450,6 +1482,23 @@ export const StudentMockTab: React.FC<{
                       <UsernameGate onGoToProfile={() => { if (onGoToProfile) onGoToProfile(); }} />
                     </div>
                   ) : (
+                    status.mock && (status.mock?.selectableSubjects || []).length === 0 ? (
+                    <div className="mt-4 rounded-2xl border-2 border-slate-100 bg-slate-50/70 p-4 space-y-2.5">
+                      <CalendarX2 className="w-8 h-8 text-slate-300" />
+                      <p className="text-base font-black text-slate-900">Your subject is not part of today's subject combination</p>
+                      <p className="text-sm text-slate-600 leading-relaxed">
+                        The subjects writing today are not the ones you registered for, so there is nothing for you to sit today.
+                        Check the calendar to see the other subjects writing today and when your next paper comes up.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setTimOpen(true)}
+                        className="w-full min-h-[48px] rounded-2xl bg-orange-600 text-white font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2"
+                      >
+                        <CalendarX2 className="w-4 h-4" /> Check the calendar
+                      </button>
+                    </div>
+                    ) : (
                     <div className="mt-4 space-y-4">
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
@@ -1512,7 +1561,7 @@ export const StudentMockTab: React.FC<{
                         <Play className="w-5 h-5" /> {starting ? 'Opening...' : 'Start the mock'}
                       </button>
                     </div>
-                  )}
+                    ))}
                 </>
               )}
 

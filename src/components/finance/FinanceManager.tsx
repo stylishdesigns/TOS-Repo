@@ -721,7 +721,7 @@ export const FinanceManager: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-extrabold text-slate-900 text-base">{selectedDetailStudent.name}</h3>
-                  <p className="text-[13px] text-slate-700">{selectedDetailStudent.programmeName || 'No programme set'}</p>
+                  <p className="text-[15px] text-slate-700">{selectedDetailStudent.programmeName || 'No programme set'}</p>
                 </div>
               </div>
               <button
@@ -751,7 +751,7 @@ export const FinanceManager: React.FC = () => {
               <div className="space-y-2">
                 <h5 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Payment history ({history.length})</h5>
                 {history.length === 0 ? (
-                  <p className="py-4 text-center text-[13px] text-slate-700 font-medium">No payments recorded yet.</p>
+                  <p className="py-4 text-center text-[15px] text-slate-700 font-medium">No payments recorded yet.</p>
                 ) : (
                   <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
                     {history.map((h) => (
@@ -846,7 +846,7 @@ export const FinanceManager: React.FC = () => {
                     : 'border-transparent text-slate-800 hover:text-slate-900'
                 }`}
               >
-                Approved Program Fees ({programmes.length})
+                Approved Program Fees ({programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || ''))).length})
               </button>
               <button
                 type="button"
@@ -875,7 +875,8 @@ export const FinanceManager: React.FC = () => {
             {/* Modal Body */}
             {tariffModalTab === 'fees' ? (
               <div className="py-4 space-y-3 overflow-y-auto flex-1 min-h-0 pr-1">
-                {programmes.map((p) => {
+                {/* Batch 936: a programme the facility removed shows nowhere again. */}
+                {programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || ''))).map((p: any) => {
                   const isEditing = editingProgrammeId === p.id;
                   return (
                     <div
@@ -953,7 +954,7 @@ export const FinanceManager: React.FC = () => {
               </div>
             ) : tariffModalTab === 'reminders' ? (
               <div className="py-4 space-y-5 overflow-y-auto flex-1 min-h-0 pr-1">
-                <p className="text-[13px] font-medium text-slate-800 leading-relaxed">
+                <p className="text-[15px] font-medium text-slate-800 leading-relaxed">
                   Students with an outstanding balance are reminded automatically. Nobody sends reminders by hand again.
                 </p>
 
@@ -964,8 +965,8 @@ export const FinanceManager: React.FC = () => {
                   className="w-full flex items-center gap-3 p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition-colors text-left cursor-pointer"
                 >
                   <span className="flex-1 min-w-0">
-                    <span className="block text-[13px] font-bold text-slate-900">Automatic reminders</span>
-                    <span className="block text-[13px] text-slate-700 mt-0.5">Remind every student who owes, on the schedule below.</span>
+                    <span className="block text-[15px] font-bold text-slate-900">Automatic reminders</span>
+                    <span className="block text-[15px] text-slate-700 mt-0.5">Remind every student who owes, on the schedule below.</span>
                   </span>
                   <span className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${remEnabled ? 'bg-[var(--brand,#EA580C)]' : 'bg-slate-300'}`}>
                     <span className={`absolute top-[3px] w-5 h-5 rounded-full bg-white shadow-sm transition-all ${remEnabled ? 'left-[26px]' : 'left-[3px]'}`} />
@@ -979,8 +980,8 @@ export const FinanceManager: React.FC = () => {
                   className="w-full flex items-center gap-3 p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition-colors text-left cursor-pointer"
                 >
                   <span className="flex-1 min-w-0">
-                    <span className="block text-[13px] font-bold text-slate-900">Pause overdue seats</span>
-                    <span className="block text-[13px] text-slate-700 mt-0.5">
+                    <span className="block text-[15px] font-bold text-slate-900">Pause overdue seats</span>
+                    <span className="block text-[15px] text-slate-700 mt-0.5">
                       A student still owing a day after their due date loses access until their payment is confirmed, then it comes back on by itself.
                     </span>
                   </span>
@@ -991,10 +992,10 @@ export const FinanceManager: React.FC = () => {
 
                 {/* Schedule */}
                 <div>
-                  <p className="text-[11px] font-black text-slate-700 uppercase tracking-widest mb-2">Schedule</p>
+                  <p className="text-xs font-black text-slate-700 uppercase tracking-widest mb-2">Schedule</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">Remind how early</label>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Remind how early</label>
                       <ModernSelect
                         value={String(remDays)}
                         onChange={(val) => setRemDays(Number(val))}
@@ -1002,10 +1003,10 @@ export const FinanceManager: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">Extra sweep</label>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Extra sweep</label>
                       <label className={`flex items-center gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${remMonday ? 'border-orange-300 bg-orange-50/60' : 'border-slate-200 bg-white'}`}>
                         <input type="checkbox" checked={remMonday} onChange={(e) => setRemMonday(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
-                        <span className="text-xs font-semibold text-slate-700">Also remind everyone owing every Monday</span>
+                        <span className="text-sm font-semibold text-slate-700">Also remind everyone owing every Monday</span>
                       </label>
                     </div>
                   </div>
@@ -1013,43 +1014,43 @@ export const FinanceManager: React.FC = () => {
 
                 {/* Channels */}
                 <div>
-                  <p className="text-[11px] font-black text-slate-700 uppercase tracking-widest mb-2">Channels</p>
+                  <p className="text-xs font-black text-slate-700 uppercase tracking-widest mb-2">Channels</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <label className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${remEmail ? 'border-orange-300 bg-orange-50/60' : 'border-slate-200 bg-white'}`}>
                       <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0"><Mail className="w-4 h-4 text-slate-500" /></span>
                       <span className="flex-1 min-w-0">
-                        <span className="block text-xs font-bold text-slate-900">Email</span>
-                        <span className="block text-[11px] font-semibold text-slate-700">To the student's email</span>
+                        <span className="block text-sm font-bold text-slate-900">Email</span>
+                        <span className="block text-sm font-semibold text-slate-700">To the student's email</span>
                       </span>
                       <input type="checkbox" checked={remEmail} onChange={(e) => setRemEmail(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
                     </label>
                     <label className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${remPush ? 'border-orange-300 bg-orange-50/60' : 'border-slate-200 bg-white'}`}>
                       <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0"><BellRing className="w-4 h-4 text-slate-500" /></span>
                       <span className="flex-1 min-w-0">
-                        <span className="block text-xs font-bold text-slate-900">Push notification</span>
-                        <span className="block text-[11px] font-semibold text-slate-700">On their device</span>
+                        <span className="block text-sm font-bold text-slate-900">Push notification</span>
+                        <span className="block text-sm font-semibold text-slate-700">On their device</span>
                       </span>
                       <input type="checkbox" checked={remPush} onChange={(e) => setRemPush(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
                     </label>
                     <label className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${remChat ? 'border-orange-300 bg-orange-50/60' : 'border-slate-200 bg-white'}`}>
                       <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0"><MessageSquare className="w-4 h-4 text-slate-500" /></span>
                       <span className="flex-1 min-w-0">
-                        <span className="block text-xs font-bold text-slate-900">In-chat message</span>
-                        <span className="block text-[11px] font-semibold text-slate-700">Sent as the facility</span>
+                        <span className="block text-sm font-bold text-slate-900">In-chat message</span>
+                        <span className="block text-sm font-semibold text-slate-700">Sent as the facility</span>
                       </span>
                       <input type="checkbox" checked={remChat} onChange={(e) => setRemChat(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
                     </label>
                   </div>
-                  <p className="text-[11px] font-medium text-slate-600 mt-2">The in-chat message is posted into the student's chat in the facility's name, never as the admin.</p>
+                  <p className="text-sm font-medium text-slate-600 mt-2">The in-chat message is posted into the student's chat in the facility's name, never as the admin.</p>
                 </div>
 
                 {/* In-chat message */}
                 <div>
-                  <p className="text-[11px] font-black text-slate-700 uppercase tracking-widest mb-2">In-chat message</p>
-                  <p className="text-[11px] font-medium text-slate-600 mt-1">Sample preview, filled in automatically:</p>
+                  <p className="text-xs font-black text-slate-700 uppercase tracking-widest mb-2">In-chat message</p>
+                  <p className="text-sm font-medium text-slate-600 mt-1">Sample preview, filled in automatically:</p>
                   <div className="mt-1.5 max-w-[88%] bg-slate-100 rounded-xl rounded-bl-sm px-3.5 py-2.5">
-                    <p className="text-[10px] font-black text-slate-900 mb-1">{centreName || 'The facility'}</p>
-                    <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                    <p className="text-sm font-black text-slate-900 mb-1">{centreName || 'The facility'}</p>
+                    <p className="text-sm text-slate-600 leading-relaxed">
                       {renderChatTemplate(remTemplate, { student_name: 'Sample Student', facility_name: centreName || 'the facility', outstanding_balance: `${settings.currencySymbol}25,000`, next_payment_due: '28 August' })}
                     </p>
                   </div>
@@ -1062,7 +1063,7 @@ export const FinanceManager: React.FC = () => {
                     <Building2 className="w-4 h-4 text-blue-600" />
                     <span>Facility Official Bank Account Details</span>
                   </div>
-                  <p className="text-[11px] text-blue-700">
+                  <p className="text-sm text-blue-700 leading-relaxed">
                     These account details will be presented to students when making tuition payments via bank transfer or card.
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1085,7 +1086,7 @@ export const FinanceManager: React.FC = () => {
                         value={bankAccountNumber}
                         onChange={(e) => setBankAccountNumber(e.target.value)}
                         placeholder="e.g. 0123456789"
-                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono font-bold focus:border-orange-500 outline-none"
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-bold focus:border-orange-500 outline-none"
                       />
                     </div>
                     <div>
@@ -1107,7 +1108,7 @@ export const FinanceManager: React.FC = () => {
                     <Banknote className="w-4 h-4 text-amber-600" />
                     <span>Cash Payment Info Guide for Students</span>
                   </div>
-                  <p className="text-[11px] text-amber-800">
+                  <p className="text-sm text-amber-800 leading-relaxed">
                     Provide instructions for students who select cash: tell them who to pay cash to (e.g. Accounts Bursar at Admin Office), office location, and reminder to collect stamped paper receipt.
                   </p>
                   <div>
@@ -1115,7 +1116,7 @@ export const FinanceManager: React.FC = () => {
                       rows={3}
                       value={cashPaymentGuide}
                       onChange={(e) => setCashPaymentGuide(e.target.value)}
-                      className="w-full bg-white border border-amber-300 rounded-lg p-2.5 text-xs text-slate-900 font-medium focus:border-orange-500 outline-none"
+                      className="w-full bg-white border border-amber-300 rounded-lg p-2.5 text-sm text-slate-900 font-medium focus:border-orange-500 outline-none"
                     />
                   </div>
                 </div>
@@ -1145,7 +1146,7 @@ export const FinanceManager: React.FC = () => {
               </div>
             ) : tariffModalTab === 'channels' ? (
               <div className="pt-4 border-t border-slate-100 flex items-center justify-between shrink-0">
-                <span className="text-xs font-semibold text-slate-700">
+                <span className="text-sm font-semibold text-slate-700">
                   Session: <strong className="text-slate-800">{settings.academicSession}</strong>
                 </span>
                 <button
@@ -1181,7 +1182,7 @@ export const FinanceManager: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
               <div>
                 <h3 className="font-extrabold text-slate-900 text-base">Review Student Payment</h3>
-                <p className="text-[13px] text-slate-700">Check the proof and details before confirming or declining</p>
+                <p className="text-[15px] text-slate-700">Check the proof and details before confirming or declining</p>
               </div>
               <button
                 type="button"

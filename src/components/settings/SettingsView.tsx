@@ -30,6 +30,8 @@ import {
   X,
   ImagePlus,
   RefreshCw,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 
 export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode = 'profile' }) => {
@@ -411,6 +413,9 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
   // programmes so existing picks show as ticked.
   const [regDocs, setRegDocs] = useState<any[]>([]);
   const [regPicks, setRegPicks] = useState<string[]>([]);
+  // Batch 936 user ruling: the exam programme pick is a dropdown, closed by
+  // default; the admin opens it and ticks what the facility runs.
+  const [examPickerOpen, setExamPickerOpen] = useState(false);
   const regSeededRef = useRef(false);
   const regRows = useMemo(
     () =>
@@ -1197,30 +1202,54 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
             <div className="pt-2">
               <label className="block font-semibold text-slate-700 mb-1">Exam Programmes</label>
               <p className="text-[11px] text-slate-500 mb-2">
-                Tick the exam programmes this facility runs. Saving adds each programme and its registry subjects; dropping one archives it.
+                Tap the box to open the list, then tick the exam programmes this facility runs. Saving adds each programme and its registry subjects; dropping one archives it.
               </p>
-              <div className="space-y-1.5">
-                {regRows.map((r: any) => (
-                  <label
-                    key={r.name}
-                    className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={regPicks.includes(r.name)}
-                      onChange={() =>
-                        setRegPicks((prev) =>
-                          prev.includes(r.name) ? prev.filter((n) => n !== r.name) : [...prev, r.name]
-                        )
-                      }
-                      className="w-4 h-4 accent-orange-600"
-                    />
-                    <span className="text-[11px] font-bold text-slate-800">{r.name}</span>
-                    <span className="text-[10px] text-slate-500 ml-auto">{(r.subjects || []).length} subjects</span>
-                  </label>
-                ))}
-                {regRows.length === 0 && (
-                  <p className="text-[11px] text-slate-500 py-2">Loading exam programmes…</p>
+              {/* Batch 936 user ruling: a real dropdown, closed by default,
+                  opens when the admin taps it, every registry programme
+                  listed with a check mark. No native select. */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setExamPickerOpen((v) => !v)}
+                  className="w-full min-h-[46px] flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 cursor-pointer"
+                >
+                  <span className="text-sm font-bold text-slate-800 truncate">
+                    {regPicks.length
+                      ? `${regPicks.length} exam programme${regPicks.length === 1 ? '' : 's'} selected`
+                      : 'Select exam programmes'}
+                  </span>
+                  <ChevronDown className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${examPickerOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {examPickerOpen && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setExamPickerOpen(false)} />
+                    <div className="absolute left-0 right-0 z-40 mt-1.5 rounded-xl border border-slate-200 bg-white shadow-xl p-1.5 max-h-72 overflow-y-auto">
+                      {regRows.map((r: any) => {
+                        const on = regPicks.includes(r.name);
+                        return (
+                          <button
+                            key={r.name}
+                            type="button"
+                            onClick={() =>
+                              setRegPicks((prev) =>
+                                prev.includes(r.name) ? prev.filter((n) => n !== r.name) : [...prev, r.name]
+                              )
+                            }
+                            className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left cursor-pointer ${on ? 'bg-orange-50' : 'hover:bg-slate-50'}`}
+                          >
+                            <span className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 ${on ? 'border-orange-600 bg-orange-600' : 'border-slate-300 bg-white'}`}>
+                              {on && <Check className="w-3 h-3 text-white" />}
+                            </span>
+                            <span className="text-sm font-bold text-slate-800">{r.name}</span>
+                            <span className="text-xs text-slate-500 ml-auto shrink-0">{(r.subjects || []).length} subjects</span>
+                          </button>
+                        );
+                      })}
+                      {regRows.length === 0 && (
+                        <p className="text-sm text-slate-500 py-2">Loading exam programmes…</p>
+                      )}
+                    </div>
+                  </>
                 )}
               </div>
             </div>

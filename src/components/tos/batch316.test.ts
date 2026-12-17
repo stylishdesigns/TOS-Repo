@@ -74,7 +74,7 @@ ok(tab.includes("disabled={idx === 0 || (pq && pqMode === 'one_chance')}"), 'One
 ok(tab.includes("const locked = pq ? i > pq.index || (pqMode === 'one_chance' && i < pq.index) : false;"), 'the grid locks the clock future and taken questions');
 ok(tab.includes("'Opens when the clock reaches it'"), 'the locked future explains itself');
 ok(tab.includes("'Gone with the clock'"), 'the taken questions explain themselves');
-ok(tab.includes('Now on Q{pq.index + 1} · {paper.questions[order[pq.index]].subject}'), 'the header names the clock question and subject');
+ok(tab.includes("paper.questions[order[pq.index]] ? ` · ${paper.questions[order[pq.index]].subject}` : ''"), 'the header names the clock question and subject, guarded when the paper is empty');
 ok(tab.includes('.tos-pq-blink{animation:tosPqBlink 1s ease-in-out infinite}'), 'the countdown blinks when it runs low');
 ok(tab.includes("pqWarn ? 'bg-rose-600 tos-pq-blink'"), 'the blink class rides the countdown chip');
 ok(tab.includes('Exam {mmss(remaining)}'), 'the overall countdown stays visible in timer mode');

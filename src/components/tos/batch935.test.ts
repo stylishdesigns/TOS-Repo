@@ -22,7 +22,7 @@ ok(cycleSrc.includes("title: programme === 'waec' ? 'WAEC mock' : 'NECO mock'"),
 ok(dailySrc.includes("title: 'JAMB mock'"), 'the daily JAMB draft carries a clean title');
 ok(!cycleSrc.includes("'Automated"), 'the cycle file no longer writes Automated titles');
 ok(!dailySrc.includes("'Automated"), 'the daily file no longer writes Automated titles');
-ok(smr.includes('subjects: visibleMockSubjects(m, ctx.programmes, key)'), 'calendar rows keep the registered-subject scoping');
+ok(smr.includes('subjects: daySubjects,') && smr.includes('yours: daySubjects.filter'), 'calendar rows carry the full day combination plus the registered marker');
 
 // 2. the registered-subject cap is 9, and it stays settings-driven
 ok(mr.includes('export const SUBJECTS_MAX = 9;'), 'the platform subject cap is 9');
@@ -45,7 +45,7 @@ ok(tab.includes('View full timetable'), 'the calendar sheet offers the full time
 ok(tab.includes('const FortnightTimetable'), 'the full timetable sheet exists (named clear of the retired run-timetable popup)');
 ok(tab.includes('end.setUTCDate(end.getUTCDate() + 13)'), 'the sheet covers two weeks from today');
 ok(tab.includes('/api/student/mock/calendar-days?start=${today}&end='), 'the sheet reads the same registered-scoped calendar route');
-ok(tab.includes("next two weeks · your subjects".toUpperCase()) || tab.includes('Next two weeks · your subjects'), 'the sheet titles the fortnight');
+ok(tab.includes('Next two weeks · every subject writing'), 'the sheet titles the fortnight (batch 936 wording)');
 ok(tab.includes('>No mock</p>'), 'quiet days say no mock instead of disappearing');
 
 // 5. the exam countdown splash
@@ -63,9 +63,9 @@ ok(tosMocks.includes('MCQ questions per subject'), 'the MCQ-per-subject field is
 ok(tosMocks.includes('Essay questions per subject'), 'the essay-per-subject field is in the admin mock settings');
 
 // 8. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch936.test.ts')), 'no batch 936 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch938.test.ts')), 'no batch 938 yet');
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908', 'batch909', 'batch910', 'batch911']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 936 yet'"), `${n}: ahead-guard moved to 936`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 938 yet'"), `${n}: ahead-guard moved to 936`);
 }
 
 console.log(`ok batch935: ${passed} passed`);

@@ -299,7 +299,8 @@ export const AttendanceTracker: React.FC = () => {
             onChange={(val) => setSelectedProgramme(val)}
             options={[
               { value: 'All', label: 'All Programmes' },
-              ...programmes.map(p => ({ value: p.name, label: p.name }))
+              // Batch 936: removed (archived) programmes never appear again.
+              ...programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || ''))).map((p: any) => ({ value: p.name, label: p.name }))
             ]}
             className="w-48"
           />

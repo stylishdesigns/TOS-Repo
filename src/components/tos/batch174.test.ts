@@ -46,7 +46,7 @@ ok('the General helper explains who sees the short', admin.includes('General put
 ok('the shorts list loads only when its segment is first opened', admin.includes('loadShorts') && admin.includes("view === 'shorts' && !shortsLoaded"));
 ok('the empty state invites the first short', admin.includes('No shorts yet'));
 ok('the shorts button says Add short', admin.includes("'Add short' : 'Add video'"));
-ok('video-only tools stay out of the shorts segment', admin.includes("{view === 'videos' && ("));
+ok('video-only tools stay out of the shorts segment', admin.includes("<div className={view === 'videos' ? 'contents' : 'hidden'}>") && !admin.includes("{view === 'videos' && ("));
 
 // --- student toggle: chat-style animation, white knob ---
 ok('the Lessons | Shorts toggle exists', student.includes('LessonsShortsToggle') && student.includes("label: 'Lessons'") && student.includes("label: 'Shorts'"));

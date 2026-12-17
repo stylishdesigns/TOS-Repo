@@ -33,7 +33,8 @@ ok(routeText.includes('if (!hit) continue;'), 'a mock outside the student progra
 ok(routeText.includes("label: String(hit.programmeName || hit.programmeId || '').trim()"), 'the row carries the name the student knows');
 ok(routeText.includes('closes: { hour: Number(sched.windowEndHourLagos), minute: Number(sched.windowEndMinuteLagos) }'), 'each row carries the closing time');
 ok(!routeText.includes('startHour'), 'the row carries no start time, only a closing time');
-ok(routeText.includes('subjects: visibleMockSubjects(m, ctx.programmes, key)'), 'the subjects are the ones the student registered, never the full admin list');
+ok(routeText.includes('subjects: daySubjects,'), 'batch 936: the row carries the FULL subject combination for the day');
+ok(routeText.includes('yours: daySubjects.filter'), 'the row also marks which of them are the student\'s own registered subjects');
 ok(routeText.includes('for (const d of mockDatesOf(m))'), 'a multi-day run dots every day it covers');
 ok(routeText.includes('.some((r) => r.examType === row.examType)'), 'the same programme never dots a day twice');
 ok(routeText.includes('if (dateAddDays(from, 61) < to) to = dateAddDays(from, 61);'), 'the window stays inside the 62-day reach');
@@ -57,7 +58,7 @@ ok(studentTab.includes('const i = programmes.indexOf(label);'), 'one dot per reg
 ok(studentTab.includes("dotColour(r.label) }} />"), 'the dots sit under the date number');
 ok(studentTab.includes('(days[d] || []).length > 0 ? setPicked(d) : onPickDay(d)'), 'a marked day selects, an unmarked day jumps plain');
 ok(studentTab.includes('closes {ttClock(r.closes.hour, r.closes.minute)}'), 'the day card names the closing time');
-ok(studentTab.includes("{(r.subjects || []).join(', ') || 'Your registered subjects'}"), 'the day card lists the student own subjects');
+ok(studentTab.includes("{(r.yours || []).join(', ') || 'None of your subjects that day'}"), 'the day card lists the student own subjects for the day');
 ok(studentTab.includes('onClick={() => onJump(picked, r.label)}'), 'tapping a row jumps to that day and programme');
 ok(studentTab.includes('No mocks on the calendar yet.'), 'a month with no mocks opens on a quiet note');
 ok(studentTab.includes('aria-label="Earlier month"') && studentTab.includes('aria-label="Later month"'), 'the month nav walks every month, not a 62-day strip');
@@ -79,7 +80,7 @@ ok(calBlock.length > 500 && !calBlock.includes('setInterval'), 'the calendar nev
 ok(routeText.includes('// nothing here writes.'), 'the route reads only');
 
 // 5. Chain placement.
-ok(!existsSync(join(root, 'src/components/tos/batch936.test.ts')), 'no batch 936 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch938.test.ts')), 'no batch 938 yet');
 
 console.log(`batch927: ${pass} checks passed`);
 if (fails.length) { console.error(fails.map((f) => `FAILED: ${f}`).join('\n')); process.exit(1); }

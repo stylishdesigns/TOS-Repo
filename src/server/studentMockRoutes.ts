@@ -598,22 +598,50 @@ export async function markPendingMockEssays(opts: { mockId?: string; groupId?: s
  *  registered subjects for the programme, or an empty intersection, sees
  *  everything, so nobody is locked out of a mock by empty or stale
  *  academic details. */
-export function visibleMockSubjects(mock: any, programmes: unknown, onDate?: string): string[] {
+/** Batch 936: the FULL subject list a mock runs on a given day, before any
+ *  registered-subject scoping. The calendar's full timetable shows this, so
+ *  a student can see which other subjects write on a day that is not theirs. */
+export function dayMockSubjects(mock: any, onDate?: string): string[] {
   let specs: any[] = Array.isArray(mock?.subjects) ? mock.subjects : [];
   if (onDate && Array.isArray(mock?.dates) && mock.dates.length > 1) {
     const day = specs.filter((s) => normSubject(s?.date || mock.date) === normSubject(onDate));
     if (day.length > 0) specs = day;
   }
-  const all = specs.map((s) => String(s?.subject || '')).filter(Boolean);
+  const out: string[] = [];
+  for (const s of specs) {
+    const name = String(s?.subject || '').trim();
+    if (name && !out.some((x) => normSubject(x) === normSubject(name))) out.push(name);
+  }
+  return out;
+}
+
+/** Batch 936: the subject names the student registered for, on the exam
+ *  programme this mock belongs to. Empty when the student has no academic
+ *  details on file (legacy accounts). */
+export function registeredMockSubjects(mock: any, programmes: unknown): string[] {
   const list = Array.isArray(programmes) ? programmes : [];
   const exam = normSubject(mock?.examType);
   const prog = list.find((p: any) => normSubject(p?.programmeId) === exam || normSubject(p?.programmeName) === exam);
-  const registered = prog && Array.isArray(prog.subjects)
-    ? prog.subjects.map((s: unknown) => normSubject(s)).filter(Boolean)
+  return prog && Array.isArray(prog.subjects)
+    ? prog.subjects.map((s: unknown) => String(s || '').trim()).filter(Boolean)
     : [];
+}
+
+export function visibleMockSubjects(mock: any, programmes: unknown, onDate?: string): string[] {
+  const all = dayMockSubjects(mock, onDate);
+  const registered = registeredMockSubjects(mock, programmes).map((s) => normSubject(s));
   if (registered.length === 0) return all;
-  const open = all.filter((s) => registered.includes(normSubject(s)));
-  return open.length > 0 ? open : all;
+  // Batch 936 user ruling: when none of the day's subjects are the
+  // student's, an EMPTY list IS the answer. There is no fallback to the
+  // day's full list any more; the app answers with guidance instead.
+  return all.filter((s) => registered.includes(normSubject(s)));
+}
+
+/** Batch 936: strip the automation word before a student reads a mock title.
+ *  Old Firestore drafts still store "Automated NECO mock"; the student
+ *  reads "NECO mock". Admin screens keep the stored wording. */
+export function studentMockTitle(t: unknown): string {
+  return String(t || '').replace(/^\s*automated\s+/i, '');
 }
 
 /** Batch 320: the registered exam programme a picker name points at,
@@ -1037,7 +1065,7 @@ async function dayStatus(
         );
         return {
           mockId: f.mockId,
-          title: String(md.title || f.attempt.mockTitle || ''),
+          title: studentMockTitle(md.title || f.attempt.mockTitle || ''),
           examType,
           programme: labelFor(examType),
           subjects: (md.subjects || []).map((x: any) => String(x.subject || x)),
@@ -1507,7 +1535,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         .filter((m) => !['cancelled', 'void', 'draft', 'archived'].includes(String(m.status)))
         .sort((a, b) => String(a.date).localeCompare(String(b.date)))
         .map((m) => ({
-          id: m.id, date: m.date, title: m.title, examType: m.examType, status: m.status,
+          id: m.id, date: m.date, title: studentMockTitle(m.title), examType: m.examType, status: m.status,
           durationMinutes: m.durationMinutes, subjects: m.subjects, questionCount: m.questionCount,
           // Batch 316: the per-question clock rides the week row so the
           // today card can show the style picker.
@@ -1681,7 +1709,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         canStart,
         mock: todayMock ? {
           id: todayMock.id,
-          title: todayMock.title,
+          title: studentMockTitle(todayMock.title),
           examType: todayMock.examType,
           subjects: (todayMock.subjects || []).map((s: any) => s.subject),
           selectableSubjects: selectables,
@@ -1788,13 +1816,18 @@ export function registerStudentMockRoutes(app: express.Express): void {
           // Exams have no start time, only a closing time after which that
           // day's mock can no longer be taken; it rides the mock's own
           // schedule, which the settings wrote.
+          const daySubjects = dayMockSubjects(m, key);
+          const mineSet = registeredMockSubjects(m, ctx.programmes).map((x) => normSubject(x));
           const row = {
             examType: String(m.examType || ''),
             label: String(hit.programmeName || hit.programmeId || '').trim(),
             closes: { hour: Number(sched.windowEndHourLagos), minute: Number(sched.windowEndMinuteLagos) },
-            // The student's own registered subjects for the programme on
-            // that day, never the full TOS admin subject list.
-            subjects: visibleMockSubjects(m, ctx.programmes, key),
+            // Batch 936: the FULL subject combination that day, so the
+            // student can see which other subjects write too, plus `yours`:
+            // which of them they are registered for. The calendar card uses
+            // `yours`, the full timetable shows the whole combination.
+            subjects: daySubjects,
+            yours: daySubjects.filter((x) => mineSet.includes(normSubject(x))),
           };
           if (!days[key]) days[key] = [];
           days[key].push(row);
@@ -2157,7 +2190,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       if (!boardSnap.exists) {
         return res.json({
           ok: true, date, released: false,
-          mockTitle: String(mock.title || 'Mock'),
+          mockTitle: studentMockTitle(mock.title || 'Mock'),
           examType: String(mock.examType || ''),
           resultsMode,
           releaseAt, totalAttempts: 0, cycle, entries: [],
@@ -2208,7 +2241,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       }
       res.json({
         ok: true, date, released: true, window: 'daily',
-        mockTitle: String(board.mockTitle || mock.title || 'Mock'),
+        mockTitle: studentMockTitle(board.mockTitle || mock.title || 'Mock'),
         examType: String(board.examType || mock.examType || ''),
         resultsMode,
         releaseAt,
@@ -2333,6 +2366,12 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // batch replaces.
       const multiDay = mockDatesOf(mock).length > 1;
       const selectables = visibleMockSubjects(mock, qProg ? [qProg] : ctx.programmes, today);
+      // Batch 936 user ruling: when none of today's subjects are the student's,
+      // there is no paper for them. Answer with guidance; never create an
+      // attempt out of subjects they are not registered for.
+      if (selectables.length === 0) {
+        throw httpError(409, "Your subject is not part of today's subject combination. Check the calendar for when your next paper comes up.");
+      }
       const cap = mockSubjectCap(String(mock.examType || ''), settings);
       const rawSel = Array.isArray((req.body as any)?.selectedSubjects) ? (req.body as any).selectedSubjects : null;
       let selected: string[];
@@ -2394,7 +2433,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           lastSavedAt: null as string | null,
           shuffleSeed: Math.floor(Math.random() * 2_147_483_647),
           username: String((usernameDoc!.data() as any).username || ''),
-          mockTitle: String(mock.title || 'Mock'),
+          mockTitle: studentMockTitle(mock.title || 'Mock'),
           releasesAt: new Date(
             mockReleaseDueMs(String(mock.date), sched)
           ).toISOString(),
@@ -3248,7 +3287,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         ok: true,
         mockId,
         date: mockId.slice(5),
-        title: String(attempt.mockTitle || 'Mock'),
+        title: studentMockTitle(attempt.mockTitle || 'Mock'),
         examType: String(attempt.examType || ''),
         score: acc ? {
           correct: acc.correct,

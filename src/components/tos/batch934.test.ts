@@ -81,7 +81,7 @@ ok('the active toggle is white with dark text', toggleBlock.includes('bg-white t
 ok('no brand fill on either toggle half', !chatTab.includes("channelFilter === 'general' ? 'bg-orange-600") && !chatTab.includes("channelFilter === 'subjects' ? 'bg-orange-600"));
 
 // 7. Chain placement: batch 934 is the newest test in the chain.
-ok('no batch 936 yet', !existsSync('src/components/tos/batch936.test.ts'));
+ok('no batch 938 yet', !existsSync('src/components/tos/batch938.test.ts'));
 
 if (fails.length) { console.error(`batch934: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch934: ${pass.length} passed`);
