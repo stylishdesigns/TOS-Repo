@@ -686,6 +686,21 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       return { ...x, subjects: [...x.subjects, sub] };
     }));
   };
+  // Batch 939: changing department resets the subject picks. The picks on
+  // file came from the previous department, so leaving them in place filled
+  // the exam's subject cap with subjects the student no longer sits and
+  // made the new department's subjects hard to add. The moment the
+  // department changes, every non-compulsory pick drops and only the
+  // compulsory subjects stay, so the student starts the new combination
+  // fresh instead of fighting the old one.
+  const changeAcadDept = (val: string) => {
+    if (val === acadDeptDraft) { setAcadDeptDraft(val); return; }
+    setAcadDeptDraft(val);
+    setAcadPicks((prev) => prev.map((x) => ({
+      ...x,
+      subjects: x.subjects.filter((s) => isCompulsorySubject(x.programmeName, s)),
+    })));
+  };
   const [savingAcad, setSavingAcad] = useState(false);
   // Batch 107: academic details are read-only until Edit, the same pattern as
   // personal details.
@@ -1706,7 +1721,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                     <span className="text-[10px] text-slate-400 font-semibold block uppercase">Department</span>
                     <ModernSelect
                       value={acadDeptDraft}
-                      onChange={(val: string) => setAcadDeptDraft(val)}
+                      onChange={(val: string) => changeAcadDept(val)}
                       options={[
                         { value: '', label: 'Not set yet' },
                         { value: 'Science', label: 'Science' },
@@ -1946,7 +1961,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                       <>
                         <ModernSelect
                           value={acadDeptDraft}
-                          onChange={(val: string) => setAcadDeptDraft(val)}
+                          onChange={(val: string) => changeAcadDept(val)}
                           options={[
                             { value: '', label: 'Not set yet' },
                             { value: 'Science', label: 'Science' },

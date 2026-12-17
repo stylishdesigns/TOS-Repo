@@ -71,7 +71,14 @@ export const canonicalVideoSubjectName = (name: unknown): string => {
 export const subjectKey = (name: unknown): string => {
   const f = subjectFamilyOf(name);
   if (f) return `family:${f.key}`;
-  return canonicalVideoSubjectName(name).toLowerCase();
+  // Batch 939: name variants are the same subject. The registry writes
+  // "Literature in English" while the TOS admin form's own subject list
+  // says "Literature-in-English", and the old key treated those as two
+  // different subjects, so a student registered under one name could
+  // never see materials filed under the other. The key now folds every
+  // punctuation run into a single space before the lowercase compare, so
+  // hyphens, slashes and dots stop splitting one subject in two.
+  return canonicalVideoSubjectName(name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 };
 
 /** The slashed display label for a family member, empty otherwise. */
