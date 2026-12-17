@@ -1538,7 +1538,7 @@ class ErrorBoundary extends Component<any, any> {
             The application hit an unexpected error and stopped. The details below say exactly what broke. Copy them and send them over.
           </p>
           <pre className="mb-5 w-full max-w-md max-h-40 overflow-auto rounded-xl bg-slate-100 p-3 text-left text-[11px] text-rose-700 whitespace-pre-wrap break-words">
-            {message}
+            {details}
           </pre>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button

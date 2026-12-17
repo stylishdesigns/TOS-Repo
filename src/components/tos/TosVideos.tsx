@@ -512,8 +512,12 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
         >
           <Plus className="w-4 h-4" /> {view === 'materials' ? 'Add material' : view === 'shorts' ? 'Add short' : 'Add video'}
         </button>
-        {view === 'videos' && (
-          <>
+        {/* Batch 937: these three no longer unmount on a tab switch; they hide
+            with CSS instead. React's deletion pass crashed with NotFoundError
+            whenever the switch removed them one by one from the toolbar
+            (leaving Resources unmounts the whole toolbar in one piece and was
+            always clean), so a view switch must not take them out of the DOM. */}
+        <div className={view === 'videos' ? 'contents' : 'hidden'}>
         <select
           value={importSubject}
           onChange={(e) => setImportSubject(e.target.value)}
@@ -551,8 +555,7 @@ const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Scien
         >
           <Clock className="w-4 h-4" /> Add video durations
         </button>
-          </>
-        )}
+        </div>
         <p className="text-xs text-slate-500 ml-auto">
           {loading
             ? 'Loading…'
