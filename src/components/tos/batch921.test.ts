@@ -53,7 +53,7 @@ ok(studentBlock.includes("idByName.get(String(e.username).toLowerCase())"), 'the
 ok(studentBlock.includes('if (!e.avatar && e.uid && faces.has(e.uid)) e.avatar = faces.get(e.uid);'), 'the uid pass still runs first');
 
 // 3. Chain placement: batch 921 is the newest test in this lane.
-ok(!existsSync('src/components/tos/batch945.test.ts'), 'no batch 945 yet');
+ok(!existsSync('src/components/tos/batch947.test.ts'), 'no batch 947 yet');
 
 console.log(`batch921: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

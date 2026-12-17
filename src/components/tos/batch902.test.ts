@@ -39,9 +39,9 @@ for (const [name, path] of FILES) {
 
 // 3. The band guards stay aligned.
 const b901 = readFileSync('src/components/tos/batch901.test.ts', 'utf8');
-ok(b901.includes("'no batch 945 yet'"), 'batch901 ahead-guard moved to 925');
+ok(b901.includes("'no batch 947 yet'"), 'batch901 ahead-guard moved to 925');
 ok(!b901.includes("'no batch 902 yet'"), 'batch901 no longer guards 902');
-ok(!existsSync('src/components/tos/batch945.test.ts'), 'no batch 945 yet');
+ok(!existsSync('src/components/tos/batch947.test.ts'), 'no batch 947 yet');
 
 console.log(`batch902: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL: ' + f)); process.exit(1); }

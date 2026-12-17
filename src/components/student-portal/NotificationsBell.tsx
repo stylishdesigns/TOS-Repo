@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Bell, CalendarDays, BookOpen, ClipboardList, Trophy, Star, Clock, X, ArrowLeft, Mail, MailCheck, Megaphone, Wallet} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../tos/tosShared';
-import { pushStatus } from './push';
 
 // The student portal's notification bell (rebuilt Nov 19): unread badge in
 // the header, and a tap-open panel listing everything the facility has sent
@@ -111,7 +110,6 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
   const [lastReadAt, setLastReadAt] = useState(0);
   const unreadRef = React.useRef<Set<string>>(new Set(loadIdList(UNREAD_KEY)));
   const [filter, setFilter] = useState('all');
-  const [push, setPush] = useState(() => pushStatus());
   const { plannerReminders, addToast } = useApp() as any;
 
   const readRef = React.useRef<Set<string>>(new Set(loadRead()));
@@ -269,7 +267,6 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
     setOpen(true);
     onOpenChange?.(true);
     setLoading(true);
-    setPush(pushStatus());
     await refresh();
     setLoading(false);
     markAllRead();
@@ -511,13 +508,6 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
                 </div>
               );
             })}
-          </div>
-          <div className="shrink-0 border-t border-slate-100 px-4 py-2.5 flex items-start gap-2.5 bg-white">
-            <div className={`w-2 h-2 rounded-full mt-1 shrink-0 ${push.on ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-            <div className="min-w-0">
-              <p className="text-[11px] font-black text-slate-700 leading-tight">{push.label}</p>
-              <p className="text-[10px] text-slate-500 font-medium leading-snug">{push.detail}</p>
-            </div>
           </div>
         </div>
       )}

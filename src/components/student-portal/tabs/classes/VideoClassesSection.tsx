@@ -3,7 +3,7 @@ import { familyLabelOf, subjectKey } from '../../../../lib/subjectFamilies';
 import { getAuth } from 'firebase/auth';
 import {
   Search, Play, X, MonitorPlay, RefreshCw, BookOpen, WifiOff,
-  ChevronUp, ChevronDown, RotateCcw, Maximize, Minimize, Star, Eye,
+  ChevronLeft, ChevronRight, ChevronUp, ChevronDown, RotateCcw, Maximize, Minimize, Star, Eye,
 } from 'lucide-react';
 import { tiktokPlayerUrl } from '../../../../lib/videoLinks';
 import type { VideoResource } from '../../../../types';
@@ -123,11 +123,16 @@ const ShieldPatches: React.FC<{ ended: boolean; onReplay: () => void; onToggleFu
 
          Batch 944: the full-screen side also carries the right rail band (the
          batch 183 study-materials geometry), so the copy-link row that sits
-         below the letterboxed video in full view stops responding too. */
+         below the letterboxed video in full view stops responding too.
+
+         Batch 945: a full-width band from 60% to 86% also covers the share
+         and copy-link row below the video wherever it sits horizontally;
+         the tap-to-pause zone above it and the timeline below stay live. */
       <>
         <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
         <span aria-hidden className="absolute" style={{ left: `${FS_LEFT_GAP}%`, right: 0, bottom: 0, height: `${FS_BOTTOM_STRIP}%`, pointerEvents: 'auto' }} />
         <span aria-hidden className="absolute" style={{ top: '46%', height: '24%', right: 0, width: '24%', pointerEvents: 'auto' }} />
+        <span aria-hidden className="absolute left-0 w-full" style={{ top: '60%', height: '26%', pointerEvents: 'auto' }} />
       </>
     ) : (
       <>
@@ -618,9 +623,41 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
 
   return (
     <div className="space-y-3 pb-16">
+      {/* Batch 945: the search and saved-videos row sits above the mode
+          toggle, the same order the study materials section uses (search and
+          favourites above the Personal/Library switch). Typing filters the
+          shorts feed too. */}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1 min-w-0">
+          <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textSub}`} />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search video classes"
+          className={`w-full h-11 pl-10 pr-3 rounded-[14px] text-xs font-semibold outline-none border transition-all ${
+            dark
+              ? 'bg-slate-800/80 border-slate-700 text-white placeholder:text-slate-500 focus:border-slate-500'
+              : 'bg-white border-[#E2E8F0] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[var(--brand,#0F172A)]'
+          }`}
+          aria-label="Search video classes"
+        />
+        </div>
+        <button
+          type="button"
+          onClick={() => setFavsOpen(true)}
+          aria-label="Open saved videos"
+          className={`w-11 h-11 shrink-0 rounded-[14px] border flex items-center justify-center cursor-pointer transition-colors ${
+            dark
+              ? 'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500'
+              : 'bg-white border-[#E2E8F0] text-slate-500 hover:border-slate-300'
+          }`}
+        >
+          <Star className="w-4.5 h-4.5" />
+        </button>
+      </div>
       <LessonsShortsToggle mode={mode} onChange={setMode} dark={dark} />
       {mode === 'shorts' ? (
-        <ShortsFeed dark={dark} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} />
+        <ShortsFeed dark={dark} query={query} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} />
       ) : (
       <>
       {/* Batch 167: the three filters sit side by side on one row — subjects
@@ -657,34 +694,6 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
           allLabel="All durations"
           ariaLabel="Choose a duration"
         />
-      </div>
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1 min-w-0">
-          <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textSub}`} />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search video classes"
-          className={`w-full h-11 pl-10 pr-3 rounded-[14px] text-xs font-semibold outline-none border transition-all ${
-            dark
-              ? 'bg-slate-800/80 border-slate-700 text-white placeholder:text-slate-500 focus:border-slate-500'
-              : 'bg-white border-[#E2E8F0] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[var(--brand,#0F172A)]'
-          }`}
-          aria-label="Search video classes"
-        />
-        </div>
-        <button
-          type="button"
-          onClick={() => setFavsOpen(true)}
-          aria-label="Open saved videos"
-          className={`w-11 h-11 shrink-0 rounded-[14px] border flex items-center justify-center cursor-pointer transition-colors ${
-            dark
-              ? 'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500'
-              : 'bg-white border-[#E2E8F0] text-slate-500 hover:border-slate-300'
-          }`}
-        >
-          <Star className="w-4.5 h-4.5" />
-        </button>
       </div>
 
       {err && (
@@ -807,18 +816,20 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
             type="button"
             onClick={() => gotoPage(page - 1)}
             disabled={page <= 1 || paging}
-            className={`h-9 px-3.5 rounded-xl border text-[11px] font-extrabold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${cardBg} ${textMain}`}
+            aria-label="Previous page"
+            className={`w-9 h-9 rounded-xl border grid place-items-center transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${cardBg} ${textMain}`}
           >
-            Previous
+            <ChevronLeft className="w-4 h-4" />
           </button>
           <span className={`text-[11px] font-extrabold px-1 ${textSub}`}>{paging ? 'Loading' : `Page ${page}`}</span>
           <button
             type="button"
             onClick={() => gotoPage(page + 1)}
             disabled={!hasMore || paging}
-            className={`h-9 px-3.5 rounded-xl border text-[11px] font-extrabold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${cardBg} ${textMain}`}
+            aria-label="Next page"
+            className={`w-9 h-9 rounded-xl border grid place-items-center transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${cardBg} ${textMain}`}
           >
-            Next page
+            <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       )}

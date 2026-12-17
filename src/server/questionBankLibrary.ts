@@ -11,7 +11,7 @@ import {
 } from 'firebase-admin/firestore';
 import type { Caller } from './tenantService';
 import { httpError } from './tenantService';
-import { shuffleMcqOptions, hasSelfRefOption, mulberry32, hashSeed } from '../utils/optionShuffle';
+import { hasSelfRefOption, hasDuplicateOptionTexts, balancedShuffleAssign } from '../utils/optionShuffle';
 
 /**
  * Platform question bank library (Prompt L, piece L2).
@@ -987,6 +987,14 @@ export function registerQuestionBankLibraryRoutes(
   // questions carrying two identical option texts, are left untouched.
   // Read-only until confirm: the dry run reports what would change and
   // writes nothing.
+  // Batch 945: the per-question seeded shuffle kept coming back unbalanced
+  // for one id family (Physics landed the answer back on A through two
+  // seeded runs), so the repair now assigns target letters round-robin over
+  // a deterministically shuffled candidate order and rotates each
+  // question's option texts onto its target, which lands the spread exactly
+  // even for any id family. A question whose target already holds its
+  // correct text is left untouched and stays out of the write plan, while
+  // still counting toward the spread at that letter.
   app.post('/api/tos/questionbank/shuffle-options', async (req, res) => {
     try {
       const caller = requireTos(req);
@@ -1004,6 +1012,9 @@ export function registerQuestionBankLibraryRoutes(
       interface SubjStat { total: number; before: number[]; after: number[]; skippedSelfRef: number; skippedShape: number }
       const stats = new Map<string, SubjStat>();
       const plan = new Map<string, { ref: any; next: { options: unknown; correct: string; hash: string; updatedAt: string } }>();
+      interface Candidate { id: string; ref: any; examType: unknown; topic: unknown; year: unknown; text: unknown; options: { key: string; text: string }[]; correct: string; }
+      const candidates: Candidate[] = [];
+      const subjectById = new Map<string, string>();
       let cursor: any = null;
       for (;;) {
         let q: any = adminDb.collection(QB_QUESTIONS).where('kind', '==', kind).orderBy('__name__').limit(300);
@@ -1021,18 +1032,48 @@ export function registerQuestionBankLibraryRoutes(
           s.total += 1;
           const options = Array.isArray(d.options) ? d.options : [];
           if (hasSelfRefOption(options)) { s.skippedSelfRef += 1; return; }
-          const shuffled = shuffleMcqOptions(options, String(d.correct || ''), mulberry32(hashSeed(doc.id)));
-          if (!shuffled) { s.skippedShape += 1; return; }
-          s.before[idx(String(d.correct || ''))] += 1;
-          s.after[idx(shuffled.correct)] += 1;
-          const enriched = enrichFields({ kind, examType: d.examType, subject, topic: d.topic, year: d.year, text: d.text, correct: shuffled.correct });
-          plan.set(doc.id, {
+          if (options.length !== 4 || hasDuplicateOptionTexts(options)) { s.skippedShape += 1; return; }
+          const correct = String(d.correct || '');
+          if (!options.some((o: any) => String(o?.key) === correct)) { s.skippedShape += 1; return; }
+          s.before[idx(correct)] += 1;
+          subjectById.set(doc.id, subject);
+          candidates.push({
+            id: doc.id,
             ref: doc.ref,
-            next: { options: shuffled.options, correct: shuffled.correct, hash: enriched.hash, updatedAt: new Date().toISOString() },
+            examType: d.examType,
+            topic: d.topic,
+            year: d.year,
+            text: d.text,
+            options: options.map((o: any) => ({ key: String(o.key), text: String(o.text) })),
+            correct,
           });
         });
         cursor = snap.docs[snap.docs.length - 1];
         if (snap.docs.length < 300) break;
+      }
+      // Batch 945: the target letters come from a round-robin over a
+      // deterministically shuffled candidate order, so the final spread is
+      // exactly even for any id family instead of trusting a per-question
+      // rng (which kept Physics A-heavy through two seeded runs).
+      const runSeed = `qb-shuffle:${kind}:${subjects.join('|')}:${examTypeRaw || 'all'}`;
+      const assignments = balancedShuffleAssign(
+        candidates.map((c) => ({ id: c.id, options: c.options, correct: c.correct })),
+        runSeed,
+      );
+      const candidateById = new Map(candidates.map((c) => [c.id, c]));
+      for (const a of assignments) {
+        const subject = subjectById.get(a.id) || '';
+        const s = stats.get(subject);
+        if (!s) continue;
+        s.after[idx(a.correct)] += 1;
+        if (!a.changed) continue;
+        const c = candidateById.get(a.id);
+        if (!c) continue;
+        const enriched = enrichFields({ kind, examType: c.examType, subject, topic: c.topic, year: c.year, text: c.text, correct: a.correct });
+        plan.set(a.id, {
+          ref: c.ref,
+          next: { options: a.options, correct: a.correct, hash: enriched.hash, updatedAt: new Date().toISOString() },
+        });
       }
       if (!dryRun) {
         const updates = Array.from(plan.values());

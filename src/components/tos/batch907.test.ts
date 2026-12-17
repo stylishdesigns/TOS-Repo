@@ -32,9 +32,9 @@ ok(!auth.includes('alt="Facility logo" className="w-24 h-24 rounded-2xl object-c
 
 // 3. chain guards realigned to 912
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 945 yet'"), `${n}: ahead-guard moved to 925`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 947 yet'"), `${n}: ahead-guard moved to 925`);
 }
-ok(!existsSync(join(root, 'src/components/tos/batch945.test.ts')), 'no batch 945 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch947.test.ts')), 'no batch 947 yet');
 
 console.log(`batch907: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { failures.forEach((f) => console.log(`  FAIL: ${f}`)); process.exit(1); }
