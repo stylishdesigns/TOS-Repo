@@ -1,3 +1,4 @@
+import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb, adminAuth } from './firebaseAdmin';
 import { reconcileSeatOrder, renumberSeatsForCentre, migrateToLeadTier, SEAT_FLOOR } from './seatDays';
 import { ensurePlansV2, ensurePlansV3, ensurePlansV4Prices } from './seatUpgrades';
@@ -1283,6 +1284,108 @@ export async function activateStudentService(params: {
   return { success: true, used: result.used, cap: result.cap };
 }
 
+/** Shared disable path (batch 933): the admin Access switch and the daily fee
+ *  sweep's overdue lock land in the same transaction, so the seat banks with
+ *  its remaining days, the active-student counter stays exact and the portal
+ *  banner shows however access was switched off. Returns whether the student
+ *  was actually active (a second switch-off is a no-op) and the active count
+ *  read before the transaction. */
+async function disableStudentAccessCore(params: {
+  studentUid: string;
+  centreId: string;
+  auditAction: string;
+  actorUid: string;
+  extraMembershipFields?: Record<string, any>;
+  auditExtra?: Record<string, any>;
+}): Promise<{ wasActive: boolean; usedBefore: number }> {
+  const { studentUid, centreId } = params;
+  const membershipId = `${studentUid}__${centreId}`;
+  const nowIso = new Date().toISOString();
+  const billing = await getBillingDoc(centreId);
+  const preSeedCount = await countActiveStudents(centreId);
+
+  const wasActive = await adminDb.runTransaction(async (tx) => {
+    const memRef = adminDb.collection('memberships').doc(membershipId);
+    const billingRef = adminDb.collection('centreBilling').doc(centreId);
+    const [memDoc, billingDoc] = await Promise.all([tx.get(memRef), tx.get(billingRef)]);
+    if (!memDoc.exists) throw httpError(404, 'Student membership not found.');
+    const wasActive = memDoc.data()?.status === 'active';
+    const seatId = String((memDoc.data() as any)?.seatId || '');
+    tx.set(
+      memRef,
+      {
+        status: 'disabled',
+        seatId: '',
+        seatNo: 0,
+        lastAccessToggledAt: nowIso,
+        updatedAt: nowIso,
+        ...(params.extraMembershipFields || {}),
+      },
+      { merge: true }
+    );
+    if (wasActive) {
+      const used = billingDoc.data()?.activeStudentCount ?? preSeedCount;
+      tx.set(billingRef, { activeStudentCount: Math.max(0, used - 1) }, { merge: true });
+    }
+    // Live stamp for the student portal's banner; the server-side gate on
+    // every student endpoint is requireMembership itself.
+    tx.set(
+      adminDb.collection('students').doc(studentUid),
+      { accessStatus: 'off' },
+      { merge: true }
+    );
+    // Seat-days: switching a student off freezes their used days on the seat
+    // and returns the seat, with its remaining days, to the facility's pool.
+    if (wasActive && seatId) {
+      const seatRef = adminDb.collection('centreSeats').doc(seatId);
+      const seatDoc = await tx.get(seatRef);
+      if (seatDoc.exists) {
+        const seat = seatDoc.data() as any;
+        const { daysUsed } = seatUsage(seat, new Date());
+        const history: any[] = Array.isArray(seat.history) ? seat.history.slice(-50) : [];
+        history.push({
+          uid: studentUid,
+          name: String(seat.studentName || ''),
+          from: seat.assignedAt || seat.startedAt || null,
+          to: nowIso,
+          reason: 'switched off',
+        });
+        tx.set(
+          seatRef,
+          {
+            status: 'available',
+            startedAt: null,
+            studentUid: '',
+            studentName: '',
+            assignedAt: null,
+            daysUsedBase: daysUsed,
+            history,
+            freedAt: nowIso,
+          },
+          { merge: true }
+        );
+      }
+    }
+    return wasActive;
+  });
+
+  try {
+    await adminDb.collection('auditLogs').add({
+      actorUid: params.actorUid,
+      centreId,
+      action: params.auditAction,
+      studentUid,
+      at: nowIso,
+      ...(params.auditExtra || {}),
+    });
+  } catch (err) {
+    console.error('[tenantService] Could not write audit log:', err?.message || err);
+  }
+
+  const usedBefore = billing?.activeStudentCount ?? preSeedCount;
+  return { wasActive, usedBefore };
+}
+
 export async function toggleStudentAccessService(params: {
   actorUid: string;
   actorEmail: string;
@@ -1300,90 +1403,32 @@ export async function toggleStudentAccessService(params: {
   const { actorUid, studentUid, centreId, active } = params;
   await verifyAdminOrOwner(caller, centreId);
 
-  const membershipId = `${studentUid}__${centreId}`;
   const nowIso = new Date().toISOString();
 
   if (!active) {
-    // Disabling needs no cap check, but the counter must stay exact.
-    const billing = await getBillingDoc(centreId);
-    const preSeedCount = await countActiveStudents(centreId);
-
-    const wasActive = await adminDb.runTransaction(async (tx) => {
-      const memRef = adminDb.collection('memberships').doc(membershipId);
-      const billingRef = adminDb.collection('centreBilling').doc(centreId);
-      const [memDoc, billingDoc] = await Promise.all([tx.get(memRef), tx.get(billingRef)]);
-      if (!memDoc.exists) throw httpError(404, 'Student membership not found.');
-      const wasActive = memDoc.data()?.status === 'active';
-      const seatId = String((memDoc.data() as any)?.seatId || '');
-      tx.set(
-        memRef,
-        { status: 'disabled', seatId: '', seatNo: 0, lastAccessToggledAt: nowIso, updatedAt: nowIso },
-        { merge: true }
-      );
-      if (wasActive) {
-        const used = billingDoc.data()?.activeStudentCount ?? preSeedCount;
-        tx.set(billingRef, { activeStudentCount: Math.max(0, used - 1) }, { merge: true });
-      }
-      // Live stamp for the student portal's banner; the server-side gate on
-      // every student endpoint is requireMembership itself.
-      tx.set(
-        adminDb.collection('students').doc(studentUid),
-        { accessStatus: 'off' },
-        { merge: true }
-      );
-      // Seat-days: switching a student off freezes their used days on the seat
-      // and returns the seat, with its remaining days, to the facility's pool.
-      if (wasActive && seatId) {
-        const seatRef = adminDb.collection('centreSeats').doc(seatId);
-        const seatDoc = await tx.get(seatRef);
-        if (seatDoc.exists) {
-          const seat = seatDoc.data() as any;
-          const { daysUsed } = seatUsage(seat, new Date());
-          const history: any[] = Array.isArray(seat.history) ? seat.history.slice(-50) : [];
-          history.push({
-            uid: studentUid,
-            name: String(seat.studentName || ''),
-            from: seat.assignedAt || seat.startedAt || null,
-            to: nowIso,
-            reason: 'switched off',
-          });
-          tx.set(
-            seatRef,
-            {
-              status: 'available',
-              startedAt: null,
-              studentUid: '',
-              studentName: '',
-              assignedAt: null,
-              daysUsedBase: daysUsed,
-              history,
-              freedAt: nowIso,
-            },
-            { merge: true }
-          );
-        }
-      }
-      return wasActive;
+    // Disabling needs no cap check, but the counter must stay exact. A
+    // manual switch also clears any overdue fee lock stamp: the admin has
+    // taken over this student's access (BATCH 933).
+    const { wasActive, usedBefore } = await disableStudentAccessCore({
+      studentUid,
+      centreId,
+      auditAction: 'STUDENT_ACCESS_DISABLED',
+      actorUid,
+      extraMembershipFields: { overdueLock: FieldValue.delete() },
     });
-
-    try {
-      await adminDb.collection('auditLogs').add({
-        actorUid,
-        centreId,
-        action: 'STUDENT_ACCESS_DISABLED',
-        studentUid,
-        at: nowIso,
-      });
-    } catch (err) {
-      console.error('[tenantService] Could not write audit log:', err?.message || err);
-    }
-
-    const used = billing?.activeStudentCount ?? preSeedCount;
-    return { success: true, active: false, used: wasActive ? Math.max(0, used - 1) : used };
+    return { success: true, active: false, used: wasActive ? Math.max(0, usedBefore - 1) : usedBefore };
   }
 
   // Enabling goes through the transactional activation (cap + swap limit).
   const result = await activateStudentTransactional({ caller, studentUid, centreId });
+
+  // BATCH 933: a manual switch-on also clears any overdue fee lock stamp.
+  try {
+    await adminDb.collection('memberships').doc(`${studentUid}__${centreId}`).set(
+      { overdueLock: FieldValue.delete() },
+      { merge: true }
+    );
+  } catch { /* the stamp clear is best effort */ }
 
   try {
     await adminDb.collection('auditLogs').add({
@@ -1398,6 +1443,104 @@ export async function toggleStudentAccessService(params: {
   }
 
   return { success: true, active: true, used: result.used, cap: result.cap };
+}
+
+
+// ============================================================================
+// OVERDUE FEE LOCK (batch 933): the daily fee sweep pauses a student whose
+// due date passed while they still owe, and a confirmed payment window that
+// covers today brings them back on by itself. The admin Access switch always
+// wins: switching a student off or on by hand clears the lock stamp.
+// ============================================================================
+
+/** Called by the fee sweep: switch a still-owing student's access off a day
+ *  after their due date. Same disable transaction as the Access switch (seat
+ *  banked, counter exact, portal banner), plus an overdueLock stamp on the
+ *  membership so the automatic restore knows this lock was the sweep's and
+ *  never the admin's. */
+export async function lockStudentAccessForOverdue(params: {
+  studentUid: string;
+  centreId: string;
+  ownerUid: string;
+  due: string;
+  studentName: string;
+}): Promise<{ locked: boolean; reason?: string }> {
+  try {
+    const memRef = adminDb.collection('memberships').doc(`${params.studentUid}__${params.centreId}`);
+    const mem = await memRef.get();
+    if (!mem.exists) return { locked: false, reason: 'membership not found' };
+    if (String((mem.data() as any)?.status || '') !== 'active') {
+      return { locked: false, reason: 'already off' };
+    }
+    const { wasActive } = await disableStudentAccessCore({
+      studentUid: params.studentUid,
+      centreId: params.centreId,
+      auditAction: 'STUDENT_ACCESS_AUTO_LOCKED',
+      actorUid: params.ownerUid,
+      extraMembershipFields: {
+        overdueLock: { due: params.due, at: new Date().toISOString(), reason: 'fee_overdue' },
+      },
+      auditExtra: { due: params.due, studentName: params.studentName, auto: true },
+    });
+    return { locked: wasActive };
+  } catch (e: any) {
+    return { locked: false, reason: e?.message || 'lock failed' };
+  }
+}
+
+/** Called when a payment window is confirmed: clear an overdue fee lock the
+ *  moment the confirmed window covers today. Restores ONLY the sweep's own
+ *  locks (the overdueLock stamp must be present and access must be off); a
+ *  disable the admin made by hand is never undone here. Best effort: a
+ *  failed restore never fails the payment confirm, and the reason comes
+ *  back so the sweep can retry or the admin can act. */
+export async function releaseOverdueLock(params: {
+  studentUid: string;
+  centreId: string;
+  actorUid: string;
+  actorEmail: string;
+  newDue: string;
+  tos?: boolean;
+}): Promise<{ restored: boolean; reason?: string }> {
+  const today = new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
+  try {
+    const memRef = adminDb.collection('memberships').doc(`${params.studentUid}__${params.centreId}`);
+    const mem = await memRef.get();
+    const data = (mem.data() || {}) as Record<string, any>;
+    const status = String(data.status || '');
+    if (status === 'active') {
+      // Stale stamp: the student is already back on. Clear it quietly.
+      if (data.overdueLock) await memRef.set({ overdueLock: FieldValue.delete() }, { merge: true });
+      return { restored: false, reason: 'already active' };
+    }
+    if (!mem.exists || status !== 'disabled') return { restored: false, reason: 'not switched off' };
+    if (!data.overdueLock) return { restored: false, reason: 'not an overdue lock' };
+    if (!(String(params.newDue || '') >= today)) {
+      return { restored: false, reason: 'the confirmed window does not cover today' };
+    }
+    const caller: Caller = {
+      uid: params.actorUid,
+      email: params.actorEmail,
+      tos: Boolean(params.tos),
+      claims: {},
+    };
+    await activateStudentTransactional({ caller, studentUid: params.studentUid, centreId: params.centreId });
+    await memRef.set({ overdueLock: FieldValue.delete() }, { merge: true });
+    try {
+      await adminDb.collection('auditLogs').add({
+        actorUid: params.actorUid,
+        actorEmail: params.actorEmail,
+        centreId: params.centreId,
+        action: 'STUDENT_ACCESS_AUTO_RESTORED',
+        studentUid: params.studentUid,
+        due: params.newDue,
+        at: new Date().toISOString(),
+      });
+    } catch { /* the audit write is best effort */ }
+    return { restored: true };
+  } catch (e: any) {
+    return { restored: false, reason: e?.message || 'restore failed' };
+  }
 }
 
 

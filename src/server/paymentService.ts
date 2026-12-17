@@ -408,8 +408,15 @@ export async function decidePayment(
   }
   const { paymentId, action, reason, effectiveFrom, expiresAt } = input;
   const { callerCentreId } = actor;
+  // BATCH 933: the confirm's payment window is the student's new coverage, so
+  // the post-transaction step below can release a lock the daily fee sweep
+  // placed for overdue payment. Captured inside the transaction because the
+  // payment document is read there.
+  const override = tosOverride(caller, actor);
+  let confirmStudentId = '';
+  let confirmCentreId = '';
 
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     const paymentRef = db.collection('payments').doc(paymentId);
     const paymentSnap = await tx.get(paymentRef);
     if (!paymentSnap.exists) {
@@ -426,7 +433,8 @@ export async function decidePayment(
     const s = studentSnap.data() as Record<string, any>;
     const paymentCentreId = typeof p.centreId === 'string' ? p.centreId : '';
     const studentCentreId = typeof s.centreId === 'string' ? s.centreId : '';
-    const override = tosOverride(caller, actor);
+    confirmStudentId = String(p.studentId || '');
+    confirmCentreId = studentCentreId;
     // The caller must share a centre with BOTH the payment and the student.
     assertCentreAccess({ tos: override, callerCentreId, recordCentreId: paymentCentreId });
     assertCentreAccess({ tos: override, callerCentreId, recordCentreId: studentCentreId });
@@ -527,4 +535,26 @@ export async function decidePayment(
       },
     };
   });
+
+  // BATCH 933: the confirmed window is the student's coverage, so a seat the
+  // daily fee sweep locked for overdue payment comes back on its own the
+  // moment this confirmation lands. Best effort: a failed restore never
+  // fails the confirm; the lock stays and the sweep or the admin can act.
+  if (action !== 'reject' && confirmStudentId && confirmCentreId) {
+    try {
+      // Imported lazily: the unit tests run this service against an in-memory
+      // Firestore, and the lock's own module pulls the real Admin SDK.
+      const { releaseOverdueLock } = await import('./tenantService');
+      const release = await releaseOverdueLock({
+        studentUid: confirmStudentId,
+        centreId: confirmCentreId,
+        actorUid: caller.uid,
+        actorEmail: caller.email,
+        newDue: String(expiresAt || '').trim(),
+        tos: override,
+      });
+      if (release.restored) (result as Record<string, unknown>).accessRestored = true;
+    } catch { /* the restore is best effort */ }
+  }
+  return result;
 }

@@ -108,6 +108,9 @@ export const FinanceManager: React.FC = () => {
   const [remEmail, setRemEmail] = useState(true);
   const [remPush, setRemPush] = useState(true);
   const [remChat, setRemChat] = useState(true);
+  // BATCH 933: a student still owing a day after their due date loses access
+  // until their payment is confirmed, then comes back on by itself.
+  const [remAutoLock, setRemAutoLock] = useState(true);
   const [remTemplate, setRemTemplate] = useState(DEFAULT_FEE_REMINDER_SETTINGS.chatTemplate);
   const [remSaving, setRemSaving] = useState(false);
   const [remBusy, setRemBusy] = useState(false);
@@ -291,6 +294,7 @@ export const FinanceManager: React.FC = () => {
     setRemEmail(norm.channels.email);
     setRemPush(norm.channels.push);
     setRemChat(norm.channels.chat);
+    setRemAutoLock(norm.autoLock !== false);
     setRemTemplate(norm.chatTemplate);
   }, [settings.paymentReminders]);
 
@@ -302,6 +306,7 @@ export const FinanceManager: React.FC = () => {
           enabled: remEnabled,
           daysBefore: remDays,
           weeklyMonday: remMonday,
+          autoLock: remAutoLock,
           channels: { email: remEmail, push: remPush, chat: remChat },
           chatTemplate: remTemplate,
         },
@@ -964,6 +969,23 @@ export const FinanceManager: React.FC = () => {
                   </span>
                   <span className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${remEnabled ? 'bg-[var(--brand,#EA580C)]' : 'bg-slate-300'}`}>
                     <span className={`absolute top-[3px] w-5 h-5 rounded-full bg-white shadow-sm transition-all ${remEnabled ? 'left-[26px]' : 'left-[3px]'}`} />
+                  </span>
+                </button>
+
+                {/* Overdue lock (batch 933) */}
+                <button
+                  type="button"
+                  onClick={() => setRemAutoLock(!remAutoLock)}
+                  className="w-full flex items-center gap-3 p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition-colors text-left cursor-pointer"
+                >
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[13px] font-bold text-slate-900">Pause overdue seats</span>
+                    <span className="block text-[13px] text-slate-700 mt-0.5">
+                      A student still owing a day after their due date loses access until their payment is confirmed, then it comes back on by itself.
+                    </span>
+                  </span>
+                  <span className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${remAutoLock ? 'bg-[var(--brand,#EA580C)]' : 'bg-slate-300'}`}>
+                    <span className={`absolute top-[3px] w-5 h-5 rounded-full bg-white shadow-sm transition-all ${remAutoLock ? 'left-[26px]' : 'left-[3px]'}`} />
                   </span>
                 </button>
 
