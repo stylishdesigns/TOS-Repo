@@ -22,6 +22,7 @@ import {
   MOCKS, optionTexts, type KeyItem, type PaperQuestion,
 } from './mockRoutes';
 import { programmeMockIdFor } from './examProgrammeGate';
+import { mapKey } from './questionBankLibrary';
 
 const QB_QUESTIONS = 'qbQuestions';
 const QB_SCAN_CAP = 2000; // same windowed-read ceiling the bank uses
@@ -32,20 +33,35 @@ interface PoolRow extends PoolItem { klass?: unknown; options?: unknown; text?: 
 // The hard practice questions one subject offers the mock draw. Essays stay
 // out (the objective draw never touches them) and assessment-only rows stay
 // out, exactly the way the essay draw reads the bank.
-async function pickPracticeHardPool(subject: string, examKeys: string[]): Promise<PoolRow[]> {
+// The registry names subjects in caps ('USE OF ENGLISH', 'BIOLOGY') while the
+// bank's practice rows store the Title Case display name ('Use of English',
+// 'Biology'), and Firestore equality is case-sensitive. The first real
+// generator run (Thu 17 Dec 2026, 00:11 WAT) therefore found 0 available for
+// USE OF ENGLISH and refused to build any day. The pool now matches on the
+// canonical subjectKey (mapKey of the registry name), which every row
+// carries, and only falls back to the display-name match when no keyed row
+// exists, so a legacy row without a subject key still answers.
+async function hardPoolRows(field: 'subjectKey' | 'subject', value: string, examKeys: string[]): Promise<PoolRow[]> {
   const snap = await adminDb.collection(QB_QUESTIONS)
     .where('kind', '==', 'practice')
     .where('type', '==', 'mcq')
     .where('status', '==', 'published')
-    .where('subject', '==', subject)
+    .where(field, '==', value)
     .where('examType', 'in', examKeys.slice(0, 10))
     .where('difficulty', '==', 'hard')
     .get();
-  const eligible = snap.docs.filter((d) => String((d.data() as Record<string, unknown>).use || 'both') !== 'assessment');
+  return snap.docs
+    .filter((d) => String((d.data() as Record<string, unknown>).use || 'both') !== 'assessment')
+    .map((d) => ({ id: d.id, ...((d.data() || {}) as Record<string, unknown>) } as PoolRow));
+}
+
+async function pickPracticeHardPool(subject: string, examKeys: string[]): Promise<PoolRow[]> {
+  const keyed = await hardPoolRows('subjectKey', mapKey(subject), examKeys);
+  const eligible = keyed.length > 0 ? keyed : await hardPoolRows('subject', subject, examKeys);
   if (eligible.length > QB_SCAN_CAP) {
     throw httpError(413, `Too many practice questions for "${subject}" to pick from; trim the bank.`);
   }
-  return eligible.map((d) => ({ id: d.id, ...((d.data() || {}) as Record<string, unknown>) } as PoolRow));
+  return eligible;
 }
 
 export function rowsToPaper(rows: PoolRow[], subject: string): { paper: PaperQuestion[]; key: KeyItem[] } {

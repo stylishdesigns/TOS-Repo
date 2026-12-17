@@ -55,7 +55,7 @@ ok(vids.includes("dark ? 'bg-slate-800 text-slate-400 hover:bg-slate-700'"), 'th
 
 // 5. Chain guards.
 ok(existsSync('src/components/tos/batch325.test.ts'), 'batch 325 exists');
-ok(existsSync('src/components/tos/batch337.test.ts') && !existsSync('src/components/tos/batch338.test.ts'), 'batch337 is the newest chain file');
+ok(existsSync('src/components/tos/batch338.test.ts') && !existsSync('src/components/tos/batch339.test.ts'), 'batch338 is the newest chain file');
 
 console.log(`batch321: ${pass} passed, ${fails.length} failed`);
 if (fails.length) {
