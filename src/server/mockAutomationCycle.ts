@@ -176,7 +176,7 @@ export async function runAutomationCycleSweep(opts: { budgetMs?: number } = {}):
             id,
             examType: programme,
             examQuestionType: String(entry.questionType || 'mcq'),
-            title: programme === 'waec' ? 'Automated WAEC mock' : 'Automated NECO mock',
+            title: programme === 'waec' ? 'WAEC mock' : 'NECO mock',
             date,
             dates: [date],
             status: 'draft',

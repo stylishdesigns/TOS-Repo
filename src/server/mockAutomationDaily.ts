@@ -195,7 +195,7 @@ export async function runAutomationDailySweep(opts: { budgetMs?: number } = {}):
           id,
           examType: 'jamb',
           examQuestionType: String(entry.questionType || 'mcq'),
-          title: 'Automated JAMB mock',
+          title: 'JAMB mock',
           date,
           dates: [date],
           status: 'draft',

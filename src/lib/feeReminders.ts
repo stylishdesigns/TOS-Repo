@@ -28,7 +28,7 @@ export const DEFAULT_FEE_REMINDER_SETTINGS: FeeReminderSettings = {
   // saved the toggle OFF keeps its own choice.
   enabled: true,
   daysBefore: 7,
-  weeklyMonday: false,
+  weeklyMonday: true,
   // BATCH 933: the overdue seat pause is ON by default; a facility that saved
   // the toggle OFF keeps its own choice.
   autoLock: true,
@@ -67,7 +67,7 @@ export function normalizeFeeReminderSettings(raw: unknown): FeeReminderSettings 
   return {
     enabled: v.enabled === true,
     daysBefore: [1, 3, 7, 14, 30].includes(days) ? days : d.daysBefore,
-    weeklyMonday: v.weeklyMonday === true,
+    weeklyMonday: v.weeklyMonday !== false,
     // BATCH 933: absent means ON; only an explicit false opts a facility out.
     autoLock: v.autoLock !== false,
     channels: {

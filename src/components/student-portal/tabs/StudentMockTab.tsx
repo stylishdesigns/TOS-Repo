@@ -881,8 +881,9 @@ const MockTimetableCalendar: React.FC<{
   onMonth: (y: number, m: number) => void;
   onJump: (d: string, prog: string) => void;
   onPickDay: (d: string) => void;
+  onFull: () => void;
   onClose: () => void;
-}> = ({ value, today, month, days, programmes, loading, dark, onMonth, onJump, onPickDay, onClose }) => {
+}> = ({ value, today, month, days, programmes, loading, dark, onMonth, onJump, onPickDay, onFull, onClose }) => {
   const [picked, setPicked] = useState<string>(() => value || today || '');
   useEffect(() => setPicked(value || today || ''), [value, today]);
   const cells: Array<string | null> = useMemo(() => {
@@ -985,6 +986,93 @@ const MockTimetableCalendar: React.FC<{
             </div>
           </div>
         )}
+        <button
+          type="button"
+          onClick={onFull}
+          className={`mt-3 w-full min-h-[46px] rounded-2xl font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2 ${dark ? 'bg-slate-800 text-slate-100 active:bg-slate-700' : 'bg-orange-600 text-white active:scale-[0.99]'}`}
+        >
+          View full timetable
+        </button>
+      </div>
+    </div>
+  );
+};
+
+// Batch 935: "View full timetable" opens the whole fortnight at once:
+// one card per day for the next two weeks, every row still carrying only
+// the subjects this student registered for, so the mock page itself can
+// stay quiet and the full picture lives one tap deeper.
+const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () => void }> = ({ today, dark, onClose }) => {
+  const [days, setDays] = useState<Record<string, CalDayRow[]> | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let dead = false;
+    const end = new Date(`${today}T12:00:00Z`);
+    end.setUTCDate(end.getUTCDate() + 13);
+    api(`/api/student/mock/calendar-days?start=${today}&end=${end.toISOString().slice(0, 10)}`)
+      .then((r: any) => { if (!dead) setDays((r?.days || {}) as Record<string, CalDayRow[]>); })
+      .catch((e: any) => { if (!dead) setErr(e.message || 'Could not load the timetable.'); });
+    return () => { dead = true; };
+  }, [today]);
+  const fortnight: string[] = useMemo(() => {
+    const out: string[] = [];
+    for (let i = 0; i < 14; i += 1) {
+      const d = new Date(`${today}T12:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + i);
+      out.push(d.toISOString().slice(0, 10));
+    }
+    return out;
+  }, [today]);
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/60 flex items-end justify-center sm:p-4" onClick={onClose}>
+      <style>{'@keyframes tosTTUp{from{transform:translateY(56px);opacity:0}to{transform:translateY(0);opacity:1}}'}</style>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`${dark ? 'bg-slate-900 border border-slate-700' : 'bg-white'} rounded-t-3xl sm:rounded-3xl max-w-md w-full shadow-2xl h-[92vh] flex flex-col`}
+        style={{ animation: 'tosTTUp 0.26s ease-out' }}
+      >
+        <div className={`shrink-0 flex items-center gap-3 px-4 pt-4 pb-3 border-b ${dark ? 'border-slate-700' : 'border-slate-100'}`}>
+          <button type="button" onClick={onClose} aria-label="Back"
+            className={`w-10 h-10 rounded-xl ${dark ? 'bg-slate-800' : 'bg-slate-100'} flex items-center justify-center shrink-0`}>
+            <ChevronLeft className="w-5 h-5 text-slate-500" />
+          </button>
+          <div className="min-w-0">
+            <p className="text-xs font-black uppercase tracking-widest text-slate-400">Mock timetable</p>
+            <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>Next two weeks · your subjects</p>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
+          {err && <p className="text-sm font-bold text-rose-600">{err}</p>}
+          {!err && days === null && <p className="text-center text-xs font-bold text-slate-400 py-6">Loading the timetable…</p>}
+          {fortnight.map((d) => {
+            const rows = (days && days[d]) || [];
+            const dt = new Date(`${d}T12:00:00Z`);
+            return (
+              <div key={d} className={`rounded-2xl border p-3.5 ${rows.length ? (dark ? 'border-slate-600 bg-slate-800/60' : 'border-[#E2E8F0] bg-slate-50') : (dark ? 'border-slate-800' : 'border-slate-100')}`}>
+                <div className="flex items-baseline justify-between">
+                  <p className={`text-sm font-black ${rows.length ? (dark ? 'text-slate-100' : 'text-slate-900') : (dark ? 'text-slate-500' : 'text-slate-400')}`}>
+                    {dt.toLocaleDateString('en-GB', { weekday: 'short' })} {Number(d.slice(8))} {CAL_MONTHS[Number(d.slice(5, 7)) - 1] || ''}
+                  </p>
+                  {d === today && <span className="px-2 py-0.5 rounded-full bg-orange-600 text-white text-[10px] font-black uppercase tracking-wide">Today</span>}
+                </div>
+                {rows.length === 0 ? (
+                  <p className={`text-xs mt-1 ${dark ? 'text-slate-500' : 'text-slate-400'}`}>No mock</p>
+                ) : (
+                  <div className="mt-1.5 space-y-1.5">
+                    {rows.map((r, i) => (
+                      <div key={`${r.examType}${i}`} className={`rounded-xl border px-3 py-2 ${dark ? 'border-slate-600 bg-slate-900/60' : 'border-[#E2E8F0] bg-white'}`}>
+                        <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                          {r.label} <span className="text-slate-400 font-bold">•</span> <span className={`font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>closes {ttClock(r.closes.hour, r.closes.minute)}</span>
+                        </p>
+                        <p className={`text-xs mt-0.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{(r.subjects || []).join(', ') || 'Your registered subjects'}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -1030,6 +1118,7 @@ export const StudentMockTab: React.FC<{
   // Batch 320: the mock day's calendar sheet. The leaderboard needs none:
   // Batch 922 replaced its date strip with the window pills.
   const [dayCalOpen, setDayCalOpen] = useState(false);
+  const [timOpen, setTimOpen] = useState(false);
   // Batch 927: the day strip's calendar is the exam timetable (dots per
   // registered programme, closing times, the student's own subjects). The
   // floating button is gone. Each month loads once and stays cached.
@@ -1040,7 +1129,6 @@ export const StudentMockTab: React.FC<{
   // Batch 911: the subjects this student picked for the attempt. The server
   // owns the visible list (the registered combination) and the cap; the
   // card only asks when there is a real choice to make.
-  const [picks, setPicks] = useState<string[]>([]);
   const skewRef = useRef(0);
   // Batch 121: mocks are always open for every registered programme. There
   // is no subject-completeness check and no lock; a student practises and
@@ -1135,14 +1223,11 @@ export const StudentMockTab: React.FC<{
     if (tab === 'board' && board === null) loadBoard();
   }, [tab, board, loadBoard]);
 
-  // Batch 911: what this student can pick for today's mock and how many
-  // they may take ("Subjects per mock"). A list within the cap arrives
-  // pre-picked; a longer one starts empty so the student chooses.
+  // Batch 935: no picking anywhere. The card lists the registered subjects
+  // read-only; the server takes every subject open to this student.
   const selectables: Array<{ subject: string; questions: number }> = Array.isArray(status?.mock?.selectableSubjects)
     ? status.mock.selectableSubjects
     : [];
-  const subjectCap = Number(status?.mock?.subjectCap || 0);
-  const needsPick = selectables.length > 1 && subjectCap > 0;
   // Batch 316: the mock style. TOS may set seconds per question; the
   // student then picks Classic (the single countdown), Flexible or One
   // chance before they start, with Classic preselected so nobody is
@@ -1161,12 +1246,6 @@ export const StudentMockTab: React.FC<{
     : status?.releaseAt
       ? `Results are released at ${fmtClock(String(status.releaseAt))}: scores, answers and the leaderboard show then.`
       : 'Results are released at the time your facility set: scores, answers and the leaderboard show then.';
-  useEffect(() => {
-    if (!needsPick) { setPicks([]); return; }
-    setPicks(selectables.length <= subjectCap ? selectables.map((s: any) => String(s.subject)) : []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
-
   // The selected day: today needs no extra fetch (status carries it); any
   // other day asks the server for that date's mock, attempt and result.
   const selectedDate = useMemo(() => (status?.today ? shiftDate(status.today, dayOffset) : ''), [status?.today, dayOffset]);
@@ -1183,14 +1262,10 @@ export const StudentMockTab: React.FC<{
   const start = async (picked?: string[], mode?: string) => {
     setStarting(true); setNotice('');
     try {
-      // Batch 911: the picked subjects ride to the server, which owns the
-      // visible list and the cap. No pick (resume, single-subject mocks,
-      // older app bundles) takes everything open to the student.
-      // Batch 316: the picked subjects ride to the server, which owns the
-      // visible list and the cap; the mock style rides along when the
-      // programme set seconds per question (Classic needs none).
+      // Batch 935: no selection rides along. The server takes every subject
+      // open to this student. The mock style rides when the programme set
+      // seconds per question (Classic needs none).
       const body: Json = {};
-      if (picked && picked.length > 0) body.selectedSubjects = picked;
       if (mode) body.mode = mode;
       const r = await api('/api/student/mock/start', { method: 'POST', body });
       // Start returns a short-lived paper link, not the paper. Fetch it at
@@ -1358,19 +1433,6 @@ export const StudentMockTab: React.FC<{
             <div className="bg-white rounded-3xl border border-slate-200 p-5">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-black uppercase tracking-widest text-slate-400">Today · {fmtDay(today)}</p>
-                {status.week && (
-                  <div className="flex gap-1">
-                    {status.week.map((w: Json) => (
-                      <span
-                        key={w.date}
-                        title={`${fmtDay(w.date)}${w.title ? ` · ${w.title}` : ''}`}
-                        className={`w-6 h-6 rounded-full text-[10px] font-black flex items-center justify-center ${w.date === today ? 'bg-orange-600 text-white' : w.status ? 'bg-orange-100 text-orange-600' : 'bg-slate-100 text-slate-400'}`}
-                      >
-                        {new Date(`${w.date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'narrow' })}
-                      </span>
-                    ))}
-                  </div>
-                )}
               </div>
 
               {status.state === 'no_mock' && (
@@ -1415,36 +1477,6 @@ export const StudentMockTab: React.FC<{
                           You can start until {fmtClock(status.cutoffAt)}
                         </div>
                       )}
-                      {needsPick && (
-                        <div className="rounded-2xl border-2 border-slate-100 bg-slate-50/70 p-4 space-y-2">
-                          <div className="flex items-baseline justify-between">
-                            <p className="text-sm font-black text-slate-900">Pick your subjects</p>
-                            <p className="text-xs font-bold text-orange-600">{picks.length} / {subjectCap} picked</p>
-                          </div>
-                          <div className="space-y-1.5">
-                            {selectables.map((s: any) => {
-                              const name = String(s.subject);
-                              const on = picks.includes(name);
-                              return (
-                                <button key={name} type="button"
-                                  onClick={() => setPicks((prev) => (on ? prev.filter((x) => x !== name) : [...prev, name]))}
-                                  className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-left border-2 transition-colors ${on ? 'border-orange-500 bg-orange-50' : 'border-slate-200 bg-white'}`}>
-                                  <span className="flex items-center gap-2 min-w-0">
-                                    <span className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 ${on ? 'bg-orange-600 border-orange-600' : 'border-slate-300 bg-white'}`}>
-                                      {on && <Check className="w-3.5 h-3.5 text-white" />}
-                                    </span>
-                                    <span className="text-sm font-bold text-slate-900 truncate">{name}</span>
-                                  </span>
-                                  <span className="text-xs font-bold text-slate-400 shrink-0 ml-2">{Number(s.questions || 0)} questions</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <p className="text-xs text-slate-500">
-                            You can take up to {subjectCap} subject{subjectCap === 1 ? '' : 's'}. Only the subjects you registered for show here.
-                          </p>
-                        </div>
-                      )}
                       {pqSeconds > 0 && (
                         <div className="rounded-2xl border-2 border-slate-100 bg-slate-50/70 p-4 space-y-2">
                           <p className="text-sm font-black text-slate-900">Pick your mock style</p>
@@ -1474,8 +1506,8 @@ export const StudentMockTab: React.FC<{
                       {notice && <p className="text-sm font-bold text-rose-600">{notice}</p>}
                       <button
                         onClick={() => setRulesOpen(true)}
-                        disabled={starting || (needsPick && picks.length === 0) || (pqSeconds > 0 && !mockMode)}
-                        className={`w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 ${starting || (needsPick && picks.length === 0) ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}`}
+                        disabled={starting || (pqSeconds > 0 && !mockMode)}
+                        className={`w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 ${starting ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}`}
                       >
                         <Play className="w-5 h-5" /> {starting ? 'Opening...' : 'Start the mock'}
                       </button>
@@ -1861,8 +1893,8 @@ export const StudentMockTab: React.FC<{
                 ))}
               </ol>
               <button
-                onClick={() => start(picks, mockMode || undefined)}
-                disabled={starting || (needsPick && picks.length === 0) || (pqSeconds > 0 && !mockMode)}
+                onClick={() => start(undefined, mockMode || undefined)}
+                disabled={starting || (pqSeconds > 0 && !mockMode)}
                 className={`w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 ${starting ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}`}
               >
                 <Play className="w-5 h-5" /> {starting ? 'Opening...' : "I've read the rules, start"}
@@ -1894,7 +1926,15 @@ export const StudentMockTab: React.FC<{
               setDayCalOpen(false);
               setDayOffset(Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${String(status.today)}T12:00:00Z`)) / 86400000));
             }}
+            onFull={() => setTimOpen(true)}
             onClose={() => setDayCalOpen(false)}
+          />
+        )}
+        {timOpen && status && (
+          <FortnightTimetable
+            today={String(status.today || '')}
+            dark={dark}
+            onClose={() => setTimOpen(false)}
           />
         )}
 

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { api } from '../tos/tosShared';
 import { useApp } from '../../context/AppContext';
 import { countdownRows, markShownDay, readShownDay, todayKey, type CountdownRow } from './examCountdown';
@@ -14,6 +15,9 @@ import { countdownRows, markShownDay, readShownDay, todayKey, type CountdownRow 
 // stepping down a size so everything fits. The once-a-day rhythm (from
 // 8:00 AM on the device clock), the quiet single fetch and the
 // swipe-down-to-put-it-away gesture are unchanged from batch 918.
+// Batch 935: an X button sits at the top-right so the student can put it
+// away with one tap (it stays away until the next morning's window), and
+// the facility's name sits lower and reads bigger.
 
 interface Props { programmes: unknown; enabled: boolean; }
 
@@ -108,8 +112,16 @@ export const ExamCountdownSplash: React.FC<Props> = ({ programmes, enabled }) =>
         className={`absolute inset-0 ${shell} flex flex-col overflow-hidden`}
         style={{ transform: `translateY(${dragY}px)`, transition: dragStart.current == null ? 'transform .25s ease' : 'none' }}
       >
-        <div className="shrink-0 pt-6 text-center">
-          <p className="text-[10px] font-black uppercase tracking-[0.2em]" style={{ color: accent }}>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); close(); }}
+          aria-label="Close"
+          className={`absolute top-3 right-3 z-10 w-11 h-11 rounded-full flex items-center justify-center active:scale-95 ${dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-500'}`}
+        >
+          <X className="w-5 h-5" />
+        </button>
+        <div className="shrink-0 pt-12 text-center">
+          <p className="text-sm font-black uppercase tracking-[0.2em]" style={{ color: accent }}>
             {centreName || 'Your facility'}
           </p>
         </div>

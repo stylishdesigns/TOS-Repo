@@ -64,8 +64,8 @@ ok((tab.match(/name: 'Flexible', desc: `A clock on every question/g) || []).leng
 ok((tab.match(/name: 'One chance', desc: `A clock on every question/g) || []).length === 1, 'One chance is the strict style');
 ok(tab.includes("setMockMode((cur) => (pqSeconds > 0 ? (cur || 'classic') : ''));"), 'Classic is preselected, never pushed');
 ok((tab.match(/\{pqSeconds > 0 && \(/g) || []).length >= 1, 'the picker only shows when seconds are set');
-ok(tab.includes('start(picks, mockMode || undefined)'), 'the confirmed start carries the style');
-ok(tab.includes('disabled={starting || (needsPick && picks.length === 0) || (pqSeconds > 0 && !mockMode)}'), 'Start waits for a style');
+ok(tab.includes('start(undefined, mockMode || undefined)'), 'the confirmed start carries the style');
+ok(tab.includes('disabled={starting || (pqSeconds > 0 && !mockMode)}'), 'Start waits for a style');
 ok(tab.includes('if (pq.deadlineMs <= nowMs) advancePq(0, idxRef.current === pqRef.current!.index);'), 'expiry advances the pointer in place');
 ok(tab.includes('advancePq(Math.max(0, cur.deadlineMs - (Date.now() + skew)));'), 'Next banks the seconds left');
 ok(tab.includes('if (cur.index >= lastIdx) { void doSubmit(); return; }'), 'the last question zero submits the exam');

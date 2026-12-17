@@ -52,25 +52,27 @@ ok(smr.split('markWithKey(').length >= 2, 'marking still runs through markWithKe
 // 6. mockRoutes: the cap is per programme and persists for WAEC/NECO
 ok(mr.includes('export const SUBJECTS_MAX'), 'SUBJECTS_MAX is exported for the attempt cap');
 ok(mr.includes('waecNeco: { durationMinutes: number; scoreScale: number; subjectCount: number; perQuestionSeconds: number; schedule: MockSchedule }'), 'MockSettings declares the WAEC/NECO subject cap');
-ok(mr.includes('subjectCount: 12,'), 'the WAEC/NECO default subject cap is 12');
+ok(mr.includes('subjectCount: 9,'), 'the WAEC/NECO default subject cap is 9');
 ok(mr.includes("'WAEC/NECO subject count'"), 'the settings save validates the WAEC/NECO subject cap');
 ok(mr.includes('?? DEFAULT_SETTINGS.waecNeco.subjectCount'), 'older stored settings keep working (legacy ride-along)');
 ok(!mr.includes("examType === 'jamb' ? settings.jamb.subjectCount : SUBJECTS_MAX"), 'the mock creation cap no longer reads the student selection setting');
 ok(mr.includes('const maxSubjects = SUBJECTS_MAX;'), 'a mock may take up to the platform subject cap');
 ok(mr.includes('governs the student'), 'the creation comment records the new meaning of the setting');
 
-// 7. the student app asks before the timer starts
-ok(tab.includes('Pick your subjects'), 'the selection card has its heading');
-ok(tab.includes('picked'), 'the card counts the picks against the cap');
-ok(tab.includes('body.selectedSubjects = picked;'), 'Start sends the picked subjects');
-ok(tab.includes('needsPick && picks.length === 0'), 'Start waits until at least one subject is picked');
-ok(tab.includes('Only the subjects you registered for show here.'), 'the card explains the combination rule');
-ok(tab.includes('selectables.length <= subjectCap'), 'a list within the cap comes pre-picked');
+// 7. batch 935: the student app shows the registered subjects read-only and starts straight up
+ok(!tab.includes('Pick your subjects'), 'no subject picking card: registered subjects only, JAMB included');
+ok(!tab.includes('needsPick'), 'no needsPick gate anywhere on the mock page');
+ok(!tab.includes('body.selectedSubjects'), 'Start sends no selection; the server takes the registered set');
+ok(!tab.includes('status.week'), 'the day-circle strip is gone from the today card');
+ok(tab.includes("selectables.map((s: any) => s.subject).join(' · ')"), 'the card lists the registered subjects read-only');
+ok(tab.includes('View full timetable'), 'the calendar opens the full fortnight timetable');
+ok(tab.includes('const TimetableSheet'), 'the full timetable sheet exists');
+ok(tab.includes("end.setUTCDate(end.getUTCDate() + 13)"), 'the timetable covers two weeks from today');
 
 // 8. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch935.test.ts')), 'no batch 935 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch936.test.ts')), 'no batch 936 yet');
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908', 'batch909', 'batch910', 'batch911']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 935 yet'"), `${n}: ahead-guard moved to 925`);
+  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 936 yet'"), `${n}: ahead-guard moved to 925`);
 }
 
 if (failures.length) {

@@ -82,7 +82,7 @@ type ExamType = string;
 
 const TITLE_MAX = 120;
 const SUBJECT_MAX = 80;
-export const SUBJECTS_MAX = 12;
+export const SUBJECTS_MAX = 9;
 const COUNT_MAX = 500;
 const TOTAL_MAX = 2000;
 const QUESTION_IDS_MAX = 2000;
@@ -108,7 +108,7 @@ const DEFAULT_SCHEDULE = {
 };
 const DEFAULT_SETTINGS = {
   jamb: { durationMinutes: 120, compulsorySubject: 'English', compulsoryCount: 60, otherCount: 40, subjectCount: 4, scoreScale: 400, perQuestionSeconds: 0, schedule: { ...DEFAULT_SCHEDULE } },
-  waecNeco: { durationMinutes: 90, scoreScale: 100, subjectCount: 12, perQuestionSeconds: 0, schedule: { ...DEFAULT_SCHEDULE } },
+  waecNeco: { durationMinutes: 90, scoreScale: 100, subjectCount: 9, perQuestionSeconds: 0, schedule: { ...DEFAULT_SCHEDULE } },
   compulsorySubjects: ['English', 'Mathematics', 'Civic Education'],
   releaseHourLagos: 6,
   releaseMinuteLagos: 0,
@@ -1176,7 +1176,7 @@ function parseSeriesRequest(body: any, settings: MockSettings): SeriesRequest {
   const months = body?.months;
   if (!Number.isInteger(months) || months < 1 || months > 12) throw httpError(400, 'Series length must be 1 to 12 months.');
   const subjects = Array.isArray(body?.subjects) ? body.subjects.map((x: unknown) => String(x ?? '').trim()) : [];
-  if (subjects.length < 1 || subjects.length > SUBJECTS_MAX) throw httpError(400, 'List 1 to 12 subjects for the series rotation.');
+  if (subjects.length < 1 || subjects.length > SUBJECTS_MAX) throw httpError(400, 'List 1 to 9 subjects for the series rotation.');
   if (subjects.some((x: string) => x.length < 1 || x.length > SUBJECT_MAX)) throw httpError(400, 'Each subject name must be 1 to 80 characters.');
   if (new Set(subjects.map((x: string) => x.toLowerCase())).size !== subjects.length) throw httpError(400, 'Subjects must not repeat in the rotation.');
   const missing = settings.compulsorySubjects.filter((c) => !subjects.some((x: string) => sameSubject(x, c)));

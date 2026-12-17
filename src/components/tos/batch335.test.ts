@@ -76,7 +76,7 @@ ok(cycleSrc.includes("for (const programme of ['waec', 'neco'] as const)"), 'WAE
 ok(cycleSrc.includes("existing.questionSource === 'automation' && existing.automated === true"), 'a half-built automated draft is finished, never duplicated');
 ok(cycleSrc.includes("st !== 'cancelled' && st !== 'void'"), 'a cancelled or void day stays the admin\u2019s call');
 ok(cycleSrc.includes("freezeScheduledMock(draft, { uid: 'automation' })"), 'the generator freezes through the one shared path');
-ok(cycleSrc.includes("title: programme === 'waec' ? 'Automated WAEC mock' : 'Automated NECO mock'"), 'each programme carries its own title');
+ok(cycleSrc.includes("title: programme === 'waec' ? 'WAEC mock' : 'NECO mock'"), 'each programme carries its own title (no Automated wording anywhere a student sees)');
 ok(cycleSrc.includes('cycleSlice(rows, count,'), 'the MCQ draw is deterministic per programme, date and subject');
 
 // 4. The freeze branch and the cycle run route.

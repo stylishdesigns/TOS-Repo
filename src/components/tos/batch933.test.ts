@@ -82,7 +82,7 @@ ok('the toggle loads the saved value', fin.includes('setRemAutoLock(norm.autoLoc
 ok('the toggle saves with the rest', fin.includes('autoLock: remAutoLock,'));
 
 // 7. Chain placement: batch 934 is the newest test in the chain.
-ok('no batch 935 yet', !existsSync('src/components/tos/batch935.test.ts'));
+ok('no batch 936 yet', !existsSync('src/components/tos/batch936.test.ts'));
 
 if (fails.length) { console.error(`batch933: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch933: ${pass.length} passed`);
