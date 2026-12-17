@@ -1,12 +1,19 @@
-// Batch 941 diagnostic: React's commit phase can hit NotFoundError inside
-// insertBefore when the DOM and React's fiber tree disagree about where a
-// node lives. When that happens the plain error says nothing about WHICH part
-// of the page broke. This probe wraps the DOM method so the crash report
-// carries the exact insert parent, the inserted node and the intended
-// sibling, each with its React fiber chain (component names and host class
-// names) that pinpoints the JSX on both sides of the mismatch. It stays
-// silent unless an insertBefore actually throws, so normal commits pay one
-// try/catch and nothing more.
+// Batch 942 guard. The 941 probe answered why the New mock crash happens:
+// a select-styling shim that belongs to the browsing environment (its
+// wrapper class exists nowhere in our source or bundles and it carries no
+// React fiber) moves the drawer's native <select> into its own wrapper
+// container right after the drawer mounts. React's commit still believes
+// the select is a direct child of the React row, so when the mock tree
+// lands and the drawer re-renders, React inserts the new node "before the
+// select" into a parent the select no longer belongs to, insertBefore
+// throws NotFoundError, and the whole portal dies. The shim is not ours to
+// fight, so React's DOM work recovers instead: when the intended sibling no
+// longer sits under the insert parent, the insert lands before the topmost
+// ancestor of that sibling that IS a child of the insert parent (the shim's
+// wrapper), which is exactly where React wanted the node. Removals get the
+// mirror-image recovery, every recovery is logged for diagnosis, and when
+// nothing safe exists the original error is recorded and re-thrown
+// unchanged, so nothing is ever masked.
 
 type Fiber = any;
 
@@ -58,13 +65,83 @@ function describeInsertFailure(parent: any, node: any, before: any, err: any) {
   };
 }
 
+// Walk up from `node` to the ancestor whose direct parent is `scope`: the
+// topmost foreign wrapper standing between React's view and the real DOM.
+function anchorUnder(scope: any, node: Node | null): Node | null {
+  let anchor = node;
+  for (let depth = 0; anchor && depth < 40; depth++) {
+    if (anchor.parentNode === scope) return anchor;
+    anchor = anchor.parentNode;
+  }
+  return null;
+}
+
+function logRecovery(kind: string, detail: any) {
+  try {
+    const log: any[] = ((window as any).__domGuardLog ||= []);
+    if (log.length < 20) log.push({ at: new Date().toISOString(), kind, ...detail });
+  } catch {
+    // Never mask the real error with a log failure.
+  }
+}
+
+function isNotFound(err: any): boolean {
+  return !!err && err.name === 'NotFoundError';
+}
+
 const nativeInsertBefore = Node.prototype.insertBefore;
 Node.prototype.insertBefore = function (node: Node, child: Node | null) {
   try {
     return nativeInsertBefore.call(this, node, child);
   } catch (err) {
+    if (isNotFound(err)) {
+      try {
+        const anchor = anchorUnder(this, child);
+        if (anchor) {
+          logRecovery('insert', { ...describeInsertFailure(this, node, child, err), recoveredVia: describeEl(anchor) });
+          return nativeInsertBefore.call(this, node, anchor);
+        }
+        // The intended sibling left this parent entirely; appending keeps the
+        // node inside the parent React named, the closest safe answer.
+        logRecovery('insert-append', describeInsertFailure(this, node, child, err));
+        return nativeInsertBefore.call(this, node, null);
+      } catch (retryErr) {
+        err = retryErr;
+      }
+    }
     try {
       (window as any).__insertBeforeProbe = describeInsertFailure(this, node, child, err);
+    } catch {
+      // Never mask the real error with a probe failure.
+    }
+    throw err;
+  }
+};
+
+const nativeRemoveChild = Node.prototype.removeChild;
+Node.prototype.removeChild = function (child: Node) {
+  try {
+    return nativeRemoveChild.call(this, child);
+  } catch (err) {
+    if (isNotFound(err)) {
+      try {
+        if (!child.parentNode) {
+          logRecovery('remove-detached', { tag: child.nodeName });
+          return child;
+        }
+        const anchor = anchorUnder(this, child);
+        if (anchor) {
+          // React asked to remove the select; the shim's wrapper now holds
+          // it, so removing the wrapper removes exactly that slot's contents.
+          logRecovery('remove', { removedVia: describeEl(anchor) });
+          return nativeRemoveChild.call(this, anchor);
+        }
+      } catch (retryErr) {
+        err = retryErr;
+      }
+    }
+    try {
+      (window as any).__insertBeforeProbe = { ...describeInsertFailure(this, child, null, err), remove: true };
     } catch {
       // Never mask the real error with a probe failure.
     }

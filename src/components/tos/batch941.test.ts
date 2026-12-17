@@ -43,7 +43,7 @@ ok(!probe.includes('console.'), 'probe logs nothing on its own');
 // App.tsx wires it in and the crash page renders it
 const app = readFileSync(join(root, 'src/App.tsx'), 'utf8');
 ok(app.includes("import './lib/insertBeforeProbe';"), 'App imports the probe for its side effect');
-ok(app.includes('(window as any).__insertBeforeProbe ? `insertBefore probe:'), 'crash details include the probe report when it fired');
+ok(app.includes("(typeof window !== 'undefined' && (window as any).__insertBeforeProbe) ? `insertBefore probe:"), 'crash details include the probe report when it fired');
 ok(app.includes('JSON.stringify((window as any).__insertBeforeProbe, null, 1)'), 'report renders as formatted JSON');
 
 console.log(`batch941: ${passed} checks passed`);
