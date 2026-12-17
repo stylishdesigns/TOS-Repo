@@ -26,6 +26,6 @@ ok(smr.includes('title: studentMockTitle(m.title),'), 'the week strip titles are
 // renders dayInfo.mock.title client-side, so the server fix covers it)
 
 // 3. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch943.test.ts')), 'no batch 943 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch944.test.ts')), 'no batch 944 yet');
 
 console.log(`ok batch938: ${passed} passed`);

@@ -106,7 +106,7 @@ ok(section.includes('shownFavouriteMaterials.map'), 'it still shows the sorted s
 ok(section.includes('Tap the star on any study material to save it here for next time.'), 'its empty note is unchanged');
 
 // 8. Chain discipline: no batch 935 yet.
-ok(!existsSync(join(root, 'src/components/tos/batch943.test.ts')), 'no batch 943 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch944.test.ts')), 'no batch 944 yet');
 
 console.log(`batch931: ${pass} checks passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL ' + f)); process.exit(1); }
