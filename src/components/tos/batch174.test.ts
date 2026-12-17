@@ -53,7 +53,7 @@ ok('the Lessons | Shorts toggle exists', student.includes('LessonsShortsToggle')
 ok('the knob slides with the same animation as the chat toggle', student.includes('translateX(${idx * 100}%)') && student.includes('transition-transform duration-300 ease-out'));
 ok('the knob is white, never the brand colour', (() => { const i = student.indexOf('absolute top-1 bottom-1 left-1 rounded-xl'); if (i < 0) return false; const knob = student.slice(i, i + 260); return knob.includes('bg-white') && !knob.includes('orange') && !knob.includes('var(--brand'); })());
 ok('the track is a quiet grey, not the app background', student.includes('bg-slate-200/70') && student.includes('bg-slate-700/50'));
-ok('shorts mode renders the feed', student.includes('ShortsFeed') && student.includes('<ShortsFeed dark={dark} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} />'));
+ok('shorts mode renders the feed', student.includes('ShortsFeed') && student.includes('<ShortsFeed dark={dark} query={query} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} />'));
 ok('the lessons skeleton never shows behind the shorts feed', student.includes("loading && mode === 'lessons'"));
 
 // --- the feed itself ---
