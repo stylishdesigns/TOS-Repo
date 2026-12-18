@@ -8,6 +8,7 @@ import { BrandTimePopup } from '../ui/BrandTimePopup';
 import { BrandRangeDatePicker } from '../ui/BrandRangeDatePicker';
 import { BrandDatePicker } from '../ui/BrandDatePicker';
 import { compulsorySubjectNames } from '../../lib/examSubjects';
+import { addDaysYmd } from '../../lib/mockAutomationGrid';
 
 /**
  * TOS Mocks tab (Prompt M, piece M3): the mock calendar plus create and edit
@@ -1143,7 +1144,7 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
       <div className="bg-slate-950/40 border border-white/5 rounded-xl p-3 space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Exam start dates \u2014 the day each exam's papers begin</p>
         <div className="space-y-2">
-          {exams.length === 0 && <p className="text-[11px] text-slate-500">Loading the exam registry\u2026</p>}
+          {exams.length === 0 && <p className="text-[11px] text-slate-500">Loading the exam registry…</p>}
           {exams.map((e) => (
             <div key={e.id} className="flex items-center justify-between gap-3">
               <span className="text-sm text-slate-200">{e.name}</span>
@@ -1309,7 +1310,9 @@ const CorrectPanel: React.FC<{ mockId: string; released: boolean }> = ({ mockId,
 const UpcomingMocks: React.FC<{
   byDate: Record<string, Json>;
   onPick: (date: string, mock: Json | null) => void;
-}> = ({ byDate, onPick }) => {
+  subjectsFor: (date: string, mk: Json | null) => string[];
+  isRest: (date: string) => boolean;
+}> = ({ byDate, onPick, subjectsFor, isRest }) => {
   const start = todayStr();
   const days: string[] = useMemo(() => {
     const [sy, sm, sd] = start.split('-').map(Number);
@@ -1342,14 +1345,14 @@ const UpcomingMocks: React.FC<{
                       {STATUS_LABELS[mk.status] || mk.status}
                     </span>
                     <span className="text-xs text-slate-200 flex-1 min-w-[120px] truncate">
-                      {EXAM_LABELS[mk.examType] || mk.examType} &middot; {(mk.subjects || []).map((x: Json) => x.subject).join(', ') || 'No subjects'}
+                      {EXAM_LABELS[mk.examType] || mk.examType} &middot; {subjectsFor(date, mk).join(', ') || 'No subjects'}
                     </span>
                     <span className={`text-[11px] font-black px-2.5 py-1 rounded-lg shrink-0 ${mk.status === 'draft' ? 'bg-orange-500 text-white' : 'bg-white/10 text-slate-200'}`}>
                       {mk.status === 'draft' ? 'Schedule' : 'View'}
                     </span>
                   </>
                 ) : (
-                  <span className="text-xs text-slate-600 flex-1">Free &middot; tap to create</span>
+                  <span className="text-xs text-slate-600 flex-1">{isRest(date) ? 'Rest day' : 'Free · tap to create'}</span>
                 )}
               </div>
             </button>
@@ -1726,6 +1729,72 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     return out;
   }, [byDate, examPick]);
 
+  // Batch 957: the calendar reads the automation the way the students'
+  // calendar now does: the cycle windows on top, and every cycle day
+  // carrying the subjects that day writes, whether or not the sweep has
+  // written the day's record yet. Records the sweep finished before the
+  // subject stamping landed carry no subjects and stay that way, so the
+  // grid answers for them instead; nothing here writes.
+  const [auto, setAuto] = useState<Json | null>(null);
+  useEffect(() => {
+    let dead = false;
+    api('/api/tos/mocks/automation').then((r: any) => { if (!dead && r?.ok) setAuto(r as Json); }).catch(() => {});
+    return () => { dead = true; };
+  }, []);
+  const ridesCycle = /^(waec|neco)$/i.test(String(examPick || ''));
+  const cycleWins = useMemo(() => {
+    if (!ridesCycle || !auto) return [] as Array<{ startMonday: string; lastDay: string; restDates: string[] }>;
+    const wins: Array<{ startMonday: string; lastDay: string; restDates: string[] }> = [];
+    for (const g of [auto.grid, auto.nextGrid] as Json[]) {
+      const start = String((g as any)?.startMonday || '');
+      if (!start || !Array.isArray((g as any)?.days)) continue;
+      wins.push({
+        startMonday: start,
+        lastDay: addDaysYmd(start, 13),
+        restDates: ((g as any).days as Json[]).filter((d: any) => d?.rest === true).map((d: any) => String(d.date)),
+      });
+    }
+    return wins;
+  }, [auto, ridesCycle]);
+  const cycleLines = useMemo(() => {
+    const dayShort = (ymd: string) => {
+      const dt = new Date(`${ymd}T12:00:00Z`);
+      return `${dt.toLocaleDateString('en-GB', { weekday: 'short' })} ${Number(ymd.slice(8))} ${dt.toLocaleDateString('en-GB', { month: 'short' })}`;
+    };
+    const lines = cycleWins.map((c) => {
+      if (c.startMonday <= today && c.lastDay >= today) return `This cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
+      if (c.startMonday > today) return `Next cycle · starts ${dayShort(c.startMonday)}`;
+      return `Cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
+    });
+    return Array.from(new Set(lines));
+  }, [cycleWins, today]);
+  const gridDayFor = useCallback((date: string): Json | null => {
+    if (!ridesCycle || !auto) return null;
+    for (const g of [auto.grid, auto.nextGrid] as Json[]) {
+      const list = Array.isArray((g as any)?.days) ? (g as any).days as Json[] : [];
+      const hit = list.find((d: any) => String(d?.date || '') === date);
+      if (hit) return hit as Json;
+    }
+    return null;
+  }, [auto, ridesCycle]);
+  const subjectsForDay = useCallback((date: string, mk: Json | null): string[] => {
+    const names: string[] = [];
+    for (const s of (Array.isArray(mk?.subjects) ? mk!.subjects : []) as Json[]) {
+      const n = String((s as any)?.subject || '').trim();
+      if (n && !names.includes(n)) names.push(n);
+    }
+    if (names.length) return names;
+    if (mk && !(mk.automated === true || String(mk.questionSource || '') === 'automation')) return [];
+    const gd = gridDayFor(date) as any;
+    if (!gd || gd.rest === true) return [];
+    const out: string[] = [];
+    for (const s of (Array.isArray(gd.subjects) ? gd.subjects : []) as Json[]) {
+      const n = String(s?.name || '').trim();
+      if (n && !out.includes(n)) out.push(n);
+    }
+    return out;
+  }, [gridDayFor]);
+
   const createOn = async (date: string) => {
     if (!examPick) {
       setExamNotice('Choose an exam first: every mock is built for one exam.');
@@ -1836,6 +1905,13 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
           </div>
           <button onClick={load} disabled={loading} className={btnGhost}>{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Refresh</button>
         </div>
+        {cycleLines.length > 0 && (
+          <div className="mb-2.5 space-y-0.5">
+            {cycleLines.map((t) => (
+              <p key={t} className="text-[11px] font-bold text-slate-400">{t}</p>
+            ))}
+          </div>
+        )}
         {error && <p className="text-rose-300 text-sm mb-3">{error}</p>}
         <div className="grid grid-cols-7 gap-1.5">
           {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
@@ -1854,6 +1930,21 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
                     <span className={`text-[11px] font-bold ${mk ? 'text-white' : 'text-slate-500'}`}>{day}</span>
                     {mk && <span className="block text-[9px] font-bold uppercase tracking-wider mt-0.5 truncate">{STATUS_LABELS[mk.status] || mk.status}</span>}
                     {mk && <span className="block text-[9px] font-bold text-slate-400 mt-0.5 truncate">{EXAM_LABELS[mk.examType] || mk.examType}</span>}
+                    {(() => {
+                      const subs = subjectsForDay(String(c.date), mk || null);
+                      if (subs.length > 0) {
+                        return (
+                          <span className="block text-[9px] font-semibold text-slate-300/80 mt-0.5 truncate" title={subs.join(', ')}>
+                            {subs.slice(0, 2).join(', ')}{subs.length > 2 ? ` +${subs.length - 2}` : ''}
+                          </span>
+                        );
+                      }
+                      const gd = gridDayFor(String(c.date)) as any;
+                      if (!mk && gd && gd.rest === true) {
+                        return <span className="block text-[9px] font-bold text-slate-500 mt-0.5">Rest</span>;
+                      }
+                      return null;
+                    })()}
                   </button>
                 );
               })()}
@@ -1863,7 +1954,12 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
         <p className="text-xs text-slate-500 mt-3">Tap a free day to create a mock that starts on that date (it can run across several days), or a filled day to open it. Two mocks may never overlap on a day.</p>
       </Card>
 
-      <UpcomingMocks byDate={scopedByDate} onPick={(date, mk) => (mk ? setPanel({ mode: 'detail', id: mk.id }) : createOn(date))} />
+      <UpcomingMocks
+        byDate={scopedByDate}
+        subjectsFor={subjectsForDay}
+        isRest={(d) => { const gd = gridDayFor(d) as any; return Boolean(gd && gd.rest === true); }}
+        onPick={(date, mk) => (mk ? setPanel({ mode: 'detail', id: mk.id }) : createOn(date))}
+      />
     </div>
       )}
       {panel && (

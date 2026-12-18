@@ -56,7 +56,7 @@ ok(/status\.mock && \(status\.mock\?\.selectableSubjects \|\| \[\]\)\.length ===
 ok(tab.indexOf("Your subject is not part of today's subject combination") < tab.indexOf('Start the mock'), 'the guidance card comes before any start button');
 
 // 3. the full timetable lists only the registered subjects (batch 953)
-ok(tab.includes('Next two weeks · your subjects'), 'the sheet titles the student\'s own subjects');
+ok(tab.includes('Full month · your subjects'), 'the sheet titles the student\'s own subjects (batch 957: the whole month)');
 ok(tab.includes('Only the subjects you registered for show here.'), 'the legend states the registered-only rule');
 ok(tab.includes('(r.yours || []).length ? (r.yours || []).map((sub) => ('), 'the chips come only from the registered subjects');
 ok(tab.includes('None of your subjects that day'), 'the calendar day card is quiet when nothing is theirs');

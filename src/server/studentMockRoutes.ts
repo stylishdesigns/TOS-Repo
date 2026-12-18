@@ -2,7 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
-import { addDaysYmd, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, normalizeAutomationSettings } from '../lib/mockAutomationGrid';
+import { addDaysYmd, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, normalizeAutomationSettings } from '../lib/mockAutomationGrid';
 import { centreMockGate, examKeyOf, examMatchesProgramme, programmeChipsFor, programmeMockIdFor } from './examProgrammeGate';
 import { postMockOpenOnce } from './chatAutoPosts';
 import { Caller, effectiveStatus, getBillingDoc, getPlatformConfig, httpError, listActiveMembershipsForUser, requireMembership } from './tenantService';
@@ -27,6 +27,7 @@ import {
   lagosClockFromIso,
   KeyItem,
   programmeScheduleKey,
+  loadExamRegistry,
   SUBJECTS_MAX,
 } from './mockRoutes';
 // Batch 316: the per-question clock's shared math (one definition, two
@@ -1801,6 +1802,10 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // open run of dots. Rest dates ride the cycle's two Sundays, the same
       // rule the admin's grid keeps; the automation doc holds the anchor.
       const cycles: Array<{ cycleIndex: number; startMonday: string; lastDay: string; restDates: string[] }> = [];
+      // Batch 957: the cycle grid also answers a day's subjects, so the
+      // calendar never reads "no subjects" on a day the automation owns.
+      let autoAnchor = '';
+      let gridSubjects: ((cycleIndex: number, dayIndex: number) => string[]) | null = null;
       try {
         const autoSnap = await adminDb.collection('mockAutomation').doc('global').get();
         const auto = autoSnap.exists ? normalizeAutomationSettings(autoSnap.data()) : DEFAULT_AUTOMATION_SETTINGS;
@@ -1823,6 +1828,37 @@ export function registerStudentMockRoutes(app: express.Express): void {
             });
           }
         }
+        // Batch 957: the grid reads the WAEC/NECO arrangement the sweep
+        // follows, so a cycle day's subjects answer from the same source the
+        // automation writes from. The registry entry holds the subjects the
+        // arranger placed; one grid per cycle, cached for this request.
+        autoAnchor = anchor;
+        try {
+          const waecEntry = (await loadExamRegistry()).find((e) => String(e?.key || '') === 'waec');
+          const waecSubjects = (Array.isArray(waecEntry?.subjects) ? (waecEntry as any).subjects as unknown[] : [])
+            .map((s: unknown) => {
+              if (typeof s === 'string') return { name: String(s), departments: [] as string[] };
+              const o = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+              const name = String((o as any).name || '');
+              const departments = Array.isArray((o as any).departments) ? ((o as any).departments as unknown[]).map(String) : ((o as any).department ? [String((o as any).department)] : []);
+              return { name, departments };
+            })
+            .filter((s) => String(s.name || '').trim().length > 0);
+          const gridSalt = Number(wn.salt) || 0;
+          const gridMajors = Array.isArray(wn.majors) ? (wn.majors as unknown[]).map((x) => String(x || '')).filter(Boolean) : DEFAULT_AUTOMATION_SETTINGS.waecNeco.majors.slice();
+          const gridTables = new Map<number, string[][]>();
+          gridSubjects = (cycleIndex: number, dayIndex: number): string[] => {
+            let table = gridTables.get(cycleIndex);
+            if (!table) {
+              const g = buildCycleGrid(waecSubjects, anchor, cycleIndex, gridSalt, gridMajors);
+              table = g.days.map((d) => (d.rest ? [] : d.subjects.map((s) => s.name)));
+              gridTables.set(cycleIndex, table);
+            }
+            return (table[dayIndex] || []).slice();
+          };
+        } catch (gridError: any) {
+          console.error('[student-mock] cycle grid subjects unavailable:', gridError?.message || gridError);
+        }
       } catch (error: any) {
         console.error('[student-mock] cycle windows read failed:', error?.message || error);
       }
@@ -1831,6 +1867,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         .where('date', '<=', to)
         .get();
       const days: Record<string, Array<{ examType: string; label: string; closes: { hour: number; minute: number }; subjects: string[] }>> = {};
+      const pendingResults: Array<{ key: string; mockId: string; row: any }> = [];
       for (const doc of snap.docs) {
         const m = doc.data() as any;
         if (['cancelled', 'void', 'draft', 'archived'].includes(String(m.status))) continue;
@@ -1857,7 +1894,18 @@ export function registerStudentMockRoutes(app: express.Express): void {
           // Exams have no start time, only a closing time after which that
           // day's mock can no longer be taken; it rides the mock's own
           // schedule, which the settings wrote.
-          const daySubjects = dayMockSubjects(m, key);
+          let daySubjects = dayMockSubjects(m, key);
+          // Batch 957: automation records the sweep finished before the
+          // subject stamping landed carry no subjects and the sweep's finish
+          // path keeps them as they stand, so the day would read with no
+          // subjects forever. The cycle grid knows the day's subjects, so
+          // the row reads them from the grid; nothing here writes.
+          if (daySubjects.length === 0 && autoAnchor && gridSubjects
+            && (m.automated === true || String(m.questionSource || '') === 'automation')
+            && examMatchesProgramme(rowExamType, 'waec_neco')) {
+            const cyc = cycleForDate(autoAnchor, key);
+            if (!cyc.isRestDay) daySubjects = gridSubjects(Math.max(0, cyc.cycleIndex), cyc.dayIndex);
+          }
           const mineSet = registeredMockSubjects(m, ctx.programmes).map((x) => normSubject(x));
           const row = {
             examType: rowExamType,
@@ -1872,7 +1920,27 @@ export function registerStudentMockRoutes(app: express.Express): void {
           };
           if (!days[key]) days[key] = [];
           days[key].push(row);
+          // Batch 957: past days carry their result on the row (below), so
+          // the calendar can show the subject and the score together.
+          if (key <= today) pendingResults.push({ key, mockId: String(doc.id || ''), row });
         }
+      }
+      // Batch 957: a past day the student sat carries the result the day
+      // earned on its row, so the calendar shows the subject and the score
+      // together. The release rule is the leaderboard's: the rank is
+      // stamped, or the attempt's release moment has passed.
+      if (pendingResults.length > 0) {
+        const snaps = await adminDb.getAll(...pendingResults.map((p) => adminDb.collection(MOCK_ATTEMPTS).doc(`${p.mockId}__${ctx.caller.uid}`)));
+        pendingResults.forEach((p, i) => {
+          const d = (snaps[i] && typeof (snaps[i] as any).data === 'function') ? (snaps[i] as any).data() : null;
+          if (!d || String(d.status || '') !== 'submitted') return;
+          const released = d.rankCorrect != null || (d.releasesAt && Date.now() >= Date.parse(String(d.releasesAt)));
+          p.row.mine = {
+            correct: Number(d.scoreCorrect || 0) || 0,
+            total: Number(d.questionCount || 0) || 0,
+            released: Boolean(released),
+          };
+        });
       }
       const payload = {
         ok: true,
@@ -1882,6 +1950,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         range: { min: from, max: to },
         days,
         cycles,
+        releaseClock: { hour: Number((settings as any).releaseHourLagos ?? 6), minute: Number((settings as any).releaseMinuteLagos ?? 0) },
       };
       if (statusCache.size >= STATUS_CACHE_MAX) statusCache.clear();
       statusCache.set(cacheKey, { at: Date.now(), body: payload });

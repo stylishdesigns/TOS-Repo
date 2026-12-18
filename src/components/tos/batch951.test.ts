@@ -31,7 +31,7 @@ ok(mocks.includes("const mk = (list as Json[]).find((m) => examKeyOf((m as any)?
 ok(mocks.includes('// Batch 403: the calendar (and everything that reads it) lists only the'), 'the batch-403 scoping rule stays named');
 ok(mocks.includes('scopedByDate[c.date]'), 'the calendar grid still reads the scoped map');
 ok(mocks.includes('scopedByDate[today]'), 'the today banner still reads the scoped map');
-ok(mocks.includes('<UpcomingMocks byDate={scopedByDate}'), 'the upcoming list still reads the scoped map');
+ok(mocks.includes('byDate={scopedByDate}'), 'the upcoming list still reads the scoped map');
 ok(mocks.includes('byDate: Record<string, Json>;'), 'the upcoming list still receives one scoped record per date');
 
 // --- behaviour, mirroring the load loop and the scoping ---

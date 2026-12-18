@@ -26,7 +26,7 @@ ok(tab.includes('restSet.has(d)'), 'rest Sundays carry their marker on the grid'
 ok(tab.includes('Rest day · no mock scheduled.'), 'a picked rest day says so');
 
 // 3. registered subjects only, everywhere the student reads the day
-ok(tab.includes('Next two weeks · your subjects'), 'the full timetable titles the student\'s own subjects');
+ok(tab.includes('Full month · your subjects'), 'the full timetable titles the whole month (batch 957)');
 ok(tab.includes('Only the subjects you registered for show here.'), 'the full timetable states the registered-only rule');
 ok(tab.includes('(r.yours || []).length ? (r.yours || []).map((sub) => ('), 'the full timetable chips come only from the registered subjects');
 ok(!tab.includes('every subject writing') && !tab.includes('The checked ones are the subjects you registered for.'), 'the old every-subject rendering is gone');
@@ -35,6 +35,6 @@ ok(srv.includes('yours: registeredMockSubjects(todayMock, ctx.programmes)'), 'th
 
 // 4. the chain horizon moved with this batch
 const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('NEWEST = 956'), 'the chain horizon records batch 956');
+ok(chain.includes('NEWEST = 957'), 'the chain horizon records batch 957');
 
 console.log(results.join('\n'));

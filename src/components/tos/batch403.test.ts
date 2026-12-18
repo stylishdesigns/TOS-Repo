@@ -40,7 +40,7 @@ ok('the board carries the mock each score came from', routes.includes('mockTitle
 ok('the exam pick is remembered on this device', tm.includes('TOS_mocks_exam'));
 ok('the All-exams escape hatch is gone from the mocks tab', !tm.includes('All exams'));
 ok('no programme picked shows the picker gate alone', tm.includes('Choose an exam programme'));
-ok('the calendar lists only the picked programme', tm.includes('const scopedByDate') && tm.includes('UpcomingMocks byDate={scopedByDate}'));
+ok('the calendar lists only the picked programme', tm.includes('const scopedByDate') && tm.includes('byDate={scopedByDate}'));
 ok('the today banner follows the picked programme', tm.includes('{!scopedByDate[today] && ('));
 ok('the sub-tab memory no longer accepts series', tm.includes("v === 'settings' || v === 'leaderboard'") && !tm.includes("'series'"));
 

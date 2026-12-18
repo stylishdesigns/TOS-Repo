@@ -872,6 +872,14 @@ const ttClock = (hour: number, minute: number) => {
   return `${hh}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
 };
 
+// Batch 957: a past day the student sat reads the result the day earned,
+// in the calendar sheet's day card and the full-month listing alike.
+const calResultLine = (r: CalDayRow, clock: { hour: number; minute: number } | null): string | null => {
+  if (!r.mine) return null;
+  if (r.mine.released) return `Result released · ${r.mine.correct}/${r.mine.total}`;
+  return clock ? `Result drops ${ttClock(clock.hour, clock.minute)}` : 'Result coming';
+};
+
 // ---------------------------------------------------------------------------
 // Batch 927: the exam timetable calendar. The day strip's calendar opens
 // this taller bottom-sheet splash: a month grid with a small dot under
@@ -883,7 +891,7 @@ const ttClock = (hour: number, minute: number) => {
 // mocks opens on a quiet note. The floating button is gone.
 // ---------------------------------------------------------------------------
 
-interface CalDayRow { examType: string; label: string; closes: { hour: number; minute: number }; subjects: string[]; yours?: string[] }
+interface CalDayRow { examType: string; label: string; closes: { hour: number; minute: number }; subjects: string[]; yours?: string[]; mine?: { correct: number; total: number; released: boolean } | null }
 
 // Batch 953: one automation cycle window, exactly as the TOS admin's
 // automation timetable reads: the anchor Monday the cycle starts on, its
@@ -906,7 +914,8 @@ const MockTimetableCalendar: React.FC<{
   onPickDay: (d: string) => void;
   onFull: () => void;
   onClose: () => void;
-}> = ({ value, today, month, days, programmes, cycles, loading, dark, onMonth, onJump, onPickDay, onFull, onClose }) => {
+  releaseClock?: { hour: number; minute: number } | null;
+}> = ({ value, today, month, days, programmes, cycles, loading, dark, onMonth, onJump, onPickDay, onFull, onClose, releaseClock = null }) => {
   const [picked, setPicked] = useState<string>(() => value || today || '');
   useEffect(() => setPicked(value || today || ''), [value, today]);
   const cells: Array<string | null> = useMemo(() => {
@@ -1036,6 +1045,13 @@ const MockTimetableCalendar: React.FC<{
                     {r.label} <span className="text-slate-400 font-bold">•</span> <span className={`font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>closes {ttClock(r.closes.hour, r.closes.minute)}</span>
                   </p>
                   <p className={`text-xs mt-0.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{(r.yours || []).join(', ') || 'None of your subjects that day'}</p>
+                  {picked <= today && (() => {
+                    const line = calResultLine(r, releaseClock);
+                    if (!line) return null;
+                    return (
+                      <p className={`text-xs font-black mt-1 ${r.mine && r.mine.released ? (dark ? 'text-emerald-300' : 'text-emerald-700') : (dark ? 'text-amber-300' : 'text-amber-700')}`}>{line}</p>
+                    );
+                  })()}
                 </button>
               ))}
             </div>
@@ -1056,31 +1072,71 @@ const MockTimetableCalendar: React.FC<{
   );
 };
 
-// Batch 936 user ruling: "View full timetable" opens the whole fortnight
-// at once: one card per day for the next two weeks, every row carrying the
-// FULL subject combination writing that day, the student's own registered
-// subjects marked with a check, so they can see what else writes too.
+// Batch 936 user ruling: "View full timetable" opens the whole timetable
+// at once: one card per day, the student's own registered subjects shown.
+// Batch 957 user ruling: the full timetable is the WHOLE MONTH now. It
+// opens straight on today, and every earlier day of the month sits one
+// scroll away, carrying the subjects that wrote that day and, for the days
+// the student sat, the result that day earned.
 const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () => void }> = ({ today, dark, onClose }) => {
   const [days, setDays] = useState<Record<string, CalDayRow[]> | null>(null);
+  const [cycles, setCycles] = useState<CalCycle[]>([]);
+  const [clock, setClock] = useState<{ hour: number; minute: number } | null>(null);
   const [err, setErr] = useState('');
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const todayRef = useRef<HTMLDivElement | null>(null);
+  const monthOf = useMemo(() => {
+    const p = String(today || '').split('-').map(Number);
+    const mNum = Number(p[1]);
+    return { y: Number(p[0]) || 2026, m: Number.isFinite(mNum) && p[1] !== undefined ? mNum - 1 : 0 };
+  }, [today]);
   useEffect(() => {
     let dead = false;
-    const end = new Date(`${today}T12:00:00Z`);
-    end.setUTCDate(end.getUTCDate() + 13);
-    api(`/api/student/mock/calendar-days?start=${today}&end=${end.toISOString().slice(0, 10)}`)
-      .then((r: any) => { if (!dead) setDays((r?.days || {}) as Record<string, CalDayRow[]>); })
+    const mm = String(monthOf.m + 1).padStart(2, '0');
+    const last = new Date(Date.UTC(monthOf.y, monthOf.m + 1, 0)).getUTCDate();
+    const start = `${monthOf.y}-${mm}-01`;
+    const end = `${monthOf.y}-${mm}-${String(last).padStart(2, '0')}`;
+    api(`/api/student/mock/calendar-days?start=${start}&end=${end}`)
+      .then((r: any) => {
+        if (dead) return;
+        setDays((r?.days || {}) as Record<string, CalDayRow[]>);
+        setCycles((Array.isArray(r?.cycles) ? r.cycles : []) as CalCycle[]);
+        setClock(r?.releaseClock ? { hour: Number(r.releaseClock.hour), minute: Number(r.releaseClock.minute) } : null);
+      })
       .catch((e: any) => { if (!dead) setErr(e.message || 'Could not load the timetable.'); });
     return () => { dead = true; };
-  }, [today]);
-  const fortnight: string[] = useMemo(() => {
+  }, [monthOf]);
+  const monthDays: string[] = useMemo(() => {
+    const last = new Date(Date.UTC(monthOf.y, monthOf.m + 1, 0)).getUTCDate();
     const out: string[] = [];
-    for (let i = 0; i < 14; i += 1) {
-      const d = new Date(`${today}T12:00:00Z`);
-      d.setUTCDate(d.getUTCDate() + i);
-      out.push(d.toISOString().slice(0, 10));
-    }
+    for (let d = 1; d <= last; d += 1) out.push(calKey(monthOf.y, monthOf.m, d));
     return out;
-  }, [today]);
+  }, [monthOf]);
+  const restSet = useMemo(() => new Set((cycles || []).flatMap((c) => c.restDates || [])), [cycles]);
+  const cycleLines = useMemo(() => {
+    const dayShort = (ymd: string) => {
+      const dt = new Date(`${ymd}T12:00:00Z`);
+      return `${dt.toLocaleDateString('en-GB', { weekday: 'short' })} ${Number(ymd.slice(8))} ${CAL_MONTHS[Number(ymd.slice(5, 7)) - 1] || ''}`;
+    };
+    const first = monthDays[0] || today;
+    return (cycles || [])
+      .filter((c) => c.lastDay >= first)
+      .sort((a, b) => a.startMonday.localeCompare(b.startMonday))
+      .map((c) => {
+        if (c.startMonday <= today && c.lastDay >= today) return `This cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
+        if (c.startMonday > today) return `Next cycle · starts ${dayShort(c.startMonday)}`;
+        return `Cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
+      });
+  }, [cycles, monthDays, today]);
+  // The listing opens on today; every earlier day of the month is one
+  // scroll up.
+  useEffect(() => {
+    const sc = scrollerRef.current;
+    const el = todayRef.current;
+    if (!days || !sc || !el) return;
+    const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 8;
+    sc.scrollTop = Math.max(0, top);
+  }, [days]);
   return (
     <div className="fixed inset-0 z-[60] bg-black/60 flex items-end justify-center sm:p-4" onClick={onClose}>
       <style>{'@keyframes tosTTUp{from{transform:translateY(56px);opacity:0}to{transform:translateY(0);opacity:1}}'}</style>
@@ -1091,23 +1147,32 @@ const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () =
       >
         <div className={`shrink-0 flex items-center gap-3 px-4 pt-4 pb-3 border-b ${dark ? 'border-slate-700' : 'border-slate-100'}`}>
           <button type="button" onClick={onClose} aria-label="Back"
-            className={`w-10 h-10 rounded-xl ${dark ? 'bg-slate-800' : 'bg-slate-100'} flex items-center justify-center shrink-0`}>
+            className={`w-10 h-10 rounded-xl ${dark ? 'bg-slate-800' : 'bg-slate-100'} flex items-center justify-center shrink-0`}
+          >
             <ChevronLeft className="w-5 h-5 text-slate-500" />
           </button>
           <div className="min-w-0">
             <p className="text-xs font-black uppercase tracking-widest text-slate-400">Mock timetable</p>
-            <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>Next two weeks · your subjects</p>
+            <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>Full month · your subjects</p>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
+        <div ref={scrollerRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
+          {cycleLines.length > 0 && (
+            <div className="space-y-0.5">
+              {cycleLines.map((t) => (
+                <p key={t} className={`text-[11px] font-bold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t}</p>
+              ))}
+            </div>
+          )}
           <p className={`text-xs font-semibold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Only the subjects you registered for show here.</p>
           {err && <p className="text-sm font-bold text-rose-600">{err}</p>}
           {!err && days === null && <p className="text-center text-xs font-bold text-slate-400 py-6">Loading the timetable…</p>}
-          {fortnight.map((d) => {
+          {monthDays.map((d) => {
             const rows = (days && days[d]) || [];
             const dt = new Date(`${d}T12:00:00Z`);
+            const past = d <= today;
             return (
-              <div key={d} className={`rounded-2xl border p-3.5 ${rows.length ? (dark ? 'border-slate-600 bg-slate-800/60' : 'border-[#E2E8F0] bg-slate-50') : (dark ? 'border-slate-800' : 'border-slate-100')}`}>
+              <div key={d} ref={d === today ? todayRef : undefined} className={`rounded-2xl border p-3.5 scroll-mt-2 ${rows.length ? (dark ? 'border-slate-600 bg-slate-800/60' : 'border-[#E2E8F0] bg-slate-50') : (dark ? 'border-slate-800' : 'border-slate-100')}`}>
                 <div className="flex items-baseline justify-between">
                   <p className={`text-sm font-black ${rows.length ? (dark ? 'text-slate-100' : 'text-slate-900') : (dark ? 'text-slate-500' : 'text-slate-400')}`}>
                     {dt.toLocaleDateString('en-GB', { weekday: 'short' })} {Number(d.slice(8))} {CAL_MONTHS[Number(d.slice(5, 7)) - 1] || ''}
@@ -1115,28 +1180,34 @@ const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () =
                   {d === today && <span className="px-2 py-0.5 rounded-full bg-orange-600 text-white text-[10px] font-black uppercase tracking-wide">Today</span>}
                 </div>
                 {rows.length === 0 ? (
-                  <p className={`text-xs mt-1 ${dark ? 'text-slate-500' : 'text-slate-400'}`}>No mock</p>
+                  <p className={`text-xs mt-1 ${dark ? 'text-slate-500' : 'text-slate-400'}`}>{restSet.has(d) ? 'Rest day · no mock scheduled.' : 'No mock'}</p>
                 ) : (
                   <div className="mt-1.5 space-y-1.5">
-                    {rows.map((r, i) => (
-                      <div key={`${r.examType}${i}`} className={`rounded-xl border px-3 py-2 ${dark ? 'border-slate-600 bg-slate-900/60' : 'border-[#E2E8F0] bg-white'}`}>
-                        <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
-                          {r.label} <span className="text-slate-400 font-bold">•</span> <span className={`font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>closes {ttClock(r.closes.hour, r.closes.minute)}</span>
-                        </p>
-                        <div className="flex flex-wrap gap-1.5 mt-1.5">
-                          {(r.yours || []).length ? (r.yours || []).map((sub) => (
-                            <span
-                              key={sub}
-                              className={`inline-flex items-center px-2 py-1 rounded-lg text-xs font-bold ${dark ? 'text-slate-300 bg-slate-800' : 'text-slate-600 bg-slate-100'}`}
-                            >
-                              {sub}
-                            </span>
-                          )) : (
-                            <p className={`text-xs font-semibold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>None of your subjects that day</p>
+                    {rows.map((r, i) => {
+                      const line = past ? calResultLine(r, clock) : null;
+                      return (
+                        <div key={`${r.examType}${i}`} className={`rounded-xl border px-3 py-2 ${dark ? 'border-slate-600 bg-slate-900/60' : 'border-[#E2E8F0] bg-white'}`}>
+                          <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                            {r.label} <span className="text-slate-400 font-bold">•</span> <span className={`font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>closes {ttClock(r.closes.hour, r.closes.minute)}</span>
+                          </p>
+                          <div className="flex flex-wrap gap-1.5 mt-1.5">
+                            {(r.yours || []).length ? (r.yours || []).map((sub) => (
+                              <span
+                                key={sub}
+                                className={`inline-flex items-center px-2 py-1 rounded-lg text-xs font-bold ${dark ? 'text-slate-300 bg-slate-800' : 'text-slate-600 bg-slate-100'}`}
+                              >
+                                {sub}
+                              </span>
+                            )) : (
+                              <p className={`text-xs font-semibold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>None of your subjects that day</p>
+                            )}
+                          </div>
+                          {line && (
+                            <p className={`text-xs font-black mt-1.5 ${r.mine && r.mine.released ? (dark ? 'text-emerald-300' : 'text-emerald-700') : (dark ? 'text-amber-300' : 'text-amber-700')}`}>{line}</p>
                           )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1194,9 +1265,10 @@ export const StudentMockTab: React.FC<{
   // floating button is gone. Each month loads once and stays cached.
   const [calDays, setCalDays] = useState<Record<string, CalDayRow[]>>({});
   const [calCycles, setCalCycles] = useState<CalCycle[]>([]);
+  const [calClock, setCalClock] = useState<{ hour: number; minute: number } | null>(null);
   const [calLoading, setCalLoading] = useState(false);
   const [calMonth, setCalMonth] = useState<{ y: number; m: number } | null>(null);
-  const calCacheRef = useRef<Map<string, { days: Record<string, CalDayRow[]>; cycles: CalCycle[] }>>(new Map());
+  const calCacheRef = useRef<Map<string, { days: Record<string, CalDayRow[]>; cycles: CalCycle[]; clock?: { hour: number; minute: number } | null }>>(new Map());
   // Batch 911: the subjects this student picked for the attempt. The server
   // owns the visible list (the registered combination) and the cap; the
   // card only asks when there is a real choice to make.
@@ -1378,7 +1450,7 @@ export const StudentMockTab: React.FC<{
   const loadCalMonth = useCallback(async (y: number, m: number) => {
     const key = `${y}-${m}`;
     const cached = calCacheRef.current.get(key);
-    if (cached) { setCalDays(cached.days); setCalCycles(cached.cycles || []); setCalMonth({ y, m }); return; }
+    if (cached) { setCalDays(cached.days); setCalCycles(cached.cycles || []); setCalClock(cached.clock || null); setCalMonth({ y, m }); return; }
     setCalLoading(true);
     setCalMonth({ y, m });
     try {
@@ -1390,12 +1462,17 @@ export const StudentMockTab: React.FC<{
       // Batch 953: the cycle windows ride the same cached month so the
       // calendar's cycle lines always match the days it shows.
       const cycles = (Array.isArray(r?.cycles) ? r.cycles : []) as CalCycle[];
-      calCacheRef.current.set(key, { days, cycles });
+      // Batch 957: the result clock rides the same cached month, so the
+      // calendar's result lines can say when the score drops.
+      const clock = r?.releaseClock ? { hour: Number(r.releaseClock.hour), minute: Number(r.releaseClock.minute) } : null;
+      calCacheRef.current.set(key, { days, cycles, clock });
       setCalDays(days);
       setCalCycles(cycles);
+      setCalClock(clock);
     } catch {
       setCalDays({});
       setCalCycles([]);
+      setCalClock(null);
     }
     setCalLoading(false);
   }, []);
@@ -2007,6 +2084,7 @@ export const StudentMockTab: React.FC<{
             month={calMonth || calMonthOf(selectedDate)}
             days={calDays}
             cycles={calCycles}
+            releaseClock={calClock}
             programmes={progOptions.map((p) => p.name)}
             loading={calLoading}
             dark={dark}

@@ -68,7 +68,7 @@ ok(!tab.includes('status.week'), 'the day-circle strip is gone from the today ca
 ok(tab.includes("selectables.map((s: any) => s.subject).join(' · ')"), 'the card lists the registered subjects read-only');
 ok(tab.includes('View full timetable'), 'the calendar opens the full fortnight timetable');
 ok(tab.includes('const FortnightTimetable'), 'the full timetable sheet exists');
-ok(tab.includes("end.setUTCDate(end.getUTCDate() + 13)"), 'the timetable covers two weeks from today');
+ok(tab.includes('monthDays.map((d) =>'), 'the full timetable covers the whole month (batch 957)');
 
 // 8. chain tail
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908', 'batch909', 'batch910', 'batch911']) {

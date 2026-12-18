@@ -43,10 +43,10 @@ ok(smr.includes('      } else {\n        selected = selectables;'), 'the start r
 // 4. the full timetable view
 ok(tab.includes('View full timetable'), 'the calendar sheet offers the full timetable');
 ok(tab.includes('const FortnightTimetable'), 'the full timetable sheet exists (named clear of the retired run-timetable popup)');
-ok(tab.includes('end.setUTCDate(end.getUTCDate() + 13)'), 'the sheet covers two weeks from today');
-ok(tab.includes('/api/student/mock/calendar-days?start=${today}&end='), 'the sheet reads the same registered-scoped calendar route');
-ok(tab.includes('Next two weeks · your subjects'), 'the sheet titles the fortnight (batch 953: registered subjects only)');
-ok(tab.includes('>No mock</p>'), 'quiet days say no mock instead of disappearing');
+ok(tab.includes('monthDays.map((d) =>'), 'the sheet covers the whole month (batch 957)');
+ok(tab.includes('calendar-days?start=${start}&end=${end}'), 'the full timetable reads the same registered-scoped calendar route (batch 957: the whole month)');
+ok(tab.includes('Full month · your subjects'), 'the full timetable titles the whole month (batch 957)');
+ok(tab.includes("'No mock'}"), 'quiet days say no mock instead of disappearing');
 
 // 5. the exam countdown splash
 ok(splash.includes('aria-label="Close"'), 'the splash has a labelled X button');

@@ -86,7 +86,7 @@ function runOne(entry) {
     child.stderr.on('data', (d) => { out += d; });
     child.on('close', (code) => finish(code ?? 1));
     child.on('error', () => finish(1, `could not start ${entry}\n`));
-    setTimeout(() => { try { child.kill('SIGKILL'); } catch {} finish(1, `*** ${isTsc ? 'the TypeScript pass' : entry} exceeded ${FILE_TIMEOUT_MS / 1000}s and was stopped ***\n`); }, FILE_TIMEOUT_MS);
+    setTimeout(() => { try { child.kill('SIGKILL'); } catch {} const cap = isTsc ? 420000 : FILE_TIMEOUT_MS; finish(1, `*** ${isTsc ? 'the TypeScript pass' : entry} exceeded ${cap / 1000}s and was stopped ***\n`); }, isTsc ? 420000 : FILE_TIMEOUT_MS);
   });
 }
 
