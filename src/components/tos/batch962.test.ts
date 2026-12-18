@@ -53,9 +53,9 @@ ok(practice.includes('count the student picks trims whole passages'), 'the draw 
 ok(!practice.includes('runs its whole bank: all'), 'the step-aside paragraph is gone');
 
 // Chain horizon.
-ok(!existsSync(join(root, 'src/components/tos/batch963.test.ts')), 'no batch 963 yet');
-ok(!practice.includes('batch963'), 'no batch 963 yet in practice');
-ok(!lib.includes('batch963'), 'no batch 963 yet in the lib');
+ok(!existsSync(join(root, 'src/components/tos/batch964.test.ts')), 'no batch 964 yet');
+ok(!practice.includes('batch964'), 'no batch 964 yet in practice');
+ok(!lib.includes('batch964'), 'no batch 964 yet in the lib');
 
 console.log(`batch962: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

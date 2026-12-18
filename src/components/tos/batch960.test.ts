@@ -72,10 +72,10 @@ ok(!practice.includes('if (last.year) setYear(last.year);'), 'the mount prefill 
 ok(!practice.includes('if (last.difficulty) setDifficulty(last.difficulty);'), 'the mount prefill never restores the difficulty');
 
 const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('const NEWEST = 962;'), 'the horizon stands at 962');
-ok(read('src/components/tos/batch958.test.ts').includes("'NEWEST = 962'"), 'batch 958 rides the new horizon');
-ok(read('src/components/tos/batch959.test.ts').includes("'const NEWEST = 962;'"), 'batch 959 rides the new horizon');
-ok(existsSync('src/components/tos/batch960.test.ts') && !existsSync('src/components/tos/batch963.test.ts'), 'batch960 is the newest chain file');
+ok(chain.includes('const NEWEST = 963;'), 'the horizon stands at 963');
+ok(read('src/components/tos/batch958.test.ts').includes("'NEWEST = 963'"), 'batch 958 rides the new horizon');
+ok(read('src/components/tos/batch959.test.ts').includes("'const NEWEST = 963;'"), 'batch 959 rides the new horizon');
+ok(existsSync('src/components/tos/batch960.test.ts') && !existsSync('src/components/tos/batch964.test.ts'), 'batch960 is the newest chain file');
 
 console.log(`batch960: ${pass.length} passed${fails.length ? `, ${fails.length} failed: ${fails.join('; ')}` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

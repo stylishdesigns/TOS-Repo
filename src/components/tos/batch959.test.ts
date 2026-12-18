@@ -29,7 +29,7 @@ ok(proxy.includes('i += 100'), 'batch deletes are chunked under the Firestore op
 ok(proxy.includes('raw/destroy') && proxy.includes('tos/mock-papers/'), 'the private paper file is destroyed with the mock');
 ok(proxy.includes("action: \"mock-purge-range\"") && proxy.includes('deletedIds: deletable'), 'one audit entry records every deleted id');
 ok(proxy.includes('res.json({ ok: true, deleted: deletable.length'), 'the door answers with what it wiped and skipped');
-ok(chain.includes('const NEWEST = 962;'), 'the chain horizon reads 962');
+ok(chain.includes('const NEWEST = 963;'), 'the chain horizon reads 962');
 
 console.log(`batch959: ${pass} checks passed${fails.length ? `, ${fails.length} failed: ${fails.join('; ')}` : ''}`);
 if (fails.length) process.exit(1);

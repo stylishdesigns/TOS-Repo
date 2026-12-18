@@ -643,6 +643,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   useEffect(() => {
     if (lengthTopicRef.current !== topic) { lengthTopicRef.current = topic; lengthPickedRef.current = false; }
     const serveMax = topic === 'all' ? allTopicsServeMax(filtered as BankQuestion[]) : filtered.length;
+    // Batch 963: the chips and the dropdown mark a real pick in
+    // lengthPickedRef before it lands; only an unpicked topic opens at its
+    // whole bank, so a chosen count holds instead of clamping straight back.
     if (passageTopicPick) {
       if (!lengthPickedRef.current && length !== String(serveMax)) setLength(String(serveMax));
       else if (length !== 'all' && serveMax < Number(length)) setLength(String(serveMax));
@@ -1420,7 +1423,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
         };
       })
       .sort((a, b) => ((a.essay ? 2 : (a.ok ? 1 : 0)) - (b.essay ? 2 : (b.ok ? 1 : 0))) || a.i - b.i);
-    const visibleRows = wrongOnly ? reviewRows.filter((r) => !r.essay && !r.ok) : reviewRows;
+    // Batch 963: the done screen always shows the full review list, wrong
+    // rows sorted first; the wrong-only filter lives on the analytics
+    // review screen only.
+    const visibleRows = reviewRows;
     // Batch 340: passage questions in the review show their pinned passage.
     const passageById = passageReviewMapOf(passageSplits);
     const essayEarned = essayRowsAll.reduce((sum, sq) => sum + (essayGrades[sq.id]?.got || 0), 0);
@@ -1461,33 +1467,11 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
           </div>
         ) : null}
 
-        {/* Review wrong answers (primary); essays never count as wrong */}
-        {reviewRows.some((r) => !r.essay && !r.ok) ? (
-          <button
-            type="button"
-            onClick={() => {
-              setWrongOnly(true);
-              const el = document.getElementById('practice-review');
-              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }}
-            className="w-full h-14 rounded-2xl bg-orange-600 text-white text-base font-extrabold shadow-sm hover:bg-orange-700 cursor-pointer"
-          >
-            Review wrong answers
-          </button>
-        ) : null}
-
-        {/* Review header + filter */}
-        <div id="practice-review" className="flex items-center justify-between gap-3 scroll-mt-4">
+        {/* Batch 963: the review header stands alone. The wrong-only filter
+            button is gone with the review-wrong-answers button above; the
+            analytics review screen keeps its own. */}
+        <div id="practice-review" className="flex items-center gap-3 scroll-mt-4">
           <h4 className="text-xs font-extrabold text-slate-400">Review your answers</h4>
-          <button
-            type="button"
-            onClick={() => setWrongOnly((v) => !v)}
-            className={`h-9 px-3.5 rounded-full text-xs font-extrabold border transition-all cursor-pointer ${
-              wrongOnly ? 'bg-red-500 text-white border-red-500' : 'bg-white text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1]'
-            }`}
-          >
-            Wrong only
-          </button>
         </div>
 
         {/* Review rows: wrong first */}
@@ -1945,7 +1929,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
                       key={v}
                       type="button"
                       disabled={disabled}
-                      onClick={() => setLength(v)}
+                      onClick={() => { lengthPickedRef.current = true; setLength(v); }}
                       className={`h-11 px-4 rounded-full text-sm font-extrabold border transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                         length === v ? 'bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] border-[#0F172A]' : 'bg-white text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1]'
                       }`}
@@ -1959,7 +1943,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
                 <div className="w-[150px] shrink-0">
                   <ModernSelect
                     value={['10', '20', '40'].includes(length) ? '' : length}
-                    onChange={(v) => setLength(String(v))}
+                    onChange={(v) => { lengthPickedRef.current = true; setLength(String(v)); }}
                     options={lengthDropdownOptions.map((n) => ({ value: String(n), label: `${n} questions` }))}
                     placeholder="More questions"
                   />
