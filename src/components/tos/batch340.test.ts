@@ -115,7 +115,7 @@ ok(Math.abs(pick5.findIndex((q) => q.id === 't1') - pick5.findIndex((q) => q.id 
 // ---- Source checks ----------------------------------------------------------
 const practice = read('src/components/student-portal/tabs/StudentPractice.tsx');
 ok(practice.includes("from '../../../lib/qbPassages'"), 'practice reads the shared passage helper');
-ok(practice.includes('drawSessionPick<BankQuestion>(drawPool, count'), 'the session draw rides the shared helper');
+ok(practice.includes('drawSessionPick<BankQuestion>(poolAll, requested'), 'the session draw rides the shared helper');
 ok(practice.includes("const passageInfo = passageSplits.get(passageKeyOf(q));"), 'the session resolves the pinned passage');
 ok(practice.includes('Answer questions {passageInfo.first} to {passageInfo.last} from this passage.'), 'the panel says how many questions ride the passage');
 ok(practice.includes('passageInfo ? (passageInfo.stems[q.id] || q.text) : q.text'), 'a passage question renders its own stem only');

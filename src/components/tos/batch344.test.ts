@@ -54,8 +54,8 @@ ok(drawSessionPick(pool, 40).some((q) => isPassageFamilyRow(q)), 'at the cutoff 
 // The practice room wires the rules.
 const practice = read('src/components/student-portal/tabs/StudentPractice.tsx');
 ok(practice.includes("const passageTopicPick = topic !== 'all' && passageFamilyTopicOf(topic) !== '';"), 'the passage-topic pick is recognised');
-ok(practice.includes('let count = passageTopicPick ? poolAll.length : requested;'), 'a passage topic serves its whole bank');
-ok(practice.includes('requested < ALL_TOPICS_PASSAGE_MIN'), 'the all-topics cutoff gates the draw');
+ok(practice.includes('drawSessionPick<BankQuestion>(poolAll, poolAll.length'), 'a passage topic serves its whole bank');
+ok(practice.includes('requested >= ALL_TOPICS_PASSAGE_MIN'), 'the all-topics cutoff gates the draw');
 ok(practice.includes('!isPassageFamilyRow(sq)'), 'the draw slims the passage family out');
 ok(practice.includes('readingTextPoolTitleOf(questions)'), 'the run title reads the whole bank');
 ok(practice.includes('runs its whole bank: all {filtered.length} questions, passages whole.'), 'the ready screen says the whole bank runs');

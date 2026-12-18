@@ -265,3 +265,92 @@ export function readingTextRunsOf<T extends { id?: unknown; text?: unknown; topi
   flush(list.length);
   return out;
 }
+
+
+// Batch 960: split a pool into the passage families and everything else.
+function splitPassageFamilies<T extends { topic?: unknown }>(rows: T[]): { comp: T[]; cloze: T[]; reading: T[]; slim: T[] } {
+  const comp: T[] = [];
+  const cloze: T[] = [];
+  const reading: T[] = [];
+  const slim: T[] = [];
+  for (const row of rows) {
+    const fam = passageFamilyTopicOf(row.topic);
+    if (fam === 'comprehension') comp.push(row);
+    else if (fam === 'cloze passage') cloze.push(row);
+    else if (fam === 'reading text') reading.push(row);
+    else slim.push(row);
+  }
+  return { comp, cloze, reading, slim };
+}
+
+// Batch 960: the all-topics mix at the cutoff and above carries each passage
+// family exactly once, on the user's Fri 18 Dec 2026 ruling: one comprehension
+// passage (its questions ride whole), one cloze passage (its questions), one
+// reading-text stretch capped at ten. The rest of the session fills from the
+// non-passage topics. No family ever repeats inside one session, and every
+// passage stays contiguous so the pinned-passage presentation keeps working.
+export function allTopicsMix<T extends { id?: unknown; text?: unknown; subject?: unknown; topic?: unknown; year?: unknown; examType?: unknown }>(
+  pool: T[],
+  requested: number,
+  opts: DrawSessionOptions<T> = {},
+): T[] {
+  const rows = (pool || []).filter(Boolean);
+  const { comp, cloze, reading, slim } = splitPassageFamilies(rows);
+  const pickOnePassage = (list: T[]): T[] => {
+    const groups = new Map<string, T[]>();
+    for (const row of list) {
+      const key = passageKeyOf(row);
+      const group = groups.get(key);
+      if (group) group.push(row);
+      else groups.set(key, [row]);
+    }
+    const all = Array.from(groups.values());
+    if (all.length === 0) return [];
+    return (all[Math.floor(Math.random() * all.length)] || []).slice();
+  };
+  const compBlock = pickOnePassage(comp);
+  const clozeBlock = pickOnePassage(cloze);
+  let readBlock: T[] = [];
+  if (reading.length > 0) {
+    const cap = Math.min(10, reading.length);
+    const start = Math.floor(Math.random() * Math.max(1, reading.length - cap + 1));
+    readBlock = reading.slice(start, start + cap);
+  }
+  const budget = Math.max(0, Math.floor(Number(requested) || 0));
+  const rest = Math.max(0, Math.min(budget - (compBlock.length + clozeBlock.length + readBlock.length), slim.length));
+  const singles = rest > 0 ? drawSessionPick<T>(slim, rest, { stemGroupOf: opts.stemGroupOf }) : [];
+  const units: T[][] = [];
+  if (compBlock.length) units.push(compBlock);
+  if (clozeBlock.length) units.push(clozeBlock);
+  if (readBlock.length) units.push(readBlock);
+  for (const row of singles) units.push([row]);
+  for (let i = units.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = units[i];
+    units[i] = units[j];
+    units[j] = tmp;
+  }
+  const picked: T[] = [];
+  for (const unit of units) picked.push(...unit);
+  return picked;
+}
+
+// Batch 960: the largest all-topics session the once-each rule can fill from
+// this pool: one group per grouped family, the reading cap, and every
+// non-passage row. Drives the length dropdown and its clamp so the selector
+// never offers a number the draw cannot serve.
+export function allTopicsServeMax<T extends { topic?: unknown }>(pool: T[]): number {
+  const rows = (pool || []).filter(Boolean);
+  const { comp, cloze, reading, slim } = splitPassageFamilies(rows);
+  const biggestGroup = (list: T[]): number => {
+    const groups = new Map<string, number>();
+    for (const row of list) {
+      const key = passageKeyOf(row);
+      groups.set(key, (groups.get(key) || 0) + 1);
+    }
+    let biggest = 0;
+    groups.forEach((n) => { if (n > biggest) biggest = n; });
+    return biggest;
+  };
+  return slim.length + biggestGroup(comp) + biggestGroup(cloze) + Math.min(10, reading.length);
+}

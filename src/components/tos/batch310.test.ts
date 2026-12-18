@@ -72,7 +72,7 @@ ok(login.includes('Enter the email on your student account.'), 'the email step e
 ok(login.includes('{!isSignUp && ('), 'the Forgot password? link hides on the sign-up form');
 
 // --- chain guard: no batch number beyond 960 exists yet ---
-ok(existsSync('src/components/tos/batch959.test.ts') && !existsSync('src/components/tos/batch961.test.ts'), 'batch959 is the newest chain file');
+ok(existsSync('src/components/tos/batch960.test.ts') && !existsSync('src/components/tos/batch962.test.ts'), 'batch960 is the newest chain file');
 ok(!Array.from({ length: 24 }, (_, i) => 961 + i).some((n) => {
   const files = [
     `src/components/tos/batch${n}.test.ts`,

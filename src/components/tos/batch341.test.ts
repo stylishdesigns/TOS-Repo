@@ -18,8 +18,8 @@ ok(!practice.includes('readingTextActive'), 'the reading-text draw path is gone 
 ok(!practice.includes('readingCap'), 'the mixed pool carries no reading cap');
 ok(!practice.includes('drawReadingText'), 'no practice path draws a random 10');
 ok(!practice.includes('READING_TEXT_DRAW'), 'the draw constant is gone from practice');
-ok(practice.includes('drawSessionPick<BankQuestion>(drawPool, count'), 'every topic rides the one session draw');
-ok(practice.includes('const available = filtered.length;'), 'the pool itself bounds the length dropdown');
+ok(practice.includes('drawSessionPick<BankQuestion>(poolAll, requested'), 'every topic rides the one session draw');
+ok(practice.includes('allTopicsServeMax(filtered as BankQuestion[])'), 'the pool itself bounds the length dropdown');
 ok(practice.includes('practice serves the whole bank'), 'the ruling note rides the draw');
 ok(practice.includes('const passageSplits = useMemo(() => buildPassageSplits(session as BankQuestion[]), [session]);'), 'passages still pin in practice');
 ok(practice.includes('Batch 341: the pool itself bounds the length'), 'the dropdown note carries its batch');

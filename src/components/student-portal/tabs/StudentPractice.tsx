@@ -25,7 +25,7 @@ import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText } from './MathText';
 import { QbTable, type QbTableData } from '../../common/QbTable';
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
-import { ALL_TOPICS_PASSAGE_MIN, drawSessionPick, isPassageFamilyRow, passageFamilyTopicOf, passageKeyOf, readingTextPoolTitleOf, readingTextRunsOf, splitPassageGroup, passageTopicOf, PASSAGE_TOPICS } from '../../../lib/qbPassages';
+import { ALL_TOPICS_PASSAGE_MIN, allTopicsMix, allTopicsServeMax, drawSessionPick, isPassageFamilyRow, passageFamilyTopicOf, passageKeyOf, readingTextPoolTitleOf, readingTextRunsOf, splitPassageGroup, passageTopicOf, PASSAGE_TOPICS } from '../../../lib/qbPassages';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -596,7 +596,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   const lengthDropdownOptions = useMemo(() => {
     // Batch 341: the pool itself bounds the length, the approved reading
     // text included (practice serves the whole topic; only mocks draw 10).
-    const available = filtered.length;
+    // Batch 960: all topics bounds by what the once-each rule can fill, so
+    // the selector never offers a number the draw cannot serve.
+    const available = topic === 'all' ? allTopicsServeMax(filtered as BankQuestion[]) : filtered.length;
     if (available <= 0) return [] as number[];
     const ladder = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
     let step = 10;
@@ -610,13 +612,16 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     let opts = build(step);
     while (opts.length > 12) { step *= 2; opts = build(step); }
     return opts;
-  }, [filtered.length]);
+  }, [filtered.length, topic]);
 
   // Session length (P4a + batch 166): chips 10/20/40 plus the adaptive
   // dropdown; a choice the current pool cannot fill is simply disabled.
+  // Batch 960: the clamp reads the same bound the dropdown offers, so a
+  // stale length never survives a pool that cannot fill it.
   useEffect(() => {
-    if (length !== 'all' && filtered.length < Number(length)) setLength('10');
-  }, [length, filtered.length]);
+    const serveMax = topic === 'all' ? allTopicsServeMax(filtered as BankQuestion[]) : filtered.length;
+    if (length !== 'all' && serveMax < Number(length)) setLength('10');
+  }, [length, filtered.length, topic]);
 
   // Quiet refresh (P4a): while the student sits on the setup screen, re-check
   // the published pointer every few minutes and on returning to the tab. The
@@ -663,8 +668,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
       else if (exams.length === 1) setPipeline(exams[0]);
       if (last.subject && matchedSubjects.includes(last.subject)) setSubject(last.subject);
       if (last.topic) setTopic(last.topic);
-      if (last.year) setYear(last.year);
-      if (last.difficulty) setDifficulty(last.difficulty);
+      // Batch 960: the year and difficulty never restore from the last
+      // setup; they always open at All years and Any difficulty.
       if (last.length) setLength(last.length === 'all' ? String(filtered.length) : last.length);
       if (last.mode === 'instant' || last.mode === 'end') setFeedbackMode(last.mode);
       setStep(1);
@@ -853,6 +858,11 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   // Batch 288: finishing a session marks the essays first, then sends the
   // summary so the AI marks ride with it. The results screen never waits.
   const finishSession = () => {
+    // Batch 960: the year and difficulty always fall back to All years and
+    // Any difficulty once a session ends, so a stale filter never rides
+    // into the next setup unnoticed.
+    setYear('all');
+    setDifficulty('all');
     setConfirmSubmit(false);
     clearResume();
     setScreen('done');
@@ -880,18 +890,28 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     // return.
     const poolAll = filtered as BankQuestion[];
     const requested = length === 'all' ? poolAll.length : Math.min(Number(length) || poolAll.length, poolAll.length);
-    let drawPool = poolAll;
-    let count = passageTopicPick ? poolAll.length : requested;
-    if (!passageTopicPick && topic === 'all' && requested < ALL_TOPICS_PASSAGE_MIN) {
+    const stemGroupOf = (row: BankQuestion) => String(row.stemGroup || '');
+    let picked: BankQuestion[];
+    if (passageTopicPick) {
+      // Batch 344: a passage topic picked on its own serves its whole bank,
+      // every passage riding whole, so the length choice never cuts it.
+      picked = drawSessionPick<BankQuestion>(poolAll, poolAll.length, { stemGroupOf });
+    } else if (topic === 'all' && requested >= ALL_TOPICS_PASSAGE_MIN) {
+      // Batch 960: at the cutoff and above the mix carries each passage
+      // family exactly once: one comprehension passage, one cloze passage,
+      // one reading-text stretch of ten. The rest fills from the other
+      // topics, and no family ever repeats inside one session.
+      picked = allTopicsMix<BankQuestion>(poolAll, requested, { stemGroupOf });
+    } else if (topic === 'all') {
+      // Batch 344: below the cutoff the passage family stays out of the
+      // draw entirely; the session fills from the other topics only.
       const slim = poolAll.filter((sq) => !isPassageFamilyRow(sq));
-      if (slim.length > 0) {
-        drawPool = slim;
-        count = Math.min(requested, slim.length);
-      }
+      picked = slim.length > 0
+        ? drawSessionPick<BankQuestion>(slim, Math.min(requested, slim.length), { stemGroupOf })
+        : drawSessionPick<BankQuestion>(poolAll, requested, { stemGroupOf });
+    } else {
+      picked = drawSessionPick<BankQuestion>(poolAll, requested, { stemGroupOf });
     }
-    const picked = drawSessionPick<BankQuestion>(drawPool, count, {
-      stemGroupOf: (row) => String(row.stemGroup || ''),
-    });
 
     setSession(picked);
     setQIndex(0);
@@ -1638,8 +1658,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     if (lastSetup.examType && examChoices.includes(lastSetup.examType)) setPipeline(lastSetup.examType);
     if (lastSetup.subject && matchedSubjects.includes(lastSetup.subject)) setSubject(lastSetup.subject);
     setTopic(lastSetup.topic || 'all');
-    setYear(lastSetup.year || 'all');
-    setDifficulty(lastSetup.difficulty || 'all');
+    // Batch 960: the year and difficulty never ride back from the last
+    // setup; they always open at All years and Any difficulty.
+    setYear('all');
+    setDifficulty('all');
     setLength(lastSetup.length === 'all' ? String(filtered.length) : (lastSetup.length || '10'));
     if (lastSetup.mode === 'instant' || lastSetup.mode === 'end') setFeedbackMode(lastSetup.mode);
     setStep(4);
