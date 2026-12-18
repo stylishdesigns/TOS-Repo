@@ -1439,7 +1439,9 @@ export function registerMockRoutes(app: express.Express): void {
     try {
       requireTos(req);
       const { runAutomationDailySweep } = await import('./mockAutomationDaily');
-      const result = await runAutomationDailySweep({ budgetMs: 45_000 });
+      // Batch 949: clearCancelled lets this one pass also rebuild cancelled
+      // or void leftovers; the normal run never touches them.
+      const result = await runAutomationDailySweep({ budgetMs: 45_000, clearCancelled: req.body?.clearCancelled === true });
       res.json(result);
     } catch (error: any) {
       if (error?.status) return res.status(error.status).json({ error: error.message });

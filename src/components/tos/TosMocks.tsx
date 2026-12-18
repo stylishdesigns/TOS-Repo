@@ -1428,18 +1428,54 @@ const AutomationPanel: React.FC = () => {
     setBusy('');
   };
 
+  // Batch 949: the run's own answer names every day it could not fill, so a
+  // stand-down is never silent again.
+  const applyGenerateResult = (r: any, cleared: boolean) => {
+    if (r?.error) { setErr(String(r.error)); return; }
+    if (r?.enabled === false) { setErr('JAMB automation is off. Switch it on and save first.'); return; }
+    const created = Array.isArray(r?.created) ? r.created.length : 0;
+    const replaced = Array.isArray(r?.replaced) ? r.replaced.length : 0;
+    const reasons = Array.isArray(r?.skipReasons) ? r.skipReasons.filter((x: any) => x && String(x.reason || '').length > 0) : [];
+    if (created === 0 && replaced === 0) {
+      if (Array.isArray(r?.errors) && r.errors.length > 0) {
+        setErr(String(r.errors[0]?.error || 'The generator could not run.').slice(0, 220));
+        return;
+      }
+      if (reasons.length > 0) {
+        setErr(`Nothing generated. ${String(reasons[0].reason)}${reasons.length > 1 ? ` (and ${reasons.length - 1} more day${reasons.length - 1 === 1 ? '' : 's'}.)` : ''}`.slice(0, 300));
+        return;
+      }
+      setNotice('Nothing to generate; the coming days already have their mocks.');
+      return;
+    }
+    let line = `Generated ${created} day${created === 1 ? '' : 's'} of mocks`;
+    if (replaced > 0) line += `, replacing old leftovers on ${replaced} day${replaced === 1 ? '' : 's'} (${(r.replaced as string[]).join(', ')})`;
+    line += '.';
+    if (reasons.length > 0) {
+      line += ` ${reasons.length} day${reasons.length === 1 ? '' : 's'} stood down: ${String(reasons[0].reason)}${reasons.length > 1 ? ' (and more)' : ''}`;
+      if (!cleared && reasons.some((x: any) => String(x.reason || '').includes('cancelled'))) line += ' Rebuild cancelled days lets the automation clear those.';
+    }
+    setNotice(line);
+    const first = Array.isArray(r?.errors) && r.errors.length > 0 ? String(r.errors[0]?.error || '') : '';
+    if (first) setErr(first.slice(0, 220));
+  };
+
   const generateNow = async () => {
     setBusy('generate'); setErr(''); setNotice('');
     try {
       const r = await api('/api/tos/mocks/automation/generate', { method: 'POST', body: {} });
-      if (r?.error) setErr(String(r.error));
-      else if (r?.enabled === false) setErr('JAMB automation is off. Switch it on and save first.');
-      else if (Array.isArray(r?.created) && r.created.length > 0) {
-        setNotice(`Generated ${r.created.length} day${r.created.length === 1 ? '' : 's'} of mocks. The hourly sweep fills the rest of the week.`);
-        const first = Array.isArray(r?.errors) && r.errors.length > 0 ? String(r.errors[0]?.error || '') : '';
-        if (first) setErr(first.slice(0, 220));
-      } else if (Array.isArray(r?.errors) && r.errors.length > 0) setErr(String(r.errors[0]?.error || 'The generator could not run.').slice(0, 220));
-      else setNotice('Nothing to generate; the coming days already have their mocks.');
+      applyGenerateResult(r, false);
+    } catch (e: any) { setErr(String(e?.message || 'The generator could not run.')); }
+    setBusy('');
+  };
+
+  // Batch 949: cancelled and void days stay the admin's call on the normal
+  // run; this press hands those leftovers to the automation for one pass.
+  const clearCancelledDays = async () => {
+    setBusy('clearCancelled'); setErr(''); setNotice('');
+    try {
+      const r = await api('/api/tos/mocks/automation/generate', { method: 'POST', body: { clearCancelled: true } });
+      applyGenerateResult(r, true);
     } catch (e: any) { setErr(String(e?.message || 'The generator could not run.')); }
     setBusy('');
   };
@@ -1579,6 +1615,9 @@ const AutomationPanel: React.FC = () => {
         </button>
         <button type="button" onClick={generateCycle} disabled={busy !== ''} className={btnGhost}>
           <RefreshCw className={`w-4 h-4 ${busy === 'cycle' ? 'animate-spin' : ''}`} /> Run the cycle generator now
+        </button>
+        <button type="button" onClick={clearCancelledDays} disabled={busy !== ''} className={btnGhost}>
+          <RefreshCw className={`w-4 h-4 ${busy === 'clearCancelled' ? 'animate-spin' : ''}`} /> Rebuild cancelled days
         </button>
       </div>
     </div>

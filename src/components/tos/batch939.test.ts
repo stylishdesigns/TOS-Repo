@@ -41,7 +41,7 @@ ok(more.split("onChange={(val: string) => changeAcadDept(val)}").length - 1 === 
 ok(!more.includes('onChange={(val: string) => setAcadDeptDraft(val)}'), 'no bare department select remains');
 
 // 4. the chain guard
-ok(!existsSync(join(root, 'src/components/tos/batch949.test.ts')), 'no batch 949 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch950.test.ts')), 'no batch 950 yet');
 
 if (failed.length) { console.log(`batch939 FAIL ${failed.length}: ${failed.join(' | ')}`); process.exit(1); }
 console.log(`batch939 ok ${passed}`);

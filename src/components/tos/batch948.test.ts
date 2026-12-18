@@ -1,47 +1,51 @@
-// Batch 948: stale automation leftovers no longer hold a mock day hostage.
-// The pre-935 generator left drafts titled "Automated ..." on the coming
-// days without the current automation marks. Every later sweep then stood
-// down with "the coming days already have their mocks", the console create
-// route refused those days, and the calendar showed them free while
-// students saw no mock. The daily sweep now replaces an automation-made
-// draft or archived leftover with a fresh current draft and freezes it.
-// Manual drafts, cancelled and void days, scheduled and released days stay
-// untouched, and a half-built automation draft still finishes in place.
-
+// Batch 948: both generator sweeps stood down the moment a record sat under a
+// day's slot, even when that record's date stamp did not match the day it
+// sits under. The calendar and student views read the stamp, so those records
+// were invisible while every sweep still counted them as already done, and
+// the missing days could never fill. Both sweeps now check the stamp first:
+// the automation's own mismatched records are rebuilt fresh through the
+// normal path, manual ones are left alone and reported, and cancelled or
+// void days stay cancelled whatever their stamp says.
 import { readFileSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = join(here, '..', '..', '..');
-let passed = 0;
-const ok = (cond: boolean, msg: string) => { if (!cond) { console.error(`FAIL: ${msg}`); process.exit(1); } passed++; };
+const root = join(import.meta.dirname, '..', '..', '..');
 
-const daily = readFileSync(join(root, 'src/server/mockAutomationDaily.ts'), 'utf8');
+let pass = 0; const fails: string[] = [];
+const ok = (cond: unknown, msg: string) => { if (cond) pass++; else fails.push(msg); };
+const read = (f: string) => readFileSync(join(root, f), 'utf8');
 
-// the stale-leftover test exists and sits above the sweep
-const helperAt = daily.indexOf('function staleAutomationDoc');
-ok(helperAt > -1, 'the stale leftover test exists');
-const sweepAt = daily.indexOf('export async function runAutomationDailySweep');
-ok(sweepAt > -1 && helperAt < sweepAt, 'the stale leftover test sits above the sweep');
-const helperBody = daily.slice(helperAt, sweepAt);
+const lib = read('src/lib/mockAutomationSlotStamp.ts');
+const daily = read('src/server/mockAutomationDaily.ts');
+const cycle = read('src/server/mockAutomationCycle.ts');
 
-// only automation-made docs in draft or archived state are caught
-ok(helperBody.includes("st !== 'draft' && st !== 'archived'"), 'only draft and archived leftovers are caught');
-ok(helperBody.includes("d.createdBy === 'automation'"), 'the automation maker is recognised by createdBy');
-ok(helperBody.includes("/^Automated /.test(String(d.title || '')"), 'the retired Automated title is recognised');
-ok(!helperBody.includes("'cancelled'") && !helperBody.includes("'void'"), 'cancelled and void days are outside the test, so they stay the admin\u2019s call');
+ok(lib.includes('export function decideSlotDoc'), 'the slot decision lives in one shared helper');
+ok(lib.includes('export function slotStampMatches'), 'the stamp check compares the record to its own slot');
+ok(lib.includes("String(existing.date ?? '').trim()"), 'a missing or non-matching date stamp reads as mismatched');
+ok(lib.includes("exam.includes(programme)"), 'the exam key accepts the shared waec_neco spelling');
+ok(lib.includes("st === 'cancelled' || st === 'void'"), 'cancelled and void stay cancelled whatever their stamp says');
+ok(lib.includes("action: 'rebuild'"), 'the automation rebuilds its own mismatched records');
+ok(lib.includes("action: 'manual-blocked'"), 'a manual record with a broken stamp is reported, not touched');
+ok(lib.includes('rebuildStaleMatched'), 'the daily keeps rebuilding stale leftovers on matching days');
 
-// the finish path still runs first and is unchanged
-const finishNeedle = "st === 'draft' && existing.questionSource === 'automation' && existing.automated === true";
-const finishAt = daily.indexOf(finishNeedle);
-ok(finishAt > -1, 'a half-built automation draft still finishes in place');
-const staleUseAt = daily.indexOf('staleAutomationDoc(existing)');
-ok(staleUseAt > -1 && finishAt < staleUseAt, 'the finish path is checked before the stale test');
-ok(daily.includes('else if (!staleAutomationDoc(existing))'), 'other days still stand down');
+ok(daily.includes("from '../lib/mockAutomationSlotStamp'"), 'the daily sweep imports the shared helper');
+ok(daily.includes("decideSlotDoc(existing, date, 'jamb', { rebuildStaleMatched: true, clearCancelled: opts.clearCancelled === true })"), 'the daily sweep asks the helper before standing a day down');
+ok(daily.includes("verdict.action === 'manual-blocked'"), 'the daily sweep reports a mismatched manual record');
+ok(daily.includes('Batch 948'), 'the daily sweep carries its batch note');
+ok(daily.includes("guard.action !== 'rebuild' && guard.action !== 'rebuild-replaced'"), 'the daily transaction never overwrites a cancelled or void day (unless the run was allowed to clear those)');
+ok(daily.includes("const guard = decideSlotDoc(d, date, 'jamb'"), 'the daily transaction re-asks the shared slot decision');
+ok(daily.includes('isAutomationOwned'), 'the daily transaction checks who wrote the record');
 
-// the transaction guard mirrors it, so a live day is never overwritten
-ok(daily.includes("if (again.exists && !staleAutomationDoc((again.data() as Record<string, unknown>) || {})) return null;"), 'the transaction guard uses the same test');
-ok(daily.includes('freezeScheduledMock(draft, { uid: \'automation\' })'), 'the rebuild freezes through the one shared path');
+ok(cycle.includes("from '../lib/mockAutomationSlotStamp'"), 'the cycle sweep imports the shared helper');
+ok(cycle.includes('decideSlotDoc(existing, date, programme)'), 'the cycle sweep asks the helper before standing a day down');
+ok(cycle.includes("verdict.action === 'manual-blocked'"), 'the cycle sweep reports a mismatched manual record');
+ok(cycle.includes('Batch 948'), 'the cycle sweep carries its batch note');
+ok(cycle.includes("if (st === 'cancelled' || st === 'void') return null;"), 'the cycle transaction never overwrites a cancelled or void day');
+ok(cycle.includes('if (slotStampMatches(d, date, programme)) return null;'), 'the cycle transaction still respects a healthy stamped day');
+ok(cycle.includes('isAutomationOwned'), 'the cycle transaction checks who wrote the record');
 
-console.log(`batch948: ${passed} checks green`);
+console.log(`batch948: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
+if (fails.length) {
+  console.log(fails.map((f) => `  FAIL: ${f}`).join('\n'));
+  process.exit(1);
+}

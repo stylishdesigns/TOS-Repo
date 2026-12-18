@@ -24,6 +24,7 @@ import {
 } from './mockRoutes';
 import { rowsToPaper } from './mockAutomationDaily';
 import { programmeMockIdFor } from './examProgrammeGate';
+import { decideSlotDoc, isAutomationOwned, slotStampMatches } from '../lib/mockAutomationSlotStamp';
 
 const QB_QUESTIONS = 'qbQuestions';
 const QB_SCAN_CAP = 2000; // same windowed-read ceiling the bank uses
@@ -163,13 +164,22 @@ export async function runAutomationCycleSweep(opts: { budgetMs?: number } = {}):
         let draft: any = null;
         if (snap.exists) {
           const existing = snap.data() as Record<string, unknown>;
-          const st = String(existing.status || '');
-          if (st === 'draft' && existing.questionSource === 'automation' && existing.automated === true) {
-            draft = existing; // finish a half-built run
-          } else {
+          // Batch 948: the stamp check comes first. A record whose date stamp
+          // does not match the day it sits under is invisible to the calendar
+          // while still standing this day down, so the day never fills. The
+          // automation's own mismatched record is rebuilt fresh below; a manual
+          // one is left alone and reported; cancelled and void stay cancelled.
+          const verdict = decideSlotDoc(existing, date, programme);
+          if (verdict.action === 'skip') {
             result.skipped.push(`${date} ${programme}`);
             continue;
           }
+          if (verdict.action === 'manual-blocked') {
+            result.errors.push({ date, programme, error: `A manual mock record sits under this day with a date stamp that does not match (status ${verdict.status}), so the calendar cannot show it. Re-schedule or delete it from the Mocks console to free the day.` });
+            continue;
+          }
+          if (verdict.action === 'finish') draft = existing;
+          // A mismatched automation record falls through and is rebuilt fresh below.
         } else {
           const nowIso = new Date().toISOString();
           draft = {
@@ -193,8 +203,13 @@ export async function runAutomationCycleSweep(opts: { budgetMs?: number } = {}):
           const placed = await adminDb.runTransaction(async (tx) => {
             const again = await tx.get(ref);
             if (again.exists) {
-              const st = String((again.data() as Record<string, unknown>)?.status || '');
-              if (st !== 'cancelled' && st !== 'void') return null; // someone created it first
+              const d = (again.data() || {}) as Record<string, unknown>;
+              const st = String(d.status || '');
+              if (st === 'cancelled' || st === 'void') return null; // the admin's call stays
+              // Batch 948: a stamped record blocks the rebuild; a mismatched
+              // one only blocks it when the automation did not write it.
+              if (slotStampMatches(d, date, programme)) return null; // someone created it first
+              if (!isAutomationOwned(d)) return null;
             }
             tx.set(ref, draft);
             return draft;

@@ -23,6 +23,7 @@ import {
 } from './mockRoutes';
 import { programmeMockIdFor } from './examProgrammeGate';
 import { mapKey } from './questionBankLibrary';
+import { decideSlotDoc, isAutomationOwned, slotStampMatches } from '../lib/mockAutomationSlotStamp';
 
 const QB_QUESTIONS = 'qbQuestions';
 const QB_SCAN_CAP = 2000; // same windowed-read ceiling the bank uses
@@ -126,6 +127,8 @@ export interface AutomationDailyResult {
   enabled: boolean;
   created: Array<{ date: string; id: string; questionCount: number }>;
   skipped: string[];
+  replaced: string[];
+  skipReasons: Array<{ date: string; reason: string }>;
   errors: Array<{ date: string; error: string }>;
   note: string;
 }
@@ -135,6 +138,11 @@ export interface AutomationDailyResult {
 // half-built automated draft is finished, and a manual draft or scheduled
 // mock the admin made by hand is left alone. One date failing never stops
 // the rest of the week.
+// Batch 949: the last invisible stand-downs are gone. A draft or archived
+// record the automation did not write is replaced too (the console cannot
+// render drafts, so nobody could manage it), every skip names its reason,
+// and clearCancelled lets a run also rebuild cancelled or void leftovers
+// when the admin asks for it.
 // Batch 948: stale automation leftovers no longer hold a day hostage. The
 // pre-935 generator left drafts titled "Automated ..." on the coming days
 // without the current automation marks, so every later sweep stood down
@@ -146,15 +154,10 @@ export interface AutomationDailyResult {
 // Manual drafts, cancelled and void days, scheduled and released days stay
 // untouched: a half-built automation draft still finishes in place, so this
 // only ever catches docs the current sweep cannot finish.
-function staleAutomationDoc(d: Record<string, unknown>): boolean {
-  const st = String(d.status || '');
-  if (st !== 'draft' && st !== 'archived') return false;
-  return d.createdBy === 'automation' || /^Automated /.test(String(d.title || ''));
-}
 
-export async function runAutomationDailySweep(opts: { budgetMs?: number } = {}): Promise<AutomationDailyResult> {
+export async function runAutomationDailySweep(opts: { budgetMs?: number; clearCancelled?: boolean } = {}): Promise<AutomationDailyResult> {
   const started = Date.now();
-  const result: AutomationDailyResult = { enabled: false, created: [], skipped: [], errors: [], note: '' };
+  const result: AutomationDailyResult = { enabled: false, created: [], skipped: [], replaced: [], skipReasons: [], errors: [], note: '' };
   let settings = DEFAULT_AUTOMATION_SETTINGS;
   try {
     const snap = await adminDb.collection(MOCK_AUTOMATION).doc('global').get();
@@ -193,20 +196,32 @@ export async function runAutomationDailySweep(opts: { budgetMs?: number } = {}):
     }
     const date = addDaysYmd(today, i);
     const id = programmeMockIdFor(date, 'jamb');
+    let replacedReason = '';
     try {
       const ref = adminDb.collection(MOCKS).doc(id);
       const snap = await ref.get();
       let draft: any = null;
       if (snap.exists) {
         const existing = snap.data() as Record<string, unknown>;
-        const st = String(existing.status || '');
-        if (st === 'draft' && existing.questionSource === 'automation' && existing.automated === true) {
-          draft = existing; // finish a half-built run
-        } else if (!staleAutomationDoc(existing)) {
+        // Batch 948: the stamp check comes first. A record whose date stamp
+        // does not match the day it sits under is invisible to the calendar
+        // while still standing this day down, so the day never fills. The
+        // automation's own mismatched record is rebuilt fresh below; a manual
+        // one is left alone and reported; cancelled and void stay cancelled.
+        const verdict = decideSlotDoc(existing, date, 'jamb', { rebuildStaleMatched: true, clearCancelled: opts.clearCancelled === true });
+        if (verdict.action === 'skip') {
           result.skipped.push(date);
+          if (verdict.reason) result.skipReasons.push({ date, reason: verdict.reason });
           continue;
         }
-        // A stale automation leftover falls through and is rebuilt fresh below.
+        if (verdict.action === 'rebuild-replaced') replacedReason = verdict.reason;
+        if (verdict.action === 'manual-blocked') {
+          result.errors.push({ date, error: `A manual mock record sits under this day with a date stamp that does not match (status ${verdict.status}), so the calendar cannot show it. Re-schedule or delete it from the Mocks console to free the day.` });
+          continue;
+        }
+        if (verdict.action === 'finish') draft = existing;
+        // A stale automation leftover or a mismatched automation record falls
+        // through and is rebuilt fresh below.
       }
       if (!draft) {
         const nowIso = new Date().toISOString();
@@ -230,7 +245,15 @@ export async function runAutomationDailySweep(opts: { budgetMs?: number } = {}):
         };
         const placed = await adminDb.runTransaction(async (tx) => {
           const again = await tx.get(ref);
-          if (again.exists && !staleAutomationDoc((again.data() as Record<string, unknown>) || {})) return null; // a live day or the admin's own draft
+          if (again.exists) {
+            const d = (again.data() || {}) as Record<string, unknown>;
+            // Batch 949: the guard re-asks the same slot decision, so a
+            // replaceable leftover (an automation or pre-935 draft, and a
+            // cancelled one only when this run was allowed to clear those)
+            // still places its fresh draft and everything else stands down.
+            const guard = decideSlotDoc(d, date, 'jamb', { rebuildStaleMatched: true, clearCancelled: opts.clearCancelled === true });
+            if (guard.action !== 'rebuild' && guard.action !== 'rebuild-replaced') return null;
+          }
           tx.set(ref, draft);
           return draft;
         });
@@ -241,6 +264,10 @@ export async function runAutomationDailySweep(opts: { budgetMs?: number } = {}):
       }
       const out = await freezeScheduledMock(draft, { uid: 'automation' });
       result.created.push({ date, id: out.id, questionCount: out.questionCount });
+      if (replacedReason) {
+        result.replaced.push(date);
+        result.skipReasons.push({ date, reason: replacedReason });
+      }
       void audit({ area: 'mocks', action: 'automation-generate', mockId: out.id, by: 'automation', examType: 'jamb', date });
     } catch (error: any) {
       result.errors.push({ date, error: String(error?.message || error).slice(0, 300) });

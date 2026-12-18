@@ -46,7 +46,7 @@ ok(!lessons.includes('\n            Next page\n          </button>'), 'no Next p
 ok(lessons.includes('aria-label="Previous page"') && lessons.includes('aria-label="Next page"'), 'the pager arrows carry their labels');
 ok(lessons.includes('<ChevronLeft className="w-4 h-4" />') && lessons.includes('<ChevronRight className="w-4 h-4" />'), 'the pager buttons carry the directional arrows');
 
-ok(!existsSync(join(root, 'src/components/tos/batch949.test.ts')), 'no batch 949 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch950.test.ts')), 'no batch 950 yet');
 
 console.log(`batch946: ${passed} checks passed`);
 process.exit(0);
