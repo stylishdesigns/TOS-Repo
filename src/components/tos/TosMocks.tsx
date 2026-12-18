@@ -1629,7 +1629,7 @@ let mocksCreateHandled = -1;
 
 export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number }> = ({ refreshKey, openCreateSignal }) => {
   const [month, setMonth] = useState(() => todayStr().slice(0, 7));
-  const [byDate, setByDate] = useState<Record<string, Json>>({});
+  const [byDate, setByDate] = useState<Record<string, Json[]>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [panel, setPanel] = useState<Json>(null); // {mode:'create', date} | {mode:'detail', id}
@@ -1688,8 +1688,16 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
         api(`/api/tos/mocks?month=${month}`),
         api(`/api/tos/mocks?month=${shiftMonth(month, 1)}`),
       ]);
-      const map: Record<string, Json> = {};
-      for (const m of [...(a.mocks || []), ...(b.mocks || [])]) map[m.date] = m;
+      // One date can carry a mock for every programme at once (a JAMB, a WAEC
+      // and a NECO mock the same day). Keying by date alone let the last record
+      // the API returned win, so the other programmes' mocks vanished from
+      // their tabs and those days read as free. Keep every mock per date; the
+      // picked programme's own is chosen in scopedByDate below.
+      const map: Record<string, Json[]> = {};
+      for (const m of [...(a.mocks || []), ...(b.mocks || [])]) {
+        const list = map[m.date] || (map[m.date] = []);
+        list.push(m);
+      }
       setByDate(map);
     } catch (e: any) { setError(e.message); }
     finally { setLoading(false); }
@@ -1711,8 +1719,9 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
   // picked programme's mocks.
   const scopedByDate = useMemo(() => {
     const out: Record<string, Json> = {};
-    for (const [d, mk] of Object.entries(byDate)) {
-      if (examKeyOf((mk as any)?.examType) === examPick) out[d] = mk;
+    for (const [d, list] of Object.entries(byDate)) {
+      const mk = (list as Json[]).find((m) => examKeyOf((m as any)?.examType) === examPick);
+      if (mk) out[d] = mk;
     }
     return out;
   }, [byDate, examPick]);
