@@ -1811,7 +1811,12 @@ export function registerStudentMockRoutes(app: express.Express): void {
         for (const d of mockDatesOf(m)) {
           const key = String(d);
           if (key < from || key > to) continue;
-          if ((days[key] || []).some((r) => r.examType === row.examType)) continue;
+          // Batch 947: the row's exam type is read before any row exists,
+          // so the per-day dedupe never touches a not-yet-built row (the
+          // reference used to fire before `row` was declared and 500'd the
+          // route on every month that holds a mock).
+          const rowExamType = String(m.examType || '');
+          if ((days[key] || []).some((r) => r.examType === rowExamType)) continue;
           const sched = scheduleFromStored((m as any).schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
           // Exams have no start time, only a closing time after which that
           // day's mock can no longer be taken; it rides the mock's own
@@ -1819,7 +1824,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           const daySubjects = dayMockSubjects(m, key);
           const mineSet = registeredMockSubjects(m, ctx.programmes).map((x) => normSubject(x));
           const row = {
-            examType: String(m.examType || ''),
+            examType: rowExamType,
             label: String(hit.programmeName || hit.programmeId || '').trim(),
             closes: { hour: Number(sched.windowEndHourLagos), minute: Number(sched.windowEndMinuteLagos) },
             // Batch 936: the FULL subject combination that day, so the

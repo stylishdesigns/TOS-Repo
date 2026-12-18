@@ -68,7 +68,7 @@ ok(admin.includes('underline decoration-slate-300 decoration-dotted underline-of
   'the admin strip\u2019s date carries the dotted underline and the chevron');
 
 // 6. The ahead-guard sits on 925.
-ok(!existsSync(join(root, 'src/components/tos/batch947.test.ts')), 'no batch 947 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch948.test.ts')), 'no batch 948 yet');
 
 if (fails.length) { console.error(`FAIL (${fails.length}):\n  - ${fails.join('\n  - ')}`); process.exit(1); }
 console.log(`batch924: ${pass} checks passed`);

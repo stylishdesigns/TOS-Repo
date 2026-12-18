@@ -36,7 +36,7 @@ ok(!routeText.includes('startHour'), 'the row carries no start time, only a clos
 ok(routeText.includes('subjects: daySubjects,'), 'batch 936: the row carries the FULL subject combination for the day');
 ok(routeText.includes('yours: daySubjects.filter'), 'the row also marks which of them are the student\'s own registered subjects');
 ok(routeText.includes('for (const d of mockDatesOf(m))'), 'a multi-day run dots every day it covers');
-ok(routeText.includes('.some((r) => r.examType === row.examType)'), 'the same programme never dots a day twice');
+ok(routeText.includes('.some((r) => r.examType === rowExamType)'), 'the same programme never dots a day twice (batch 947: the dedupe reads the hoisted exam type, not the not-yet-built row)');
 ok(routeText.includes('if (dateAddDays(from, 61) < to) to = dateAddDays(from, 61);'), 'the window stays inside the 62-day reach');
 ok(routeText.includes('const cacheKey = `cal:${ctx.caller.uid}:${from}:${to}`'), 'repeat opens read the cached month');
 ok(routeText.includes('statusCache.set(cacheKey, { at: Date.now(), body: payload })'), 'the fetched month fills the cache');
@@ -80,7 +80,7 @@ ok(calBlock.length > 500 && !calBlock.includes('setInterval'), 'the calendar nev
 ok(routeText.includes('// nothing here writes.'), 'the route reads only');
 
 // 5. Chain placement.
-ok(!existsSync(join(root, 'src/components/tos/batch947.test.ts')), 'no batch 947 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch948.test.ts')), 'no batch 948 yet');
 
 console.log(`batch927: ${pass} checks passed`);
 if (fails.length) { console.error(fails.map((f) => `FAILED: ${f}`).join('\n')); process.exit(1); }

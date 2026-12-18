@@ -41,7 +41,7 @@ const fsBottom = lessons.match(/FS_BOTTOM_STRIP = (\d+)/);
 const fsLeftGap = lessons.match(/FS_LEFT_GAP = (\d+)/);
 ok(fsBottom && fsLeftGap && fsBottom[1] === '12' && fsLeftGap[1] === '16', 'the full view keeps the verified timeline and pause/play gaps');
 
-ok(!existsSync(join(root, 'src/components/tos/batch947.test.ts')), 'no batch 947 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch948.test.ts')), 'no batch 948 yet');
 
 console.log(`batch944: ${passed} checks passed`);
 process.exit(0);

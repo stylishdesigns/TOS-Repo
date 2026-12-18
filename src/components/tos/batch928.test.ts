@@ -45,7 +45,7 @@ ok(studentTab.includes('(days[d] || []).slice(0, 4).map'), 'the grid still caps 
 ok(studentTab.includes("app.get('/api/student/mock/calendar-days'") || studentTab.includes('calendar-days'), 'the calendar still reads its month from the server');
 
 // 6. Chain guard.
-ok(!existsSync(join(root, 'src/components/tos/batch947.test.ts')), 'no batch 947 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch948.test.ts')), 'no batch 948 yet');
 
 console.log(`batch928: ${pass} checks passed, ${fails.length} failed`);
 if (fails.length) { console.log('FAIL ' + fails.join(' | ')); process.exit(1); }
