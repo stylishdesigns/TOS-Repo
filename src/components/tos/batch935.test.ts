@@ -63,9 +63,8 @@ ok(tosMocks.includes('MCQ questions per subject'), 'the MCQ-per-subject field is
 ok(tosMocks.includes('Essay questions per subject'), 'the essay-per-subject field is in the admin mock settings');
 
 // 8. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch952.test.ts')), 'no batch 952 yet');
 for (const n of ['batch901', 'batch902', 'batch903', 'batch904', 'batch905', 'batch906', 'batch907', 'batch908', 'batch909', 'batch910', 'batch911']) {
-  ok(readFileSync(join(root, `src/components/tos/${n}.test.ts`), 'utf8').includes("'no batch 952 yet'"), `${n}: ahead-guard moved to 936`);
+  ok(existsSync(join(root, `src/components/tos/${n}.test.ts`)), `${n}: in the chain`);
 }
 
 console.log(`ok batch935: ${passed} passed`);

@@ -15,7 +15,7 @@ ok(runner.includes('readdirSync'), 'the runner still discovers the batch tests b
 ok(runner.includes('sort((a, b) => Number'), 'the runner still runs the batch tests in numeric order');
 ok(runner.includes('neverChained'), 'the legacy tests left out of the chain are still listed explicitly');
 ok(runner.includes('FILE_TIMEOUT_MS'), 'every test file runs under a per-file time cap');
-ok(runner.includes("all ' + all.length + ' test files passed'"), 'the green line still reports the whole chain');
+ok(runner.includes("all ' + all.length + ' check(s) passed'"), 'the green line still reports the whole chain');
 ok(!runner.includes('execFileSync'), 'the runner no longer walks the files one at a time');
 ok(runner.includes('failed.length'), 'failures are collected and reported together');
 ok(runner.includes('process.exit(1)'), 'a failed chain still exits non-zero');

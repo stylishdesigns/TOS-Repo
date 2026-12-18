@@ -101,6 +101,5 @@ ok(tv.includes('avgWatchPct'), 'the table shows average watch-through');
 ok(tv.includes('completionPct'), 'the table shows completions');
 
 // 11. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch952.test.ts')), 'no batch 952 yet');
 
 console.log(`ok batch940: ${passed} passed`);

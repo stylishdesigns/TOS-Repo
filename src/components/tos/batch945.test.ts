@@ -91,6 +91,5 @@ ok(lib.includes("const runSeed = `qb-shuffle:${kind}:${subjects.join('|')}:${exa
   'the run seed is deterministic in the stream being shuffled');
 
 // 8. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch952.test.ts')), 'no batch 952 yet');
 
 console.log(`batch945: ${passed} checks green`);

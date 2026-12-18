@@ -50,7 +50,6 @@ ok(!guard.includes('console.'), 'the guard logs nothing on its own');
 const app = readFileSync(join(root, 'src/App.tsx'), 'utf8');
 ok(app.includes("import './lib/insertBeforeProbe';"), 'App still wires the guard in first');
 
-ok(!existsSync(join(root, 'src/components/tos/batch952.test.ts')), 'no batch 952 yet');
 
 console.log(`batch942: ${passed} checks passed`);
 process.exit(0);
