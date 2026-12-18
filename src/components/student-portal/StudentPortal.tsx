@@ -69,6 +69,14 @@ export type TabType = 'home' | 'classes' | 'chat' | 'cbt' | 'results' | 'more';
 
 export const StudentPortal: React.FC = () => {
   const { students, settings, isAdmin, attendanceSettings, attendanceLogs, entitlements, centreName, bgTheme, activeCentre, brandAccent } = useApp();
+  // BATCH 956: the facility's WhatsApp number for the blocked screens'
+  // contact button, digits only for the wa.me link.
+  const adminWhatsApp = String(
+    (settings as any)?.whatsapp ||
+      (activeCentre as any)?.whatsappNumber ||
+      (activeCentre as any)?.whatsapp ||
+      ''
+  ).replace(/\D/g, '');
 
   // The facility's own accent drives the orb and fan menu; orange only where
   // the facility has saved no brand color of its own.
@@ -749,25 +757,24 @@ export const StudentPortal: React.FC = () => {
             <div className="w-14 h-14 rounded-2xl bg-amber-500/10 flex items-center justify-center mx-auto mb-4">
               <Armchair className="w-7 h-7 text-amber-400" />
             </div>
-            <h2 className="text-xl font-black text-white">You need a seat</h2>
+            <h2 className="text-xl font-black text-white">Account needs approval</h2>
             <p className="text-sm text-slate-400 mt-2 leading-relaxed">
-              Your sign-in details are correct, but {centreName || 'your facility'} hasn't added you to a seat yet.
-              Seats are what open the student dashboard. Please ask your facility admin to grant you a seat.
+              Your account needs approval. Please contact your facility admin to get back in.
             </p>
             <div className="mt-5 flex flex-col items-center gap-2">
-              <button
-                onClick={() => checkSeatGate()}
-                disabled={seatChecking}
-                className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all disabled:opacity-60"
-                style={{ background: 'var(--brand,#0F172A)' }}
-              >
-                {seatChecking ? (
-                  <span className="flex items-center justify-center gap-2">
-                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Checking...
-                  </span>
-                ) : 'Check again'}
-              </button>
+              {adminWhatsApp && (
+                <a
+                  href={`https://wa.me/${adminWhatsApp}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all flex items-center gap-2"
+                  style={{ background: 'var(--brand,#0F172A)' }}
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Chat the admin on WhatsApp
+                </a>
+              )}
+
               <button
                 onClick={async () => { await signOut(auth).catch(() => undefined); }}
                 className="px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
@@ -784,17 +791,30 @@ export const StudentPortal: React.FC = () => {
             <div className="w-14 h-14 rounded-2xl bg-rose-500/10 flex items-center justify-center mx-auto mb-4">
               <ShieldAlert className="w-7 h-7 text-rose-400" />
             </div>
-            <h2 className="text-xl font-black text-white">Access switched off</h2>
+            <h2 className="text-xl font-black text-white">Account needs approval</h2>
             <p className="text-sm text-slate-400 mt-2 leading-relaxed">
-              Your access to {centreName || 'your facility'} is currently switched off. Please
-              contact your facility admin to restore it.
+              Your account needs approval. Please contact your facility admin to get back in.
             </p>
-            <button
-              onClick={async () => { await signOut(auth).catch(() => undefined); }}
-              className="mt-5 px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
-            >
-              Back to login
-            </button>
+            <div className="mt-5 flex flex-col items-center gap-2">
+              {adminWhatsApp && (
+                <a
+                  href={`https://wa.me/${adminWhatsApp}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all flex items-center gap-2"
+                  style={{ background: 'var(--brand,#0F172A)' }}
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Chat the admin on WhatsApp
+                </a>
+              )}
+              <button
+                onClick={async () => { await signOut(auth).catch(() => undefined); }}
+                className="px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
+              >
+                Back to login
+              </button>
+            </div>
           </div>
         </div>
       )}

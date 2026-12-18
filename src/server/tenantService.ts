@@ -1,6 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb, adminAuth } from './firebaseAdmin';
-import { reconcileSeatOrder, renumberSeatsForCentre, migrateToLeadTier, SEAT_FLOOR } from './seatDays';
+import { reconcileSeatOrder, renumberSeatsForCentre, migrateToLeadTier, SEAT_FLOOR, readSeatConfig, paidSeatTotalFrom } from './seatDays';
 import { ensurePlansV2, ensurePlansV3, ensurePlansV4Prices } from './seatUpgrades';
 import {
   Centre,
@@ -1304,6 +1304,9 @@ async function disableStudentAccessCore(params: {
   const billing = await getBillingDoc(centreId);
   const preSeedCount = await countActiveStudents(centreId);
 
+  // BATCH 956: the paid-seat day length is read before the transaction so
+  // banking matches what the sweep and the seats panel show.
+  const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
   const wasActive = await adminDb.runTransaction(async (tx) => {
     const memRef = adminDb.collection('memberships').doc(membershipId);
     const billingRef = adminDb.collection('centreBilling').doc(centreId);
@@ -1346,7 +1349,7 @@ async function disableStudentAccessCore(params: {
     // and returns the seat, with its remaining days, to the facility's pool.
     if (wasActive && seatRef && seatDoc && seatDoc.exists) {
       const seat = seatDoc.data() as any;
-      const { daysUsed } = seatUsage(seat, new Date());
+      const { daysUsed } = seatUsage(seat, new Date(), seatPaidDays);
       const history: any[] = Array.isArray(seat.history) ? seat.history.slice(-50) : [];
       history.push({
         uid: studentUid,
@@ -1466,7 +1469,7 @@ export async function lockStudentAccessForOverdue(params: {
   studentUid: string;
   centreId: string;
   ownerUid: string;
-  due: string;
+  due?: string;
   studentName: string;
 }): Promise<{ locked: boolean; reason?: string }> {
   try {
@@ -1482,9 +1485,17 @@ export async function lockStudentAccessForOverdue(params: {
       auditAction: 'STUDENT_ACCESS_AUTO_LOCKED',
       actorUid: params.ownerUid,
       extraMembershipFields: {
-        overdueLock: { due: params.due, at: new Date().toISOString(), reason: 'fee_overdue' },
+        // BATCH 956: a lock with no due date is the no-record pause: the
+        // student has no confirmed payment window at all.
+        overdueLock: params.due
+          ? { due: params.due, at: new Date().toISOString(), reason: 'fee_overdue' }
+          : { at: new Date().toISOString(), reason: 'no_record' },
       },
-      auditExtra: { due: params.due, studentName: params.studentName, auto: true },
+      auditExtra: {
+        ...(params.due ? { due: params.due } : { noRecord: true }),
+        studentName: params.studentName,
+        auto: true,
+      },
     });
     return { locked: wasActive };
   } catch (e: any) {
@@ -1601,12 +1612,16 @@ export async function setSeatSwitchService(params: {
   const now = new Date();
   const nowIso = now.toISOString();
 
+  // BATCH 956: the paid-seat day length is live from the platform config, so
+  // the lock message and the remaining-days math match what the sweep uses.
+  const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
+
   if (seat.status === 'locked') {
-    const { daysUsed } = seatUsage(seat, now);
+    const { daysUsed } = seatUsage(seat, now, seatPaidDays);
     if (params.active) {
       throw httpError(
         409,
-        `Seat ${seat.seatNo} completed its ${Number(seat.daysTotal || 30)} days and is locked. A new payment reopens it.`
+        `Seat ${seat.seatNo} completed its ${seatPaidDays} days and is locked. A new payment reopens it.`
       );
     }
     return { success: true, seatNo: Number(seat.seatNo || 0), status: 'locked', daysUsed, remaining: 0 };
@@ -1630,7 +1645,7 @@ export async function setSeatSwitchService(params: {
   if (!params.active) {
     const uid = String(seat.studentUid || '');
     const name = String(seat.studentName || '');
-    const { daysUsed } = isFreeSeat ? { daysUsed: 0 } : seatUsage(seat, now);
+    const { daysUsed } = isFreeSeat ? { daysUsed: 0 } : seatUsage(seat, now, seatPaidDays);
     await adminDb.runTransaction(async (tx) => {
       const history: any[] = Array.isArray(seat.history) ? seat.history.slice(-50) : [];
       // Firestore requires every read inside a transaction to run before the
@@ -1691,7 +1706,7 @@ export async function setSeatSwitchService(params: {
       seatNo: Number(seat.seatNo || 0),
       status: 'available',
       daysUsed,
-      remaining: Math.max(0, Number(seat.daysTotal || 30) - daysUsed),
+      remaining: Math.max(0, seatPaidDays - daysUsed),
       detachedStudent: uid ? name || uid : undefined,
     };
   }
@@ -1712,7 +1727,7 @@ export async function setSeatSwitchService(params: {
     { merge: true }
   );
   const fresh = (await seatRef.get()).data() as any;
-  const { daysUsed, remaining } = seatUsage(fresh, now);
+  const { daysUsed, remaining } = seatUsage(fresh, now, seatPaidDays);
   try {
     await adminDb.collection('auditLogs').add({
       actorUid: params.actorUid,
@@ -1860,7 +1875,8 @@ export async function assignStudentToSeatService(params: {
   }
 
   const fresh = (await seatRef.get()).data() as any;
-  const { daysUsed, remaining } = seatUsage(fresh, new Date());
+  const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
+  const { daysUsed, remaining } = seatUsage(fresh, new Date(), seatPaidDays);
   return { success: true, seatNo: Number(seat.seatNo || 0), daysUsed, remaining };
 }
 
@@ -1934,16 +1950,18 @@ export async function getSeatsSummaryService(centreId: string): Promise<CentreSe
     await lockExpiredSeatsForCentre(centreId, { centreName: centre?.name || '' });
     const seatDocs = await listSeats(centreId);
     const now = new Date();
+    // BATCH 956: the panel's day counts follow the platform's paid-seat length.
+    const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
     const seatByUid = new Map<string, { seatNo: number; remaining: number }>();
     seats = seatDocs.map((d) => {
       const s = d.data() as any;
-      const { daysUsed, remaining } = seatUsage(s, now);
+      const { daysUsed, remaining } = seatUsage(s, now, seatPaidDays);
       const summary: SeatSummary = {
         id: d.id,
         seatNo: Number(s.seatNo || 0),
         status: (s.status || 'available') as SeatStatus,
         kind: seatKind(s),
-        daysTotal: Number(s.daysTotal || 30),
+        daysTotal: seatKind(s) === 'paid' ? seatPaidDays : Number(s.daysTotal || 30),
         daysUsed,
         remaining,
         startedAt: s.startedAt || null,

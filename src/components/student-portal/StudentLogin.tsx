@@ -7,7 +7,7 @@ import {
   GoogleAuthProvider 
 } from 'firebase/auth';
 import { auth } from '../../firebase';
-import { Mail, Lock, LogIn, UserPlus, Globe, Eye, EyeOff, ShieldAlert, Armchair, ArrowRight, Loader2, CheckCircle2 } from 'lucide-react';
+import { Mail, Lock, LogIn, UserPlus, Globe, Eye, EyeOff, ShieldAlert, Armchair, ArrowRight, Loader2, CheckCircle2, MessageCircle } from 'lucide-react';
 import { evaluateAccessGate, firstLoginClaimsHold } from '../../lib/access';
 
 interface StudentLoginProps {
@@ -25,6 +25,9 @@ export const StudentLogin: React.FC<StudentLoginProps> = ({ onSuccess }) => {
   // Batch 96: a student whose sign-in is correct but who holds no seat yet
   // sees this instead of the dashboard.
   const [seatNotice, setSeatNotice] = useState('');
+  // BATCH 956: the facility's WhatsApp line, captured from the access gate's
+  // blocked list so the login bounce can offer it.
+  const [gateWhatsapp, setGateWhatsapp] = useState('');
 
   // Batch 310: the forgot-password OTP flow, the same path the platform
   // admin card has run since batch 302. Steps: email -> code -> new
@@ -68,6 +71,10 @@ export const StudentLogin: React.FC<StudentLoginProps> = ({ onSuccess }) => {
       });
       if (!res.ok) return true;
       const data = await res.json();
+      const gateWa = (Array.isArray((data as any).blocked) ? (data as any).blocked : [])
+        .map((b: any) => String(b?.whatsapp || ''))
+        .find(Boolean) || '';
+      setGateWhatsapp(String(gateWa).replace(/\D/g, ''));
       const verdict = evaluateAccessGate(data.memberships || []);
       if (verdict.blocked === 'off') {
         await signOut(auth);
@@ -287,28 +294,43 @@ export const StudentLogin: React.FC<StudentLoginProps> = ({ onSuccess }) => {
           )}
 
           {seatNotice && (
-            <div className="bg-slate-50 border-l-4 p-4 rounded-r-xl" style={{ borderLeftColor: 'var(--brand,#0F172A)' }}>
-              <p className="text-xs font-black text-slate-900 flex items-center gap-1.5">
-                <Armchair className="w-4 h-4 shrink-0" style={{ color: 'var(--brand,#0F172A)' }} />
-                Your sign-in worked — now you need a seat
+            <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl">
+              <p className="text-xs font-black flex items-center gap-1.5">
+                <Armchair className="w-4 h-4 shrink-0" />
+                Account needs approval
               </p>
-              <p className="text-[11px] font-medium text-slate-600 mt-1 leading-relaxed">
-                {seatNotice} hasn't added you to a seat yet, and a seat is what opens your dashboard. Please ask
-                your facility admin to grant you a seat from their Seats panel. Once they add you, sign in again
-                and you'll go straight in.
+              <p className="text-[11px] font-medium mt-1 leading-relaxed">
+                Your account needs approval. Please contact your facility admin to get back in.
               </p>
+              {gateWhatsapp && (
+                <a href={`https://wa.me/${gateWhatsapp}`} target="_blank" rel="noreferrer" className="mt-3 flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all">
+                  <MessageCircle className="w-4 h-4" />
+                  Chat the admin on WhatsApp
+                </a>
+              )}
+              <button type="button" onClick={() => { setSeatNotice(''); setGateWhatsapp(''); }} className="mt-2 w-full py-2.5 rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 text-xs font-bold transition-all">
+                Back to login
+              </button>
             </div>
           )}
           {accessNotice && (
             <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl">
               <p className="text-xs font-black flex items-center gap-1.5">
                 <ShieldAlert className="w-4 h-4 shrink-0" />
-                Access switched off
+                Account needs approval
               </p>
               <p className="text-[11px] font-medium mt-1 leading-relaxed">
-                Your access to {accessNotice} is currently switched off. Please contact your facility
-                admin to restore it.
+                Your account needs approval. Please contact your facility admin to get back in.
               </p>
+              {gateWhatsapp && (
+                <a href={`https://wa.me/${gateWhatsapp}`} target="_blank" rel="noreferrer" className="mt-3 flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all">
+                  <MessageCircle className="w-4 h-4" />
+                  Chat the admin on WhatsApp
+                </a>
+              )}
+              <button type="button" onClick={() => { setAccessNotice(''); setGateWhatsapp(''); }} className="mt-2 w-full py-2.5 rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 text-xs font-bold transition-all">
+                Back to login
+              </button>
             </div>
           )}
 

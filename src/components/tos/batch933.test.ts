@@ -55,9 +55,11 @@ ok('the core spreads extra membership fields', tenant.includes('...(params.extra
 ok('the admin switch rides the core', tenant.includes("auditAction: 'STUDENT_ACCESS_DISABLED',"));
 ok('a manual switch-off clears the lock stamp', tenant.includes('extraMembershipFields: { overdueLock: FieldValue.delete() },'));
 ok('a manual switch-on clears the lock stamp too', (tenant.match(/overdueLock: FieldValue\.delete\(\)/g) || []).length >= 3);
-ok('the lock stamps the membership', tenant.includes("overdueLock: { due: params.due, at: new Date().toISOString(), reason: 'fee_overdue' }"));
+// BATCH 956 realign: the stamp is now conditional. A lock with a due date
+// stamps fee_overdue; one without is the no-record pause and stamps no_record.
+ok('the lock stamps the membership', tenant.includes('overdueLock: params.due') && tenant.includes("reason: 'fee_overdue'") && tenant.includes("reason: 'no_record'"));
 ok('the lock writes its own audit action', tenant.includes("auditAction: 'STUDENT_ACCESS_AUTO_LOCKED',"));
-ok('the audit says who and why', tenant.includes('auditExtra: { due: params.due, studentName: params.studentName, auto: true },'));
+ok('the audit says who and why', tenant.includes('...(params.due ? { due: params.due } : { noRecord: true }),') && tenant.includes('studentName: params.studentName,'));
 ok('a second lock pass is a no-op', tenant.includes("return { locked: false, reason: 'already off' };"));
 
 // 4. The restore: only the sweep's own locks, only a window covering today.

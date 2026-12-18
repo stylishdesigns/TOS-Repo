@@ -5343,7 +5343,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       let applied: any = null;
       if (config) {
         const update: Record<string, any> = {};
-        ['trialDays', 'skipTrialDiscountPct', 'trialGraceDays', 'aiRouteRateLimitPerHour', 'billedSeatsMinimum', 'trialMaxSeats', 'paidMaxSeats', 'freeSeatsGeneral', 'paidSeatMinimum'].forEach((k) => {
+        ['trialDays', 'skipTrialDiscountPct', 'trialGraceDays', 'aiRouteRateLimitPerHour', 'billedSeatsMinimum', 'trialMaxSeats', 'paidMaxSeats', 'freeSeatsGeneral', 'paidSeatMinimum', 'paidSeatDays'].forEach((k) => {
           if (config[k] !== undefined) {
             const n = Number(config[k]);
             if (!Number.isFinite(n) || n < 0) throw httpError(400, `${k} must be zero or more.`);

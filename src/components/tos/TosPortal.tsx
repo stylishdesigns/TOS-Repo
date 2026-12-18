@@ -539,9 +539,12 @@ const SettingsTab: React.FC = () => {
           <Field label="Minimum paid seats">
             <input type="number" min="0" value={config.paidSeatMinimum ?? ''} onChange={(e) => setConfig((c: any) => ({ ...c, paidSeatMinimum: e.target.value }))} className={inputCls} />
           </Field>
+          <Field label="Days a paid seat runs">
+            <input type="number" min="1" value={config.paidSeatDays ?? ''} onChange={(e) => setConfig((c: any) => ({ ...c, paidSeatDays: e.target.value }))} className={inputCls} />
+          </Field>
         </div>
         <p className="text-[11px] text-slate-500 mt-3">
-          Saving applies these numbers to every facility right away: lowering a number trims the extra seats live and moves students off removed seats (their access switches off), raising it adds seats. The minimum is judged on paid seats only; free seats never count toward it. A lead below the minimum cannot create paid seats at all: it upgrades by paying for the minimum in one go. Every facility runs on its free-seat grant, and each facility can carry its own override on its page.
+          Saving applies these numbers to every facility right away: lowering a number trims the extra seats live and moves students off removed seats (their access switches off), raising it adds seats. The minimum is judged on paid seats only; free seats never count toward it. A lead below the minimum cannot create paid seats at all: it upgrades by paying for the minimum in one go. Paid seats run for the day count in Days a paid seat runs before they lock, so shortening it lets you watch a seat expire end to end. Every facility runs on its free-seat grant, and each facility can carry its own override on its page.
         </p>
       </Card>
 

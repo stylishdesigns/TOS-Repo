@@ -45,6 +45,16 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Today in Lagos (UTC+1 all year, no daylight saving). */
 const lagosISO = (): string => new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
 
+/** BATCH 956: the Lagos calendar day a moment falls on, for the student's
+ *  joining day. Accepts an ISO string or a Firestore timestamp; an unreadable
+ *  value reads as today so a bad field can never lock anyone early. */
+const lagosDayOf = (v: unknown): string => {
+  const raw = v as any;
+  const d = raw && typeof raw.toDate === 'function' ? raw.toDate() : new Date(String(raw ?? ''));
+  const t = typeof d?.getTime === 'function' ? d.getTime() : NaN;
+  return Number.isFinite(t) ? new Date(t + 60 * 60 * 1000).toISOString().slice(0, 10) : lagosISO();
+};
+
 export interface FeeReminderRunResult {
   centresChecked: number;
   centresRan: number;
@@ -216,6 +226,34 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise
         }
       } else if (lockRes.reason && lockRes.reason !== 'already off') {
         out.reasons.push(`access lock for ${studentName} skipped: ${lockRes.reason}`);
+      }
+    }
+
+    // BATCH 956: a student with NO confirmed payment window at all is paused
+    // from the day after they were added: their onboarding day itself stays
+    // free. A submitted-but-unconfirmed payment does not hold this off, only
+    // a confirmed window gives them a due date, and only an unpassed due date
+    // keeps them in. Rides settings.autoLock like the overdue pause.
+    const joinedDay = lagosDayOf((s as any).createdAt);
+    if (settings.autoLock && !due && joinedDay < today) {
+      const lockRes = await lockStudentAccessForOverdue({ studentUid, centreId, ownerUid, studentName });
+      if (lockRes.locked) {
+        out.locked += 1;
+        const lockKey = `${centreId}__${studentUid}__lock-norecord__push`;
+        if (await markOnce(lockKey)) {
+          await adminDb.collection('pushQueue').doc(`fee-${lockKey}`).set({
+            kind: 'fee_lock',
+            uid: studentUid,
+            centreId,
+            pushTitle: `${centreName}: access paused`,
+            pushBody: 'Your tuition payment has not been recorded yet, so your access is paused. Please see the facility admin to record it; access comes back on by itself once it is confirmed.',
+            sendAt: Date.now(),
+            sent: false,
+            attempts: 0,
+          });
+        }
+      } else if (lockRes.reason && lockRes.reason !== 'already off') {
+        out.reasons.push(`no-record lock for ${studentName} skipped: ${lockRes.reason}`);
       }
     }
 

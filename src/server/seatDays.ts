@@ -1,7 +1,7 @@
 // ============================================================================
 // Seat-days (batch 19): seats carry days, not students.
 //
-// Each seat the facility pays for holds 30 days. A seat counts
+// Each seat the facility pays for holds the platform's paidSeatDays (30 by default). A seat counts
 // only while a student is on it (batch 21): it is switched on by adding a
 // student, and (batch 24) burns one day for every FULL 24 HOURS it runs.
 // Switching off pauses the count; re-adding the student the same day resumes
@@ -22,7 +22,7 @@ import { STARTING_CONFIG } from './platformDefaults';
 /** The live platform config as one plain object, STARTING_CONFIG underneath.
  *  Local on purpose: importing getPlatformConfig from tenantService would
  *  make a cycle. */
-async function readSeatConfig(): Promise<any> {
+export async function readSeatConfig(): Promise<any> {
   try {
     const snap = await adminDb.collection('platformConfig').doc('global').get();
     return { ...STARTING_CONFIG, ...(snap.data() || {}) };
@@ -32,6 +32,14 @@ async function readSeatConfig(): Promise<any> {
 }
 
 export const SEAT_DAYS_PAID = 30;
+
+/** BATCH 956: the paid-seat day length, live from the platform config so the
+ *  console setting governs every paid seat at once. Falls back to the classic
+ *  30 when the value is missing or unusable. */
+export function paidSeatTotalFrom(config: unknown): number {
+  const n = Number((config as any)?.paidSeatDays);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : SEAT_DAYS_PAID;
+}
 
 export type SeatStatus = 'available' | 'active' | 'locked';
 
@@ -91,11 +99,18 @@ export function facilityTier(billing: any): 'lead' | 'facility' {
 /** Days used and days left for one seat right now. */
 export function seatUsage(
   seat: SeatRead,
-  now: Date = new Date()
+  now: Date = new Date(),
+  paidTotal?: number
 ): { daysUsed: number; remaining: number } {
   // A free seat never burns: it has no day countdown at all.
   if (seatKind(seat) === 'free') return { daysUsed: 0, remaining: 9999 };
-  const total = Math.max(1, Number(seat.daysTotal || SEAT_DAYS_PAID));
+  // BATCH 956: callers that hold the platform config pass its paidSeatDays
+  // here, so the console setting wins over the stored seat value and a
+  // shortened length bites existing running seats immediately.
+  const total = Math.max(
+    1,
+    Number(paidTotal !== undefined ? paidTotal : seat.daysTotal || SEAT_DAYS_PAID)
+  );
   const base = Math.max(0, Number(seat.daysUsedBase || 0));
   // Batch 24: a day counts only after 24 full hours of the seat actually
   // running. runMs banks the running time from earlier stretches; the live
@@ -533,6 +548,9 @@ export async function addSeatsForCentre(
   }
   const nextNo = seats.reduce((m, d) => Math.max(m, Number((d.data() as any).seatNo || 0)), 0);
   const nowIso = new Date().toISOString();
+    // BATCH 956: new seats are created at the platform's current paid-seat
+  // day length.
+  const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
   const batch = adminDb.batch();
   const created: number[] = [];
   for (let i = 1; i <= n; i++) {
@@ -543,7 +561,7 @@ export async function addSeatsForCentre(
       status: 'available' as SeatStatus,
       kind: 'paid' as const,
       source: 'manual',
-      daysTotal: SEAT_DAYS_PAID,
+      daysTotal: seatPaidDays,
       daysUsedBase: 0,
       runMs: 0,
       startedAt: null,
@@ -585,6 +603,9 @@ export async function lockExpiredSeatsForCentre(
     .where('status', '==', 'active')
     .get();
   if (snap.empty) return [];
+  // BATCH 956: the paid-seat day length is live from the platform config, so
+  // a console change bites every running seat at once.
+  const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
   const centreName =
     opts.centreName ||
     (await adminDb
@@ -612,9 +633,9 @@ export async function lockExpiredSeatsForCentre(
     }
     // Free seats never expire.
     if (seatKind(seat) === 'free') continue;
-    const { remaining } = seatUsage(seat, now);
+    const { remaining } = seatUsage(seat, now, seatPaidDays);
     if (remaining > 0) continue;
-    const total = Math.max(1, Number(seat.daysTotal || SEAT_DAYS_PAID));
+    const total = seatPaidDays;
     const uid = String(seat.studentUid || '');
     const name = String(seat.studentName || '');
     const history: SeatHistoryEntry[] = Array.isArray(seat.history) ? seat.history.slice(-50) : [];
@@ -739,13 +760,16 @@ export async function provisionSeats(
   const locked = seats.filter((d) => (d.data() as any).status === 'locked');
   const nextNo = seats.reduce((m, d) => Math.max(m, Number((d.data() as any).seatNo || 0)), 0);
   const nowIso = new Date().toISOString();
+    // BATCH 956: reopened and new seats run the platform's current paid-seat
+  // day length.
+  const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
   const batch = adminDb.batch();
   let reopened = 0;
   for (const doc of locked) {
     if (reopened >= n) break;
     batch.update(doc.ref, {
       status: 'available' as SeatStatus,
-      daysTotal: SEAT_DAYS_PAID,
+      daysTotal: seatPaidDays,
       daysUsedBase: 0,
       runMs: 0,
       startedAt: null,
@@ -771,7 +795,7 @@ export async function provisionSeats(
       status: 'available' as SeatStatus,
       kind: 'paid' as const,
       source: 'payment',
-      daysTotal: SEAT_DAYS_PAID,
+      daysTotal: seatPaidDays,
       daysUsedBase: 0,
       runMs: 0,
       startedAt: null,
@@ -810,6 +834,7 @@ export async function getSeatPool(centreId: string): Promise<{
   }
   const seats = await listSeats(centreId);
   const now = new Date();
+  const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
   let active = 0;
   let available = 0;
   let locked = 0;
@@ -829,7 +854,7 @@ export async function getSeatPool(centreId: string): Promise<{
     }
     if (s.status === 'available') {
       available += 1;
-      bankedDays += seatUsage(s, now).remaining;
+      bankedDays += seatUsage(s, now, seatPaidDays).remaining;
       continue;
     }
     locked += 1;
