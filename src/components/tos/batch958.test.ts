@@ -55,9 +55,9 @@ ok(admin.includes('cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].l
 ok(admin.includes("'The rest of this cycle. Tap a mock to open it, or a free day to create its mock.'"), 'the list header names the cycle');
 
 // 5. The horizon moved.
-ok(chain.includes('const NEWEST = 963;'), 'the horizon stands at 963');
-ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes("'NEWEST = 963'"), 'batch 955 rides the new horizon');
-ok(readFileSync('src/components/tos/batch957.test.ts', 'utf8').includes("'const NEWEST = 963;'"), 'batch 957 rides the new horizon');
+ok(chain.includes('const NEWEST = 965;'), 'the horizon stands at 963');
+ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes("'NEWEST = 965'"), 'batch 955 rides the new horizon');
+ok(readFileSync('src/components/tos/batch957.test.ts', 'utf8').includes("'const NEWEST = 965;'"), 'batch 957 rides the new horizon');
 
 console.log(`batch958: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

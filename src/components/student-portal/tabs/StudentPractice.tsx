@@ -239,6 +239,9 @@ function clearResume() {
 
 interface StudentPracticeProps {
   student: Student;
+  // Batch 965: true while the practice view is the visible one in the
+  // CBT wrapper; the Analytics "Practise this" handoff re-arms on it.
+  active?: boolean;
   // Batch 125: the session stands the bottom nav down (and holds the PWA
   // reload) and tells the CBT wrapper to hide the Practice | Analytics toggle.
   onHideBottomNav?: (hide: boolean) => void;
@@ -350,7 +353,7 @@ const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boole
   </div>
 );
 
-export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHideBottomNav, onSessionActiveChange, reviewRequest, onReviewOpened }) => {
+export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, active, onHideBottomNav, onSessionActiveChange, reviewRequest, onReviewOpened }) => {
   const { activeCentre } = useApp();
   const { user } = useFirebase();
   const [screen, setScreen] = useState<Screen>('loading');
@@ -711,13 +714,17 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
 
-  // Analytics "Practise this" handoff (P5b): when the bank is ready, jump
-  // straight to the P4 Ready screen with the chosen subject and topic.
-  const handoffDone = useRef(false);
+  // Analytics "Practise this" handoff (P5b). Batch 965 (user ruled Fri 18
+  // Dec 2026): the handoff re-arms every time the practice view becomes the
+  // visible one. The old one-shot gate only ever fired on the first mount,
+  // and since batch 168 keeps both views mounted, every later click just
+  // flipped the toggle and dropped the subject. The destination is now the
+  // topic list of the chosen subject (step 3), not the ready screen: the
+  // student picks the topic there.
   useEffect(() => {
-    if (screen !== 'home' || handoffDone.current) return;
+    if (!active) return;
+    if (screen !== 'home') return;
     if (!bank) return; // wait until the bank has loaded
-    handoffDone.current = true;
     let now: { examType?: string; subject?: string; topic?: string } | null = null;
     try {
       const raw = localStorage.getItem(PRACTISE_NOW_KEY);
@@ -733,11 +740,11 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
       if (now.examType && exams.includes(now.examType)) setPipeline(now.examType);
       else if (exams.length === 1) setPipeline(exams[0]);
       setSubject(now.subject);
-      if (now.topic) setTopic(now.topic);
-      setStep(4);
+      setTopic('all');
+      setStep(3);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [screen, bank]);
+  }, [active, screen, bank]);
 
   // In-progress session saver (P4c): every answer updates the local resume
   // record, so a closed tab or lost connection can pick up where it stopped.
@@ -1337,14 +1344,17 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
         {/* Submit (batch 166): moved from the header to the bottom of the
             page so it sits with the question the student is on. Batch 343:
             the button hugs its own text instead of stretching the full
-            width, so the floating calculator stays clear of it. */}
-        <button
-          type="button"
-          onClick={() => setConfirmSubmit(true)}
-          className="inline-flex h-12 items-center justify-center px-8 rounded-2xl bg-orange-600 text-white text-base font-extrabold shadow-sm hover:bg-orange-700 cursor-pointer"
-        >
-          Submit
-        </button>
+            width, so the floating calculator stays clear of it. Batch 965:
+            the button is centred instead of hugging the left edge. */}
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => setConfirmSubmit(true)}
+            className="inline-flex h-12 items-center justify-center px-8 rounded-2xl bg-orange-600 text-white text-base font-extrabold shadow-sm hover:bg-orange-700 cursor-pointer"
+          >
+            Submit
+          </button>
+        </div>
 
                 {confirmLeave ? (
           <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">

@@ -1439,14 +1439,10 @@ export const StudentMockTab: React.FC<{
 
   const openReview = (mockId: string) => setReviewId(mockId);
 
-  if (reviewId) return <ReviewScreen mockId={reviewId} onBack={() => { setReviewId(null); loadStatus(); }} />;
-  // Batch 317: the exam screen states the programme's real release rule.
-  if (exam) return <MockExam data={exam} onDone={examDone} onExit={examExit} release={status ? { mode: String(status.resultsMode || 'fixed'), at: status.releaseAt || null } : undefined} />;
-
-  const today = status?.today || '';
-  const unseen = status?.unseen || null;
-  // Batch 320: the picker's rows: the student's registered exam programmes.
-  const progOptions: Array<{ name: string }> = Array.isArray(status?.programmes) ? status.programmes : [];
+  // Batch 963: these two calendar hooks sit ABOVE the early returns. When they
+  // sat below, any re-render that opened the results screen or started an exam
+  // skipped two hooks and React threw minified error 300 ("Rendered fewer hooks
+  // than expected"), which the error boundary showed as "Something went wrong".
   const loadCalMonth = useCallback(async (y: number, m: number) => {
     const key = `${y}-${m}`;
     const cached = calCacheRef.current.get(key);
@@ -1481,6 +1477,16 @@ export const StudentMockTab: React.FC<{
     const p = String(selectedDate || '').split('-').map(Number);
     if (p.length === 3 && p[0]) loadCalMonth(p[0], (p[1] || 1) - 1);
   }, [selectedDate, loadCalMonth]);
+
+  if (reviewId) return <ReviewScreen mockId={reviewId} onBack={() => { setReviewId(null); loadStatus(); }} />;
+  // Batch 317: the exam screen states the programme's real release rule.
+  if (exam) return <MockExam data={exam} onDone={examDone} onExit={examExit} release={status ? { mode: String(status.resultsMode || 'fixed'), at: status.releaseAt || null } : undefined} />;
+
+  const today = status?.today || '';
+  const unseen = status?.unseen || null;
+  // Batch 320: the picker's rows: the student's registered exam programmes.
+  const progOptions: Array<{ name: string }> = Array.isArray(status?.programmes) ? status.programmes : [];
+
 
   return (
     <div className={`relative min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'}`}>
