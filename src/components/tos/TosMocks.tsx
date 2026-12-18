@@ -1761,19 +1761,21 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     }
     return wins;
   }, [auto, ridesCycle]);
-  // Batch 958: the cycle calendar shows the cycle and nothing else. The
-  // fourteen days of the window the automation is riding are the whole
-  // grid, in two Monday-start weeks: no days before or after the cycle,
-  // and the next cycle's days appear only when this one has run out. Once
-  // the cycle ends, the sweep generates the next window and the calendar
-  // shows it, every subject on every day.
+  // Batch 961: the admin calendar is a full month again, every month,
+  // 1 to 28/30/31 with its leading blanks, exactly as the user ruled
+  // ("I want the full calendar for every month... I don't want you
+  // cutting the calendar at all"). The cycle's days sit inside it
+  // carrying their mocks, rest marks and past-day detail; the rest of
+  // the month stays empty and quiet. Month arrows are back for every
+  // programme.
   const cycleDays = useMemo(() => {
     if (cycleWins.length < 1) return null;
     const out: string[] = [];
     for (let i = 0; i < 14; i += 1) out.push(addDaysYmd(cycleWins[0].startMonday, i));
     return out;
   }, [cycleWins]);
-  const cells: Array<{ date: string | null }> = useMemo(() => (cycleDays ? cycleDays.map((d) => ({ date: d })) : monthCells), [cycleDays, monthCells]);
+  const cells: Array<{ date: string | null }> = monthCells;
+  const cycleSet = useMemo(() => new Set(cycleDays ?? []), [cycleDays]);
   const cycleLines = useMemo(() => {
     const dayShort = (ymd: string) => {
       const dt = new Date(`${ymd}T12:00:00Z`);
@@ -1916,13 +1918,11 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     <div className="grid lg:grid-cols-[1fr_380px] gap-5 items-start">
       <Card>
         <div className="flex items-center justify-between mb-4">
-          {(!ridesCycle || cycleWins.length < 1) && (
           <div className="flex items-center gap-1">
             <button onClick={() => setMonth(shiftMonth(month, -1))} className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5" aria-label="Previous month"><ChevronLeft className="w-4 h-4" /></button>
             <button onClick={() => setMonth(shiftMonth(month, 1))} className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5" aria-label="Next month"><ChevronRight className="w-4 h-4" /></button>
             <p className="text-sm font-black text-white ml-2">{monthLabel}</p>
           </div>
-          )}
           <button onClick={load} disabled={loading} className={btnGhost}>{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Refresh</button>
         </div>
         {cycleLines.length > 0 && (
@@ -1942,6 +1942,14 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
               {c.date && (() => {
                 const mk = scopedByDate[c.date];
                 const day = Number(c.date.slice(8));
+                const inCycle = !ridesCycle || cycleWins.length < 1 || cycleSet.has(String(c.date)) || Boolean(mk);
+                if (!inCycle) {
+                  return (
+                    <div className="w-full h-full min-h-[64px] rounded-xl border border-white/5 bg-white/[0.01] p-1.5">
+                      <span className="text-[11px] font-bold text-slate-600">{day}</span>
+                    </div>
+                  );
+                }
                 return (
                   <button
                     onClick={() => {
@@ -1979,7 +1987,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
             </div>
           ))}
         </div>
-        <p className="text-xs text-slate-500 mt-3">Tap a day to open it. A free day still ahead can start a new mock (it can run across several days); past days show what ran. Two mocks may never overlap on a day.</p>
+        <p className="text-xs text-slate-500 mt-3">{ridesCycle && cycleWins.length > 0 ? "The month always shows in full. Only the cycle's days carry mocks: tap one to open it, a free cycle day still ahead can start a new mock (it can run across several days), and past days show what ran. Two mocks may never overlap on a day." : 'Tap a day to open it. A free day still ahead can start a new mock (it can run across several days); past days show what ran. Two mocks may never overlap on a day.'}</p>
       </Card>
 
       <UpcomingMocks

@@ -39,8 +39,8 @@ ok(routes.includes('questionSource: d.questionSource ?? null'), 'the mocks list 
 
 // 3. The admin calendar is the cycle alone.
 ok(admin.includes('const cycleDays = useMemo'), 'the cycle days come from the window the automation is riding');
-ok(admin.includes('cycleDays.map((d) => ({ date: d }))'), 'the grid renders exactly the cycle\u2019s fourteen days');
-ok(admin.includes('(!ridesCycle || cycleWins.length < 1) && ('), 'the month arrows leave with the month grid for a cycle programme');
+ok(admin.includes('const cells: Array<{ date: string | null }> = monthCells;'), 'the grid renders the full month, the cycle inside it');
+ok(!admin.includes('(!ridesCycle || cycleWins.length < 1) && ('), 'the month arrows are back for every programme');
 ok(!admin.includes("onClick={() => (mk ? setPanel({ mode: 'detail', id: mk.id }) : createOn(c.date as string))}"), 'the old tap-to-create cell handler is gone');
 ok(admin.includes("if (d < today) { setPanel({ mode: 'pastday', date: d }); return; }"), 'a past day never opens the set-up form');
 ok(admin.includes("panel.mode === 'pastday' ? 'Past day' : 'Mock'"), 'the past-day panel carries its own title');
@@ -55,9 +55,9 @@ ok(admin.includes('cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].l
 ok(admin.includes("'The rest of this cycle. Tap a mock to open it, or a free day to create its mock.'"), 'the list header names the cycle');
 
 // 5. The horizon moved.
-ok(chain.includes('const NEWEST = 960;'), 'the horizon stands at 960');
-ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes("'NEWEST = 960'"), 'batch 955 rides the new horizon');
-ok(readFileSync('src/components/tos/batch957.test.ts', 'utf8').includes("'const NEWEST = 960;'"), 'batch 957 rides the new horizon');
+ok(chain.includes('const NEWEST = 961;'), 'the horizon stands at 961');
+ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes("'NEWEST = 961'"), 'batch 955 rides the new horizon');
+ok(readFileSync('src/components/tos/batch957.test.ts', 'utf8').includes("'const NEWEST = 961;'"), 'batch 957 rides the new horizon');
 
 console.log(`batch958: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }
