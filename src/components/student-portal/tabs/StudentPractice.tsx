@@ -26,12 +26,69 @@ import { MathText } from './MathText';
 import { QbTable, type QbTableData } from '../../common/QbTable';
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
 import { drawReadingText, isReadingTextTopic, isUseOfEnglishSubject, READING_TEXT_DRAW } from '../../../lib/qbReadingDraw';
+import { drawSessionPick, passageKeyOf, splitPassageGroup, passageTopicOf, PASSAGE_TOPICS } from '../../../lib/qbPassages';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
   flushPendingPracticeSummaries,
   sendPracticeSummary,
 } from '../practiceSummaryClient';
+
+// Batch 340: split a session's passage groups once. Each comprehension or
+// cloze question carries its own copy of the passage inside its own text, so
+// the practice room shows the passage pinned above its questions and each
+// member renders only its own stem. A group with a single member here (a
+// trimmed review list) stays unsplit and renders the old way.
+interface PassagePanelInfo {
+  passage: string;
+  stems: Record<string, string>;
+  topicLabel: string;
+  year: string;
+  difficulty: string;
+  first: number;
+  last: number;
+}
+
+function buildPassageSplits(rows: BankQuestion[]): Map<string, PassagePanelInfo> {
+  const out = new Map<string, PassagePanelInfo>();
+  const groups = new Map<string, BankQuestion[]>();
+  for (const row of rows) {
+    const key = passageKeyOf(row);
+    if (!key) continue;
+    const list = groups.get(key);
+    if (list) list.push(row);
+    else groups.set(key, [row]);
+  }
+  groups.forEach((members, key) => {
+    const split = splitPassageGroup(members);
+    if (!split) return;
+    const firstIdx = rows.findIndex((row) => passageKeyOf(row) === key);
+    const lastIdx = rows.length - 1 - [...rows].reverse().findIndex((row) => passageKeyOf(row) === key);
+    const head = members[0];
+    out.set(key, {
+      passage: split.passage,
+      stems: split.stems,
+      topicLabel: PASSAGE_TOPICS[passageTopicOf(head.topic)] || String(head.topic || ''),
+      year: head.year ? String(head.year) : '',
+      difficulty: String(head.difficulty || '').trim(),
+      first: firstIdx + 1,
+      last: lastIdx + 1,
+    });
+  });
+  return out;
+}
+
+// The review shape of one passage member: header chips, the shared passage and
+// the member's own stem, keyed by question id.
+function passageReviewMapOf(splits: Map<string, PassagePanelInfo>): Map<string, { topicLabel: string; year: string; difficulty: string; passage: string; stem: string }> {
+  const out = new Map<string, { topicLabel: string; year: string; difficulty: string; passage: string; stem: string }>();
+  splits.forEach((info) => {
+    Object.entries(info.stems).forEach(([qid, stem]) => {
+      out.set(qid, { topicLabel: info.topicLabel, year: info.year, difficulty: info.difficulty, passage: info.passage, stem });
+    });
+  });
+  return out;
+}
 
 interface BankQuestion {
   id: string;
@@ -94,14 +151,6 @@ function pipelineLabel(examType: string): string {
   return examType.toUpperCase();
 }
 
-function shuffle<T>(arr: T[]): T[] {
-  const out = arr.slice();
-  for (let i = out.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-}
 
 function readCache(version: number): BankPayload | null {
   try {
@@ -242,7 +291,7 @@ const EssayDoneRow: React.FC<{ sq: any; i: number; answer: Record<string, string
   );
 };
 
-const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boolean }> = ({ sq, i, given, ok }) => (
+const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boolean; passage?: { topicLabel: string; year: string; difficulty: string; passage: string; stem: string } }> = ({ sq, i, given, ok, passage }) => (
   <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
     <div className="flex items-center justify-between gap-2">
       <span className="text-xs font-bold text-slate-400">
@@ -254,7 +303,20 @@ const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boole
         {ok ? 'Correct' : given ? 'Wrong' : 'Not answered'}
       </span>
     </div>
-    <MathText text={sq.text} className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap" />
+    {/* Batch 340: a passage question shows its passage above its own stem. */}
+    {passage ? (
+      <div className="rounded-2xl bg-slate-50 border border-slate-100 p-3 space-y-1.5">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[10px] font-extrabold uppercase tracking-wide">{passage.topicLabel}</span>
+          {passage.year ? <span className="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[10px] font-extrabold">Year {passage.year}</span> : null}
+          {passage.difficulty ? <span className="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[10px] font-extrabold capitalize">{passage.difficulty}</span> : null}
+        </div>
+        <div className="max-h-56 overflow-y-auto rounded-xl bg-white border border-slate-100 p-2.5">
+          <MathText text={passage.passage} className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap" />
+        </div>
+      </div>
+    ) : null}
+    <MathText text={passage ? passage.stem : sq.text} className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap" />
     {/* Batch 339: the review keeps the stem's table with the question. */}
     {sq.table ? <QbTable table={sq.table} /> : null}
     {sq.imageLink ? (
@@ -509,6 +571,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     if (difficulty !== 'all' && q.difficulty !== difficulty) return false;
     return true;
   }), [questions, pipeline, subject, year, topic, difficulty]);
+
+  // Batch 340: the pinned passages of the active session, split once per
+  // session from the questions themselves.
+  const passageSplits = useMemo(() => buildPassageSplits(session as BankQuestion[]), [session]);
 
   // Batch 337: the approved reading text never serves whole. On the
   // reading-text topic every session draws a random 10 of the pool, and a
@@ -809,31 +875,21 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     if (readingTextActive) {
       picked = drawReadingText<BankQuestion>(filtered as BankQuestion[]);
     } else {
-      const shuffled = shuffle(filtered as BankQuestion[]);
-      const base: BankQuestion[] = shuffled.slice(0, 3);
-      const reading: BankQuestion[] = base.filter((row: BankQuestion) => isReadingTextTopic(row.topic));
-      if (reading.length > READING_TEXT_DRAW) {
-        const others = shuffle(base.filter((row: BankQuestion) => !isReadingTextTopic(row.topic)));
-        picked = [...others, ...drawReadingText(reading)];
-      } else {
-        picked = base;
-      }
+      // Batch 340: the length the student picked is honoured again (batch 337
+      // accidentally fixed every normal session at three), and the draw works
+      // on atomic blocks: a passage group (five comprehension questions or ten
+      // cloze questions) and a combined stem enter whole or not at all, so a
+      // passage is never split across the length cut, and a mixed pool still
+      // caps the approved reading text at one block of ten.
+      const count = length === 'all' ? filtered.length : Math.min(Number(length) || filtered.length, filtered.length);
+      picked = drawSessionPick<BankQuestion>(filtered as BankQuestion[], count, {
+        stemGroupOf: (row) => String(row.stemGroup || ''),
+        isReadingTextRow: (row) => isReadingTextTopic(row.topic),
+        readingCap: READING_TEXT_DRAW,
+      });
     }
-    // Batch 339: a combined stem (one table feeding two or three questions)
-    // never shuffles apart. Members that share a stemGroup are pulled back
-    // into one block, first-appeared order kept, and the blocks reshuffle
-    // around them before the session starts.
-    const blocks: BankQuestion[][] = [];
-    const stemIndex = new Map<string, number>();
-    picked.forEach((row: BankQuestion) => {
-      const key = row.stemGroup ? `sg:${row.stemGroup}` : '';
-      if (key && stemIndex.has(key)) blocks[stemIndex.get(key) as number].push(row);
-      else {
-        if (key) stemIndex.set(key, blocks.length);
-        blocks.push([row]);
-      }
-    });
-    if (blocks.length !== picked.length) picked = shuffle(blocks).flat();
+    // Batch 339 -> 340: the stitch above moved into drawSessionPick, where
+    // passage groups and combined stems are atomic blocks of the same draw.
 
     setSession(picked);
     setQIndex(0);
@@ -1007,6 +1063,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     const isCorrect = !endMode && picked !== null && picked === q.correct;
     const optionKeys = Object.keys(q.options).sort();
     const isLast = qIndex + 1 >= session.length;
+    // Batch 340: this question's pinned passage, when it rides one.
+    const passageInfo = passageSplits.get(passageKeyOf(q));
     // Batch 288: essays are typed, not picked, so they never block Next.
     const nextBlocked = isEssayQ ? false : (endMode ? selected === null : picked === null);
     return (
@@ -1040,9 +1098,30 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
           </div>
         </div>
 
+        {/* Batch 340: the passage of a comprehension or cloze question pins
+            above its questions the way JAMB presents a passage: it stays on
+            screen while the questions under it run one after another. */}
+        {passageInfo ? (
+          <div className="sticky top-2 z-20">
+            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 space-y-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold uppercase tracking-wide">{passageInfo.topicLabel}</span>
+                {passageInfo.year ? <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold">Year {passageInfo.year}</span> : null}
+                {passageInfo.difficulty ? <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold capitalize">{passageInfo.difficulty}</span> : null}
+              </div>
+              <p className="text-[11px] font-semibold text-slate-400 leading-snug">
+                Answer questions {passageInfo.first} to {passageInfo.last} from this passage. It stays on screen while you work through them.
+              </p>
+              <div className="max-h-[38vh] overflow-y-auto rounded-2xl bg-slate-50 border border-slate-100 p-3">
+                <MathText text={passageInfo.passage} className="text-[13px] text-slate-700 leading-relaxed whitespace-pre-wrap" />
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         {/* Question */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
-          <MathText text={q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />
+          <MathText text={passageInfo ? (passageInfo.stems[q.id] || q.text) : q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />
           {/* Batch 339: the question's own table renders under its text, a
               real table never a text paste. */}
           {q.table ? <QbTable table={q.table} /> : null}
@@ -1273,6 +1352,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
       })
       .sort((a, b) => ((a.essay ? 2 : (a.ok ? 1 : 0)) - (b.essay ? 2 : (b.ok ? 1 : 0))) || a.i - b.i);
     const visibleRows = wrongOnly ? reviewRows.filter((r) => !r.essay && !r.ok) : reviewRows;
+    // Batch 340: passage questions in the review show their pinned passage.
+    const passageById = passageReviewMapOf(passageSplits);
     const essayEarned = essayRowsAll.reduce((sum, sq) => sum + (essayGrades[sq.id]?.got || 0), 0);
     const essayMaxAll = essayRowsAll.length * PRACTICE_ESSAY_MARKS;
     return (
@@ -1345,7 +1426,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
           {visibleRows.map(({ q: sq, i, essay }) => essay ? (
             <EssayDoneRow key={sq.id} sq={sq} i={i} answer={essayAnswers[sq.id] || {}} grade={essayGrades[sq.id]} marking={essayMarking} marksEach={PRACTICE_ESSAY_MARKS} />
           ) : (
-            <PracticeReviewRow key={sq.id} sq={sq} i={i} given={answers[sq.id] || ''} ok={Boolean(answers[sq.id]) && answers[sq.id] === sq.correct} />
+            <PracticeReviewRow key={sq.id} sq={sq} i={i} given={answers[sq.id] || ''} ok={Boolean(answers[sq.id]) && answers[sq.id] === sq.correct} passage={passageById.get(sq.id)} />
           ))}
           {visibleRows.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center">
@@ -1394,6 +1475,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     const missingCount = rows.length - foundRows.length;
     const ordered = [...foundRows].sort((a, b) => Number(a.ok) - Number(b.ok) || a.i - b.i);
     const visibleRows = wrongOnly ? ordered.filter((r) => !r.ok) : ordered;
+    // Batch 340: passage questions in the stored review show their passage.
+    const passageById = passageReviewMapOf(buildPassageSplits(foundRows.map((r) => r.q) as BankQuestion[]));
     // Batch 288: essays written in this session, stored as JSON per question
     // id with the AI marks. They show after the objective rows and never
     // count as wrong.
@@ -1467,7 +1550,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
             </div>
             <div className="space-y-2.5">
               {visibleRows.map((r) => (
-                <PracticeReviewRow key={r.q.id} sq={r.q} i={r.i} given={r.given} ok={r.ok} />
+                <PracticeReviewRow key={r.q.id} sq={r.q} i={r.i} given={r.given} ok={r.ok} passage={passageById.get(r.q.id)} />
               ))}
               {visibleRows.length === 0 && essayReviewRows.length === 0 ? (
                 <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center">

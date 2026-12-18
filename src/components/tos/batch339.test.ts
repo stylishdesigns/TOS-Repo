@@ -54,8 +54,8 @@ ok(practice.includes("import { QbTable, type QbTableData } from '../../common/Qb
 ok(practice.includes('table?: QbTableData | null;'), 'the practice row carries the table');
 ok(practice.includes('{q.table ? <QbTable table={q.table} /> : null}'), 'the session card renders the table');
 ok(practice.includes('{sq.table ? <QbTable table={sq.table} /> : null}'), 'the review card renders the table');
-ok(practice.includes('const stemIndex = new Map<string, number>();'), 'the stitch tracks stem groups');
-ok(practice.includes('if (blocks.length !== picked.length) picked = shuffle(blocks).flat();'), 'a combined stem never shuffles apart');
+ok(read('src/lib/qbPassages.ts').includes('const stemMembers = new Map<string, T[]>();'), 'the stitch tracks stem groups');
+ok(read('src/lib/qbPassages.ts').includes('while (picked.length < total && deferred.length > 0) {'), 'a combined stem never shuffles apart');
 
 // ---- The mock surfaces -----------------------------------------------------
 const mockRoutes = read('src/server/studentMockRoutes.ts');

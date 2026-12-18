@@ -58,7 +58,7 @@ ok(practice.includes("from '../../../lib/qbReadingDraw'"), 'practice reads the s
 ok(practice.includes("isReadingTextTopic(topic)"), 'practice keys the draw on the picked topic');
 ok(practice.includes('subject === \'all\' || isUseOfEnglishSubject(subject)'), 'the mixed pool rides the same rule');
 ok(practice.includes('picked = drawReadingText<BankQuestion>(filtered as BankQuestion[])'), 'the topic session is one random draw');
-ok(practice.includes('[...others, ...drawReadingText(reading)]'), 'a mixed pool caps the topic at one block of 10');
+ok(practice.includes('readingCap: READING_TEXT_DRAW,'), 'a mixed pool caps the topic at one block of 10');
 ok(practice.includes('Math.min(READING_TEXT_DRAW, filtered.length)'), 'the length dropdown cannot offer more than the draw');
 ok(practice.includes('if (readingTextActive && length !== String(READING_TEXT_DRAW))'), 'a longer remembered length snaps back to the draw');
 ok(practice.includes('let picked: BankQuestion[];'), 'the draw path types the picked session');

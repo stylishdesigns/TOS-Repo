@@ -29,10 +29,10 @@ ok(mathText.includes("\\^([-+]?[0-9a-zA-Z]{1,6})"), 'MathText handles bare expon
 ok(mathText.includes('<sup'), 'MathText renders exponents as <sup>');
 ok(mathText.includes("as?: 'p' | 'span'"), 'MathText renders as a paragraph or inline span');
 ok(practice.includes("import { MathText } from './MathText';"), 'practice imports MathText');
-ok(practice.includes('<MathText text={q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />'), 'session question text renders powers');
+ok(practice.includes('<MathText text={passageInfo ? (passageInfo.stems[q.id] || q.text) : q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />'), 'session question text renders powers');
 ok(practice.includes('<MathText as="span" text={q.options[key] || \'\'} />'), 'session option text renders powers');
 ok(practice.includes('<MathText text={q.explanation} className="text-xs text-slate-600 leading-relaxed font-medium whitespace-pre-wrap" />'), 'instant-feedback explanation renders powers');
-ok(practice.includes('<MathText text={sq.text} className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap" />'), 'review row question renders powers');
+ok(practice.includes('<MathText text={passage ? passage.stem : sq.text} className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap" />'), 'review row question renders powers');
 ok(practice.includes("text={given ? `Your answer: ${given}. ${sq.options[given] || ''}` : 'Your answer: Not answered'}"), 'review row your-answer renders powers');
 ok(practice.includes("text={`Correct answer: ${sq.correct}. ${sq.options[sq.correct] || ''}`}"), 'review row correct-answer renders powers');
 
