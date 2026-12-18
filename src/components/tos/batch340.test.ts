@@ -115,7 +115,7 @@ ok(Math.abs(pick5.findIndex((q) => q.id === 't1') - pick5.findIndex((q) => q.id 
 // ---- Source checks ----------------------------------------------------------
 const practice = read('src/components/student-portal/tabs/StudentPractice.tsx');
 ok(practice.includes("from '../../../lib/qbPassages'"), 'practice reads the shared passage helper');
-ok(practice.includes('drawSessionPick<BankQuestion>(filtered as BankQuestion[]'), 'the session draw rides the shared helper');
+ok(practice.includes('drawSessionPick<BankQuestion>(drawPool, count'), 'the session draw rides the shared helper');
 ok(practice.includes("const passageInfo = passageSplits.get(passageKeyOf(q));"), 'the session resolves the pinned passage');
 ok(practice.includes('Answer questions {passageInfo.first} to {passageInfo.last} from this passage.'), 'the panel says how many questions ride the passage');
 ok(practice.includes('passageInfo ? (passageInfo.stems[q.id] || q.text) : q.text'), 'a passage question renders its own stem only');
@@ -123,14 +123,14 @@ ok(practice.includes("sticky top-2 z-20"), 'the passage pins above the running q
 ok(practice.includes('passage={passageById.get(sq.id)}'), 'the session review shows the passage');
 ok(practice.includes('passage={passageById.get(r.q.id)}'), 'the stored review shows the passage');
 ok(!practice.includes('shuffled.slice(0, 3)'), 'the accidental three-question cap is gone');
-ok(practice.includes("const count = length === 'all' ? filtered.length : Math.min(Number(length) || filtered.length, filtered.length);"), 'the length the student picked is honoured again');
+ok(practice.includes("const requested = length === 'all' ? poolAll.length : Math.min(Number(length) || poolAll.length, poolAll.length);"), 'the length the student picked is honoured again');
 const lib = read('src/lib/qbPassages.ts');
 ok(lib.includes("comprehension: 'Comprehension'"), 'the topic labels ride the helper');
 ok(lib.includes('if (passage.length < 120) return null;'), 'an unsplitable group falls back to the old render');
 
 // ---- Chain horizon ---------------------------------------------------------
-ok(!read('src/components/student-portal/tabs/StudentPractice.tsx').includes('batch344'), 'no batch 344 yet');
-ok(!read('src/lib/qbPassages.ts').includes('batch344'), 'no batch 344 yet');
+ok(!read('src/components/student-portal/tabs/StudentPractice.tsx').includes('batch345'), 'no batch 344 yet');
+ok(!read('src/lib/qbPassages.ts').includes('batch345'), 'no batch 344 yet');
 
 console.log(`batch340: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

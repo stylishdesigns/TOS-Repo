@@ -61,7 +61,7 @@ ok(types.includes('branchCentreId?: string'), 'the Branch type carries the branc
 
 // Chain guards.
 ok(existsSync(join(root, 'src/components/tos/batch330.test.ts')), 'batch330 exists');
-ok(!existsSync(join(root, 'src/components/tos/batch344.test.ts')), 'no batch number beyond 343 exists yet');
+ok(!existsSync(join(root, 'src/components/tos/batch345.test.ts')), 'no batch number beyond 344 exists yet');
 for (const f of ['batch320', 'batch321', 'batch322']) {
   const g = src(`src/components/tos/${f}.test.ts`);
   ok(g.includes("'batch343 is the newest chain file'"), `the ${f} guard rides the new chain end`);

@@ -56,7 +56,7 @@ ok(loader.includes('Batch 337'), 'the cap carries its batch');
 const practice = read('src/components/student-portal/tabs/StudentPractice.tsx');
 ok(!practice.includes("from '../../../lib/qbReadingDraw'"), 'practice no longer reads the draw helper');
 ok(!practice.includes('readingTextActive'), 'the reading-text draw path is gone from practice');
-ok(practice.includes('drawSessionPick<BankQuestion>(filtered as BankQuestion[]'), 'every topic rides the one session draw');
+ok(practice.includes('drawSessionPick<BankQuestion>(drawPool, count'), 'every topic rides the one session draw');
 ok(!practice.includes('readingCap'), 'the mixed pool carries no reading cap');
 ok(practice.includes('const available = filtered.length;'), 'the pool itself bounds the length dropdown');
 ok(practice.includes('const picked = drawSessionPick'), 'the draw path types the picked session');

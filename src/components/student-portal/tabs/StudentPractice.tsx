@@ -25,7 +25,7 @@ import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText } from './MathText';
 import { QbTable, type QbTableData } from '../../common/QbTable';
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
-import { drawSessionPick, passageKeyOf, readingTextRunsOf, splitPassageGroup, passageTopicOf, PASSAGE_TOPICS } from '../../../lib/qbPassages';
+import { ALL_TOPICS_PASSAGE_MIN, drawSessionPick, isPassageFamilyRow, passageFamilyTopicOf, passageKeyOf, readingTextPoolTitleOf, readingTextRunsOf, splitPassageGroup, passageTopicOf, PASSAGE_TOPICS } from '../../../lib/qbPassages';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -571,6 +571,11 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     return true;
   }), [questions, pipeline, subject, year, topic, difficulty]);
 
+  // Batch 344: a passage topic picked on its own always runs its whole
+  // bank, every passage riding whole, so the length selector steps aside on
+  // the ready screen and the draw takes the full pool.
+  const passageTopicPick = topic !== 'all' && passageFamilyTopicOf(topic) !== '';
+
   // Batch 340: the pinned passages of the active session, split once per
   // session from the questions themselves.
   const passageSplits = useMemo(() => buildPassageSplits(session as BankQuestion[]), [session]);
@@ -579,8 +584,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   // panel pins its passage. The session's reading-text questions group into
   // consecutive runs; a run's title is read from the bank's own questions,
   // never hard-coded, and the strip below stays on screen while the run's
-  // questions are up.
-  const readingRuns = useMemo(() => readingTextRunsOf(session as BankQuestion[]), [session]);
+  // questions are up. Batch 344: the title is read from the whole bank's
+  // reading-text rows, so a run with no naming question still shows the
+  // book's name.
+  const readingRuns = useMemo(() => readingTextRunsOf(session as BankQuestion[], readingTextPoolTitleOf(questions)), [session, questions]);
 
   // Batch 166: the old "All questions" chip becomes a dropdown of adaptive
   // sizes bounded by the pool the current choices can fill. The step tracks
@@ -865,8 +872,24 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     // passage is never split across the length cut. The approved reading text
     // rides the pool like any topic: practice serves the whole bank (the
     // user's Fri 18 Dec ruling), only mocks draw a random 10.
-    const count = length === 'all' ? filtered.length : Math.min(Number(length) || filtered.length, filtered.length);
-    const picked = drawSessionPick<BankQuestion>(filtered as BankQuestion[], count, {
+    // Batch 344: a passage topic picked on its own serves its whole bank,
+    // every passage riding whole, so the length choice never cuts it. All
+    // topics below the passage cutoff never carry the passage family:
+    // comprehension, cloze passage and reading text stay out of the draw,
+    // which fills from the other topics only. At the cutoff and above they
+    // return.
+    const poolAll = filtered as BankQuestion[];
+    const requested = length === 'all' ? poolAll.length : Math.min(Number(length) || poolAll.length, poolAll.length);
+    let drawPool = poolAll;
+    let count = passageTopicPick ? poolAll.length : requested;
+    if (!passageTopicPick && topic === 'all' && requested < ALL_TOPICS_PASSAGE_MIN) {
+      const slim = poolAll.filter((sq) => !isPassageFamilyRow(sq));
+      if (slim.length > 0) {
+        drawPool = slim;
+        count = Math.min(requested, slim.length);
+      }
+    }
+    const picked = drawSessionPick<BankQuestion>(drawPool, count, {
       stemGroupOf: (row) => String(row.stemGroup || ''),
     });
 
@@ -1863,6 +1886,11 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
 
             <div className="space-y-2">
               <p className="text-sm font-extrabold text-[#0F172A]">How many questions?</p>
+              {passageTopicPick ? (
+                <p className="text-[11px] font-semibold text-slate-500 leading-relaxed">
+                  {topic} runs its whole bank: all {filtered.length} questions, passages whole.
+                </p>
+              ) : (
               <div className="flex flex-wrap gap-2 items-start">
                 {['10', '20', '40'].map((v) => {
                   const disabled = filtered.length < Number(v);
@@ -1891,6 +1919,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
                   />
                 </div>
               </div>
+              )}
             </div>
 
             <div className="space-y-2">

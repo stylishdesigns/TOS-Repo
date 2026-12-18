@@ -18,7 +18,7 @@ ok(!practice.includes('readingTextActive'), 'the reading-text draw path is gone 
 ok(!practice.includes('readingCap'), 'the mixed pool carries no reading cap');
 ok(!practice.includes('drawReadingText'), 'no practice path draws a random 10');
 ok(!practice.includes('READING_TEXT_DRAW'), 'the draw constant is gone from practice');
-ok(practice.includes('drawSessionPick<BankQuestion>(filtered as BankQuestion[]'), 'every topic rides the one session draw');
+ok(practice.includes('drawSessionPick<BankQuestion>(drawPool, count'), 'every topic rides the one session draw');
 ok(practice.includes('const available = filtered.length;'), 'the pool itself bounds the length dropdown');
 ok(practice.includes('practice serves the whole bank'), 'the ruling note rides the draw');
 ok(practice.includes('const passageSplits = useMemo(() => buildPassageSplits(session as BankQuestion[]), [session]);'), 'passages still pin in practice');
@@ -41,8 +41,8 @@ ok(lib.includes('export function splitPassageGroup'), 'passage groups still spli
 ok(lib.includes('export function drawSessionPick'), 'the session draw helper is still there');
 
 // Chain horizon.
-ok(!practice.includes('batch344'), 'no batch 344 yet');
-ok(!lib.includes('batch344'), 'no batch 344 yet');
+ok(!practice.includes('batch345'), 'no batch 344 yet');
+ok(!lib.includes('batch345'), 'no batch 344 yet');
 
 console.log(`batch341: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

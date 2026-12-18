@@ -33,6 +33,27 @@ export function passageKeyOf(q: { subject?: unknown; topic?: unknown; year?: unk
   return `pg:${String(q.examType || '').trim().toLowerCase()}:${topic}:${String(q.year ?? '')}`;
 }
 
+// Batch 344: the passage family is the three topics that only ever ride a
+// practice session whole: the two passage topics plus the approved reading
+// text. The all-topics cutoff below reads its rows through one helper so
+// the practice room and any later reader share the same definition.
+export function passageFamilyTopicOf(topic: unknown): string {
+  const key = String(topic || '').trim().toLowerCase();
+  if (PASSAGE_TOPICS[key]) return key;
+  if (isReadingTextTopic(key)) return 'reading text';
+  return '';
+}
+
+export function isPassageFamilyRow(row: { topic?: unknown } | null | undefined): boolean {
+  if (!row) return false;
+  return passageFamilyTopicOf(row.topic) !== '';
+}
+
+// Batch 344: the all-topics cutoff. At this many questions selected and
+// above a mixed session carries the passage family again; below it, the
+// three passage topics never enter the draw.
+export const ALL_TOPICS_PASSAGE_MIN = 40;
+
 export interface PassageSplit {
   passage: string;
   stems: Record<string, string>;
@@ -202,6 +223,13 @@ export function readingTextTitleOf(texts: unknown[]): string {
   return 'Reading text';
 }
 
+// Batch 344: the title a reading-text pool presents, read from the WHOLE
+// pool rather than the served session so a run without a naming question
+// still shows the book's name.
+export function readingTextPoolTitleOf<T extends { topic?: unknown; text?: unknown }>(rows: T[]): string {
+  return readingTextTitleOf((rows || []).filter((r) => isReadingTextTopic(r.topic)).map((r) => r.text));
+}
+
 export interface ReadingRunInfo {
   title: string;
   first: number;
@@ -213,10 +241,13 @@ export interface ReadingRunInfo {
 // sit together in the session; singles scattered between other topics are
 // runs of one. The title is read once from the session's own reading-text
 // rows so every run of the same pool shows the same text name.
-export function readingTextRunsOf<T extends { id?: unknown; text?: unknown; topic?: unknown }>(rows: T[]): Map<unknown, ReadingRunInfo> {
+export function readingTextRunsOf<T extends { id?: unknown; text?: unknown; topic?: unknown }>(rows: T[], poolTitle?: string): Map<unknown, ReadingRunInfo> {
   const out = new Map<unknown, ReadingRunInfo>();
   const list = rows || [];
-  const title = readingTextTitleOf(list.filter((r) => isReadingTextTopic(r.topic)).map((r) => r.text));
+  // Batch 344: the pool's own naming row wins when one is passed: the
+  // naming questions are a handful of the bank's rows, so a short run can
+  // easily hold none of them.
+  const title = (poolTitle || '').trim() || readingTextTitleOf(list.filter((r) => isReadingTextTopic(r.topic)).map((r) => r.text));
   let start = -1;
   const flush = (endExclusive: number) => {
     if (start < 0) return;

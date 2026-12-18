@@ -42,7 +42,7 @@ ok(runs.get('a') === undefined && runs.get('d') === undefined, 'other topics car
 
 // The practice room wires the three fixes.
 const practice = read('src/components/student-portal/tabs/StudentPractice.tsx');
-ok(practice.includes('readingTextRunsOf(session as BankQuestion[])'), 'the session feeds the run grouping');
+ok(practice.includes('readingTextRunsOf(session as BankQuestion[], readingTextPoolTitleOf(questions))'), 'the session feeds the run grouping with the bank title');
 ok(practice.includes('const readingInfo = readingRuns.get(q.id);'), 'the current question looks up its run');
 ok(practice.includes(') : readingInfo ? ('), 'the reading-text title pins in the passage panel slot');
 ok(practice.includes('comes from this text.'), 'a single-question run says where it comes from');
@@ -58,9 +58,9 @@ ok(!practice.includes('absolute top-full mt-2 left-1/2'), 'the downward panel po
 ok(!practice.includes("from '../../../lib/qbReadingDraw'"), 'practice still reads no draw helper');
 
 // Chain horizon.
-ok(!existsSync(join(root, 'src/components/tos/batch344.test.ts')), 'no batch 344 yet');
-ok(!practice.includes('batch344'), 'no batch 344 yet in practice');
-ok(!read('src/lib/qbPassages.ts').includes('batch344'), 'no batch 344 yet in the lib');
+ok(!existsSync(join(root, 'src/components/tos/batch345.test.ts')), 'no batch 344 yet');
+ok(!practice.includes('batch345'), 'no batch 344 yet in practice');
+ok(!read('src/lib/qbPassages.ts').includes('batch345'), 'no batch 344 yet in the lib');
 
 console.log(`batch343: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {
