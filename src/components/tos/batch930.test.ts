@@ -65,7 +65,7 @@ ok((server.match(/materialRef: readMaterialRefValue\(v.materialRef\)/g) || []).l
 ok((server.match(/readMaterialRefValue\(v.materialRef\) \? 'material'/g) || []).length === 3, 'every room list previews the reference');
 
 // 6. Chain discipline: no batch 935 yet.
-ok(!existsSync(join(root, 'src/components/tos/batch948.test.ts')), 'no batch 948 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch949.test.ts')), 'no batch 949 yet');
 
 console.log(`batch930: ${pass} checks passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL ' + f)); process.exit(1); }

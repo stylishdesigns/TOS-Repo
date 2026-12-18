@@ -135,6 +135,23 @@ export interface AutomationDailyResult {
 // half-built automated draft is finished, and a manual draft or scheduled
 // mock the admin made by hand is left alone. One date failing never stops
 // the rest of the week.
+// Batch 948: stale automation leftovers no longer hold a day hostage. The
+// pre-935 generator left drafts titled "Automated ..." on the coming days
+// without the current automation marks, so every later sweep stood down
+// ("the coming days already have their mocks"), the console create route
+// refused the day, and the calendar showed it free while students saw no
+// mock. A doc the automation itself made (createdBy 'automation', or the
+// retired "Automated " title) that still sits in draft or archived state is
+// replaced with a fresh current draft and frozen like any other day.
+// Manual drafts, cancelled and void days, scheduled and released days stay
+// untouched: a half-built automation draft still finishes in place, so this
+// only ever catches docs the current sweep cannot finish.
+function staleAutomationDoc(d: Record<string, unknown>): boolean {
+  const st = String(d.status || '');
+  if (st !== 'draft' && st !== 'archived') return false;
+  return d.createdBy === 'automation' || /^Automated /.test(String(d.title || ''));
+}
+
 export async function runAutomationDailySweep(opts: { budgetMs?: number } = {}): Promise<AutomationDailyResult> {
   const started = Date.now();
   const result: AutomationDailyResult = { enabled: false, created: [], skipped: [], errors: [], note: '' };
@@ -185,11 +202,13 @@ export async function runAutomationDailySweep(opts: { budgetMs?: number } = {}):
         const st = String(existing.status || '');
         if (st === 'draft' && existing.questionSource === 'automation' && existing.automated === true) {
           draft = existing; // finish a half-built run
-        } else {
+        } else if (!staleAutomationDoc(existing)) {
           result.skipped.push(date);
           continue;
         }
-      } else {
+        // A stale automation leftover falls through and is rebuilt fresh below.
+      }
+      if (!draft) {
         const nowIso = new Date().toISOString();
         draft = {
           id,
@@ -211,10 +230,7 @@ export async function runAutomationDailySweep(opts: { budgetMs?: number } = {}):
         };
         const placed = await adminDb.runTransaction(async (tx) => {
           const again = await tx.get(ref);
-          if (again.exists) {
-            const st = String((again.data() as Record<string, unknown>)?.status || '');
-            if (st !== 'cancelled' && st !== 'void') return null; // someone created it first
-          }
+          if (again.exists && !staleAutomationDoc((again.data() as Record<string, unknown>) || {})) return null; // a live day or the admin's own draft
           tx.set(ref, draft);
           return draft;
         });

@@ -40,7 +40,7 @@ ok(cal.includes('onClick={() => openDay(dateStr)}'), 'every planner day still op
 ok(cal.includes('Batch 914: past days grey out but stay tappable'), 'the planner carries the batch 914 note');
 
 // 4. no batch 922 yet
-ok(!existsSync(join(root, 'src/components/tos/batch948.test.ts')), 'no batch 948 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch949.test.ts')), 'no batch 949 yet');
 
 const total = passed + failures.length;
 console.log(`batch914: ${passed} passed, ${failures.length} failed`);

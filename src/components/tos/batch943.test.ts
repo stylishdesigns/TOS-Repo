@@ -34,7 +34,7 @@ ok(bell.includes('shrink-0 border-t border-slate-100 p-3 bg-white flex justify-c
 ok(bell.includes('border-2 border-slate-950'), 'the bell badge ring is untouched');
 ok(bell.includes('bg-slate-950/60 backdrop-blur-sm'), 'the splash dim overlay is untouched');
 
-ok(!existsSync(join(root, 'src/components/tos/batch948.test.ts')), 'no batch 948 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch949.test.ts')), 'no batch 949 yet');
 
 console.log(`batch943: ${passed} checks passed`);
 process.exit(0);

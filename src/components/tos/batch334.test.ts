@@ -166,7 +166,7 @@ ok(dailySrc.includes('export async function runAutomationDailySweep'), 'the dail
 ok(dailySrc.includes("const entry = exams.find((e) => e.key === 'jamb')"), 'the sweep reads the JAMB programme from the registry');
 ok(dailySrc.includes("buildJambDailySubjects(mapped, settings.jamb.perSubject, settings.jamb.english)"), 'the subject list comes from the registry and the saved settings');
 ok(dailySrc.includes("existing.questionSource === 'automation' && existing.automated === true"), 'a half-built automated draft is finished, never duplicated');
-ok(dailySrc.includes("st !== 'cancelled' && st !== 'void'"), 'a cancelled or void day stays the admin\u2019s call');
+ok(dailySrc.includes("if (st !== 'draft' && st !== 'archived') return false;"), 'only draft and archived leftovers are caught; a cancelled or void day stays the admin\u2019s call');
 ok(dailySrc.includes("where('difficulty', '==', 'hard')"), 'the draw reads hard questions only');
 ok(dailySrc.includes("String(v.type || 'mcq') !== 'essay'"), 'essay questions stay out of the draw (batch 341)');
 ok(dailySrc.includes("String(v.use || 'both') !== 'assessment'"), 'assessment-only questions stay out of the draw');

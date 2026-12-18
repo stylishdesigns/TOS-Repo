@@ -40,7 +40,7 @@ ok(preAt !== -1 && app.slice(preAt, preAt + 400).includes('{details}'), 'the cra
 ok(app.includes('Component stack:') && app.includes('crashInfo?.componentStack'), 'the details still carry the component stack');
 
 // 3. chain tail
-ok(!existsSync(join(root, 'src/components/tos/batch948.test.ts')), 'no batch 948 yet');
+ok(!existsSync(join(root, 'src/components/tos/batch949.test.ts')), 'no batch 949 yet');
 
 if (failed.length) { console.error(`batch937: ${failed.length} failed\n- ` + failed.join('\n- ')); process.exit(1); }
 console.log(`batch937: ${passed} passed`);
