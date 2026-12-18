@@ -25,7 +25,7 @@ import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText } from './MathText';
 import { QbTable, type QbTableData } from '../../common/QbTable';
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
-import { ALL_TOPICS_PASSAGE_MIN, allTopicsMix, allTopicsServeMax, drawSessionPick, isPassageFamilyRow, passageFamilyTopicOf, passageKeyOf, readingTextPoolTitleOf, readingTextRunsOf, splitPassageGroup, passageTopicOf, PASSAGE_TOPICS } from '../../../lib/qbPassages';
+import { ALL_TOPICS_PASSAGE_MIN, allTopicsMix, allTopicsServeMax, drawSessionPick, isPassageFamilyRow, passageFamilyTopicOf, passageServeStepOf, passageKeyOf, readingTextPoolTitleOf, readingTextRunsOf, splitPassageGroup, passageTopicOf, PASSAGE_TOPICS } from '../../../lib/qbPassages';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -571,10 +571,16 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     return true;
   }), [questions, pipeline, subject, year, topic, difficulty]);
 
-  // Batch 344: a passage topic picked on its own always runs its whole
-  // bank, every passage riding whole, so the length selector steps aside on
-  // the ready screen and the draw takes the full pool.
+  // Batch 344 -> 962: a passage topic picked on its own still runs whole
+  // passages only, and it opens at its whole bank; the count dropdown is
+  // back, and a picked number trims whole passages, never splitting one.
   const passageTopicPick = topic !== 'all' && passageFamilyTopicOf(topic) !== '';
+  // Batch 962: the greatest common passage size of the picked topic's pool
+  // (five questions per comprehension passage, ten per cloze or reading-text
+  // block). Zero outside a passage topic, so ordinary topics keep the
+  // adaptive ladder and the selector never offers a count the draw cannot
+  // serve in whole passages.
+  const passageStep = useMemo(() => (passageTopicPick ? passageServeStepOf(filtered as BankQuestion[]) : 0), [filtered, passageTopicPick]);
 
   // Batch 340: the pinned passages of the active session, split once per
   // session from the questions themselves.
@@ -600,6 +606,16 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     // the selector never offers a number the draw cannot serve.
     const available = topic === 'all' ? allTopicsServeMax(filtered as BankQuestion[]) : filtered.length;
     if (available <= 0) return [] as number[];
+    if (passageStep > 0) {
+      // Batch 962: a passage topic's options are the counts whole passages
+      // fill exactly, so the draw never has to split or shortchange one.
+      const opts: number[] = [];
+      for (const n of [10, 20, 25, 40, 50, 60, 80, 100, 150, 200, 250, 500, 1000, 2000]) {
+        if (n <= available && n % passageStep === 0 && !opts.includes(n)) opts.push(n);
+      }
+      if (opts[opts.length - 1] !== available) opts.push(available);
+      return opts;
+    }
     const ladder = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
     let step = 10;
     for (const s of ladder) { if (s <= Math.max(10, Math.floor(available / 10))) step = s; }
@@ -612,16 +628,28 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     let opts = build(step);
     while (opts.length > 12) { step *= 2; opts = build(step); }
     return opts;
-  }, [filtered.length, topic]);
+  }, [filtered.length, topic, passageStep]);
 
   // Session length (P4a + batch 166): chips 10/20/40 plus the adaptive
   // dropdown; a choice the current pool cannot fill is simply disabled.
   // Batch 960: the clamp reads the same bound the dropdown offers, so a
   // stale length never survives a pool that cannot fill it.
+  // Batch 962: a passage topic opens at its whole bank (the user's
+  // whole-bank ruling stands as the default); a number the student picks
+  // holds until the pool can no longer fill it, then falls back to the
+  // whole bank. Switching topics clears the pick.
+  const lengthPickedRef = useRef(false);
+  const lengthTopicRef = useRef(topic);
   useEffect(() => {
+    if (lengthTopicRef.current !== topic) { lengthTopicRef.current = topic; lengthPickedRef.current = false; }
     const serveMax = topic === 'all' ? allTopicsServeMax(filtered as BankQuestion[]) : filtered.length;
+    if (passageTopicPick) {
+      if (!lengthPickedRef.current && length !== String(serveMax)) setLength(String(serveMax));
+      else if (length !== 'all' && serveMax < Number(length)) setLength(String(serveMax));
+      return;
+    }
     if (length !== 'all' && serveMax < Number(length)) setLength('10');
-  }, [length, filtered.length, topic]);
+  }, [length, filtered.length, topic, passageTopicPick]);
 
   // Quiet refresh (P4a): while the student sits on the setup screen, re-check
   // the published pointer every few minutes and on returning to the tab. The
@@ -670,7 +698,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
       if (last.topic) setTopic(last.topic);
       // Batch 960: the year and difficulty never restore from the last
       // setup; they always open at All years and Any difficulty.
-      if (last.length) setLength(last.length === 'all' ? String(filtered.length) : last.length);
+      if (last.length) { lengthPickedRef.current = true; setLength(last.length === 'all' ? String(filtered.length) : last.length); }
       if (last.mode === 'instant' || last.mode === 'end') setFeedbackMode(last.mode);
       setStep(1);
     } else if (exams.length === 1) {
@@ -882,8 +910,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     // passage is never split across the length cut. The approved reading text
     // rides the pool like any topic: practice serves the whole bank (the
     // user's Fri 18 Dec ruling), only mocks draw a random 10.
-    // Batch 344: a passage topic picked on its own serves its whole bank,
-    // every passage riding whole, so the length choice never cuts it. All
+    // Batch 344 -> 962: a passage topic picked on its own opens at its
+    // whole bank; a picked count trims whole passages, never splitting one. All
     // topics below the passage cutoff never carry the passage family:
     // comprehension, cloze passage and reading text stay out of the draw,
     // which fills from the other topics only. At the cutoff and above they
@@ -893,9 +921,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     const stemGroupOf = (row: BankQuestion) => String(row.stemGroup || '');
     let picked: BankQuestion[];
     if (passageTopicPick) {
-      // Batch 344: a passage topic picked on its own serves its whole bank,
-      // every passage riding whole, so the length choice never cuts it.
-      picked = drawSessionPick<BankQuestion>(poolAll, poolAll.length, { stemGroupOf });
+      // Batch 344 -> 962: a passage topic opens at its whole bank, and a
+      // count the student picks trims whole passages, never splitting one.
+      picked = drawSessionPick<BankQuestion>(poolAll, requested, { stemGroupOf });
     } else if (topic === 'all' && requested >= ALL_TOPICS_PASSAGE_MIN) {
       // Batch 960: at the cutoff and above the mix carries each passage
       // family exactly once: one comprehension passage, one cloze passage,
@@ -1663,6 +1691,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     setYear('all');
     setDifficulty('all');
     setLength(lastSetup.length === 'all' ? String(filtered.length) : (lastSetup.length || '10'));
+    lengthPickedRef.current = true;
     if (lastSetup.mode === 'instant' || lastSetup.mode === 'end') setFeedbackMode(lastSetup.mode);
     setStep(4);
   };
@@ -1908,14 +1937,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
 
             <div className="space-y-2">
               <p className="text-sm font-extrabold text-[#0F172A]">How many questions?</p>
-              {passageTopicPick ? (
-                <p className="text-[11px] font-semibold text-slate-500 leading-relaxed">
-                  {topic} runs its whole bank: all {filtered.length} questions, passages whole.
-                </p>
-              ) : (
               <div className="flex flex-wrap gap-2 items-start">
                 {['10', '20', '40'].map((v) => {
-                  const disabled = filtered.length < Number(v);
+                  const disabled = filtered.length < Number(v) || (passageStep > 0 && Number(v) % passageStep !== 0);
                   return (
                     <button
                       key={v}
@@ -1941,7 +1965,6 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
                   />
                 </div>
               </div>
-              )}
             </div>
 
             <div className="space-y-2">

@@ -54,11 +54,11 @@ ok(drawSessionPick(pool, 40).some((q) => isPassageFamilyRow(q)), 'at the cutoff 
 // The practice room wires the rules.
 const practice = read('src/components/student-portal/tabs/StudentPractice.tsx');
 ok(practice.includes("const passageTopicPick = topic !== 'all' && passageFamilyTopicOf(topic) !== '';"), 'the passage-topic pick is recognised');
-ok(practice.includes('drawSessionPick<BankQuestion>(poolAll, poolAll.length'), 'a passage topic serves its whole bank');
+ok(practice.includes("picked = drawSessionPick<BankQuestion>(poolAll, requested, { stemGroupOf });") && practice.includes('count the student picks trims whole passages'), 'a passage topic trims whole passages to the picked count, whole bank by default');
 ok(practice.includes('requested >= ALL_TOPICS_PASSAGE_MIN'), 'the all-topics cutoff gates the draw');
 ok(practice.includes('!isPassageFamilyRow(sq)'), 'the draw slims the passage family out');
 ok(practice.includes('readingTextPoolTitleOf(questions)'), 'the run title reads the whole bank');
-ok(practice.includes('runs its whole bank: all {filtered.length} questions, passages whole.'), 'the ready screen says the whole bank runs');
+ok(!practice.includes('runs its whole bank: all'), 'the ready screen shows the count selector for passage topics again');
 
 // Batch 343's fixes stay in place.
 ok(practice.includes('inline-flex h-12 items-center justify-center px-8 rounded-2xl bg-orange-600'), 'the session submit still hugs its own text');

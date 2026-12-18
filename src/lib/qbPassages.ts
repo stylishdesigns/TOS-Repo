@@ -52,6 +52,29 @@ export function isPassageFamilyRow(row: { topic?: unknown } | null | undefined):
 // Batch 344: the all-topics cutoff. At this many questions selected and
 // above a mixed session carries the passage family again; below it, the
 // three passage topics never enter the draw.
+// Batch 962: the count dropdown returns for the passage topics. A chosen
+// count must be servable in whole passages, so the options ride the greatest
+// common passage size of the pool (five questions per comprehension passage,
+// ten per cloze or reading-text block). Zero when the pool carries no
+// passage group, so ordinary topics keep their adaptive ladder.
+export function passageServeStepOf<T extends { subject?: unknown; topic?: unknown; year?: unknown; examType?: unknown }>(rows: T[]): number {
+  const sizes = new Map<string, number>();
+  for (const row of rows) {
+    const key = passageKeyOf(row);
+    if (!key) continue;
+    sizes.set(key, (sizes.get(key) || 0) + 1);
+  }
+  let step = 0;
+  for (const size of sizes.values()) {
+    if (step === 0) { step = size; continue; }
+    let a = step;
+    let b = size;
+    while (b) { const t = a % b; a = b; b = t; }
+    step = a;
+  }
+  return step;
+}
+
 export const ALL_TOPICS_PASSAGE_MIN = 40;
 
 export interface PassageSplit {
