@@ -50,18 +50,16 @@ ok(loader.includes('...drawReadingText(reading)'), 'the picker takes the draw, n
 ok(loader.includes('if (reading.length > 10)'), 'a pool already inside the draw is left alone');
 ok(loader.includes('Batch 337'), 'the cap carries its batch');
 
-// 3. Student practice draws the same way: the reading-text topic is a random
-// 10 per session, a mixed pool caps the topic at one block of 10, and the
-// session length can never exceed the draw on that topic.
+// 3. Student practice (revised Fri 18 Dec 2026): practice shows all the
+// questions, the reading-text topic included; only mocks draw a random 10.
+// The mixed pool carries no reading cap either.
 const practice = read('src/components/student-portal/tabs/StudentPractice.tsx');
-ok(practice.includes("from '../../../lib/qbReadingDraw'"), 'practice reads the shared helper');
-ok(practice.includes("isReadingTextTopic(topic)"), 'practice keys the draw on the picked topic');
-ok(practice.includes('subject === \'all\' || isUseOfEnglishSubject(subject)'), 'the mixed pool rides the same rule');
-ok(practice.includes('picked = drawReadingText<BankQuestion>(filtered as BankQuestion[])'), 'the topic session is one random draw');
-ok(practice.includes('readingCap: READING_TEXT_DRAW,'), 'a mixed pool caps the topic at one block of 10');
-ok(practice.includes('Math.min(READING_TEXT_DRAW, filtered.length)'), 'the length dropdown cannot offer more than the draw');
-ok(practice.includes('if (readingTextActive && length !== String(READING_TEXT_DRAW))'), 'a longer remembered length snaps back to the draw');
-ok(practice.includes('let picked: BankQuestion[];'), 'the draw path types the picked session');
+ok(!practice.includes("from '../../../lib/qbReadingDraw'"), 'practice no longer reads the draw helper');
+ok(!practice.includes('readingTextActive'), 'the reading-text draw path is gone from practice');
+ok(practice.includes('drawSessionPick<BankQuestion>(filtered as BankQuestion[]'), 'every topic rides the one session draw');
+ok(!practice.includes('readingCap'), 'the mixed pool carries no reading cap');
+ok(practice.includes('const available = filtered.length;'), 'the pool itself bounds the length dropdown');
+ok(practice.includes('const picked = drawSessionPick'), 'the draw path types the picked session');
 
 // 4. The mocks already take ten per paper through the daily generator; that
 // number stays.

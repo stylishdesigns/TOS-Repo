@@ -25,7 +25,6 @@ import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText } from './MathText';
 import { QbTable, type QbTableData } from '../../common/QbTable';
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
-import { drawReadingText, isReadingTextTopic, isUseOfEnglishSubject, READING_TEXT_DRAW } from '../../../lib/qbReadingDraw';
 import { drawSessionPick, passageKeyOf, splitPassageGroup, passageTopicOf, PASSAGE_TOPICS } from '../../../lib/qbPassages';
 import {
   PRACTISE_NOW_KEY,
@@ -576,23 +575,14 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   // session from the questions themselves.
   const passageSplits = useMemo(() => buildPassageSplits(session as BankQuestion[]), [session]);
 
-  // Batch 337: the approved reading text never serves whole. On the
-  // reading-text topic every session draws a random 10 of the pool, and a
-  // mixed pool (no topic picked) still caps the reading text at one block of
-  // 10, so all 154 never surface in one go.
-  const readingTextActive = useMemo(
-    () => (subject === 'all' || isUseOfEnglishSubject(subject)) && isReadingTextTopic(topic),
-    [subject, topic],
-  );
-
   // Batch 166: the old "All questions" chip becomes a dropdown of adaptive
   // sizes bounded by the pool the current choices can fill. The step tracks
   // about a tenth of the pool snapped to a clean ladder (100 -> tens, 500 ->
   // fifties, 1000 -> hundreds) and the last entry is always the full pool.
   const lengthDropdownOptions = useMemo(() => {
-    // Batch 337: on the reading-text topic the pool never offers more than
-    // the draw, so the adaptive dropdown cannot offer a bigger session.
-    const available = readingTextActive ? Math.min(READING_TEXT_DRAW, filtered.length) : filtered.length;
+    // Batch 341: the pool itself bounds the length, the approved reading
+    // text included (practice serves the whole topic; only mocks draw 10).
+    const available = filtered.length;
     if (available <= 0) return [] as number[];
     const ladder = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
     let step = 10;
@@ -606,19 +596,13 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     let opts = build(step);
     while (opts.length > 12) { step *= 2; opts = build(step); }
     return opts;
-  }, [filtered.length, readingTextActive]);
+  }, [filtered.length]);
 
   // Session length (P4a + batch 166): chips 10/20/40 plus the adaptive
   // dropdown; a choice the current pool cannot fill is simply disabled.
   useEffect(() => {
     if (length !== 'all' && filtered.length < Number(length)) setLength('10');
   }, [length, filtered.length]);
-
-  // Batch 337: on the reading-text topic the session length is always the
-  // draw (10); a longer choice remembered from another topic never sticks.
-  useEffect(() => {
-    if (readingTextActive && length !== String(READING_TEXT_DRAW)) setLength(String(READING_TEXT_DRAW));
-  }, [readingTextActive, length]);
 
   // Quiet refresh (P4a): while the student sits on the setup screen, re-check
   // the published pointer every few minutes and on returning to the tab. The
@@ -867,29 +851,17 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   const startSession = () => {
     if (filtered.length === 0) return;
     clearResume();
-    // Batch 337: the approved reading text never serves whole. On its own
-    // topic the session is one random 10 of the pool; in a mixed pool the
-    // reading text still rides as one capped block of 10 at the end of the
-    // picked questions, so no session ever presents all of it.
-    let picked: BankQuestion[];
-    if (readingTextActive) {
-      picked = drawReadingText<BankQuestion>(filtered as BankQuestion[]);
-    } else {
-      // Batch 340: the length the student picked is honoured again (batch 337
-      // accidentally fixed every normal session at three), and the draw works
-      // on atomic blocks: a passage group (five comprehension questions or ten
-      // cloze questions) and a combined stem enter whole or not at all, so a
-      // passage is never split across the length cut, and a mixed pool still
-      // caps the approved reading text at one block of ten.
-      const count = length === 'all' ? filtered.length : Math.min(Number(length) || filtered.length, filtered.length);
-      picked = drawSessionPick<BankQuestion>(filtered as BankQuestion[], count, {
-        stemGroupOf: (row) => String(row.stemGroup || ''),
-        isReadingTextRow: (row) => isReadingTextTopic(row.topic),
-        readingCap: READING_TEXT_DRAW,
-      });
-    }
-    // Batch 339 -> 340: the stitch above moved into drawSessionPick, where
-    // passage groups and combined stems are atomic blocks of the same draw.
+    // Batch 340/341: the length the student picked is honoured (batch 337
+    // accidentally fixed every normal session at three), and the draw works
+    // on atomic blocks: a passage group (five comprehension questions or ten
+    // cloze questions) and a combined stem enter whole or not at all, so a
+    // passage is never split across the length cut. The approved reading text
+    // rides the pool like any topic: practice serves the whole bank (the
+    // user's Fri 18 Dec ruling), only mocks draw a random 10.
+    const count = length === 'all' ? filtered.length : Math.min(Number(length) || filtered.length, filtered.length);
+    const picked = drawSessionPick<BankQuestion>(filtered as BankQuestion[], count, {
+      stemGroupOf: (row) => String(row.stemGroup || ''),
+    });
 
     setSession(picked);
     setQIndex(0);
