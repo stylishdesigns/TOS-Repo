@@ -129,8 +129,8 @@ ok(lib.includes("comprehension: 'Comprehension'"), 'the topic labels ride the he
 ok(lib.includes('if (passage.length < 120) return null;'), 'an unsplitable group falls back to the old render');
 
 // ---- Chain horizon ---------------------------------------------------------
-ok(!read('src/components/student-portal/tabs/StudentPractice.tsx').includes('batch342'), 'no batch 342 yet');
-ok(!read('src/lib/qbPassages.ts').includes('batch342'), 'no batch 342 yet');
+ok(!read('src/components/student-portal/tabs/StudentPractice.tsx').includes('batch344'), 'no batch 344 yet');
+ok(!read('src/lib/qbPassages.ts').includes('batch344'), 'no batch 344 yet');
 
 console.log(`batch340: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

@@ -1,9 +1,9 @@
-// Batch 337: the approved reading text is one shared pool of questions. No
-// activity ever serves the whole topic at once: student practice, the daily
-// mocks and the admin/tutor assessment picker each draw a random 10 of it per
-// activity, the user's ruling of Wed 16 Dec 2026. The helpers are pure and
-// dependency-free so every reader of the bank can share one definition of the
-// rule instead of growing its own.
+// Batch 337: the approved reading text is one shared pool of questions. The
+// helpers are pure and dependency-free so every reader of the bank can share
+// one definition of the rules instead of growing its own. Serving rules:
+// student practice serves the whole pool (batch 341's revision, mixed pools
+// included); the daily mocks and the admin/tutor assessment picker each draw
+// a random 10 of it per activity.
 export const READING_TEXT_DRAW = 10;
 
 export function isUseOfEnglishSubject(subject: unknown): boolean {

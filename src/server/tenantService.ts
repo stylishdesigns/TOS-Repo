@@ -1307,10 +1307,18 @@ async function disableStudentAccessCore(params: {
   const wasActive = await adminDb.runTransaction(async (tx) => {
     const memRef = adminDb.collection('memberships').doc(membershipId);
     const billingRef = adminDb.collection('centreBilling').doc(centreId);
-    const [memDoc, billingDoc] = await Promise.all([tx.get(memRef), tx.get(billingRef)]);
+    const memDoc = await tx.get(memRef);
     if (!memDoc.exists) throw httpError(404, 'Student membership not found.');
     const wasActive = memDoc.data()?.status === 'active';
     const seatId = String((memDoc.data() as any)?.seatId || '');
+    // BATCH 954: Firestore requires every read in a transaction to happen
+    // before the first write. The old shape wrote the membership first and
+    // read the seat afterwards, which threw for any student holding a seat
+    // and skipped both the sweep's overdue lock and the admin Access switch
+    // on the same path. All reads now come first; the writes follow.
+    const billingDoc = await tx.get(billingRef);
+    const seatRef = seatId ? adminDb.collection('centreSeats').doc(seatId) : null;
+    const seatDoc = seatRef ? await tx.get(seatRef) : null;
     tx.set(
       memRef,
       {
@@ -1336,35 +1344,31 @@ async function disableStudentAccessCore(params: {
     );
     // Seat-days: switching a student off freezes their used days on the seat
     // and returns the seat, with its remaining days, to the facility's pool.
-    if (wasActive && seatId) {
-      const seatRef = adminDb.collection('centreSeats').doc(seatId);
-      const seatDoc = await tx.get(seatRef);
-      if (seatDoc.exists) {
-        const seat = seatDoc.data() as any;
-        const { daysUsed } = seatUsage(seat, new Date());
-        const history: any[] = Array.isArray(seat.history) ? seat.history.slice(-50) : [];
-        history.push({
-          uid: studentUid,
-          name: String(seat.studentName || ''),
-          from: seat.assignedAt || seat.startedAt || null,
-          to: nowIso,
-          reason: 'switched off',
-        });
-        tx.set(
-          seatRef,
-          {
-            status: 'available',
-            startedAt: null,
-            studentUid: '',
-            studentName: '',
-            assignedAt: null,
-            daysUsedBase: daysUsed,
-            history,
-            freedAt: nowIso,
-          },
-          { merge: true }
-        );
-      }
+    if (wasActive && seatRef && seatDoc && seatDoc.exists) {
+      const seat = seatDoc.data() as any;
+      const { daysUsed } = seatUsage(seat, new Date());
+      const history: any[] = Array.isArray(seat.history) ? seat.history.slice(-50) : [];
+      history.push({
+        uid: studentUid,
+        name: String(seat.studentName || ''),
+        from: seat.assignedAt || seat.startedAt || null,
+        to: nowIso,
+        reason: 'switched off',
+      });
+      tx.set(
+        seatRef,
+        {
+          status: 'available',
+          startedAt: null,
+          studentUid: '',
+          studentName: '',
+          assignedAt: null,
+          daysUsedBase: daysUsed,
+          history,
+          freedAt: nowIso,
+        },
+        { merge: true }
+      );
     }
     return wasActive;
   });

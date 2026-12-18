@@ -37,9 +37,9 @@ ok(sp.indexOf("Q {qIndex + 1} of {session.length}") !== -1
   'the Submit button sits after the question navigation row');
 
 // 3. dropdown drops downward
-ok(sp.includes('absolute top-full mt-2 left-1/2 -translate-x-1/2 w-60'), 'the question dropdown panel opens below its button');
-ok(!sp.includes('absolute bottom-full mb-2 left-1/2'), 'the old upward panel is gone');
-ok(sp.includes("${qJump ? '-rotate-90' : 'rotate-90'}"), 'the chevron now points down closed and up open');
+ok(sp.includes('absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-60'), 'the question dropdown panel opens above its button (batch 343)');
+ok(!sp.includes('absolute top-full mt-2 left-1/2'), 'the old downward panel is gone (batch 343)');
+ok(sp.includes("${qJump ? 'rotate-90' : '-rotate-90'}"), 'the chevron now points up closed and down open (batch 343)');
 
 // 4. answered rows neutral, current row branded
 ok(sp.includes("? 'bg-slate-100 text-slate-700'"), 'answered rows are neutral slate');

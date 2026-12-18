@@ -1215,7 +1215,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
               className="w-full h-12 rounded-2xl bg-white border border-[#E2E8F0] px-3 flex items-center justify-center gap-1.5 text-sm font-extrabold text-[#0F172A] hover:border-[#CBD5E1] cursor-pointer"
             >
               <span className="truncate">Q {qIndex + 1} of {session.length}</span>
-              <ChevronRight className={`w-4 h-4 shrink-0 transition-transform ${qJump ? '-rotate-90' : 'rotate-90'}`} />
+              <ChevronRight className={`w-4 h-4 shrink-0 transition-transform ${qJump ? 'rotate-90' : '-rotate-90'}`} />
             </button>
             {qJump ? (
               <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-60 max-h-72 overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-1.5 z-30">

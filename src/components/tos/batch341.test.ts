@@ -41,8 +41,8 @@ ok(lib.includes('export function splitPassageGroup'), 'passage groups still spli
 ok(lib.includes('export function drawSessionPick'), 'the session draw helper is still there');
 
 // Chain horizon.
-ok(!practice.includes('batch342'), 'no batch 342 yet');
-ok(!lib.includes('batch342'), 'no batch 342 yet');
+ok(!practice.includes('batch344'), 'no batch 344 yet');
+ok(!lib.includes('batch344'), 'no batch 344 yet');
 
 console.log(`batch341: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

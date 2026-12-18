@@ -46,8 +46,8 @@ ok(more.includes('Add or remove') && more.includes("Pick from your facility's re
 ok(more.includes('No subjects listed for this programme yet.'), 'a programme with no subjects still says so');
 
 // --- chain guard: no batch number beyond 343 exists yet ---
-ok(existsSync('src/components/tos/batch342.test.ts') && !existsSync('src/components/tos/batch343.test.ts'), 'batch342 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 343 + i).some((n) => {
+ok(existsSync('src/components/tos/batch342.test.ts') && !existsSync('src/components/tos/batch344.test.ts'), 'batch342 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 344 + i).some((n) => {
   const files = [
     `src/components/tos/batch${n}.test.ts`,
     `src/lib/batch${n}.test.ts`,
