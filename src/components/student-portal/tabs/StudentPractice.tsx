@@ -25,7 +25,7 @@ import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText } from './MathText';
 import { QbTable, type QbTableData } from '../../common/QbTable';
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
-import { drawSessionPick, passageKeyOf, splitPassageGroup, passageTopicOf, PASSAGE_TOPICS } from '../../../lib/qbPassages';
+import { drawSessionPick, passageKeyOf, readingTextRunsOf, splitPassageGroup, passageTopicOf, PASSAGE_TOPICS } from '../../../lib/qbPassages';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -575,6 +575,13 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
   // session from the questions themselves.
   const passageSplits = useMemo(() => buildPassageSplits(session as BankQuestion[]), [session]);
 
+  // Batch 343: the approved reading text pins its title the way a passage
+  // panel pins its passage. The session's reading-text questions group into
+  // consecutive runs; a run's title is read from the bank's own questions,
+  // never hard-coded, and the strip below stays on screen while the run's
+  // questions are up.
+  const readingRuns = useMemo(() => readingTextRunsOf(session as BankQuestion[]), [session]);
+
   // Batch 166: the old "All questions" chip becomes a dropdown of adaptive
   // sizes bounded by the pool the current choices can fill. The step tracks
   // about a tenth of the pool snapped to a clean ladder (100 -> tens, 500 ->
@@ -1037,6 +1044,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
     const isLast = qIndex + 1 >= session.length;
     // Batch 340: this question's pinned passage, when it rides one.
     const passageInfo = passageSplits.get(passageKeyOf(q));
+    // Batch 343: this question's reading-text run, when it rides one.
+    const readingInfo = readingRuns.get(q.id);
     // Batch 288: essays are typed, not picked, so they never block Next.
     const nextBlocked = isEssayQ ? false : (endMode ? selected === null : picked === null);
     return (
@@ -1087,6 +1096,21 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
               <div className="max-h-[38vh] overflow-y-auto rounded-2xl bg-slate-50 border border-slate-100 p-3">
                 <MathText text={passageInfo.passage} className="text-[13px] text-slate-700 leading-relaxed whitespace-pre-wrap" />
               </div>
+            </div>
+          </div>
+        ) : readingInfo ? (
+          <div className="sticky top-2 z-20">
+            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 space-y-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold uppercase tracking-wide">Reading text</span>
+                <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 text-[10px] font-extrabold">{readingInfo.title}</span>
+                {q.difficulty ? <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold capitalize">{String(q.difficulty)}</span> : null}
+              </div>
+              <p className="text-[11px] font-semibold text-slate-400 leading-snug">
+                {readingInfo.first === readingInfo.last
+                  ? `Question ${readingInfo.first} comes from this text.`
+                  : `Answer questions ${readingInfo.first} to ${readingInfo.last} from this text. It stays on screen while you work through them.`}
+              </p>
             </div>
           </div>
         ) : null}
@@ -1194,7 +1218,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
               <ChevronRight className={`w-4 h-4 shrink-0 transition-transform ${qJump ? '-rotate-90' : 'rotate-90'}`} />
             </button>
             {qJump ? (
-              <div className="absolute top-full mt-2 left-1/2 -translate-x-1/2 w-60 max-h-72 overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-1.5 z-30">
+              <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-60 max-h-72 overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-1.5 z-30">
                 {session.map((sq, i) => {
                   // Batch 288: essays answer through text, not a picked key.
                   const answered = hasAnswer(sq);
@@ -1237,11 +1261,13 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, onHid
         </div>
 
         {/* Submit (batch 166): moved from the header to the bottom of the
-            page so it sits with the question the student is on. */}
+            page so it sits with the question the student is on. Batch 343:
+            the button hugs its own text instead of stretching the full
+            width, so the floating calculator stays clear of it. */}
         <button
           type="button"
           onClick={() => setConfirmSubmit(true)}
-          className="w-full h-14 rounded-2xl bg-orange-600 text-white text-base font-extrabold shadow-sm hover:bg-orange-700 cursor-pointer"
+          className="inline-flex h-12 items-center justify-center px-8 rounded-2xl bg-orange-600 text-white text-base font-extrabold shadow-sm hover:bg-orange-700 cursor-pointer"
         >
           Submit
         </button>

@@ -9,7 +9,7 @@
 // session's length cut. The helpers here are pure and dependency-free so the
 // practice room, the review screens and any later reader of the bank share
 // one definition of the rule instead of growing its own.
-import { isUseOfEnglishSubject } from './qbReadingDraw';
+import { isReadingTextTopic, isUseOfEnglishSubject } from './qbReadingDraw';
 
 export const PASSAGE_TOPICS: Record<string, string> = {
   comprehension: 'Comprehension',
@@ -179,4 +179,58 @@ export function drawSessionPick<T extends { id?: unknown; text?: unknown; subjec
     if (block) picked.push(...block);
   }
   return picked;
+}
+
+// Batch 343: the approved reading text pins its title the way a passage
+// panel pins its passage. The bank carries no title field, so the title is
+// read from the questions themselves: any reading-text question that names
+// an approved text names the text its pool belongs to. A pool without a
+// naming question falls back to the plain topic label. Pure and
+// dependency-free like the rest of this module.
+const READING_TEXT_TITLES: Array<[RegExp, string]> = [
+  [/wounds\s+to\s+wings/i, 'Wounds to Wings'],
+  [/the\s+life\s+changer/i, 'The Life Changer'],
+];
+
+export function readingTextTitleOf(texts: unknown[]): string {
+  for (const raw of texts || []) {
+    const text = String(raw || '');
+    for (const [pattern, title] of READING_TEXT_TITLES) {
+      if (pattern.test(text)) return title;
+    }
+  }
+  return 'Reading text';
+}
+
+export interface ReadingRunInfo {
+  title: string;
+  first: number;
+  last: number;
+}
+
+// Group a session's reading-text questions into consecutive runs and map
+// each member to its run. A run is the batch of reading-text questions that
+// sit together in the session; singles scattered between other topics are
+// runs of one. The title is read once from the session's own reading-text
+// rows so every run of the same pool shows the same text name.
+export function readingTextRunsOf<T extends { id?: unknown; text?: unknown; topic?: unknown }>(rows: T[]): Map<unknown, ReadingRunInfo> {
+  const out = new Map<unknown, ReadingRunInfo>();
+  const list = rows || [];
+  const title = readingTextTitleOf(list.filter((r) => isReadingTextTopic(r.topic)).map((r) => r.text));
+  let start = -1;
+  const flush = (endExclusive: number) => {
+    if (start < 0) return;
+    const info: ReadingRunInfo = { title, first: start + 1, last: endExclusive };
+    for (let i = start; i < endExclusive; i += 1) out.set(list[i].id, info);
+    start = -1;
+  };
+  list.forEach((row, i) => {
+    if (isReadingTextTopic(row.topic)) {
+      if (start < 0) start = i;
+    } else {
+      flush(i);
+    }
+  });
+  flush(list.length);
+  return out;
 }

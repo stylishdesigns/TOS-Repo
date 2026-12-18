@@ -301,7 +301,7 @@ interface AppContextType {
   setStudentTotalFee: (input: { studentId: string; totalFee: number }) => Promise<{ totalFee: number; outstandingBalance: number; paymentStatus: string } | void>;
   confirmPayment: (paymentId: string, action: 'confirm' | 'reject', reason?: string, dates?: { effectiveFrom?: string; expiresAt?: string }) => Promise<boolean>;
   /** Admin-only: run the automated payment reminder sweep for this facility right now. */
-  runPaymentReminders: () => Promise<{ ok: boolean; emailed?: number; pushed?: number; chatted?: number; pushReason?: string; error?: string }>;
+  runPaymentReminders: () => Promise<{ ok: boolean; emailed?: number; pushed?: number; chatted?: number; locked?: number; reasons?: string[]; pushReason?: string; error?: string }>;
 
   announcements: Announcement[];
   addAnnouncement: (announcement: Omit<Announcement, 'id' | 'date'>) => void;
@@ -4033,7 +4033,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // right now (the "Run reminders now" button in Fees & Payments). The server
   // decides who is due and sends the configured channels; the client sends
   // nothing itself.
-  const runPaymentReminders = async (): Promise<{ ok: boolean; emailed?: number; pushed?: number; chatted?: number; pushReason?: string; error?: string }> => {
+  const runPaymentReminders = async (): Promise<{ ok: boolean; emailed?: number; pushed?: number; chatted?: number; locked?: number; reasons?: string[]; pushReason?: string; error?: string }> => {
     try {
       const token = await firebaseAuth.currentUser?.getIdToken();
       if (!token) throw new Error('You are signed out. Sign in and try again.');
@@ -4055,6 +4055,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         emailed: Number(r.emailed) || 0,
         pushed: Number(r.pushed) || 0,
         chatted: Number(r.chatted) || 0,
+        locked: Number(r.locked) || 0,
+        reasons: Array.isArray(r.reasons) ? r.reasons.map(String).slice(0, 4) : [],
         pushReason: String(data.push?.reason || ''),
       };
     } catch (e) {

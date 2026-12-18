@@ -327,10 +327,12 @@ export const FinanceManager: React.FC = () => {
             ? ' Device push notifications are not switched on for this deployment yet.'
             : ` Push note: ${r.pushReason}`
           : '';
+        const lockedNote = (r.locked || 0) > 0 ? ` ${r.locked} seat${(r.locked || 0) === 1 ? '' : 's'} paused.` : '';
+        const reasonNote = r.reasons && r.reasons.length ? ` Note: ${r.reasons.slice(0, 2).join('; ')}` : '';
         addToast({
           type: 'success',
           title: 'Reminders Run',
-          description: `${r.emailed || 0} email${(r.emailed || 0) === 1 ? '' : 's'}, ${r.pushed || 0} push notification${(r.pushed || 0) === 1 ? '' : 's'} and ${r.chatted || 0} chat message${(r.chatted || 0) === 1 ? '' : 's'} sent.${pushNote}`,
+          description: `${r.emailed || 0} email${(r.emailed || 0) === 1 ? '' : 's'}, ${r.pushed || 0} push notification${(r.pushed || 0) === 1 ? '' : 's'} and ${r.chatted || 0} chat message${(r.chatted || 0) === 1 ? '' : 's'} sent.${lockedNote}${pushNote}${reasonNote}`,
         });
       } else {
         addToast({ type: 'error', title: 'Could Not Run Reminders', description: r.error || 'Please try again.' });

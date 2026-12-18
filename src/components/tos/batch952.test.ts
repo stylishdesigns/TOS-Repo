@@ -14,7 +14,8 @@ const ok = (cond: boolean, label: string) => { if (cond) pass++; else fails.push
 
 const chainState = 'src/components/tos/chainState.test.ts';
 ok(chainState.includes('chainState'), 'chainState path built');
-ok(readFileSync(chainState, 'utf8').includes('NEWEST = 952'), 'chainState pins the horizon at 952');
+const horizon = readFileSync(chainState, 'utf8').match(/NEWEST = (\d+)/);
+ok(!!horizon && Number(horizon[1]) >= 952, 'chainState pins a horizon at 952 or newer');
 ok(readFileSync(chainState, 'utf8').includes('raise NEWEST'), 'chainState tells the next landing how to raise the horizon');
 
 const dir = 'src/components/tos';
