@@ -1312,7 +1312,10 @@ const UpcomingMocks: React.FC<{
   onPick: (date: string, mock: Json | null) => void;
   subjectsFor: (date: string, mk: Json | null) => string[];
   isRest: (date: string) => boolean;
-}> = ({ byDate, onPick, subjectsFor, isRest }) => {
+  // Batch 958: the cycle programme's last day. The list stops there: the
+  // next cycle's rows appear only when this cycle has run out.
+  cycleEnd: string | null;
+}> = ({ byDate, onPick, subjectsFor, isRest, cycleEnd }) => {
   const start = todayStr();
   const days: string[] = useMemo(() => {
     const [sy, sm, sd] = start.split('-').map(Number);
@@ -1323,11 +1326,13 @@ const UpcomingMocks: React.FC<{
       d.setUTCDate(d.getUTCDate() + i);
       out.push(`${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`);
     }
-    return out;
-  }, [start]);
+    // Batch 958: a cycle programme's list never runs past the cycle's last
+    // day, so nothing beyond the cycle shows while it is still running.
+    return cycleEnd ? out.filter((d) => d <= cycleEnd) : out;
+  }, [start, cycleEnd]);
   return (
     <Card title="Upcoming mocks">
-      <p className="text-xs text-slate-500 mb-3">The next 14 days. Tap a mock to open it, or a free day to create its mock.</p>
+      <p className="text-xs text-slate-500 mb-3">{cycleEnd ? 'The rest of this cycle. Tap a mock to open it, or a free day to create its mock.' : 'The next 14 days. Tap a mock to open it, or a free day to create its mock.'}</p>
       <div className="space-y-1.5">
         {days.map((date) => {
           const mk = byDate[date] || null;
@@ -1635,7 +1640,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
   const [byDate, setByDate] = useState<Record<string, Json[]>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [panel, setPanel] = useState<Json>(null); // {mode:'create', date} | {mode:'detail', id}
+  const [panel, setPanel] = useState<Json>(null); // {mode:'create', date} | {mode:'detail', id} | {mode:'pastday', date}
   // N2: the Mocks screen carries four tabs; the last one is remembered on
   // this device. A refresh still never closes an open panel.
   const [subTab, setSubTabState] = useState<string>(() => {
@@ -1712,7 +1717,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     const [yy, mm] = month.split('-').map(Number);
     return new Date(Date.UTC(yy, mm - 1, 1)).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   }, [month]);
-  const cells: Array<{ date: string | null }> = useMemo(() => {
+  const monthCells: Array<{ date: string | null }> = useMemo(() => {
     const arr: Array<{ date: string | null }> = Array.from({ length: firstWeekday }, () => ({ date: null }));
     for (let d = 1; d <= days; d += 1) arr.push({ date: `${month}-${pad(d)}` });
     return arr;
@@ -1756,6 +1761,19 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     }
     return wins;
   }, [auto, ridesCycle]);
+  // Batch 958: the cycle calendar shows the cycle and nothing else. The
+  // fourteen days of the window the automation is riding are the whole
+  // grid, in two Monday-start weeks: no days before or after the cycle,
+  // and the next cycle's days appear only when this one has run out. Once
+  // the cycle ends, the sweep generates the next window and the calendar
+  // shows it, every subject on every day.
+  const cycleDays = useMemo(() => {
+    if (cycleWins.length < 1) return null;
+    const out: string[] = [];
+    for (let i = 0; i < 14; i += 1) out.push(addDaysYmd(cycleWins[0].startMonday, i));
+    return out;
+  }, [cycleWins]);
+  const cells: Array<{ date: string | null }> = useMemo(() => (cycleDays ? cycleDays.map((d) => ({ date: d })) : monthCells), [cycleDays, monthCells]);
   const cycleLines = useMemo(() => {
     const dayShort = (ymd: string) => {
       const dt = new Date(`${ymd}T12:00:00Z`);
@@ -1898,11 +1916,13 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     <div className="grid lg:grid-cols-[1fr_380px] gap-5 items-start">
       <Card>
         <div className="flex items-center justify-between mb-4">
+          {(!ridesCycle || cycleWins.length < 1) && (
           <div className="flex items-center gap-1">
             <button onClick={() => setMonth(shiftMonth(month, -1))} className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5" aria-label="Previous month"><ChevronLeft className="w-4 h-4" /></button>
             <button onClick={() => setMonth(shiftMonth(month, 1))} className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5" aria-label="Next month"><ChevronRight className="w-4 h-4" /></button>
             <p className="text-sm font-black text-white ml-2">{monthLabel}</p>
           </div>
+          )}
           <button onClick={load} disabled={loading} className={btnGhost}>{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Refresh</button>
         </div>
         {cycleLines.length > 0 && (
@@ -1924,7 +1944,15 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
                 const day = Number(c.date.slice(8));
                 return (
                   <button
-                    onClick={() => (mk ? setPanel({ mode: 'detail', id: mk.id }) : createOn(c.date as string))}
+                    onClick={() => {
+                      const d = String(c.date);
+                      // Batch 958: a past day never opens the set-up form. A
+                      // filled past day opens its own details; an empty past
+                      // day says what that day was.
+                      if (mk) { setPanel({ mode: 'detail', id: mk.id }); return; }
+                      if (d < today) { setPanel({ mode: 'pastday', date: d }); return; }
+                      createOn(d);
+                    }}
                     className={`w-full h-full min-h-[64px] rounded-xl border p-1.5 text-left transition-colors ${mk ? `${STATUS_STYLES[mk.status]} hover:brightness-125` : 'border-white/5 hover:border-orange-500/40 bg-white/[0.02]'} ${panel?.mode === 'create' && panel.date === c.date ? 'ring-2 ring-orange-400' : c.date === today ? 'ring-1 ring-orange-500/50' : ''}`}
                   >
                     <span className={`text-[11px] font-bold ${mk ? 'text-white' : 'text-slate-500'}`}>{day}</span>
@@ -1951,13 +1979,14 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
             </div>
           ))}
         </div>
-        <p className="text-xs text-slate-500 mt-3">Tap a free day to create a mock that starts on that date (it can run across several days), or a filled day to open it. Two mocks may never overlap on a day.</p>
+        <p className="text-xs text-slate-500 mt-3">Tap a day to open it. A free day still ahead can start a new mock (it can run across several days); past days show what ran. Two mocks may never overlap on a day.</p>
       </Card>
 
       <UpcomingMocks
         byDate={scopedByDate}
         subjectsFor={subjectsForDay}
         isRest={(d) => { const gd = gridDayFor(d) as any; return Boolean(gd && gd.rest === true); }}
+        cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].lastDay : null}
         onPick={(date, mk) => (mk ? setPanel({ mode: 'detail', id: mk.id }) : createOn(date))}
       />
     </div>
@@ -1966,7 +1995,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
         <div className="fixed inset-0 z-50 bg-slate-950 lg:bg-slate-950/80 lg:flex lg:justify-end" onClick={() => { if (!creating) setPanel(null); }}>
           <div ref={drawerRef} className="w-full lg:max-w-[480px] h-full bg-slate-950 border-l border-slate-800 overflow-y-auto p-5 lg:p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <p className="text-lg font-black text-white">{panel.mode === 'create' ? `New mock · ${panel.date}` : 'Mock'}</p>
+              <p className="text-lg font-black text-white">{panel.mode === 'create' ? `New mock · ${panel.date}` : panel.mode === 'pastday' ? 'Past day' : 'Mock'}</p>
               <button onClick={() => setPanel(null)} aria-label="Close panel" className="p-2 rounded-lg text-slate-400 hover:text-white min-h-[44px] min-w-[44px]"><X className="w-5 h-5" /></button>
             </div>
             {panel.mode === 'create' && (
@@ -1992,6 +2021,18 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
             {panel.mode === 'detail' && (
               <MockDetail mockId={panel.id} onChanged={load} onClose={() => setPanel(null)} />
             )}
+            {panel.mode === 'pastday' && (() => {
+              // Batch 958: a past day's own details, never the set-up form.
+              const gd = gridDayFor(String(panel.date)) as any;
+              const rest = Boolean(gd && gd.rest === true);
+              const label = new Date(`${panel.date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+              return (
+                <div className="space-y-2">
+                  <p className="text-sm font-black text-white">{label}</p>
+                  <p className="text-xs text-slate-400">{rest ? 'This was a rest day. No mock was scheduled.' : 'No mock ran on this day.'}</p>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

@@ -17,7 +17,7 @@ import {
   addDaysYmd, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS,
   normName, normalizeAutomationSettings, type AutomationCycleGrid,
 } from '../lib/mockAutomationGrid';
-import { buildCycleDayPlan, cycleSlice, CYCLE_DAYS_AHEAD } from '../lib/mockAutomationCycle';
+import { buildCycleDayPlan, cycleSlice } from '../lib/mockAutomationCycle';
 import {
   audit, examCandidateKeysOf, freezeScheduledMock, lagosToday, loadExamRegistry,
   MOCKS, optionTexts, type KeyItem, type PaperQuestion,
@@ -130,6 +130,15 @@ export async function runAutomationCycleSweep(opts: { budgetMs?: number } = {}):
   const pools = await readWaecNecoPools();
   const today = lagosToday();
   const anchor = settings.waecNeco.anchorMonday;
+  // Batch 958: the sweep rides the cycle window itself, never a sliding
+  // fortnight from today. The cycle containing today is the whole writable
+  // window: its first Monday through its last Sunday. Only this cycle's
+  // days still ahead get written, so no schedule is ever added beyond the
+  // cycle while it runs; the day the cycle ends, the next sweep generates
+  // the next cycle in full, every subject on every day. WAEC and NECO ride
+  // the same window, each programme its own paper.
+  const winStart = addDaysYmd(anchor, cycleForDate(anchor, today).cycleIndex * 14);
+  const winLast = addDaysYmd(winStart, 13);
   const gridCache = new Map<number, AutomationCycleGrid>();
   const gridFor = (cycleIndex: number): AutomationCycleGrid => {
     let g = gridCache.get(cycleIndex);
@@ -139,12 +148,11 @@ export async function runAutomationCycleSweep(opts: { budgetMs?: number } = {}):
     }
     return g;
   };
-  for (let i = 0; i < CYCLE_DAYS_AHEAD; i++) {
+  for (let date = today > winStart ? today : winStart; date <= winLast; date = addDaysYmd(date, 1)) {
     if (opts.budgetMs && Date.now() - started > opts.budgetMs) {
       result.note = 'The run reached its time budget; the next sweep continues where it stopped.';
       break;
     }
-    const date = addDaysYmd(today, i);
     const cyc = cycleForDate(anchor, date);
     if (cyc.isRestDay) continue;
     const grid = gridFor(cyc.cycleIndex);

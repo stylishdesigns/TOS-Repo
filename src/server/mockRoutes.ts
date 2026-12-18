@@ -1794,6 +1794,12 @@ export function registerMockRoutes(app: express.Express): void {
           seriesId: d.seriesId ?? null,
           paperFilePublicId: d.paperFilePublicId ?? null,
           paperFileUploadedAt: d.paperFileUploadedAt ?? null,
+          // Batch 958: the calendar and the upcoming list read the day's
+          // subjects and automation stamps straight off this list, so a day
+          // with a mock shows its subjects instead of "No subjects".
+          subjects: d.subjects ?? null,
+          automated: d.automated === true,
+          questionSource: d.questionSource ?? null,
         };
       });
       res.json({ ok: true, month, mocks });
