@@ -45,7 +45,7 @@ ok(tab.includes('View full timetable'), 'the calendar sheet offers the full time
 ok(tab.includes('const FortnightTimetable'), 'the full timetable sheet exists (named clear of the retired run-timetable popup)');
 ok(tab.includes('end.setUTCDate(end.getUTCDate() + 13)'), 'the sheet covers two weeks from today');
 ok(tab.includes('/api/student/mock/calendar-days?start=${today}&end='), 'the sheet reads the same registered-scoped calendar route');
-ok(tab.includes('Next two weeks · every subject writing'), 'the sheet titles the fortnight (batch 936 wording)');
+ok(tab.includes('Next two weeks · your subjects'), 'the sheet titles the fortnight (batch 953: registered subjects only)');
 ok(tab.includes('>No mock</p>'), 'quiet days say no mock instead of disappearing');
 
 // 5. the exam countdown splash

@@ -55,10 +55,10 @@ ok(/status\.mock && \(status\.mock\?\.selectableSubjects \|\| \[\]\)\.length ===
 // the start button only lives on the branch past the guidance guard
 ok(tab.indexOf("Your subject is not part of today's subject combination") < tab.indexOf('Start the mock'), 'the guidance card comes before any start button');
 
-// 3. the full timetable shows every subject writing, theirs checked
-ok(tab.includes('Next two weeks · every subject writing'), 'the sheet says every subject writes');
-ok(tab.includes('The checked ones are the subjects you registered for.'), 'the legend explains the check');
-ok(tab.includes('const mine = (r.yours || []).some((y) => y.toLowerCase() === sub.toLowerCase());'), 'the chips mark the student\'s own subjects');
+// 3. the full timetable lists only the registered subjects (batch 953)
+ok(tab.includes('Next two weeks · your subjects'), 'the sheet titles the student\'s own subjects');
+ok(tab.includes('Only the subjects you registered for show here.'), 'the legend states the registered-only rule');
+ok(tab.includes('(r.yours || []).length ? (r.yours || []).map((sub) => ('), 'the chips come only from the registered subjects');
 ok(tab.includes('None of your subjects that day'), 'the calendar day card is quiet when nothing is theirs');
 ok(tab.includes("yours?: string[]"), 'the row type carries yours');
 

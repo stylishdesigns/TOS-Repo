@@ -885,6 +885,11 @@ const ttClock = (hour: number, minute: number) => {
 
 interface CalDayRow { examType: string; label: string; closes: { hour: number; minute: number }; subjects: string[]; yours?: string[] }
 
+// Batch 953: one automation cycle window, exactly as the TOS admin's
+// automation timetable reads: the anchor Monday the cycle starts on, its
+// last day (start + 13), and the two Sundays inside it that rest.
+export interface CalCycle { cycleIndex: number; startMonday: string; lastDay: string; restDates: string[] }
+
 const CAL_DOT_COLOURS = ['var(--brand, #EA580C)', '#0D9488', '#4F46E5', '#D97706', '#DB2777', '#0284C7'];
 
 const MockTimetableCalendar: React.FC<{
@@ -893,6 +898,7 @@ const MockTimetableCalendar: React.FC<{
   month: { y: number; m: number };
   days: Record<string, CalDayRow[]>;
   programmes: string[];
+  cycles?: CalCycle[];
   loading: boolean;
   dark: boolean;
   onMonth: (y: number, m: number) => void;
@@ -900,7 +906,7 @@ const MockTimetableCalendar: React.FC<{
   onPickDay: (d: string) => void;
   onFull: () => void;
   onClose: () => void;
-}> = ({ value, today, month, days, programmes, loading, dark, onMonth, onJump, onPickDay, onFull, onClose }) => {
+}> = ({ value, today, month, days, programmes, cycles, loading, dark, onMonth, onJump, onPickDay, onFull, onClose }) => {
   const [picked, setPicked] = useState<string>(() => value || today || '');
   useEffect(() => setPicked(value || today || ''), [value, today]);
   const cells: Array<string | null> = useMemo(() => {
@@ -922,6 +928,28 @@ const MockTimetableCalendar: React.FC<{
   };
   const rows: CalDayRow[] = (picked && days[picked]) || [];
   const anyDots = Object.keys(days || {}).some((k) => (days[k] || []).length > 0);
+  // Batch 953: the cycle windows overlapping the displayed month, phrased
+  // the way the TOS admin's automation panel reads them, so the calendar
+  // shows a bounded cycle (this one and when the next begins) instead of
+  // an open run of dots.
+  const restSet = useMemo(() => new Set((cycles || []).flatMap((c) => c.restDates || [])), [cycles]);
+  const cycleLines = useMemo(() => {
+    const dayShort = (ymd: string) => {
+      const dt = new Date(`${ymd}T12:00:00Z`);
+      return `${dt.toLocaleDateString('en-GB', { weekday: 'short' })} ${Number(ymd.slice(8))} ${CAL_MONTHS[Number(ymd.slice(5, 7)) - 1] || ''}`;
+    };
+    const monthStart = calKey(month.y, month.m, 1);
+    const monthEnd = calKey(month.y, month.m, new Date(Date.UTC(month.y, month.m + 1, 0)).getUTCDate());
+    const wins = (cycles || [])
+      .filter((c) => c.lastDay >= monthStart && c.startMonday <= monthEnd)
+      .sort((a, b) => a.startMonday.localeCompare(b.startMonday));
+    const nextWin = wins.find((c) => c.startMonday > today);
+    return wins.map((c) => {
+      if (c.startMonday <= today && c.lastDay >= today) return `This cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
+      if (c === nextWin) return `Next cycle · starts ${dayShort(c.startMonday)}`;
+      return `Cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
+    });
+  }, [cycles, month, today]);
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-end justify-center sm:p-4" onClick={onClose}>
       <style>{'@keyframes tosCalUp{from{transform:translateY(56px);opacity:0}to{transform:translateY(0);opacity:1}}'}</style>
@@ -952,6 +980,13 @@ const MockTimetableCalendar: React.FC<{
             ))}
           </div>
         )}
+        {cycleLines.length > 0 && (
+          <div className="mb-2.5 space-y-0.5">
+            {cycleLines.map((t) => (
+              <p key={t} className={`text-[11px] font-bold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t}</p>
+            ))}
+          </div>
+        )}
         <div className="grid grid-cols-7 gap-1 mb-1">
           {CAL_WEEKDAYS.map((w, i) => (
             <span key={i} className="text-center text-[10px] font-black uppercase text-slate-400">{w}</span>
@@ -973,6 +1008,9 @@ const MockTimetableCalendar: React.FC<{
                 {(days[d] || []).slice(0, 4).map((r, ri) => (
                   <span key={`${r.label}${ri}`} className="w-1.5 h-1.5 rounded-full" style={{ background: d === picked ? 'rgba(255,255,255,0.85)' : dotColour(r.label) }} />
                 ))}
+                {(days[d] || []).length === 0 && restSet.has(d) && (
+                  <span className={`block w-2 h-0.5 rounded-full ${d === picked ? 'bg-white/85' : dark ? 'bg-slate-600' : 'bg-slate-300'}`} />
+                )}
               </span>
             </button>
           ))}
@@ -1002,6 +1040,9 @@ const MockTimetableCalendar: React.FC<{
               ))}
             </div>
           </div>
+        )}
+        {rows.length === 0 && picked && restSet.has(picked) && (
+          <p className={`text-center text-xs font-bold mt-4 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Rest day · no mock scheduled.</p>
         )}
         <button
           type="button"
@@ -1055,11 +1096,11 @@ const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () =
           </button>
           <div className="min-w-0">
             <p className="text-xs font-black uppercase tracking-widest text-slate-400">Mock timetable</p>
-            <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>Next two weeks · every subject writing</p>
+            <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>Next two weeks · your subjects</p>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
-          <p className={`text-xs font-semibold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>The checked ones are the subjects you registered for.</p>
+          <p className={`text-xs font-semibold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Only the subjects you registered for show here.</p>
           {err && <p className="text-sm font-bold text-rose-600">{err}</p>}
           {!err && days === null && <p className="text-center text-xs font-bold text-slate-400 py-6">Loading the timetable…</p>}
           {fortnight.map((d) => {
@@ -1083,19 +1124,16 @@ const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () =
                           {r.label} <span className="text-slate-400 font-bold">•</span> <span className={`font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>closes {ttClock(r.closes.hour, r.closes.minute)}</span>
                         </p>
                         <div className="flex flex-wrap gap-1.5 mt-1.5">
-                          {(r.subjects || []).map((sub) => {
-                            const mine = (r.yours || []).some((y) => y.toLowerCase() === sub.toLowerCase());
-                            return (
-                              <span
-                                key={sub}
-                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold ${mine ? 'text-white' : dark ? 'text-slate-300 bg-slate-800' : 'text-slate-600 bg-slate-100'}`}
-                                style={mine ? { background: 'var(--brand, #EA580C)' } : undefined}
-                              >
-                                {mine && <Check className="w-3 h-3" />}
-                                {sub}
-                              </span>
-                            );
-                          })}
+                          {(r.yours || []).length ? (r.yours || []).map((sub) => (
+                            <span
+                              key={sub}
+                              className={`inline-flex items-center px-2 py-1 rounded-lg text-xs font-bold ${dark ? 'text-slate-300 bg-slate-800' : 'text-slate-600 bg-slate-100'}`}
+                            >
+                              {sub}
+                            </span>
+                          )) : (
+                            <p className={`text-xs font-semibold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>None of your subjects that day</p>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1155,9 +1193,10 @@ export const StudentMockTab: React.FC<{
   // registered programme, closing times, the student's own subjects). The
   // floating button is gone. Each month loads once and stays cached.
   const [calDays, setCalDays] = useState<Record<string, CalDayRow[]>>({});
+  const [calCycles, setCalCycles] = useState<CalCycle[]>([]);
   const [calLoading, setCalLoading] = useState(false);
   const [calMonth, setCalMonth] = useState<{ y: number; m: number } | null>(null);
-  const calCacheRef = useRef<Map<string, Record<string, CalDayRow[]>>>(new Map());
+  const calCacheRef = useRef<Map<string, { days: Record<string, CalDayRow[]>; cycles: CalCycle[] }>>(new Map());
   // Batch 911: the subjects this student picked for the attempt. The server
   // owns the visible list (the registered combination) and the cap; the
   // card only asks when there is a real choice to make.
@@ -1339,7 +1378,7 @@ export const StudentMockTab: React.FC<{
   const loadCalMonth = useCallback(async (y: number, m: number) => {
     const key = `${y}-${m}`;
     const cached = calCacheRef.current.get(key);
-    if (cached) { setCalDays(cached); setCalMonth({ y, m }); return; }
+    if (cached) { setCalDays(cached.days); setCalCycles(cached.cycles || []); setCalMonth({ y, m }); return; }
     setCalLoading(true);
     setCalMonth({ y, m });
     try {
@@ -1348,10 +1387,15 @@ export const StudentMockTab: React.FC<{
       const end = `${y}-${mm}-${String(new Date(Date.UTC(y, m + 1, 0)).getUTCDate()).padStart(2, '0')}`;
       const r = await api(`/api/student/mock/calendar-days?start=${start}&end=${end}`);
       const days = (r?.days || {}) as Record<string, CalDayRow[]>;
-      calCacheRef.current.set(key, days);
+      // Batch 953: the cycle windows ride the same cached month so the
+      // calendar's cycle lines always match the days it shows.
+      const cycles = (Array.isArray(r?.cycles) ? r.cycles : []) as CalCycle[];
+      calCacheRef.current.set(key, { days, cycles });
       setCalDays(days);
+      setCalCycles(cycles);
     } catch {
       setCalDays({});
+      setCalCycles([]);
     }
     setCalLoading(false);
   }, []);
@@ -1697,7 +1741,7 @@ export const StudentMockTab: React.FC<{
                     <p className="text-xs font-black uppercase tracking-widest text-orange-600">Scheduled</p>
                     <h3 className="text-lg font-black text-slate-900">{dayInfo.mock.title || 'TOS Mock'}</h3>
                     <p className="text-sm text-slate-500">
-                      {dayInfo.mock.subjects?.length ? dayInfo.mock.subjects.join(' · ') : 'All subjects'}
+                      {(Array.isArray((dayInfo as any).yours) && (dayInfo as any).yours.length) ? (dayInfo as any).yours.join(' · ') : 'None of your subjects that day'}
                       {' · '}{dayInfo.mock.questionCount || '?'} questions · {dayInfo.mock.durationMinutes || '?'} min
                     </p>
                     <p className="text-sm font-bold text-slate-500">Come back on the day to take it.</p>
@@ -1962,6 +2006,7 @@ export const StudentMockTab: React.FC<{
             today={String(status.today || '')}
             month={calMonth || calMonthOf(selectedDate)}
             days={calDays}
+            cycles={calCycles}
             programmes={progOptions.map((p) => p.name)}
             loading={calLoading}
             dark={dark}

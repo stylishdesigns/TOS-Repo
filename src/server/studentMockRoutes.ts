@@ -2,6 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
+import { addDaysYmd, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, normalizeAutomationSettings } from '../lib/mockAutomationGrid';
 import { centreMockGate, examKeyOf, examMatchesProgramme, programmeChipsFor, programmeMockIdFor } from './examProgrammeGate';
 import { postMockOpenOnce } from './chatAutoPosts';
 import { Caller, effectiveStatus, getBillingDoc, getPlatformConfig, httpError, listActiveMembershipsForUser, requireMembership } from './tenantService';
@@ -1712,6 +1713,10 @@ export function registerStudentMockRoutes(app: express.Express): void {
           title: studentMockTitle(todayMock.title),
           examType: todayMock.examType,
           subjects: (todayMock.subjects || []).map((s: any) => s.subject),
+          // Batch 953: the registered subjects of that day's paper, so the
+          // day card lists only what the student sits, never another
+          // programme's combination.
+          yours: registeredMockSubjects(todayMock, ctx.programmes),
           selectableSubjects: selectables,
           subjectCap,
           durationMinutes: todayMock.durationMinutes,
@@ -1790,6 +1795,37 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const cached = cacheGet(cacheKey);
       if (cached) return res.json(cached);
       const { settings } = await readSettings();
+      // Batch 953: the student calendar carries the same cycle windows the
+      // TOS admin's automation timetable shows, so the calendar reads as a
+      // bounded cycle (this one and when the next begins) instead of an
+      // open run of dots. Rest dates ride the cycle's two Sundays, the same
+      // rule the admin's grid keeps; the automation doc holds the anchor.
+      const cycles: Array<{ cycleIndex: number; startMonday: string; lastDay: string; restDates: string[] }> = [];
+      try {
+        const autoSnap = await adminDb.collection('mockAutomation').doc('global').get();
+        const auto = autoSnap.exists ? normalizeAutomationSettings(autoSnap.data()) : DEFAULT_AUTOMATION_SETTINGS;
+        const wn = (auto as any).waecNeco || {};
+        const anchor = String(wn.anchorMonday || '');
+        const rides = wn.enabled === true && (Array.isArray(ctx.programmes) ? (ctx.programmes as any[]) : []).some((p) => {
+          const name = String(p?.programmeName || p?.programmeId || '').trim();
+          return Boolean(name) && (examMatchesProgramme('waec_neco', name) || examMatchesProgramme(name, 'waec_neco'));
+        });
+        if (rides && /^\d{4}-\d{2}-\d{2}$/.test(anchor)) {
+          const firstK = Math.max(0, cycleForDate(anchor, from).cycleIndex);
+          const lastK = cycleForDate(anchor, to).cycleIndex;
+          for (let k = firstK; k <= lastK; k += 1) {
+            const startMonday = addDaysYmd(anchor, k * 14);
+            cycles.push({
+              cycleIndex: k,
+              startMonday,
+              lastDay: addDaysYmd(startMonday, 13),
+              restDates: [addDaysYmd(startMonday, 6), addDaysYmd(startMonday, 13)],
+            });
+          }
+        }
+      } catch (error: any) {
+        console.error('[student-mock] cycle windows read failed:', error?.message || error);
+      }
       const snap = await adminDb.collection(MOCKS)
         .where('date', '>=', from)
         .where('date', '<=', to)
@@ -1845,6 +1881,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         programmes: (Array.isArray(ctx.programmes) ? (ctx.programmes as any[]) : []).map((p) => String(p.programmeName || p.programmeId || '').trim()).filter(Boolean),
         range: { min: from, max: to },
         days,
+        cycles,
       };
       if (statusCache.size >= STATUS_CACHE_MAX) statusCache.clear();
       statusCache.set(cacheKey, { at: Date.now(), body: payload });
