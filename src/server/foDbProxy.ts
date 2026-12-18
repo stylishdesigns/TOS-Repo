@@ -1363,4 +1363,92 @@ export function registerFoDbProxy(app: express.Express): void {
       reject(res, 500, "The pick rename failed on the server.");
     }
   });
+  // 17. Scheduled-mock purge (user-approved in chat, 2026-12-18): the cycle
+  //     rule leaves no schedule beyond the active cycle, and the mocks the
+  //     old sliding sweep already froze for 21-31 December must be wiped.
+  //     Deletes every draft or scheduled mock document in the date range
+  //     together with its frozen paper and key, and destroys the private
+  //     paper file. Guardrails: exact confirm string; ISO date range capped
+  //     at 62 days; a live, closed, released or archived mock is NEVER
+  //     touched (it is reported as skipped); the whole deletion is recorded
+  //     in one auditLogs entry.
+  app.post("/api/internal/fs/mock-purge-range", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+    const from = String(body.from || "");
+    const to = String(body.to || "");
+    if (String(body.confirm || "") !== "WIPE-SCHEDULED-MOCKS") {
+      return reject(res, 400, 'Call with confirm:"WIPE-SCHEDULED-MOCKS".');
+    }
+    if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
+      return reject(res, 400, "from and to must be YYYY-MM-DD dates.");
+    }
+    const fromT = Date.parse(from + "T00:00:00Z");
+    const toT = Date.parse(to + "T00:00:00Z");
+    if (!Number.isFinite(fromT) || !Number.isFinite(toT) || toT < fromT || toT - fromT > 62 * 86400000) {
+      return reject(res, 400, "The date range is invalid or longer than 62 days.");
+    }
+    try {
+      const snap = await adminDb.collection("mocks")
+        .where("date", ">=", from)
+        .where("date", "<=", to)
+        .get();
+      const deletable: string[] = [];
+      const skipped: Array<{ id: string; status: string }> = [];
+      for (const d of snap.docs) {
+        const m = d.data() as any;
+        const status = String(m.status || "");
+        if (status !== "draft" && status !== "scheduled") {
+          skipped.push({ id: d.id, status });
+          continue;
+        }
+        deletable.push(d.id);
+      }
+      for (let i = 0; i < deletable.length; i += 100) {
+        const files = adminDb.batch();
+        for (const id of deletable.slice(i, i + 100)) {
+          files.delete(adminDb.collection("mocks").doc(id));
+          files.delete(adminDb.collection("mockPapers").doc(id));
+          files.delete(adminDb.collection("mockKeys").doc(id));
+        }
+        await files.commit();
+      }
+      let papersDestroyed = 0;
+      const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || "");
+      const apiKey = String(process.env.CLOUDINARY_API_KEY || "");
+      const apiSecret = String(process.env.CLOUDINARY_API_SECRET || "");
+      if (cloud && apiKey && apiSecret) {
+        for (const id of deletable) {
+          try {
+            const publicId = "tos/mock-papers/" + id;
+            const timestamp = Math.floor(Date.now() / 1000);
+            const toSign = "public_id=" + publicId + "&timestamp=" + timestamp + apiSecret;
+            const signature = createHash("sha1").update(toSign).digest("hex");
+            const form = new FormData();
+            form.append("public_id", publicId);
+            form.append("timestamp", String(timestamp));
+            form.append("api_key", apiKey);
+            form.append("signature", signature);
+            const resp = await fetch("https://api.cloudinary.com/v1_1/" + cloud + "/raw/destroy", { method: "POST", body: form });
+            const data = (await resp.json().catch(() => null)) as any;
+            if (data && (data.result === "deleted" || data.result === "not found")) papersDestroyed += 1;
+          } catch { /* the paper file may be gone already; the wipe stands */ }
+        }
+      }
+      await adminDb.collection("auditLogs").add({
+        area: "fo-db-proxy",
+        action: "mock-purge-range",
+        from,
+        to,
+        deletedIds: deletable,
+        skipped,
+        at: new Date().toISOString(),
+      });
+      console.log("[fo-db-proxy] mock-purge-range " + from + ".." + to + ": " + deletable.length + " deleted, " + skipped.length + " skipped");
+      res.json({ ok: true, deleted: deletable.length, deletedIds: deletable, skipped, papersDestroyed });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] mock-purge-range failed:", err?.message || err);
+      reject(res, 500, "The mock purge failed on the server.");
+    }
+  });
 }
