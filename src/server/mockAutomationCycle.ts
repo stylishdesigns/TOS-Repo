@@ -24,7 +24,7 @@ import {
 } from './mockRoutes';
 import { rowsToPaper } from './mockAutomationDaily';
 import { programmeMockIdFor } from './examProgrammeGate';
-import { decideSlotDoc, isAutomationOwned, slotStampMatches } from '../lib/mockAutomationSlotStamp';
+import { decideSlotDoc } from '../lib/mockAutomationSlotStamp';
 
 const QB_QUESTIONS = 'qbQuestions';
 const QB_SCAN_CAP = 2000; // same windowed-read ceiling the bank uses
@@ -169,7 +169,9 @@ export async function runAutomationCycleSweep(opts: { budgetMs?: number } = {}):
           // while still standing this day down, so the day never fills. The
           // automation's own mismatched record is rebuilt fresh below; a manual
           // one is left alone and reported; cancelled and void stay cancelled.
-          const verdict = decideSlotDoc(existing, date, programme);
+          // Batch 950: the cycle sweep now rides the same widening the daily
+          // sweep passes, so a replaceable leftover here is rebuilt too.
+          const verdict = decideSlotDoc(existing, date, programme, { rebuildStaleMatched: true });
           if (verdict.action === 'skip') {
             result.skipped.push(`${date} ${programme}`);
             continue;
@@ -179,8 +181,12 @@ export async function runAutomationCycleSweep(opts: { budgetMs?: number } = {}):
             continue;
           }
           if (verdict.action === 'finish') draft = existing;
-          // A mismatched automation record falls through and is rebuilt fresh below.
-        } else {
+          // Batch 950: a stale automation leftover, a mismatched automation
+          // record or a scheduled record the calendar cannot show falls
+          // through and is rebuilt fresh below, through the guarded
+          // transaction the no-document path already uses.
+        }
+        if (!draft) {
           const nowIso = new Date().toISOString();
           draft = {
             id,
@@ -204,12 +210,12 @@ export async function runAutomationCycleSweep(opts: { budgetMs?: number } = {}):
             const again = await tx.get(ref);
             if (again.exists) {
               const d = (again.data() || {}) as Record<string, unknown>;
-              const st = String(d.status || '');
-              if (st === 'cancelled' || st === 'void') return null; // the admin's call stays
-              // Batch 948: a stamped record blocks the rebuild; a mismatched
-              // one only blocks it when the automation did not write it.
-              if (slotStampMatches(d, date, programme)) return null; // someone created it first
-              if (!isAutomationOwned(d)) return null;
+              // Batch 950: the guard re-asks the shared decision, so a
+              // replaceable leftover (including a scheduled record the
+              // calendar cannot show) still places its fresh draft and
+              // everything else stands down.
+              const guard = decideSlotDoc(d, date, programme, { rebuildStaleMatched: true });
+              if (guard.action !== 'rebuild' && guard.action !== 'rebuild-replaced') return null;
             }
             tx.set(ref, draft);
             return draft;

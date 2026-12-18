@@ -18,6 +18,18 @@
 // returns for an invisible record now carries its reason, and the admin can
 // let the automation also rebuild cancelled or void leftovers by passing
 // clearCancelled; without that flag they stay the admin's call.
+// Batch 950: the calendar's own exam-key rule decides whether a scheduled
+// record holds a day. The calendar renders a mock only when its normalised
+// exam type is exactly the picked programme's key (only the legacy combined
+// key 'waec_neco' expands to both halves), so a scheduled record whose exam
+// type merely contains the programme (an older generator's 'JAMB mock'
+// spelling, for example) sits on the day invisible to admins and students
+// alike while the sweep protects it as scheduled and the day never fills.
+// Such a record is unreachable by hand, so the scheduled-day protection no
+// longer applies to it: the sweep replaces it with a fresh automated mock
+// and reports the replacement. A scheduled record that does render stays
+// the admin's call, and a released record is never replaced automatically
+// because its attempts and results ride on it.
 export type SlotVerdict =
   | { action: 'finish' }
   | { action: 'rebuild' }
@@ -36,6 +48,23 @@ export function slotStampMatches(existing: Record<string, unknown>, slotDate: st
   if (stamp !== slotDate) return false;
   const exam = String(existing.examType ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   return exam === programme || exam.includes(programme);
+}
+
+// Batch 950: the calendar's own render rule, mirrored here so the sweeps can
+// tell a record the calendar cannot show from one it can. The normaliser is
+// the same one examKeyOf uses everywhere (lowercase, non-alphanumerics fold
+// to underscores, edges trimmed), and only the legacy combined key expands.
+function examKeyNorm(value: unknown): string {
+  return String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+export function slotDocRenders(existing: Record<string, unknown>, slotDate: string, programme: string): boolean {
+  if (String(existing.date ?? '').trim() !== slotDate) return false;
+  const key = examKeyNorm(existing.examType);
+  if (!key) return false;
+  if (key === programme) return true;
+  if (key === 'waec_neco') return programme === 'waec' || programme === 'neco';
+  return false;
 }
 
 export function decideSlotDoc(
@@ -71,6 +100,13 @@ export function decideSlotDoc(
       return { action: 'rebuild-replaced', reason: `a ${st} record the automation did not write sits here and was replaced with a fresh automated mock` };
     }
     return { action: 'skip' };
+  }
+  // Batch 950: a scheduled record the calendar cannot show is invisible to
+  // admins and students alike, so nobody can manage it by hand either; it no
+  // longer holds the day down. A released record keeps its attempts and
+  // results, so it is never replaced automatically.
+  if (st === 'scheduled' && !slotDocRenders(existing, slotDate, programme)) {
+    return { action: 'rebuild-replaced', reason: 'a scheduled record the calendar cannot show sits here and was replaced with a fresh automated mock' };
   }
   return { action: 'skip', reason: `this day already carries its mock (status ${st || 'unknown'})` };
 }

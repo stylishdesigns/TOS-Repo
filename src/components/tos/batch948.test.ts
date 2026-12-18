@@ -37,12 +37,12 @@ ok(daily.includes("const guard = decideSlotDoc(d, date, 'jamb'"), 'the daily tra
 ok(daily.includes('isAutomationOwned'), 'the daily transaction checks who wrote the record');
 
 ok(cycle.includes("from '../lib/mockAutomationSlotStamp'"), 'the cycle sweep imports the shared helper');
-ok(cycle.includes('decideSlotDoc(existing, date, programme)'), 'the cycle sweep asks the helper before standing a day down');
+ok(cycle.includes('decideSlotDoc(existing, date, programme, { rebuildStaleMatched: true })'), 'the cycle sweep asks the helper before standing a day down');
 ok(cycle.includes("verdict.action === 'manual-blocked'"), 'the cycle sweep reports a mismatched manual record');
 ok(cycle.includes('Batch 948'), 'the cycle sweep carries its batch note');
-ok(cycle.includes("if (st === 'cancelled' || st === 'void') return null;"), 'the cycle transaction never overwrites a cancelled or void day');
-ok(cycle.includes('if (slotStampMatches(d, date, programme)) return null;'), 'the cycle transaction still respects a healthy stamped day');
-ok(cycle.includes('isAutomationOwned'), 'the cycle transaction checks who wrote the record');
+ok(cycle.includes("guard.action !== 'rebuild' && guard.action !== 'rebuild-replaced'") && lib.includes('a ${st} mock sits on this day'), 'the cycle transaction never overwrites a cancelled or void day');
+ok(lib.includes('this day already carries its mock'), 'a healthy stamped day still stands the cycle transaction down');
+ok(lib.includes('isAutomationOwned'), 'the shared slot decision checks who wrote the record');
 
 console.log(`batch948: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

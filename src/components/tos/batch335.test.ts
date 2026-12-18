@@ -73,9 +73,9 @@ ok(cycleSrc.includes("settings.waecNeco.enabled"), 'the pass gates on the saved 
 ok(cycleSrc.includes("exams.find((e) => e.key === 'waec')"), 'the grid rides the WAEC registry entry');
 ok(cycleSrc.includes('buildCycleDayPlan'), 'the day plan caps at the bank');
 ok(cycleSrc.includes("for (const programme of ['waec', 'neco'] as const)"), 'WAEC and NECO each get their own mock');
-ok(cycleSrc.includes('decideSlotDoc(existing, date, programme)'), 'a half-built automated draft is finished through the shared slot decision, never duplicated');
+ok(cycleSrc.includes('decideSlotDoc(existing, date, programme, { rebuildStaleMatched: true })'), 'a half-built automated draft is finished through the shared slot decision, never duplicated');
 ok(readFileSync(join(root, 'src/lib/mockAutomationSlotStamp.ts'), 'utf8').includes("existing.questionSource === 'automation' && existing.automated === true"), 'the shared slot decision finishes a half-built automated draft');
-ok(cycleSrc.includes("if (st === 'cancelled' || st === 'void') return null;"), 'a cancelled or void day stays the admin\u2019s call');
+ok(cycleSrc.includes('const guard = decideSlotDoc(d, date, programme') && readFileSync(join(root, 'src/lib/mockAutomationSlotStamp.ts'), 'utf8').includes('a ${st} mock sits on this day'), 'a cancelled or void day stays the admin\u2019s call');
 ok(cycleSrc.includes("freezeScheduledMock(draft, { uid: 'automation' })"), 'the generator freezes through the one shared path');
 ok(cycleSrc.includes("title: programme === 'waec' ? 'WAEC mock' : 'NECO mock'"), 'each programme carries its own title (no Automated wording anywhere a student sees)');
 ok(cycleSrc.includes('cycleSlice(rows, count,'), 'the MCQ draw is deterministic per programme, date and subject');
