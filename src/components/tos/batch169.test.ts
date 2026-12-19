@@ -57,9 +57,9 @@ ok(analytics.includes("'bg-[var(--brand,#0F172A)]' : 'bg-slate-200'"), 'practise
 ok(analytics.includes('data-testid="practice-subject-graph"'), 'the graph is marked for tests');
 ok(analytics.includes('Grey means that subject has not been practised this week.'), 'the graph explains grey');
 ok(analytics.includes("const [openRow, setOpenRow] = useState<string>('')"), 'one row open at a time');
-ok(analytics.includes("const rec = reviewFor(r.subject, r.topic);"), 'each row resolves its stored session');
+ok(analytics.includes("const rec = reviewFor(r.subject || '', r.topic || '', r.sessionId);"), 'each row resolves its stored session');
 ok(analytics.includes("aria-label={open ? 'Hide actions' : 'Show review and practice actions'}"), 'the per-row dropdown exists');
-ok(analytics.includes("onClick={() => startTopic(r.subject, r.topic)}"), 'Practise this still works');
+ok(analytics.includes("onClick={() => startTopic(r.subject || '', r.topic || '')}"), 'Practise this still works');
 ok(analytics.includes("disabled={!rec}"), 'Review is off when the session was not stored');
 ok(analytics.includes("'Reviews start from your next practice'"), 'the honest hint is present');
 ok(analytics.includes("onReviewPractice?.(rec);"), 'Review hands the record to the wrapper');

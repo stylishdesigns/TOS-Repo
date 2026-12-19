@@ -41,7 +41,7 @@ ok(b45.includes('no longer names the admin exception'), 'the old batch 45 check 
 
 // ---- 3. Worth-another-look: inline Practise this yields to the dropdown ----
 ok(analytics.includes('{!open ? ('), 'the always-visible Practise this is conditional now');
-ok(analytics.includes('{!open ? (\n                      <button\n                        type="button"\n                        onClick={() => startTopic(r.subject, r.topic)}'), 'the inline button hides the moment the row dropdown opens');
+ok(analytics.includes('{!open ? (\n                      <button\n                        type="button"\n                        onClick={() => startTopic(r.subject || \'\', r.topic || \'\')}'), 'the inline button hides the moment the row dropdown opens');
 ok((analytics.match(/Practise this\n                      <\/button>/g) || []).length === 2, 'one Practise this lives in the dropdown, one stays inline for the closed state');
 ok(analytics.includes("setOpenRow(open ? '' : rowKey)"), 'closing the dropdown restores the inline button');
 ok(analytics.includes("disabled={!rec}"), 'Review still only lights up for stored sessions');

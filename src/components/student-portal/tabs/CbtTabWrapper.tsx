@@ -160,6 +160,7 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
             onSessionActiveChange={setPracticeSessionActive}
             reviewRequest={reviewRequest}
             onReviewOpened={() => setReviewRequest(null)}
+            onSeeAnalytics={() => onPracticeViewChange('analytics')}
           />
         </div>
         {analyticsMounted ? (
