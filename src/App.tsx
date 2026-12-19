@@ -1124,6 +1124,10 @@ const MainLayout: React.FC = () => {
     // (or belongs to this account), so the code is not asked again. When the
     // account's access was switched off, the screen says who can switch it
     // back on and offers the centre's WhatsApp line with a pre-filled message.
+    // Batch 966 (user's words Sat 19 Dec 2026): the screen never tells the
+    // student they were switched off, it speaks in the approval words the
+    // portal gate already uses, and a Back to login button signs out to the
+    // login page on the blocked path too.
     if (pendingCentre || (centreEntryCount !== null && centreEntryCount > 0)) {
       const accessBlocked = !!centreEntryError && /cannot access/i.test(centreEntryError);
       const waDigits = accessBlocked && centreEntryWhatsapp ? centreEntryWhatsapp.replace(/\D/g, '') : '';
@@ -1140,11 +1144,11 @@ const MainLayout: React.FC = () => {
           <h2 className="text-xl font-black tracking-widest uppercase text-orange-500 mb-3">{authCentre?.centreName || 'your facility'}</h2>
           <p className="text-sm text-slate-300 font-medium max-w-sm mb-2">
             {accessBlocked
-              ? 'Your access to this facility has been switched off. Please contact your facility admin to have it switched back on.'
+              ? 'Your account needs approval. Please contact your facility admin to get back in.'
               : centreEntryError || 'Your facility could not be opened automatically.'}
           </p>
           {accessBlocked && (
-            <p className="text-xs text-slate-500 max-w-sm mb-6">Once the admin restores your access, tap Try again or sign in again.</p>
+            <p className="text-xs text-slate-500 max-w-sm mb-6">Once the admin restores your access, tap Try again.</p>
           )}
           {waHref ? (
             <a
@@ -1161,11 +1165,9 @@ const MainLayout: React.FC = () => {
             <button onClick={retryCentreEntry} className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold transition-colors">
               Try again
             </button>
-            {!accessBlocked && (
-              <button onClick={handleLogout} className="px-5 py-2.5 rounded-xl bg-slate-800 hover:brightness-110 text-slate-200 text-sm font-semibold transition-colors">
-                Sign out
-              </button>
-            )}
+            <button onClick={handleLogout} className="px-5 py-2.5 rounded-xl bg-slate-800 hover:brightness-110 text-slate-200 text-sm font-semibold transition-colors">
+              {accessBlocked ? 'Back to login' : 'Sign out'}
+            </button>
           </div>
         </div>
       );

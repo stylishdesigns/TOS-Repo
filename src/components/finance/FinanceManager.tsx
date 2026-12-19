@@ -690,7 +690,7 @@ export const FinanceManager: React.FC = () => {
                   type="submit"
                   className="px-4 py-2 text-xs font-bold text-[var(--on-brand,#fff)] bg-[var(--brand,#0f172a)] hover:brightness-110 rounded-lg shadow-sm"
                 >
-                  Post Payment & Issue Receipt
+                  Record Payment
                 </button>
               </div>
             </form>

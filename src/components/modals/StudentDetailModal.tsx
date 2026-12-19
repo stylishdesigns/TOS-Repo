@@ -104,7 +104,7 @@ export const StudentDetailModal: React.FC = () => {
     }
   };
 
-  const handleRecordInstallment = (e: React.FormEvent) => {
+  const handleRecordInstallment = async (e: React.FormEvent) => {
     e.preventDefault();
     const amount = Number(paymentAmount);
     if (!amount || amount <= 0) return;
@@ -113,7 +113,7 @@ export const StudentDetailModal: React.FC = () => {
       return;
     }
 
-    recordPayment({
+    const result = await recordPayment({
       studentId: selectedStudent.id,
       studentName: selectedStudent.name,
       programmeName: selectedStudent.programmeName,
@@ -127,6 +127,21 @@ export const StudentDetailModal: React.FC = () => {
       effectiveFrom: paymentFrom || undefined,
       expiresAt: paymentTo || undefined,
     });
+
+    // Batch 966: the server's fresh numbers mirror into the open modal and
+    // the student's row in the directory right away, the same read-back the
+    // set-fee flow already does, so the student section never keeps showing
+    // the old record after a payment made here.
+    if (result && !result.pending) {
+      const patch: any = {};
+      if (typeof result.paidAmount === 'number') patch.paidAmount = result.paidAmount;
+      if (typeof result.outstandingBalance === 'number') patch.outstandingBalance = result.outstandingBalance;
+      if (result.paymentStatus) patch.paymentStatus = result.paymentStatus;
+      if (Object.keys(patch).length) {
+        updateStudent(selectedStudent.id, patch);
+        setSelectedStudent({ ...selectedStudent, ...patch } as any);
+      }
+    }
 
     setShowPaymentForm(false);
     setPaymentAmount('');
@@ -343,7 +358,7 @@ export const StudentDetailModal: React.FC = () => {
                     type="submit"
                     className="w-full px-4 py-2 text-xs font-bold text-[var(--on-brand,#fff)] bg-[var(--brand,#0f172a)] hover:brightness-110 rounded-lg shadow-sm"
                   >
-                    Generate Receipt
+                    Record Payment
                   </button>
                 </div>
               </form>

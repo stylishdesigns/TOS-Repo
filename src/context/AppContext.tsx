@@ -3973,7 +3973,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || 'The payment could not be recorded. Please try again.');
       }
+      // Batch 966: the payment lands on the student directory too. The
+      // paged student-list cache clears here, so the student section shows
+      // the fresh balance no matter which screen recorded the payment.
       invalidatePayments();
+      invalidateStudentsPageCache();
       return {
         pending: data.pending === true,
         receiptNumber: data.payment?.receiptNumber || '',
