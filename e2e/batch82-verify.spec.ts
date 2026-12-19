@@ -11,7 +11,6 @@ import { readFileSync, writeFileSync } from 'fs';
 
 const ADMIN_EMAIL = process.env.TOS_CHECK_ADMIN_EMAIL || '';
 const ADMIN_PASSWORD = process.env.TOS_CHECK_ADMIN_PASSWORD || '';
-const GATE_CODE = process.env.TOS_CHECK_GATE_CODE || '973796';
 // A leftover staff ROW makes the invite 409 with "already on this facility"
 // (skip-ok), but deleting the row does not delete the TOS ACCOUNT behind it:
 // an email that once had an account keeps failing the invite with "already
@@ -27,21 +26,17 @@ const STATE_FILE = '/tmp/batch82-temptutor.json';
 test.describe.configure({ mode: 'serial' });
 test.skip(!(ADMIN_EMAIL && ADMIN_PASSWORD), 'TOS_CHECK_ADMIN_* secrets are not configured');
 
-async function gateAndLoginForm(page: Page) {
+async function openSignInForm(page: Page) {
   await page.goto('/?centre=godzilla', { waitUntil: 'domcontentloaded' });
-  const codeInput = page.locator('form input');
-  await expect(codeInput).toHaveCount(1, { timeout: 30000 });
-  await codeInput.fill(GATE_CODE);
-  await page.getByRole('button', { name: 'Find my facility' }).click();
-  await expect(page.getByText('You are entering')).toBeVisible({ timeout: 30000 });
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.getByRole('button', { name: 'Log In' }).click();
+  // Batch 990: the facility door (?centre=<slug>) goes straight to the
+  // facility's own sign-in form; the access-code gate walk is retired here.
+  await page.locator('input[placeholder="e.g. name@yourfacility.com"]').waitFor({ state: 'visible', timeout: 30000 });
   await page.locator('input[placeholder="e.g. name@yourfacility.com"]').fill('');
   await page.locator('input[placeholder="••••••••"]').fill('');
 }
 
 async function signInAsFacilityAdmin(page: Page) {
-  await gateAndLoginForm(page);
+  await openSignInForm(page);
   await page.locator('input[placeholder="e.g. name@yourfacility.com"]').fill(ADMIN_EMAIL);
   await page.locator('input[placeholder="••••••••"]').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: /Sign In/i }).first().click();
@@ -76,7 +71,7 @@ const initFlashSentinel = () => {
 test('batch 82: wrong password shows the branded error, never a red box', async ({ page }) => {
   test.setTimeout(180000);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await gateAndLoginForm(page);
+  await openSignInForm(page);
   await page.locator('input[placeholder="e.g. name@yourfacility.com"]').fill(ADMIN_EMAIL);
   await page.locator('input[placeholder="••••••••"]').fill('DefinitelyWrong@9');
   await page.getByRole('button', { name: /Sign In/i }).first().click();
@@ -161,7 +156,7 @@ test('batch 82: staff first-login holds, then the full password policy', async (
   const p2 = await page.context().newPage();
   await p2.setViewportSize({ width: 1280, height: 800 });
   await p2.addInitScript(initFlashSentinel);
-  await gateAndLoginForm(p2);
+  await openSignInForm(p2);
   await p2.locator('input[placeholder="e.g. name@yourfacility.com"]').fill(TUTOR_EMAIL);
   await p2.locator('input[placeholder="••••••••"]').fill(tempPassword);
   await p2.evaluate(() => {
@@ -202,7 +197,7 @@ test('batch 82: staff first-login holds, then the full password policy', async (
   // context: the current one is signed in as the tutor after the change.
   const p3 = await (p2.context().browser() as Browser).newContext().then((c) => c.newPage());
   await p3.setViewportSize({ width: 390, height: 844 });
-  await gateAndLoginForm(p3);
+  await openSignInForm(p3);
   await p3.locator('input[placeholder="e.g. name@yourfacility.com"]').fill(TUTOR_EMAIL);
   await p3.locator('input[placeholder="••••••••"]').fill(TUTOR_PASSWORD);
   await p3.getByRole('button', { name: /Sign In/i }).first().click();

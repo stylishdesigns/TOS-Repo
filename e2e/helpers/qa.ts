@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
 
 // QA FACILITY CREDENTIALS come from the environment, never from the repo.
 // When they are absent the authenticated suites skip themselves, so the
@@ -40,10 +40,12 @@ export async function qaPoseAsInstalledApp(page: Page): Promise<void> {
   });
 }
 
-// Sign a QA facility account in through the same flow every real user walks
-// (batch 75): the facility's own landing page, its Staff sign-in link, the
-// facility access-code gate, the facility welcome screen, then the facility's
-// own email + password sign-in form. The TOS landing no longer carries a
+// Sign a QA facility account in through the flow every real user walks:
+// the facility's own landing page, its Staff sign-in link, then the
+// facility's own email + password sign-in form. Batch 990: the Staff
+// sign-in link opens the facility door (?centre=<slug>), which goes straight
+// to the facility's own email + password sign-in form; the access-code gate
+// lives on the TOS landing path only. The TOS landing no longer carries a
 // Login button, so facility staff always start from their own facility's
 // page. Nothing is written to any facility's data; this only establishes the
 // signed-in session for one account.
@@ -52,21 +54,10 @@ export async function qaPortalSignin(page: Page, email: string, password: string
   await page.goto(`/${QA_FACILITY_NAME.toLowerCase().replace(/[^a-z0-9]+/g, '')}`);
   await page.getByRole('link', { name: 'Staff sign-in' }).click();
 
-  // Batch 80 rebuilt the gate on ONE real input behind the six display
-  // boxes, so the helper types the whole code into that single field, the
-  // way a fast typist does.
-  const codeInput = page.locator('form input');
-  await expect(codeInput).toHaveCount(1, { timeout: 30_000 });
-  await codeInput.fill(QA_ACCESS_CODE);
-  await page.getByRole('button', { name: 'Find my facility' }).click();
-
-  // The gate binds the code to the facility before it opens the sign-in form.
-  await expect(page.getByText('You are entering')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
-
-  // The facility's welcome screen follows the gate; real users tap Log In.
-  await page.getByRole('button', { name: 'Log In' }).click();
-
+  // Batch 990: the Staff sign-in link opens the facility door
+  // (?centre=<slug>), which goes straight to the facility's own email +
+  // password sign-in form. The access-code gate lives on the TOS landing
+  // path only, so the walk no longer passes through it.
   const emailBox = page.getByPlaceholder('e.g. name@yourfacility.com');
   await emailBox.waitFor({ state: 'visible', timeout: 30_000 });
   await emailBox.fill(email);

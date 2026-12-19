@@ -5,20 +5,15 @@ import { test, expect } from '@playwright/test';
 // no "Set your password" screen.
 const EMAIL = process.env.TOS_CHECK_TUTOR_EMAIL || 'batch82tutor@mailto.plus';
 const PASSWORD = process.env.TOS_CHECK_TUTOR_PASSWORD || '';
-const GATE_CODE = process.env.TOS_CHECK_GATE_CODE || '973796';
 
 test('batch 82: relogin with the set password reaches the portal directly', async ({ page }) => {
   test.skip(!PASSWORD, 'TOS_CHECK_TUTOR_PASSWORD is not set');
   test.setTimeout(240000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?centre=godzilla', { waitUntil: 'domcontentloaded' });
-  const codeInput = page.locator('form input');
-  await expect(codeInput).toHaveCount(1, { timeout: 30000 });
-  await codeInput.fill(GATE_CODE);
-  await page.getByRole('button', { name: 'Find my facility' }).click();
-  await expect(page.getByText('You are entering')).toBeVisible({ timeout: 30000 });
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.getByRole('button', { name: 'Log In' }).click();
+  // Batch 990: the facility door (?centre=<slug>) goes straight to the
+  // facility's own sign-in form; the access-code gate walk is retired here.
+  await page.locator('input[placeholder="e.g. name@yourfacility.com"]').waitFor({ state: 'visible', timeout: 30000 });
   await page.locator('input[placeholder="e.g. name@yourfacility.com"]').fill(EMAIL);
   await page.locator('input[placeholder="••••••••"]').fill(PASSWORD);
   await page.getByRole('button', { name: /Sign In/i }).first().click();
