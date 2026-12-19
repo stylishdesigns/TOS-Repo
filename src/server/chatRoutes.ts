@@ -92,6 +92,19 @@ function channelAudienceOf(raw: unknown): ChannelAudience {
   return (CHANNEL_AUDIENCES as readonly string[]).includes(v) ? (v as ChannelAudience) : 'students';
 }
 
+// Batch 989: facility groups (custom and announcements) carry an audience the
+// admin picks at creation: students, tutors, or the whole facility. Groups
+// created before the audience picker read as 'all'. This replaces the old
+// optional subject tag, which was never optional in effect: it silently
+// decided who saw the group.
+const FACILITY_AUDIENCES = ['students', 'tutors', 'all'] as const;
+type FacilityAudience = (typeof FACILITY_AUDIENCES)[number];
+
+function groupAudienceOf(raw: unknown): FacilityAudience {
+  const v = cleanStr(raw, 20);
+  return (FACILITY_AUDIENCES as readonly string[]).includes(v) ? (v as FacilityAudience) : 'all';
+}
+
 interface GroupDoc {
   id: string;
   centreId: string | null;
@@ -104,7 +117,7 @@ interface GroupDoc {
   pullOffMinutes?: number;
   name: string;
   kind: 'subject' | 'announcements' | 'custom' | 'tos_channel' | 'personal';
-  audience?: ChannelAudience;
+  audience?: ChannelAudience | FacilityAudience;
   subject: string | null;
   // Batch 146: a TOS subject channel (kind 'tos_channel' with a subject set)
   // carries the exams whose registry lists the subject, so the TOS admin can
@@ -442,13 +455,15 @@ function studentInGroup(studentSubjects: unknown, group: GroupDoc): boolean {
     }
     return true;
   }
-  // Batch 987: a facility's own groups show to every student of that
-  // facility. The optional subject tag is a label for the staff list, never
-  // a gate: the exact, case-sensitive subject match hid a group from every
-  // student whenever an admin typed anything that was not a subject (the
-  // user hit this with a group tagged "Say Hi To Everyone"). TOS subject
-  // channels keep their own gate above.
-  return true;
+  // Batch 989: a facility group carries an audience the admin chooses at
+  // creation (students, tutors, or the whole facility). Students see the
+  // groups meant for students and everyone, never the tutors-only ones.
+  // Batch 987 had opened every facility group to every student because the
+  // old optional subject tag was a hidden visibility filter that hid a group
+  // from everyone whenever an admin typed anything that was not a subject
+  // ("Say Hi To Everyone"). That tag is now the audience picker: a real
+  // choice, never a filter. TOS subject channels keep their own gate above.
+  return groupAudienceOf(group.audience) !== 'tutors';
 }
 
 // ============================================================================
@@ -4198,9 +4213,12 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const groupsSnap = await adminDb.collection('chatGroups').where('centreId', '==', centreId).limit(100).get();
       const groups = groupsSnap.docs
         .map((g) => loadGroupFromDoc(g))
-        .filter((g) => g.active && g.kind !== 'personal')
+        // Batch 989: a facility group's audience decides who sees it on the
+        // staff side too: tutors see the tutor and everyone groups, while
+        // admins and the owner see everything.
+        .filter((g) => g.active && g.kind !== 'personal' && (membership.role !== 'tutor' || groupAudienceOf(g.audience) !== 'students'))
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((g) => ({ id: g.id, name: g.name, kind: g.kind, subject: g.subject, photoUrl: g.photoUrl || null, access: g.access, createdAt: g.createdAt } as any));
+        .map((g) => ({ id: g.id, name: g.name, kind: g.kind, subject: g.subject, photoUrl: g.photoUrl || null, access: g.access, createdAt: g.createdAt, audience: groupAudienceOf(g.audience) } as any));
       // TOS channels for this role's audience: tutors get tutor channels,
       // centre admins get centre-admin channels, always read-only.
       const wantedAudience: ChannelAudience = membership.role === 'tutor' ? 'tutors' : 'centre_admins';
@@ -4334,6 +4352,8 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const kind = body.kind === 'announcements' ? 'announcements' : 'custom';
       const subject = kind === 'custom' && typeof body.subject === 'string' && body.subject.trim()
         ? cleanStr(body.subject, MAX_SUBJECT_CHARS) : null;
+      // Batch 989: the audience picker replaces the old optional subject tag.
+      const audience = groupAudienceOf(body.audience);
       const access = validateAccess(body.access);
       const now = new Date().toISOString();
       const ref = await adminDb.collection('chatGroups').add({
@@ -4341,6 +4361,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         name,
         kind,
         subject,
+        audience,
         access,
         createdBy: caller.uid,
         createdByRole: 'centre_admin',
@@ -4366,6 +4387,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       const update: Record<string, unknown> = { updatedAt: new Date().toISOString() };
       if (typeof body.name === 'string' && body.name.trim()) update.name = cleanStr(body.name, MAX_NAME_CHARS);
       if (body.access && typeof body.access === 'object') update.access = validateAccess(body.access);
+      if (body.audience !== undefined) update.audience = groupAudienceOf(body.audience);
       await adminDb.collection('chatGroups').doc(group.id).update(update);
       res.json({ ok: true });
     } catch (error: any) {

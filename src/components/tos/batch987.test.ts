@@ -32,7 +32,7 @@ ok(batch157.includes("!chatTab.includes('Admins and tutors at your facility can 
 
 // --- 2. facility groups are not subject-gated ---
 ok(!/if \(group\.subject\) return/.test(chatRoutes), 'the exact subject gate on facility groups is gone');
-ok(chatRoutes.includes('The optional subject tag is a label for the staff list, never'), 'the batch 987 rule is on record in the server');
+ok(chatRoutes.includes('That tag is now the audience picker'), 'the batch 989 audience rule is on record in the server');
 ok(chatRoutes.includes("const wanted = group.subject.trim().toUpperCase();"), 'TOS subject channels keep their own subject gate');
 ok(chatRoutes.includes('if (!isPersonal && !studentInGroup(student.subjects, group)) throw'), 'the room-entry guard still runs through studentInGroup');
 
@@ -42,8 +42,8 @@ ok(!chatTab.includes('{loading && !overview && !error && ('), 'the old cached-ov
 ok(chatTab.includes("{!error && overview && !loading && (view === 'channels' || chatFilter === 'channels') && listForView.length === 0 && ("), 'the channels empty state waits for the sync to settle');
 
 // --- 4. the chain horizon ---
-ok(/const NEWEST = 98[78];/.test(chainState), 'the horizon stands at 987 or later');
-ok(/beyond 98[78]/.test(guard309), 'the chain guard rides the new horizon');
+ok(/const NEWEST = 98[789];/.test(chainState), 'the horizon stands at 987 or later');
+ok(/beyond 98[789]/.test(guard309), 'the chain guard rides the new horizon');
 
 console.log(`batch987: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

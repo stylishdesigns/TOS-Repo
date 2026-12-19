@@ -54,7 +54,7 @@ interface ChatGroup {
   id: string;
   name: string;
   kind: 'announcements' | 'custom' | 'tos_channel' | 'personal';
-  audience?: 'students' | 'tutors' | 'centre_admins';
+  audience?: 'students' | 'tutors' | 'centre_admins' | 'all';
   peerUid?: string;
   peerUsername?: string;
   peerName?: string;
@@ -121,6 +121,12 @@ function accessLabel(g: ChatGroup): string {
   if (g.access.mode === 'none') return 'Open to everyone';
   if (g.access.mode === 'custom') return `Opens at ${g.access.thresholdPercent ?? 0}% assessment average`;
   return 'Facility default';
+}
+
+// Batch 989: facility groups carry an audience (students, tutors or the
+// whole facility); this is its label on rows and in the pickers.
+function audienceLabel(a: ChatGroup['audience']): string {
+  return a === 'tutors' ? 'For tutors' : a === 'students' ? 'For students' : 'For everyone';
 }
 
 function kindLabel(kind: string): string {
@@ -365,7 +371,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'custom' | 'announcements'>('custom');
-  const [subject, setSubject] = useState('');
+  const [audience, setAudience] = useState<'students' | 'tutors' | 'all'>('all');
   const [accessMode, setAccessMode] = useState<'centre_default' | 'custom' | 'none'>('centre_default');
   const [threshold, setThreshold] = useState('70');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -377,6 +383,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
   const [openId, setOpenId] = useState<string | null>(null);
   const openGroup = openId ? (data.groups.find((g) => g.id === openId) || data.personalChats?.find((g) => g.id === openId)) || null : null;
   const [editName, setEditName] = useState('');
+  const [editAudience, setEditAudience] = useState<'students' | 'tutors' | 'all'>('all');
   const [editMode, setEditMode] = useState<'centre_default' | 'custom' | 'none'>('centre_default');
   const [editThreshold, setEditThreshold] = useState('70');
 
@@ -397,14 +404,14 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
           centreId,
           name: name.trim(),
           kind,
-          subject: kind === 'custom' ? subject.trim() : '',
+          audience,
           access: {
             mode: accessMode,
             thresholdPercent: accessMode === 'custom' ? Number(threshold) || 0 : null,
           },
         },
       });
-      setName(''); setSubject(''); setCreating(false);
+      setName(''); setCreating(false);
       addToast('Group created');
       await reload();
     } catch (e: any) {
@@ -423,6 +430,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
         body: {
           centreId,
           name: editName.trim(),
+          audience: editAudience,
           access: {
             mode: editMode,
             thresholdPercent: editMode === 'custom' ? Number(editThreshold) || 0 : null,
@@ -442,6 +450,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
   const startEdit = (g: ChatGroup) => {
     setEditingId(g.id);
     setEditName(g.name);
+    setEditAudience(g.audience === 'tutors' || g.audience === 'students' ? g.audience : 'all');
     setEditMode(g.access.mode);
     setEditThreshold(String(g.access.thresholdPercent ?? 70));
   };
@@ -492,20 +501,20 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                   <option value="custom">Custom group</option>
                   <option value="announcements">Announcements</option>
                 </select>
-                {kind === 'custom' ? (
-                  <input
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    maxLength={60}
-                    placeholder="Subject (optional)"
-                    className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none"
-                  />
-                ) : (
-                  <div className="px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-100 text-[11px] font-bold text-amber-800 flex items-center">
-                    Read-only for students
-                  </div>
-                )}
+                <select
+                  value={audience}
+                  onChange={(e) => setAudience(e.target.value as 'students' | 'tutors' | 'all')}
+                  className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-700 focus:outline-none"
+                  aria-label="Who the group is for"
+                >
+                  <option value="all">For everyone</option>
+                  <option value="students">For students</option>
+                  <option value="tutors">For tutors</option>
+                </select>
               </div>
+              {kind === 'announcements' && (
+                <p className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-100 text-[11px] font-bold text-amber-800">Read-only for students</p>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={accessMode}
@@ -601,6 +610,16 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                 maxLength={80}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-800 focus:outline-none focus:border-orange-300"
               />
+              <select
+                value={editAudience}
+                onChange={(e) => setEditAudience(e.target.value as 'students' | 'tutors' | 'all')}
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-700 focus:outline-none"
+                aria-label="Who the group is for"
+              >
+                <option value="all">For everyone</option>
+                <option value="students">For students</option>
+                <option value="tutors">For tutors</option>
+              </select>
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={editMode}
@@ -2090,7 +2109,7 @@ const ThreadPanel: React.FC<{
               ) : (
                 <>
                   <p className="text-sm font-black text-slate-900 break-words">{group.name}</p>
-                  <p className="text-[11px] text-slate-500 font-medium">{kindLabel(group.kind)}{group.subject ? ` · Subject: ${group.subject}` : ''}</p>
+                  <p className="text-[11px] text-slate-500 font-medium">{kindLabel(group.kind)}{group.kind !== 'tos_channel' ? ` · ${audienceLabel(group.audience)}` : ''}</p>
                   <p className="text-[11px] text-slate-500 font-medium">{accessLabel(group)}</p>
                   <p className="text-[11px] text-slate-400 font-medium">
                     {group.kind === 'tos_channel'
@@ -2429,19 +2448,18 @@ const StaffNewChatSheet: React.FC<{
 };
 
 // ---------------------------------------------------------------------------
-// Batch 157: My chat privacy (staff). Admins and tutors carry the same two
-// personal choices as students, stored on their own record, so a staff
-// member's choice is theirs alone and never touches anyone else's. The
-// server checks the other person's choice on every friend request and every
-// one-to-one chat open; this sheet only collects the choices.
+// Batch 157: My chat privacy (staff). Admins and tutors carry the messages
+// choice on their own record, so a staff member's choice is theirs alone and
+// never touches anyone else's. The server checks the other person's choice
+// on every one-to-one chat open; this sheet only collects the choice.
+// Batch 989: the friend-request choice is gone from the staff sheet. Staff
+// only ever meet people from their own facility, where no friend request is
+// ever needed; students keep theirs because the leaderboard shows them
+// students from other facilities.
 // ---------------------------------------------------------------------------
 
 type StaffPrivacyValues = { friendRequests: string; messages: string };
 
-const STAFF_FRIEND_REQUEST_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'everyone', label: 'Everybody' },
-  { value: 'nobody', label: 'Nobody' },
-];
 const STAFF_MESSAGE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'everyone', label: 'Everybody' },
   { value: 'nobody', label: 'Nobody' },
@@ -2546,7 +2564,6 @@ export const StaffChatPrivacySheet: React.FC<{ onClose: () => void; centreId: st
         {err && <p className="text-[11px] text-red-600 font-bold">{err}</p>}
         {values ? (
           <>
-            {group('Who can send me a friend request', 'Requests only ever come from students at other facilities.', 'friendRequests', STAFF_FRIEND_REQUEST_OPTIONS)}
             {group('Who can message me', 'Your choice covers new chats from anyone. Students at your facility can always reach you while it says Everybody.', 'messages', STAFF_MESSAGE_OPTIONS)}
             <button
               onClick={save}
