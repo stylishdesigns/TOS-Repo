@@ -356,7 +356,7 @@ interface AppContextType {
 
   // Toast
   toasts: ToastMessage[];
-  addToast: (toast: Omit<ToastMessage, 'id'>) => void;
+  addToast: (toast: Omit<ToastMessage, 'id'> | string, kind?: 'success' | 'error' | 'info') => void;
   removeToast: (id: string) => void;
 
   // Firebase Auth
@@ -2123,7 +2123,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activities,
   ]);
 
-  const addToast = (toast: Omit<ToastMessage, 'id'>) => {
+  const addToast = (toast: Omit<ToastMessage, 'id'> | string, kind?: 'success' | 'error' | 'info') => {
+    // Batch 992: the chat screens call addToast with a plain string (and the
+    // kind as the second argument). A string used to fall through the
+    // {type, title} shape and render an empty pop-up, so a failed save said
+    // nothing. A string now becomes a real toast with the caller's kind.
+    if (typeof toast === 'string') {
+      toast = { type: kind === 'error' ? 'error' : kind === 'info' ? 'info' : 'success', title: toast };
+    }
     // Batch 83: the same pop-up never repeats. One identical toast within
     // ten seconds is shown once; the rest are dropped, so a denied read can
     // never spam the admin.

@@ -83,8 +83,8 @@ ok(consoleMocks.includes("JAMB · every day</p>"), 'the JAMB automation card sur
 ok(consoleMocks.includes("a weekly cycle, Monday to Saturday, Sunday rests"), 'the card explains the weekly rule');
 
 // ---- 6. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 991;'), 'the chain horizon records batch 971');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 991'), 'the chain guard rides the new horizon');
+ok(chainState.includes('const NEWEST = 992;'), 'the chain horizon records batch 971');
+ok(read('src/components/tos/batch309.test.ts').includes('beyond 992'), 'the chain guard rides the new horizon');
 ok(read('src/components/tos/batch970.test.ts').includes("NEWEST = 990"), 'the previous batch rides the new horizon');
 ok(existsSync('src/components/tos/batch969.test.ts'), 'the batch 969 test file exists');
 
