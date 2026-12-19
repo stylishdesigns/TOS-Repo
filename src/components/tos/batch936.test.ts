@@ -47,7 +47,7 @@ ok(!smr.includes('return open.length > 0 ? open : all;'), 'the old full-list fal
 ok(smr.includes('return all.filter((s) => registered.includes(normSubject(s)));'), 'an empty intersection IS the answer');
 ok(smr.includes("Your subject is not part of today's subject combination. Check the calendar for when your next paper comes up."), 'the start route answers with guidance instead of starting');
 ok(smr.includes('subjects: daySubjects,'), 'calendar rows carry the full day combination');
-ok(smr.includes('yours: daySubjects.filter'), 'calendar rows mark the student\'s own subjects');
+ok(smr.includes('yours: mine,'), 'calendar rows mark the student\'s own subjects');
 ok(tab.includes("Your subject is not part of today's subject combination"), 'the card says what is wrong');
 ok(tab.includes('Check the calendar to see the other subjects writing today and when your next paper comes up.'), 'the card tells them where their next paper is');
 ok(tab.includes('onClick={() => setTimOpen(true)}'), 'the guidance opens the full timetable');

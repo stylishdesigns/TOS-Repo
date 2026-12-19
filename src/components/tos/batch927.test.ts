@@ -34,7 +34,7 @@ ok(routeText.includes("label: String(hit.programmeName || hit.programmeId || '')
 ok(routeText.includes('closes: { hour: Number(sched.windowEndHourLagos), minute: Number(sched.windowEndMinuteLagos) }'), 'each row carries the closing time');
 ok(!routeText.includes('startHour'), 'the row carries no start time, only a closing time');
 ok(routeText.includes('subjects: daySubjects,'), 'batch 936: the row carries the FULL subject combination for the day');
-ok(routeText.includes('yours: daySubjects.filter'), 'the row also marks which of them are the student\'s own registered subjects');
+ok(routeText.includes('yours: mine,'), 'the row also marks which of them are the student\'s own registered subjects');
 ok(routeText.includes('for (const d of mockDatesOf(m))'), 'a multi-day run dots every day it covers');
 ok(routeText.includes('.some((r) => r.examType === rowExamType)'), 'the same programme never dots a day twice (batch 947: the dedupe reads the hoisted exam type, not the not-yet-built row)');
 ok(routeText.includes('if (dateAddDays(from, 61) < to) to = dateAddDays(from, 61);'), 'the window stays inside the 62-day reach');

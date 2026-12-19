@@ -30,11 +30,11 @@ ok(tab.includes('Full month · your subjects'), 'the full timetable titles the w
 ok(tab.includes('Only the subjects you registered for show here.'), 'the full timetable states the registered-only rule');
 ok(tab.includes('(r.yours || []).length ? (r.yours || []).map((sub) => ('), 'the full timetable chips come only from the registered subjects');
 ok(!tab.includes('every subject writing') && !tab.includes('The checked ones are the subjects you registered for.'), 'the old every-subject rendering is gone');
-ok(tab.includes("(dayInfo as any).yours.join(' · ') : 'None of your subjects that day'"), 'the day card lists only the registered subjects');
+ok(tab.includes("yours.map((s: string, i: number) => `${s} · ${(((dayInfo as any).yoursQuestions || [])[i] ?? '?')} questions`).join(' · ') : 'None of your subjects that day'"), 'the day card lists only the registered subjects, each with its own question count');
 ok(srv.includes('yours: registeredMockSubjects(todayMock, ctx.programmes)'), 'the day status payload carries the registered subjects');
 
 // 4. the chain horizon moved with this batch
 const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('NEWEST = 975'), 'the chain horizon records batch 963');
+ok(chain.includes('NEWEST = 976'), 'the chain horizon records batch 963');
 
 console.log(results.join('\n'));

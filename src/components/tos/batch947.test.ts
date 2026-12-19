@@ -30,6 +30,6 @@ ok(!routes.includes('r.examType === row.examType'), 'no dedupe reads the not-yet
 
 // the row still carries the batch-936 shape
 ok(routes.includes('subjects: daySubjects,'), 'the calendar row still carries the day subject combination');
-ok(routes.includes('yours: daySubjects.filter'), 'the calendar row still carries the student\'s own subjects');
+ok(routes.includes('yours: mine,'), 'the calendar row still carries the student\'s own subjects');
 
 console.log(`batch947: ${passed} checks green`);

@@ -33,8 +33,8 @@ ok(tab.includes('Results are released at the time your facility set.'), 'the con
 ok(!tab.includes('stays hidden until results are released'), 'the hidden wording is gone from the confirm');
 ok(!tab.includes('6:00 am tomorrow'), 'the hardcoded morning is gone');
 ok(!tab.includes('6:00 am the next morning'), 'the hardcoded rules line is gone');
-ok(tab.includes('releaseRule,'), 'the rules sheet reads the programme rule');
-ok(tab.includes('Your result appears as soon as you submit: scores, answers and the leaderboard show then too.'), 'the rules sheet tells the truth for unfixed');
+ok(tab.includes('`Finish before the cutoff time shown on your mock. ${releaseRule}`'), 'the rules sheet folds the programme rule into the cutoff rule');
+ok(tab.includes("'Your result appears as soon as you submit.'"), 'the rules sheet tells the truth for unfixed, short');
 ok(tab.includes('Your result appears the moment your paper is marked'), 'the submitted screen tells the truth for unfixed');
 ok(tab.includes('Results are released at {fmtClock(String(status.releaseAt))}'), 'the submitted screen states the fixed time');
 ok(tab.includes('Results appear as soon as each student submits.'), 'the day strip tells the truth for unfixed');

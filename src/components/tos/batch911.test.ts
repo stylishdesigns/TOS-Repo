@@ -65,7 +65,7 @@ ok(!tab.includes('Pick your subjects'), 'no subject picking card: registered sub
 ok(!tab.includes('needsPick'), 'no needsPick gate anywhere on the mock page');
 ok(!tab.includes('body.selectedSubjects'), 'Start sends no selection; the server takes the registered set');
 ok(!tab.includes('status.week'), 'the day-circle strip is gone from the today card');
-ok(tab.includes("selectables.map((s: any) => s.subject).join(' · ')"), 'the card lists the registered subjects read-only');
+ok(tab.includes("selectables.map((s: any) => `${s.subject} · ${s.questions} questions`).join(' · ')"), 'the card lists the registered subjects read-only');
 ok(tab.includes('View full timetable'), 'the calendar opens the full fortnight timetable');
 ok(tab.includes('const FortnightTimetable'), 'the full timetable sheet exists');
 ok(tab.includes('monthDays.map((d) =>'), 'the full timetable covers the whole month (batch 957)');

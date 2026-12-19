@@ -1436,10 +1436,10 @@ export const StudentMockTab: React.FC<{
   // Batch 317: the rules sheet states the programme's real release rule
   // instead of a hardcoded time, and never calls results hidden.
   const releaseRule = status?.resultsMode === 'unfixed'
-    ? 'Your result appears as soon as you submit: scores, answers and the leaderboard show then too.'
+    ? 'Your result appears as soon as you submit.'
     : status?.releaseAt
-      ? `Results are released at ${fmtClock(String(status.releaseAt))}: scores, answers and the leaderboard show then.`
-      : 'Results are released at the time your facility set: scores, answers and the leaderboard show then.';
+      ? `Results come out at ${fmtClock(String(status.releaseAt))}.`
+      : 'Results come out at the time your facility set.';
   // The selected day: today needs no extra fetch (status carries it); any
   // other day asks the server for that date's mock, attempt and result.
   const selectedDate = useMemo(() => (status?.today ? shiftDate(status.today, dayOffset) : ''), [status?.today, dayOffset]);
@@ -2148,7 +2148,7 @@ export const StudentMockTab: React.FC<{
               <div className="flex items-start justify-between">
                 <div>
                   <h3 className="text-xl font-black text-slate-900 tracking-tight">Before you start</h3>
-                  <p className="text-xs font-bold text-slate-500 mt-1">Five rules for every TOS mock, every facility.</p>
+                  <p className="text-xs font-bold text-slate-500 mt-1">Three simple rules for every CBT mock.</p>
                 </div>
                 <button onClick={() => setRulesOpen(false)} className="w-9 h-9 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center" aria-label="Close">
                   <X className="w-4 h-4" />
@@ -2157,10 +2157,8 @@ export const StudentMockTab: React.FC<{
               <ol className="space-y-3">
                 {[
                   'One mock each day. A missed mock stays missed.',
-                  'The clock runs on our servers: once you start, time keeps running even if you close the app.',
-                  'Finish before midnight. Starting closes at the cutoff time shown on your mock.',
-                  'Your answers save by themselves as you go, so stepping away for a moment is safe.',
-                  releaseRule,
+                  'The clock runs on its own: once you start, time keeps running even if you close the app.',
+                  `Finish before the cutoff time shown on your mock. ${releaseRule}`,
                 ].map((rule, i) => (
                   <li key={i} className="flex items-start gap-3">
                     <span className="w-6 h-6 rounded-full bg-orange-100 text-orange-600 text-xs font-black flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
