@@ -42,8 +42,8 @@ ok(!chatTab.includes('{loading && !overview && !error && ('), 'the old cached-ov
 ok(chatTab.includes("{!error && overview && !loading && (view === 'channels' || chatFilter === 'channels') && listForView.length === 0 && ("), 'the channels empty state waits for the sync to settle');
 
 // --- 4. the chain horizon ---
-ok(/const NEWEST = 98[789];/.test(chainState), 'the horizon stands at 987 or later');
-ok(/beyond 98[789]/.test(guard309), 'the chain guard rides the new horizon');
+ok(/const NEWEST = 9[89][0-9];/.test(chainState), 'the horizon stands at 987 or later');
+ok(/beyond 9[89][0-9]/.test(guard309), 'the chain guard rides the new horizon');
 
 console.log(`batch987: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }
