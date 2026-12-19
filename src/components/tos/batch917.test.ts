@@ -22,13 +22,13 @@ ok(srv.includes("const released = Boolean(attempt && String(attempt.status) === 
 ok(srv.includes('attempt.rankCorrect != null'), 'the attempt rank counts as released');
 ok(srv.includes('released,\n        result,\n        cycleTotal,'), 'the today body carries released, result and cycleTotal');
 ok(srv.includes('scoreScaled: attempt.scoreScaled == null ? null : Number(attempt.scoreScaled)'), 'the scaled score rides the today response');
-ok(srv.includes('if (attempt.groupId) {'), 'a cycle attempt accumulates the running total on today');
+ok(srv.includes('if (recordAttempt && recordAttempt.groupId) {'), 'a cycle attempt accumulates the running total on today');
 ok(srv.includes("String(x.mockId || '').slice(5) <= today"), 'the running total counts only up to today');
 
 // The today card shows the result the moment it is out.
 ok(sm.includes('status.released && status.result ? ('), 'the today card renders the released result');
 ok(sm.includes('Cycle total so far: {status.cycleTotal.correct'), 'the today card carries the cycle running total');
-ok(sm.includes("openReview(String(status.mock?.id || ''))"), 'the today card opens the review of today\'s paper');
+ok(sm.includes("openReview(String(status.mock?.id || ''), Number(status.attempt?.attemptNo || 1))"), 'the today card opens the review of today\'s paper');
 ok(sm.includes('<Check className="w-5 h-5" /> See your answers'), 'a See your answers button sits on the today card');
 ok(sm.includes('Done for today'), 'the waiting copy stays until the result is out');
 ok(sm.includes('Your result appears the moment your paper is marked'), 'the unfixed waiting line is kept');

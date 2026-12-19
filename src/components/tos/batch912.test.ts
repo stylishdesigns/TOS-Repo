@@ -30,9 +30,9 @@ ok(smr.includes("const rank = i > 0 && sorted[i - 1].score === e.score ? entries
 ok(smr.includes('scoreCounts[k] = (scoreCounts[k] || 0) + 1;'), 'the histogram keeps every row, not just the top 100');
 
 // 2. every attempt records its cycle linkage
-ok(smr.includes('groupId: multiDay ? String(mock.id || mockId) : null,'), 'start stamps the cycle groupId on the attempt');
-ok(smr.includes('cycleDay: multiDay ? mockDatesOf(mock).indexOf(today) + 1 : null,'), 'start stamps which day the attempt sat');
-ok(smr.includes('cycleDayCount: multiDay ? mockDatesOf(mock).length : null,'), 'start stamps how long the cycle runs');
+ok(smr.includes('groupId: multiDay && !isRetake ? String(mock.id || mockId) : null,'), 'start stamps the cycle groupId on the attempt');
+ok(smr.includes('cycleDay: multiDay && !isRetake ? mockDatesOf(mock).indexOf(today) + 1 : null,'), 'start stamps which day the attempt sat');
+ok(smr.includes('cycleDayCount: multiDay && !isRetake ? mockDatesOf(mock).length : null,'), 'start stamps how long the cycle runs');
 ok(smr.includes('const multiDay = mockDatesOf(mock).length > 1;'), 'start computes the multi-day flag');
 
 // 3. the result view accumulates across the cycle

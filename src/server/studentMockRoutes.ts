@@ -21,6 +21,7 @@ import {
   MockSettings,
   MockSchedule,
   scheduleFromStored,
+  scheduleOf,
   mockReleaseDueMs,
   lagosInstantMs,
   formatLagosClock,
@@ -440,8 +441,8 @@ async function buildMockMarkingItems(mockId: string, essayRows: KeyItem[], saved
  *  score. Claims the attempt in a transaction first, so a submit-path mark
  *  and a sweep retry can never run twice on the same attempt. On failure the
  *  attempt goes back to the retry queue (the release sweep picks it up). */
-async function markMockEssayAttempt(mockId: string, uid: string): Promise<void> {
-  const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${mockId}__${uid}`);
+async function markMockEssayAttempt(mockId: string, uid: string, attemptDocIdIn?: string): Promise<void> {
+  const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(attemptDocIdIn || attemptDocId(mockId, uid, 1));
   const claimed = await adminDb.runTransaction(async (tx) => {
     const snap = await tx.get(attemptRef);
     if (!snap.exists) return false;
@@ -564,6 +565,8 @@ export async function markPendingMockEssays(opts: { mockId?: string; groupId?: s
   const pending = snap.docs
     .map((d) => ({ ref: d.ref, a: d.data() as any }))
     .filter((r) => String(r.a.status || '') === 'submitted')
+    // Batch 982: a retake marks at its own submit; the record sweep skips it.
+    .filter((r) => r.a.retake !== true)
     .filter((r) => Number(r.a.essayMarkAttempts || 0) < ESSAY_MARK_RETRIES)
     .filter((r) => {
       const state = String(r.a.essayMarking || '');
@@ -706,6 +709,42 @@ export function mockDatesOf(mock: any): string[] {
     ? mock.dates.map((d: unknown) => String(d)).filter(Boolean)
     : [String(mock?.date || '')].filter(Boolean);
   return list;
+}
+
+/** Batch 982: retakes. The "Attempts per day" value on a programme's mock
+ *  settings lets a student sit the same day's mock more than once. The
+ *  mock's frozen schedule carries the value it was frozen with; a mock
+ *  frozen before the setting meant anything answers to the programme's
+ *  current setting, so raising the number works on today's mock at once. */
+function attemptsAllowedOf(mock: any, settings: MockSettings): number {
+  const raw = Number(mock?.schedule?.mocksPerDay);
+  if (Number.isInteger(raw) && raw >= 1 && raw <= 10) return raw;
+  const cur = Number(scheduleOf(settings, String(mock?.examType || ''))?.mocksPerDay);
+  return Number.isInteger(cur) && cur >= 1 && cur <= 10 ? cur : 1;
+}
+
+/** Batch 982: attempt doc ids. The first attempt (the record) keeps the
+ *  plain id; a retake appends __r<attemptNo>. */
+function attemptDocId(mockId: string, uid: string, attemptNo: number): string {
+  return attemptNo > 1 ? `${mockId}__${uid}__r${attemptNo}` : `${mockId}__${uid}`;
+}
+
+/** Batch 982: every attempt one student holds on one mock, record first.
+ *  A retake can only exist once the record is submitted, so a student who
+ *  has not finished pays one read, not one per allowed attempt. */
+async function loadStudentAttempts(mockId: string, uid: string, allowed: number) {
+  const first = await adminDb.collection(MOCK_ATTEMPTS).doc(attemptDocId(mockId, uid, 1)).get();
+  if (!first.exists) return [];
+  const rows: Array<{ no: number; data: any }> = [{ no: 1, data: first.data() as any }];
+  const allowedN = Math.max(1, Math.min(10, Number.isInteger(allowed) ? allowed : 1));
+  if (String(rows[0].data.status || '') === 'submitted' && allowedN > 1) {
+    const rest = await adminDb.getAll(...Array.from({ length: allowedN - 1 }, (_, i) =>
+      adminDb.collection(MOCK_ATTEMPTS).doc(attemptDocId(mockId, uid, i + 2))));
+    rest.forEach((snap: any, i: number) => {
+      if (snap && snap.exists) rows.push({ no: i + 2, data: snap.data() as any });
+    });
+  }
+  return rows.sort((a, b) => a.no - b.no);
 }
 
 export function accumulateStudentAttempts(attempts: unknown[]): AccumulatedResult {
@@ -871,26 +910,60 @@ async function openTodayAttempt(
   uid: string,
   today: string,
   bodyMockId: unknown,
-): Promise<{ attempt: any; mockId: string } | null> {
+  attemptId?: unknown,
+): Promise<{ attempt: any; mockId: string; attemptNo: number } | null> {
   const dateMocks = await mocksForDate(today);
   const candidateIds = Array.from(new Set([
     ...dateMocks.map((m) => String(m.id || programmeMockIdFor(today, m.examType))),
     `mock-${today}`,
   ]));
+  // Batch 982: the exam screen names its attempt when it knows it; one read
+  // resolves it. The id shape is checked, never trusted blindly.
+  const hint = String(attemptId || '').trim();
+  if (hint) {
+    const tail = /__r(\d{1,2})$/.exec(hint);
+    const no = tail ? Number(tail[1]) : 1;
+    const base = tail ? hint.slice(0, hint.length - tail[0].length) : hint;
+    if (no >= 1 && no <= 10 && base.endsWith(`__${uid}`)) {
+      const hintMock = base.slice(0, base.length - uid.length - 2);
+      if (/^mock-\d{4}-\d{2}-\d{2}(-[a-z0-9_]+)?$/.test(hintMock) && hintMock.startsWith(`mock-${today}`)) {
+        const snap = await adminDb.collection(MOCK_ATTEMPTS).doc(hint).get();
+        if (snap.exists) {
+          const a = snap.data() as any;
+          if (String(a.status || '') === 'open') return { attempt: a, mockId: hintMock, attemptNo: no };
+        }
+      }
+    }
+  }
   const snaps = candidateIds.length
     ? await adminDb.getAll(...candidateIds.map((id) => adminDb.collection(MOCK_ATTEMPTS).doc(`${id}__${uid}`)))
     : [];
-  const open: Array<{ id: string; attempt: any }> = [];
+  const open: Array<{ id: string; attempt: any; attemptNo: number }> = [];
   snaps.forEach((snap: any, i: number) => {
     if (!snap || !snap.exists) return;
     const a = snap.data() as any;
-    if (String(a.status || '') === 'open') open.push({ id: candidateIds[i], attempt: a });
+    if (String(a.status || '') === 'open') open.push({ id: candidateIds[i], attempt: a, attemptNo: 1 });
   });
+  if (!open.length) {
+    // Batch 982: an open retake answers too (a client that names no attempt).
+    const retakeDocs: Array<{ id: string; no: number; docId: string }> = [];
+    for (const id of candidateIds) {
+      for (let n = 2; n <= 10; n += 1) retakeDocs.push({ id, no: n, docId: `${id}__${uid}__r${n}` });
+    }
+    if (retakeDocs.length) {
+      const rs = await adminDb.getAll(...retakeDocs.map((r) => adminDb.collection(MOCK_ATTEMPTS).doc(r.docId)));
+      rs.forEach((snap: any, i: number) => {
+        if (!snap || !snap.exists) return;
+        const a = snap.data() as any;
+        if (String(a.status || '') === 'open') open.push({ id: retakeDocs[i].id, attempt: a, attemptNo: retakeDocs[i].no });
+      });
+    }
+  }
   if (!open.length) return null;
   const wanted = String(bodyMockId || '').trim();
   const pick = (wanted && open.find((o) => o.id === wanted))
     || open.sort((a, b) => String(b.attempt.startedAt || '').localeCompare(String(a.attempt.startedAt || '')))[0];
-  return { attempt: pick.attempt, mockId: pick.id };
+  return { attempt: pick.attempt, mockId: pick.id, attemptNo: pick.attemptNo };
 }
 
 // ---------------------------------------------------------------------------
@@ -1392,6 +1465,7 @@ export async function buildWindowBoard(
   for (const d of snap.docs) {
     const a = d.data() as any;
     if (String(a.status || '') !== 'submitted') continue;
+    if (a.retake === true) continue; // Batch 982: a retake is practice, never a record.
     if (!attemptReleased(a, nowMs)) continue;
     released = true;
     // Batch 925: the window's programme skip reads the same tolerance in
@@ -1607,10 +1681,23 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const todayMock = week.find((m) => m.date === today) || null;
       const nextMock = week.find((m) => m.date !== today && ['scheduled', 'live'].includes(String(m.status))) || null;
 
-      // The attempt for today, by id: no query.
-      const todayAttemptId = todayMock ? `${todayMock.id}__${ctx.caller.uid}` : '';
-      const attemptSnap = todayAttemptId ? await adminDb.collection(MOCK_ATTEMPTS).doc(todayAttemptId).get() : null;
-      const attempt: any = attemptSnap && attemptSnap.exists ? attemptSnap!.data() : null;
+      // The attempt for today, by id: no query. Batch 982: retakes ride the
+      // same day card. The record is read first; only a submitted record
+      // asks for the retake docs, so a student who has not finished pays
+      // one read, not one per allowed attempt.
+      let attemptRows: Array<{ no: number; data: any }> = [];
+      if (todayMock) {
+        attemptRows = await loadStudentAttempts(String(todayMock.id), ctx.caller.uid, attemptsAllowedOf(todayMock, settings));
+      }
+      const recordAttempt: any = attemptRows.find((r) => r.no === 1)?.data || null;
+      const submittedRows = attemptRows.filter((r) => String(r.data.status || '') === 'submitted');
+      const openRow = attemptRows.find((r) => String(r.data.status || '') === 'open') || null;
+      // The active attempt: an open one is what the exam resumes; the last
+      // submitted one is what the card reports.
+      const activeRow = openRow || (submittedRows.length ? submittedRows[submittedRows.length - 1] : (attemptRows[0] || null));
+      const attempt: any = activeRow ? activeRow.data : null;
+      const attemptsUsed = submittedRows.length;
+      const attemptsAllowed = todayMock ? attemptsAllowedOf(todayMock, settings) : 1;
 
       // Unseen result: yesterday's attempt only (the release lands the
       // morning after; anything older surfaces in Past). Batch 926: a date
@@ -1643,6 +1730,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const dayEnd = lagosDayEndMs(today);
       let state = 'no_mock';
       let canStart = false;
+      let canRetake = false;
       let sched: MockSchedule | null = null;
       let windowStart = 0;
       let windowEnd = dayEnd;
@@ -1671,6 +1759,16 @@ export function registerStudentMockRoutes(app: express.Express): void {
         } else {
           state = 'missed';
         }
+        // Batch 982: the retake button rides the submitted card when the
+        // programme's attempts-per-day allows more and a full attempt still
+        // fits inside today's window.
+        canRetake = Boolean(
+          state === 'submitted'
+          && attemptsUsed < attemptsAllowed
+          && ['scheduled', 'live'].includes(status)
+          && now >= windowStart
+          && now + durationMs <= windowEnd,
+        );
 
       // CH1 Step 6: the first time today's mock registers as open to any
       // student, announce it in the TOS channel. The once-per-mock claim
@@ -1715,9 +1813,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
         // Batch 912: on a multi-day mock the today card carries the running
         // total through today, the same accumulating figure the day strip
         // and the leaderboard read.
-        if (attempt.groupId) {
+        if (recordAttempt && recordAttempt.groupId) {
           const sib = await adminDb.collection(MOCK_ATTEMPTS)
-            .where('groupId', '==', String(attempt.groupId))
+            .where('groupId', '==', String(recordAttempt.groupId))
             .where('uid', '==', ctx.caller.uid)
             .get();
           const mine = sib.docs.map((d) => d.data() as any)
@@ -1727,8 +1825,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
             correct: acc.correct,
             questionCount: acc.questionCount,
             daysDone: mine.length,
-            dayCount: Number(attempt.cycleDayCount || 0) || null,
-            dayIndex: Number(attempt.cycleDay || 0) || null,
+            dayCount: Number(recordAttempt.cycleDayCount || 0) || null,
+            dayIndex: Number(recordAttempt.cycleDay || 0) || null,
           };
         }
       }
@@ -1778,12 +1876,16 @@ export function registerStudentMockRoutes(app: express.Express): void {
           cycle: cycleBadge,
         } : null,
         attempt: attempt ? {
+          attemptNo: Number(attempt.attemptNo || 1),
           status: attempt.status,
           startedAt: attempt.startedAt,
           deadline: attempt.deadline,
           submittedAt: attempt.submittedAt || null,
           autoSubmitted: Boolean(attempt.autoSubmitted),
         } : null,
+        // Batch 982: the day's attempt accounting, so the card offers the
+        // retake only while the setting allows one.
+        attempts: { used: attemptsUsed, allowed: attemptsAllowed, canRetake },
         cutoffAt: todayMock ? new Date(windowEnd - Number(todayMock.durationMinutes || 0) * 60 * 1000).toISOString() : null,
         opensAt: todayMock ? new Date(windowStart).toISOString() : null,
         windowEndsAt: todayMock ? new Date(windowEnd).toISOString() : null,
@@ -2461,15 +2563,16 @@ export function registerStudentMockRoutes(app: express.Express): void {
     return secret;
   }
 
-  function mintPaperLink(mockId: string, uid: string): { url: string; expiresAt: string } {
+  function mintPaperLink(mockId: string, uid: string, attemptNo = 1): { url: string; expiresAt: string } {
     const exp = Date.now() + PAPER_LINK_TTL_MS;
-    const payload = `${mockId}|${uid}|${exp}`;
+    // Batch 982: a retake's link names its own attempt (a fourth part).
+    const payload = attemptNo > 1 ? `${mockId}|${uid}|${exp}|${attemptNo}` : `${mockId}|${uid}|${exp}`;
     const sig = crypto.createHmac('sha256', paperLinkSecret()).update(payload).digest('base64url');
     const token = `${Buffer.from(payload).toString('base64url')}.${sig}`;
     return { url: `/api/student/mock/paper?t=${encodeURIComponent(token)}`, expiresAt: new Date(exp).toISOString() };
   }
 
-  function verifyPaperLink(token: string): { mockId: string; uid: string; exp: number } {
+  function verifyPaperLink(token: string): { mockId: string; uid: string; exp: number; attemptNo: number } {
     const dot = String(token || '').lastIndexOf('.');
     if (dot <= 0) throw httpError(403, 'That paper link is not valid. Tap Start to get a fresh one.');
     const body = String(token).slice(0, dot);
@@ -2484,9 +2587,11 @@ export function registerStudentMockRoutes(app: express.Express): void {
     if (sig !== expected) throw httpError(403, 'That paper link is not valid. Tap Start to get a fresh one.');
     const parts = payload.split('|');
     const exp = Number(parts[2]);
-    if (parts.length !== 3 || !Number.isFinite(exp)) throw httpError(403, 'That paper link is not valid. Tap Start to get a fresh one.');
+    // Batch 982: three parts is a record attempt, four names a retake.
+    if ((parts.length !== 3 && parts.length !== 4) || !Number.isFinite(exp)) throw httpError(403, 'That paper link is not valid. Tap Start to get a fresh one.');
     if (exp < Date.now()) throw httpError(401, 'Your paper link expired. Tap Start again to get a fresh one.');
-    return { mockId: parts[0], uid: parts[1], exp };
+    const attemptNo = parts.length === 4 ? Math.max(1, Math.min(10, Math.floor(Number(parts[3]) || 1))) : 1;
+    return { mockId: parts[0], uid: parts[1], exp, attemptNo };
   }
 
   app.post('/api/student/mock/start', async (req, res) => {
@@ -2586,7 +2691,32 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const pqModeIn = String((req.body as any)?.mode || '').trim().toLowerCase();
       const pqInit = pqSeconds > 0 && ['flexible', 'one_chance'].includes(pqModeIn) ? pqStart(pqSeconds * 1000, now) : null;
 
-      const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${mockId}__${ctx.caller.uid}`);
+      // Batch 982: retakes. The programme's "Attempts per day" setting lets
+      // a student sit this day's mock more than once; every attempt after
+      // the first is practice, never a record. The doc an attempt lives on
+      // follows its number: __r2, __r3, ... Only a genuine ask opens a
+      // retake; a plain start that finds a submitted record stops here.
+      const allowed = attemptsAllowedOf(mock, settings);
+      const prior = await loadStudentAttempts(mockId, ctx.caller.uid, allowed);
+      const openPrior = prior.find((p) => String(p.data.status || '') === 'open');
+      const bodyRetake = (req.body as any)?.retake === true;
+      let attemptNo = 1;
+      let isRetake = false;
+      if (openPrior) {
+        attemptNo = openPrior.no;
+        isRetake = attemptNo > 1;
+      } else {
+        const submittedCount = prior.filter((p) => String(p.data.status || '') === 'submitted').length;
+        if (submittedCount > 0) {
+          if (!bodyRetake) throw httpError(409, 'You have already submitted this mock.');
+          if (submittedCount >= allowed) throw httpError(409, allowed === 1
+            ? 'You have already submitted this mock.'
+            : `That was attempt ${submittedCount} of ${allowed}. You have used every attempt for this mock.`);
+          attemptNo = submittedCount + 1;
+          isRetake = true;
+        }
+      }
+      const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(attemptDocId(mockId, ctx.caller.uid, attemptNo));
       let created = false;
       const attemptData = await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(attemptRef);
@@ -2602,9 +2732,12 @@ export function registerStudentMockRoutes(app: express.Express): void {
         if (pqSeconds === 0 && pqModeIn && pqModeIn !== 'classic') throw httpError(400, 'This mock has no per-question clock.');
         const startedAt = new Date(now).toISOString();
         const attempt = {
-          id: `${mockId}__${ctx.caller.uid}`,
+          id: attemptDocId(mockId, ctx.caller.uid, attemptNo),
           mockId,
           uid: ctx.caller.uid,
+          // Batch 982: a retake names itself, so every reader that counts
+          // first attempts can tell it from the record.
+          ...(isRetake ? { retake: true, attemptNo } : {}),
           centreId: ctx.centreId,
           studentId: ctx.studentId,
           avatar: ctx.avatar || '',
@@ -2648,9 +2781,11 @@ export function registerStudentMockRoutes(app: express.Express): void {
           // groupId, so the attempt records which cycle it belongs to, which
           // day it sat, and how long the cycle runs. Results accumulate
           // across those days; a single-day attempt carries no cycle.
-          groupId: multiDay ? String(mock.id || mockId) : null,
-          cycleDay: multiDay ? mockDatesOf(mock).indexOf(today) + 1 : null,
-          cycleDayCount: multiDay ? mockDatesOf(mock).length : null,
+          // Batch 982: a retake carries no cycle linkage, so cycle boards
+          // and cycle totals never read it.
+          groupId: multiDay && !isRetake ? String(mock.id || mockId) : null,
+          cycleDay: multiDay && !isRetake ? mockDatesOf(mock).indexOf(today) + 1 : null,
+          cycleDayCount: multiDay && !isRetake ? mockDatesOf(mock).length : null,
         };
         tx.set(attemptRef, attempt);
         return attempt;
@@ -2665,7 +2800,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const paperSnap = await adminDb.collection(MOCK_PAPERS).doc(mockId).get();
       if (!paperSnap.exists) throw httpError(500, 'The frozen paper is missing. Contact your facility.');
       const paper = paperSnap.data() as any;
-      const link = mintPaperLink(mockId, ctx.caller.uid);
+      const link = mintPaperLink(mockId, ctx.caller.uid, attemptNo);
 
       res.json({
         ok: true,
@@ -2681,6 +2816,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
             : new Date(mockReleaseDueMs(today, sched)).toISOString(),
         },
         attempt: {
+          id: attemptDocId(mockId, ctx.caller.uid, attemptNo),
+          attemptNo: Number(attemptData.attemptNo || 1),
           status: attemptData.status,
           startedAt: attemptData.startedAt,
           deadline: attemptData.deadline,
@@ -2734,7 +2871,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
       if (!['scheduled', 'live'].includes(String((mockSnap.data() as any)?.status))) {
         throw httpError(409, "Today's mock is not open.");
       }
-      const attemptSnap = await adminDb.collection(MOCK_ATTEMPTS).doc(`${parsed.mockId}__${ctx.caller.uid}`).get();
+      // Batch 982: a retake's link opens its own attempt, not the record's.
+      const attemptDoc = parsed.attemptNo > 1 ? `${parsed.mockId}__${ctx.caller.uid}__r${parsed.attemptNo}` : `${parsed.mockId}__${ctx.caller.uid}`;
+      const attemptSnap = await adminDb.collection(MOCK_ATTEMPTS).doc(attemptDoc).get();
       if (!attemptSnap.exists) throw httpError(404, 'No attempt in progress. Tap Start.');
       if (String((attemptSnap.data() as any)?.status) !== 'open') {
         const relMs = Date.parse(String((attemptSnap.data() as any)?.releasesAt || ''));
@@ -2826,9 +2965,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // Batch 926: the attempt lives on the mock's own id, which now carries
       // the exam programme. The exam screen names its mock; without that,
       // the day's open attempt answers.
-      const live = await openTodayAttempt(ctx.caller.uid, today, (req.body as any)?.mockId);
+      const live = await openTodayAttempt(ctx.caller.uid, today, (req.body as any)?.mockId, (req.body as any)?.attemptId);
       if (!live) throw httpError(404, 'Start the mock first.');
-      const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${live.mockId}__${ctx.caller.uid}`);
+      const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(attemptDocId(live.mockId, ctx.caller.uid, live.attemptNo));
       const attempt = live.attempt;
       const mockId = live.mockId;
       if (String(attempt.status) !== 'open') throw httpError(409, 'This mock is already submitted.');
@@ -2906,15 +3045,18 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // Batch 926: the attempt lives on the mock's own id, which now carries
       // the exam programme. The exam screen names its mock; without that,
       // the day's open attempt answers.
-      const live = await openTodayAttempt(ctx.caller.uid, today, (req.body as any)?.mockId);
+      const live = await openTodayAttempt(ctx.caller.uid, today, (req.body as any)?.mockId, (req.body as any)?.attemptId);
       if (!live) throw httpError(404, 'Start the mock first.');
-      const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(`${live.mockId}__${ctx.caller.uid}`);
+      const attemptRef = adminDb.collection(MOCK_ATTEMPTS).doc(attemptDocId(live.mockId, ctx.caller.uid, live.attemptNo));
       const mockId = live.mockId;
 
       // Batch 405: an Immediate programme needs the mock's frozen schedule
       // to know it should release at once, so the mock rides along (one read).
       const mockSnap = await adminDb.collection(MOCKS).doc(mockId).get();
       const mock = mockSnap.exists ? (mockSnap.data() as any) : null;
+      // Batch 982: the schedule is read before the submit transaction, so a
+      // retake's release stamp can ride the same write.
+      const submitSched = scheduleFromStored(mock?.schedule, 6, 0);
 
       const keySnap = await adminDb.collection(MOCK_KEYS).doc(mockId).get();
       if (!keySnap.exists) throw httpError(500, 'The marking key is missing. Contact your facility.');
@@ -2925,7 +3067,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         if (!snap.exists) throw httpError(404, 'Start the mock first.');
         const attempt = snap.data() as any;
         if (String(attempt.status) === 'submitted') {
-          return { already: true, submittedAt: attempt.submittedAt, autoSubmitted: Boolean(attempt.autoSubmitted) };
+          return { already: true, submittedAt: attempt.submittedAt, autoSubmitted: Boolean(attempt.autoSubmitted), retake: Boolean(attempt.retake) };
         }
         const deadline = Date.parse(String(attempt.deadline || ''));
         const autoSubmitted = Number.isFinite(deadline) && nowMs > deadline;
@@ -2984,10 +3126,14 @@ export function registerStudentMockRoutes(app: express.Express): void {
           // Time used, capped at the deadline: a late auto-submit never shows
           // more time spent than the student actually had.
           sortMs: Math.max(0, Math.min(nowMs - started, Number.isFinite(deadline) ? deadline - started : nowMs - started)),
+          // Batch 982: an unfixed programme's retake opens its own result the
+          // moment it is submitted; a fixed one waits for results time with
+          // everything else.
+          ...(Boolean(attempt.retake) && submitSched.resultsMode === 'unfixed' ? { releasesAt: submittedAt } : {}),
           ...essayUpdate,
         });
         return {
-          already: false, submittedAt, autoSubmitted,
+          already: false, submittedAt, autoSubmitted, retake: Boolean(attempt.retake),
           scoreCorrect: mark.correct, sortMs: Math.max(0, Math.min(nowMs - started, Number.isFinite(deadline) ? deadline - started : nowMs - started)),
           tallyShards: Number(attempt.tallyShards || 1), mockId,
           username: String(attempt.username || ''), mockTitle: String(attempt.mockTitle || 'Mock'),
@@ -2998,7 +3144,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         };
       });
       cacheClearFor(ctx.caller.uid);
-      if (!receipt.already) {
+      if (!receipt.already && !receipt.retake) {
         await bumpMockTally(mockId, receipt.scoreCorrect, receipt.tallyShards);
         // Batch 405: an Immediate programme releases each student's own
         // result the moment they finish; the day's board takes the new score
@@ -3038,11 +3184,22 @@ export function registerStudentMockRoutes(app: express.Express): void {
         if (receipt.essayPending) {
           // The essay part marks in the background; the sweep retries it if
           // the AI round trip fails, so a result never hangs on one call.
-          markMockEssayAttempt(mockId, ctx.caller.uid).catch((e: any) => {
+          markMockEssayAttempt(mockId, ctx.caller.uid, attemptDocId(mockId, ctx.caller.uid, live.attemptNo)).catch((e: any) => {
             console.error(`[student-mock] essay marking failed for ${mockId}__${ctx.caller.uid}:`, e?.message || e);
           });
         }
-        void audit({ area: 'student-mock', action: 'submit', mockId, studentId: ctx.studentId, autoSubmitted: receipt.autoSubmitted, correct: receipt.scoreCorrect, by: ctx.caller.uid });
+        void audit({ area: 'student-mock', action: 'submit', mockId, studentId: ctx.studentId, autoSubmitted: receipt.autoSubmitted, correct: receipt.scoreCorrect, retake: receipt.retake, by: ctx.caller.uid });
+      }
+      // Batch 982: a retake is practice, never a record. No tally bump, no
+      // board entry, no rank. Its own result opens when the programme
+      // releases (unfixed: the moment it is submitted), and its essays mark
+      // in the background like any attempt's.
+      if (!receipt.already && receipt.retake) {
+        if (receipt.essayPending) {
+          markMockEssayAttempt(mockId, ctx.caller.uid, attemptDocId(mockId, ctx.caller.uid, live.attemptNo)).catch((e: any) => {
+            console.error(`[student-mock] retake essay marking failed for ${mockId}__${ctx.caller.uid}:`, e?.message || e);
+          });
+        }
       }
       // Deliberately no score in the response: results stay hidden until release.
       res.json({ ok: true, serverNow: new Date().toISOString(), submittedAt: receipt.submittedAt, autoSubmitted: Boolean(receipt.autoSubmitted), already: Boolean(receipt.already) });
@@ -3074,6 +3231,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         const a = d.data() as any;
         return {
           mockId: String(a.mockId || ''),
+          attemptNo: Number(a.attemptNo || 1),
           date: String(a.mockId || '').slice(5),
           title: String(a.mockTitle || 'Mock'),
           examType: String(a.examType || ''),
@@ -3361,14 +3519,21 @@ export function registerStudentMockRoutes(app: express.Express): void {
     try {
       const ctx = await requireStudent(req);
       const mockId = String(req.query.mockId || '').trim();
-      if (!/^mock-\d{4}-\d{2}-\d{2}$/.test(mockId)) throw httpError(400, 'That mock id looks wrong.');
-      const attemptSnap = await adminDb.collection(MOCK_ATTEMPTS).doc(`${mockId}__${ctx.caller.uid}`).get();
+      // Batch 982: the id accepts its programme suffix (mock-<date>-<examKey>).
+      if (!/^mock-\d{4}-\d{2}-\d{2}(-[a-z0-9_]+)?$/.test(mockId)) throw httpError(400, 'That mock id looks wrong.');
+      // Batch 982: attempt=2 or more reviews that retake's own answers.
+      const attemptNo = Math.max(1, Math.min(10, Math.floor(Number(req.query.attempt) || 1)));
+      const attemptDoc = attemptNo > 1 ? `${mockId}__${ctx.caller.uid}__r${attemptNo}` : `${mockId}__${ctx.caller.uid}`;
+      const attemptSnap = await adminDb.collection(MOCK_ATTEMPTS).doc(attemptDoc).get();
       if (!attemptSnap.exists || String((attemptSnap.data() as any).status) !== 'submitted') {
         throw httpError(404, 'You have no submitted attempt for that mock.');
       }
       const attempt = attemptSnap.data() as any;
       const boardSnap = await adminDb.collection(MOCK_LEADERBOARDS).doc(mockId).get();
-      if (!boardSnap.exists) {
+      // Batch 982: a retake's answers open with the day's results too. Its
+      // releasesAt stamp (unfixed programmes stamp it at submit) opens it
+      // alongside the board; the record keeps the board-only gate.
+      if (!boardSnap.exists && !(attemptNo > 1 && attemptReleased(attempt, Date.now()))) {
         throw httpError(403, 'Results are not out yet. They drop the morning after the mock.');
       }
       const paperSnap = await adminDb.collection(MOCK_PAPERS).doc(mockId).get();
@@ -3472,6 +3637,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       res.json({
         ok: true,
         mockId,
+        attemptNo,
         date: mockId.slice(5),
         title: studentMockTitle(attempt.mockTitle || 'Mock'),
         examType: String(attempt.examType || ''),

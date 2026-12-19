@@ -24,15 +24,15 @@ ok(!/const gridBlock[\s\S]*?const \[idx, setIdx\]/.test(tm), 'no sheet line prec
 // ---- 2. the three mock buttons carry a live spinner ----
 ok(tm.includes('UserPlus, Loader2 } from \'lucide-react\';'), 'Loader2 is imported');
 const spin = tm.split("{starting ? <Loader2 className=\"w-5 h-5 animate-spin\" /> : <Play className=\"w-5 h-5\" />}").length - 1;
-ok(spin === 3, `all three buttons spin while starting (found ${spin})`);
+ok(spin === 4, `all four mock buttons spin while starting (found ${spin})`);
 ok(tm.includes("'Start the mock'") && tm.includes("'Resume the mock'"), 'the start and resume labels stay');
 ok(tm.includes("I've read the rules, start"), 'the rules-sheet label stays');
 ok(tm.includes("${starting ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}"), 'the disabled look rides the resume button too');
 
 // ---- 3. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 981;'), 'the chain horizon records batch 980');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch982.test.ts')), 'no batch number beyond 981 exists yet');
-ok(read('src/components/tos/batch978.test.ts').includes('NEWEST = 981'), 'the previous batch rides the new horizon');
+ok(chainState.includes('const NEWEST = 982;'), 'the chain horizon records batch 980');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch983.test.ts')), 'no batch number beyond 982 exists yet');
+ok(read('src/components/tos/batch978.test.ts').includes('NEWEST = 982'), 'the previous batch rides the new horizon');
 
 console.log(`batch980: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 fails.forEach((m) => console.log(`  FAIL: ${m}`));

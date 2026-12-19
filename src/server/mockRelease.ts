@@ -57,6 +57,8 @@ async function releaseOne(mockId: string, mock: any, source: string, by?: string
   //     submit before midnight. Forgetting to press submit never costs a
   //     student their result. These bumps land BEFORE the tally sum below.
   const stale = openSnap.docs.filter((d) => {
+    // Batch 982: a retake is practice; it never auto-submits into the record.
+    if ((d.data() as any).retake === true) return false;
     const deadline = Date.parse(String((d.data() as any).deadline || ''));
     return Number.isFinite(deadline) && deadline <= now;
   });
@@ -233,7 +235,7 @@ async function releaseOne(mockId: string, mock: any, source: string, by?: string
     .get();
   const rows = topSnap.docs
     .map((d) => d.data() as any)
-    .filter((d) => String(d.status || '') === 'submitted')
+    .filter((d) => String(d.status || '') === 'submitted' && d.retake !== true)
     .map((d) => ({
       username: String(d.username || ''),
       score: Number(d.scoreCorrect) || 0,
@@ -300,6 +302,7 @@ async function releaseOne(mockId: string, mock: any, source: string, by?: string
     let rankBatch = adminDb.batch();
     let rankN = 0;
     for (const d of allSnap.docs) {
+      if ((d.data() as any).retake === true) continue; // Batch 982: no rank on a retake.
       const s = Number((d.data() as any).scoreCorrect || 0);
       let higher = 0;
       for (const k of Object.keys(scoreCounts)) {

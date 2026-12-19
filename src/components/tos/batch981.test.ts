@@ -48,9 +48,9 @@ ok(tm.includes('from this text. It stays on screen while you work through them.'
 ok(tm.includes('<MathText text={englishPanel.passage}'), 'the passage itself is pinned');
 
 // ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 981;'), 'the chain horizon records batch 981');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch982.test.ts')), 'no batch number beyond 981 exists yet');
-ok(read('src/components/tos/batch980.test.ts').includes('NEWEST = 981'), 'the previous batch rides the new horizon');
+ok(chainState.includes('const NEWEST = 982;'), 'the chain horizon records batch 981');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch983.test.ts')), 'no batch number beyond 982 exists yet');
+ok(read('src/components/tos/batch980.test.ts').includes('NEWEST = 982'), 'the previous batch rides the new horizon');
 
 console.log(`batch981: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 fails.forEach((m) => console.log(`  FAIL: ${m}`));

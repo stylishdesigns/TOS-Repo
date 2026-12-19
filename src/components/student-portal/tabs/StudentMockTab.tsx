@@ -319,6 +319,9 @@ const MockExam: React.FC<{
           // Batch 916: the position rides along with every save, so the
           // server can hand a Classic resume the right question.
           currentIndex: posRef.current,
+          // Batch 982: the attempt is named, so a retake's saves land on its
+          // own document.
+          ...(attempt?.id ? { attemptId: String(attempt.id) } : {}),
         },
       });
       setSaving('saved');
@@ -429,7 +432,7 @@ const MockExam: React.FC<{
     if (essayDraftRef.current) flushEssayDraft();
     await flush(true);
     try {
-      await api('/api/student/mock/submit', { method: 'POST', body: {} });
+      await api('/api/student/mock/submit', { method: 'POST', body: attempt?.id ? { attemptId: String(attempt.id) } : {} });
     } catch (e: any) {
       submittedRef.current = false;
       setSubmitting(false);
@@ -439,7 +442,7 @@ const MockExam: React.FC<{
     }
     try { localStorage.removeItem(LS_KEY(paper.mockId)); } catch { /* storage off */ }
     onDone();
-  }, [flush, flushEssayDraft, onDone, paper.mockId]);
+  }, [flush, flushEssayDraft, onDone, paper.mockId, attempt]);
 
   // Time up: hand the submit to the server, which marks it auto-submitted.
   useEffect(() => {
@@ -742,7 +745,7 @@ const MockExam: React.FC<{
 // Result review: your attempt, question by question, with the why. Only
 // exists after release; the server refuses earlier.
 // ---------------------------------------------------------------------------
-const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId, onBack }) => {
+const ReviewScreen: React.FC<{ mockId: string; attemptNo?: number; onBack: () => void }> = ({ mockId, attemptNo = 1, onBack }) => {
   const { bgTheme } = useApp();
   const dark = bgTheme === 'dark';
   const [data, setData] = useState<Json | null>(null);
@@ -756,21 +759,21 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
   const [subjectPick, setSubjectPick] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
-      const r = await api(`/api/student/mock/result?mockId=${encodeURIComponent(mockId)}`);
+      const r = await api(`/api/student/mock/result?mockId=${encodeURIComponent(mockId)}${attemptNo > 1 ? `&attempt=${attemptNo}` : ''}`);
       setData(r);
       setError('');
     } catch (e: any) { setError(e.message || 'Could not load your result.'); }
-  }, [mockId]);
+  }, [mockId, attemptNo]);
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const r = await api(`/api/student/mock/result?mockId=${encodeURIComponent(mockId)}`);
+        const r = await api(`/api/student/mock/result?mockId=${encodeURIComponent(mockId)}${attemptNo > 1 ? `&attempt=${attemptNo}` : ''}`);
         if (alive) setData(r);
       } catch (e: any) { if (alive) setError(e.message || 'Could not load your result.'); }
     })();
     return () => { alive = false; };
-  }, [mockId]);
+  }, [mockId, attemptNo]);
 
   if (error) {
     return (
@@ -808,7 +811,7 @@ const ReviewScreen: React.FC<{ mockId: string; onBack: () => void }> = ({ mockId
       <div className="bg-orange-600 text-white px-4 pt-3 pb-6 rounded-b-3xl">
         <button onClick={onBack} className="w-11 h-11 rounded-xl bg-black/10 flex items-center justify-center mb-3" aria-label="Back"><ChevronLeft className="w-6 h-6" /></button>
         <p className="text-xs font-black uppercase tracking-widest text-white/80">
-          {data.title} · {fmtDay(data.date)}{data.cycle ? ` · Day ${data.cycle.dayIndex} of ${data.cycle.dayCount}` : ''}
+          {data.title} · {fmtDay(data.date)}{Number(data.attemptNo || 1) > 1 ? ` · Retake ${Number(data.attemptNo)}` : ''}{data.cycle ? ` · Day ${data.cycle.dayIndex} of ${data.cycle.dayCount}` : ''}
         </p>
         <div className="mt-2 flex items-end gap-2">
           <span className="text-5xl font-black leading-none">{data.score.scaled ?? data.score.correct}</span>
@@ -1389,7 +1392,9 @@ export const StudentMockTab: React.FC<{
   // the date strip; the active pill is white on the soft track.
   const [boardWindow, setBoardWindow] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [exam, setExam] = useState<Json | null>(null);
-  const [reviewId, setReviewId] = useState<string | null>(null);
+  // Batch 982: the review names the attempt it opens, so a retake reviews
+  // its own answers.
+  const [reviewId, setReviewId] = useState<{ mockId: string; attemptNo: number } | null>(null);
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState('');
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -1568,7 +1573,9 @@ export const StudentMockTab: React.FC<{
     return () => { dead = true; };
   }, [tab, dayOffset, selectedDate, activeProg]);
 
-  const start = async (picked?: string[], mode?: string) => {
+  // Batch 982: the third ask is a retake. The server decides whether the
+  // programme's attempts-per-day still allows one.
+  const start = async (picked?: string[], mode?: string, retake = false) => {
     setStarting(true); setNotice('');
     try {
       // Batch 935: no selection rides along. The server takes every subject
@@ -1576,6 +1583,7 @@ export const StudentMockTab: React.FC<{
       // seconds per question (Classic needs none).
       const body: Json = {};
       if (mode) body.mode = mode;
+      if (retake) body.retake = true;
       const r = await api('/api/student/mock/start', { method: 'POST', body });
       // Start returns a short-lived paper link, not the paper. Fetch it at
       // once; on a slow phone the 10-minute link can expire, so starting
@@ -1603,7 +1611,7 @@ export const StudentMockTab: React.FC<{
     setExam(null); loadStatus();
   };
 
-  const openReview = (mockId: string) => setReviewId(mockId);
+  const openReview = (mockId: string, attemptNo = 1) => setReviewId({ mockId, attemptNo });
 
   // Batch 963: these two calendar hooks sit ABOVE the early returns. When they
   // sat below, any re-render that opened the results screen or started an exam
@@ -1694,7 +1702,7 @@ export const StudentMockTab: React.FC<{
     if (p.length === 3 && p[0]) loadCalMonth(Number(p[0]), (Number(p[1]) || 1) - 1);
   }, [status, loadCalMonth]);
 
-  if (reviewId) return <ReviewScreen mockId={reviewId} onBack={() => { setReviewId(null); loadStatus(); }} />;
+  if (reviewId) return <ReviewScreen mockId={reviewId.mockId} attemptNo={reviewId.attemptNo} onBack={() => { setReviewId(null); loadStatus(); }} />;
   // Batch 317: the exam screen states the programme's real release rule.
   if (exam) return <MockExam data={exam} onDone={examDone} onExit={examExit} release={status ? { mode: String(status.resultsMode || 'fixed'), at: status.releaseAt || null } : undefined} />;
 
@@ -1937,7 +1945,7 @@ export const StudentMockTab: React.FC<{
                           Cycle total so far: {status.cycleTotal.correct} of {status.cycleTotal.questionCount} correct after {status.cycleTotal.daysDone} day{status.cycleTotal.daysDone === 1 ? '' : 's'}
                         </p>
                       )}
-                      <button onClick={() => openReview(String(status.mock?.id || ''))} className="w-full min-h-[52px] rounded-2xl bg-orange-600 text-white font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2">
+                      <button onClick={() => openReview(String(status.mock?.id || ''), Number(status.attempt?.attemptNo || 1))} className="w-full min-h-[52px] rounded-2xl bg-orange-600 text-white font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2">
                         <Check className="w-5 h-5" /> See your answers
                       </button>
                     </div>
@@ -1954,6 +1962,19 @@ export const StudentMockTab: React.FC<{
                         <p className="text-sm font-bold text-orange-600 mt-2">Results are released at {fmtClock(String(status.releaseAt))}</p>
                       ) : null}
                     </>
+                  )}
+                  {/* Batch 982: the programme's attempts-per-day setting allows
+                      another go; the server still checks the window and the
+                      count when it opens. */}
+                  {status.attempts?.canRetake && (
+                    <button
+                      onClick={() => start(undefined, mockMode || undefined, true)}
+                      disabled={starting}
+                      className="mt-5 w-full min-h-[52px] rounded-2xl bg-white border-2 border-orange-600 text-orange-600 font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-60"
+                    >
+                      {starting ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5" />}
+                      {`Retake (attempt ${Number(status.attempts?.used || 1) + 1} of ${Number(status.attempts?.allowed || 1)})`}
+                    </button>
                   )}
                 </div>
               )}
@@ -2015,7 +2036,7 @@ export const StudentMockTab: React.FC<{
                               {r.result.scoreCorrect} of {r.result.questionCount} correct{r.result.rank ? `, rank ${r.result.rank}` : ''}
                             </p>
                             <button
-                              onClick={() => openReview(String(r.mockId || ''))}
+                              onClick={() => openReview(String(r.mockId || ''), Number((r as any).attemptNo || 1))}
                               className="w-full min-h-[48px] rounded-2xl bg-orange-600 text-white font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2"
                             >
                               <Check className="w-4 h-4" /> See your answers

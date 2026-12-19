@@ -44,7 +44,7 @@ ok(!routes.includes("...(past ? { pastResults } : {}),\n      released") , 'past
 // 3. The student's past-day card lists the results, separated and labelled.
 ok(student.includes('Results from that day'), 'the past day\u2019s listing has its own caption');
 ok(student.includes('r.programme || r.examType || \'Mock\''), 'each result names its exam programme');
-ok(student.includes("openReview(String(r.mockId || ''))"), 'each released result opens its own answers');
+ok(student.includes("openReview(String(r.mockId || ''), Number((r as any).attemptNo || 1))"), 'each released result opens its own answers');
 ok(student.includes("r.released ? 'Released' : 'Waiting on release'"), 'an unreleased result says it is waiting');
 ok(student.includes("(!Array.isArray((dayInfo as any).pastResults) || (dayInfo as any).pastResults.length === 0) && dayInfo.state === 'missed'"),
   'the missed card stays for a day whose listing is empty');

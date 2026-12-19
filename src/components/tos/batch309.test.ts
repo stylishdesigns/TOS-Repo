@@ -38,9 +38,9 @@ ok(!detail.includes('text-[10px] text-slate-500 font-medium">'), 'no unblocked P
 ok(!detail.includes('text-[10px] text-orange-700 font-bold">'), 'no unblocked note span remains');
 ok(detail.includes('{programmeCount} exam programmes priced together'), 'the priced-together note still reads as before, on its own line');
 
-// --- chain guard: no batch number beyond 981 exists yet ---
-ok(existsSync('src/components/tos/batch981.test.ts') && !existsSync('src/components/tos/batch982.test.ts'), 'batch981 is the newest chain file');
-ok(!Array.from({ length: 24 }, (_, i) => 976 + i).some((n) => {
+// --- chain guard: no batch number beyond 982 exists yet ---
+ok(existsSync('src/components/tos/batch982.test.ts') && !existsSync('src/components/tos/batch983.test.ts'), 'batch982 is the newest chain file');
+ok(!Array.from({ length: 24 }, (_, i) => 983 + i).some((n) => {
   const files = [
     `src/components/tos/batch${n}.test.ts`,
     `src/lib/batch${n}.test.ts`,
@@ -48,6 +48,6 @@ ok(!Array.from({ length: 24 }, (_, i) => 976 + i).some((n) => {
     `src/components/tos/batch${n}.ts`,
   ];
   return files.some((f) => existsSync(f));
-}), 'no batch number beyond 981 exists yet');
+}), 'no batch number beyond 982 exists yet');
 
 console.log(`batch309: ${pass} passed, ${fails.length} failed`);
