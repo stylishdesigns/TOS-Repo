@@ -1317,13 +1317,19 @@ export const StudentMockTab: React.FC<{
   // Batch 922: the board fetch carries the window and the programme. Daily
   // lands on the newest released day for that programme; Weekly covers the
   // last 7 days, Monthly the last 30.
+  // Batch 972: the board remembers which window+programme it was fetched
+  // for. The effect below only refetched while board was null, so tapping
+  // Weekly or Monthly (or the programme arriving from status) left the
+  // first Daily board on screen and every filter read empty.
+  const boardFetchedKey = useRef<string>('');
   const loadBoard = useCallback(async () => {
     setBoard(null);
     const q = new URLSearchParams();
     if (boardWindow !== 'daily') q.set('window', boardWindow);
     if (activeProg) q.set('programme', activeProg);
-    try { const r = await api(`/api/student/mock/leaderboard?${q.toString()}`); setBoard(r); }
-    catch { setBoard({ ok: true, window: boardWindow, released: false, entries: [], me: null }); }
+    const fetchedKey = `${boardWindow}|${activeProg}`;
+    try { const r = await api(`/api/student/mock/leaderboard?${q.toString()}`); boardFetchedKey.current = fetchedKey; setBoard(r); }
+    catch { boardFetchedKey.current = fetchedKey; setBoard({ ok: true, window: boardWindow, released: false, entries: [], me: null }); }
   }, [boardWindow, activeProg]);
 
   // Batch 920: the card behind a tapped leaderboard name. The board hands
@@ -1362,9 +1368,14 @@ export const StudentMockTab: React.FC<{
     }
   }, [card]);
 
+  // Batch 972: the board refetches when its window or programme changes,
+  // not only on the first open.
+  const boardKey = `${boardWindow}|${activeProg}`;
   useEffect(() => {
-    if (tab === 'board' && board === null) loadBoard();
-  }, [tab, board, loadBoard]);
+    if (tab !== 'board') { boardFetchedKey.current = ''; return; }
+    if (board === null) { loadBoard(); return; }
+    if (boardFetchedKey.current && boardFetchedKey.current !== boardKey) loadBoard();
+  }, [tab, board, boardKey, loadBoard]);
 
   // Batch 935: no picking anywhere. The card lists the registered subjects
   // read-only; the server takes every subject open to this student.

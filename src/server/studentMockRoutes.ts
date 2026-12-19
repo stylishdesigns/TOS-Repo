@@ -1501,6 +1501,14 @@ async function latestReleasedBoardDay(programme: string): Promise<string | null>
       .orderBy('mockDate', 'desc')
       .limit(BOARD_DAY_SCAN_LIMIT * 8)
       .get();
+    // Batch 972: a released day whose board carries no names is not a day
+    // to open on. Walk the boards newest first and land on the first day
+    // that actually has entries, so Daily never opens on a released day
+    // nobody sat (the automated mocks release a board every day, and most
+    // of those boards hold zero attempts). If every board in range is
+    // empty, the newest day still answers so the empty state shows a real
+    // date instead of a fallback.
+    let newest: string | null = null;
     for (const doc of q.docs) {
       const b = doc.data() as any;
       // Batch 925: the programme skip reads the same tolerance in BOTH
@@ -1508,14 +1516,21 @@ async function latestReleasedBoardDay(programme: string): Promise<string | null>
       // extras still lands the default day on it.
       if (programme && !examMatchesProgramme(String(b.examType || ''), programme) && !examMatchesProgramme(programme, String(b.examType || ''))) continue;
       const md = String(b.mockDate || '');
-      if (/^\d{4}-\d{2}-\d{2}$/.test(md)) { found = md; break; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(md)) continue;
+      if (!newest) newest = md;
+      const entries = Array.isArray(b.entries) ? b.entries : [];
+      if (entries.length > 0) { found = md; break; }
     }
+    if (!found) found = newest;
   } catch { /* the legacy scan answers instead */ }
   if (!found) {
+    // Batch 972: the legacy scan skips empty boards the same way, so an
+    // old board with no attempts never wins the default day either.
     for (let i = 0; i <= BOARD_DAY_SCAN_LIMIT && !found; i += 14) {
       const days: string[] = [];
       for (let j = i; j < i + 14 && j <= BOARD_DAY_SCAN_LIMIT; j++) days.push(dateAddDays(today, -j));
       const snaps = await adminDb.getAll(...days.map((d) => adminDb.collection(MOCK_LEADERBOARDS).doc(`mock-${d}`)));
+      let legacyNewest: string | null = null;
       for (let k = 0; k < snaps.length; k++) {
         const snap = snaps[k] as any;
         if (!snap || !snap.exists) continue;
@@ -1524,9 +1539,11 @@ async function latestReleasedBoardDay(programme: string): Promise<string | null>
         // directions, so a board whose mock exam key carries the programme's
         // extras still lands the default day on it.
         if (programme && !examMatchesProgramme(String(b.examType || ''), programme) && !examMatchesProgramme(programme, String(b.examType || ''))) continue;
-        found = days[k];
-        break;
+        const entries = Array.isArray(b.entries) ? b.entries : [];
+        if (entries.length > 0) { found = days[k]; break; }
+        if (!legacyNewest) legacyNewest = days[k];
       }
+      if (!found && legacyNewest) { found = legacyNewest; break; }
     }
   }
   boardDayCache.set(cacheKey, { day: found, at: Date.now() });
@@ -3121,8 +3138,11 @@ export function registerStudentMockRoutes(app: express.Express): void {
         if (!snap || !snap.exists) continue;
         const b = snap.data() as any;
         if (programme && !examMatchesProgramme(String(b.examType || ''), programme) && !examMatchesProgramme(programme, String(b.examType || ''))) continue;
-        boardIdx = bi;
-        break;
+        // Batch 972: the first matching board answers, but when no
+        // programme was named and that board holds no names, the day's
+        // next board with names wins instead of an empty one.
+        if (boardIdx === -1) boardIdx = bi;
+        if (Array.isArray(b.entries) && b.entries.length > 0) { boardIdx = bi; break; }
       }
       const mockId = boardIdx >= 0 ? candidateIds[boardIdx] : candidateIds[0];
       const boardSnap: any = boardIdx >= 0 ? boardSnaps[boardIdx] : { exists: false };
