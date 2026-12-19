@@ -36,7 +36,7 @@ ok(calc.includes("peek() === '%'"), 'percent reads as a hundredth');
 ok(calc.includes("c === '(' || c === 'π' || c === '√'"), 'implicit multiplication reaches pi and the root');
 
 // ---- 3. the Use of English mock carries the passage panels ----
-ok(tm.includes("import { passageKeyOf, splitPassageGroup, PASSAGE_TOPICS, passageTopicOf, readingTextRunsOf } from '../../../lib/qbPassages';"),
+ok(tm.includes("import { passageKeyOf, splitPassageGroup, PASSAGE_TOPICS, passageTopicOf, readingTextRunsOf, clozeStemAtPosition, clozePassageAtOffset } from '../../../lib/qbPassages';"),
   'the passage helpers come from the shared library');
 ok(tm.includes('const englishPanels = useMemo('), 'the panels build once over the walking order');
 ok(tm.includes('const englishPanel = englishKey ? englishPanels.pMap.get(englishKey) || null : null;'), 'each question reads its own panel');
@@ -48,9 +48,9 @@ ok(tm.includes('from this text. It stays on screen while you work through them.'
 ok(tm.includes('<MathText text={englishPanel.passage}'), 'the passage itself is pinned');
 
 // ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 984;'), 'the chain horizon records batch 981');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch985.test.ts')), 'no batch number beyond 986 exists yet');
-ok(read('src/components/tos/batch980.test.ts').includes('NEWEST = 984'), 'the previous batch rides the new horizon');
+ok(chainState.includes('const NEWEST = 987;'), 'the chain horizon records batch 981');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch985.test.ts')), 'no batch number beyond 987 exists yet');
+ok(read('src/components/tos/batch980.test.ts').includes('NEWEST = 988'), 'the previous batch rides the new horizon');
 
 console.log(`batch981: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 fails.forEach((m) => console.log(`  FAIL: ${m}`));

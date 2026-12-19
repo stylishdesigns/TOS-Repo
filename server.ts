@@ -943,7 +943,9 @@ async function startServer() {
   // 6d. Automated payment reminders. The facility's reminder settings live in
   // centreSettings/{centreId}__global (paymentReminders); this route runs the
   // sweep for the caller's own facility right now (the "Run reminders now"
-  // button). The daily schedule runs the same sweep for every facility.
+  // button). BATCH 988: force is on here, so every click sends the reminders
+  // out again even when a scheduled pass already sent them; the daily
+  // schedule keeps the once-per-key guard.
   app.post("/api/centre/reminders/run", async (req, res) => {
     try {
       const caller = await getCaller(req);
@@ -958,7 +960,7 @@ async function startServer() {
       if (actor.callerCentreId && actor.callerCentreId !== centreId) {
         return res.status(403).json({ error: "You can only run reminders for your own facility." });
       }
-      const reminders = await runFeeReminderSweep({ centreId });
+      const reminders = await runFeeReminderSweep({ centreId, force: true });
       // Deliver any pushes the sweep just queued without waiting for the
       // next scheduled push pass.
       const push = reminders.pushed > 0 ? await runPushSweep({ limit: 50 }) : undefined;
