@@ -71,11 +71,11 @@ export interface FeeReminderRunResult {
 const money = (n: number): string => `₦${Math.round(n).toLocaleString('en-NG')}`;
 
 /** ZeptoMail merge values + fallback copy for one student's reminder. */
-function emailFor(centreName: string, studentName: string, balance: string, due: string) {
+function emailFor(centreName: string, studentName: string, balance: string, due: string, final = false) {
   const facility = centreName || 'your facility';
   const dueText = due || 'as soon as possible';
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment reminder from ${facility}</title></head><body style="margin:0;padding:0;background:#F1F5F9;font-family:Arial,Helvetica,sans-serif;color:#0F172A;"><div style="max-width:560px;margin:0 auto;padding:24px 16px;"><div style="background:#0F172A;border-radius:16px 16px 0 0;padding:20px 24px;"><span style="font-size:18px;font-weight:bold;color:#FFFFFF;">${facility}</span><span style="float:right;font-size:11px;letter-spacing:2px;color:#94A3B8;">PAYMENT REMINDER</span></div><div style="background:#FFFFFF;border-radius:0 0 16px 16px;padding:28px 24px;"><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">Hi ${studentName},</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">This is a friendly reminder from <strong>${facility}</strong> about your fees. Your record shows an outstanding balance, and your next payment is due on <strong>${dueText}</strong>.</p><div style="border:1px solid #E2E8F0;border-radius:12px;padding:14px 16px;margin:0 0 18px;"><p style="margin:0 0 10px;font-size:14px;"><strong>Outstanding balance:</strong> ${balance}</p><p style="margin:0;font-size:14px;"><strong>Next payment due:</strong> ${dueText}</p></div><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">You can settle your balance by bank transfer or in cash at the centre. When you pay, submit it in the app so the centre can confirm it and update your record.</p><p style="margin:0 0 4px;font-size:13px;color:#475569;">If you have already paid, please disregard this reminder or reach out to us at the centre.</p></div><p style="margin:14px 4px 0;font-size:11px;color:#94A3B8;">You are receiving this email because you are enrolled at ${facility}.</p></div></body></html>`;
-  const text = `Hi ${studentName}, this is a friendly reminder from ${facility}. Your outstanding balance is ${balance}, and your next payment is due ${dueText}. You can settle by bank transfer or in cash at the centre. When you pay, submit it in the app so the centre can confirm it. If you have already paid, please disregard this reminder.`;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment reminder from ${facility}</title></head><body style="margin:0;padding:0;background:#F1F5F9;font-family:Arial,Helvetica,sans-serif;color:#0F172A;"><div style="max-width:560px;margin:0 auto;padding:24px 16px;"><div style="background:#0F172A;border-radius:16px 16px 0 0;padding:20px 24px;"><span style="font-size:18px;font-weight:bold;color:#FFFFFF;">${facility}</span><span style="float:right;font-size:11px;letter-spacing:2px;color:#94A3B8;">PAYMENT REMINDER</span></div><div style="background:#FFFFFF;border-radius:0 0 16px 16px;padding:28px 24px;"><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">Hi ${studentName},</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${final ? `This is a <strong>final reminder</strong> from <strong>${facility}</strong>. Your tuition balance of <strong>${balance}</strong> is due <strong>today</strong>. If your payment is not confirmed by tomorrow, your access to the app will be paused until the centre confirms your payment.` : `This is a friendly reminder from <strong>${facility}</strong> about your fees. Your record shows an outstanding balance, and your next payment is due on <strong>${dueText}</strong>.`}</p><div style="border:1px solid #E2E8F0;border-radius:12px;padding:14px 16px;margin:0 0 18px;"><p style="margin:0 0 10px;font-size:14px;"><strong>Outstanding balance:</strong> ${balance}</p><p style="margin:0;font-size:14px;"><strong>Next payment due:</strong> ${dueText}</p></div><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">You can settle your balance by bank transfer or in cash at the centre. When you pay, submit it in the app so the centre can confirm it and update your record.</p><p style="margin:0 0 4px;font-size:13px;color:#475569;">${final ? 'If you have already paid, please disregard this final notice or reach out to us at the centre.' : 'If you have already paid, please disregard this reminder or reach out to us at the centre.'}</p></div><p style="margin:14px 4px 0;font-size:11px;color:#94A3B8;">You are receiving this email because you are enrolled at ${facility}.</p></div></body></html>`;
+  const text = `Hi ${studentName}, this is ${final ? `a FINAL reminder from ${facility}. Your tuition balance of ${balance} is due today. If your payment is not confirmed by tomorrow, your access to the app will be paused until the centre confirms your payment.` : `a friendly reminder from ${facility}. Your outstanding balance is ${balance}, and your next payment is due ${dueText}.`} You can settle by bank transfer or in cash at the centre. When you pay, submit it in the app so the centre can confirm it. If you have already paid, please disregard this reminder.`;
   return {
     html,
     text,
@@ -254,6 +254,94 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise
         }
       } else if (lockRes.reason && lockRes.reason !== 'already off') {
         out.reasons.push(`no-record lock for ${studentName} skipped: ${lockRes.reason}`);
+      }
+    }
+
+    // BATCH 986: the final notice. The due date itself is the day before the
+    // seat pause lands (the lock fires a day after the due date), so the day
+    // the payment falls due the student hears it once more on every channel,
+    // whatever the reminder settings say and whatever has already gone out:
+    // no student is switched off without being told the day before. Its own
+    // key, so an earlier reminder for the same due date never suppresses it.
+    if (settings.autoLock && due === today) {
+      const firstName = studentName.split(' ')[0] || studentName;
+      const finalChat = `Hello ${firstName}, this is a final reminder from ${centreName}. Your tuition balance of ${balance} is due today. If your payment is not confirmed by tomorrow, your access to the app will be paused until the centre confirms your payment. Kindly complete your payment today. Thank you.`;
+      const finalEmail = String(s.email || '').trim();
+      if (finalEmail && /.+@.+\..+/.test(finalEmail)) {
+        const key = `${centreId}__${studentUid}__final-${due}__email`;
+        if (await markOnce(key)) {
+          const built = emailFor(centreName, studentName, balance, due, true);
+          const sent = await sendEmail({
+            to: finalEmail,
+            subject: `Final notice: access pauses tomorrow (${centreName})`,
+            html: built.html,
+            text: built.text,
+            mergeFields: built.mergeFields,
+            templateKey: (process.env.ZEPTOMAIL_FEE_REMINDER_TEMPLATE_KEY || '').trim(),
+          });
+          if (sent.delivered) out.emailed += 1;
+          else out.reasons.push(`final-notice email to ${studentName} failed: ${sent.error || 'no email provider is configured yet'}`);
+        }
+      }
+      const finalPushKey = `${centreId}__${studentUid}__final-${due}__push`;
+      if (await markOnce(finalPushKey)) {
+        await adminDb.collection('pushQueue').doc(`fee-${finalPushKey}`).set({
+          kind: 'fee_final_notice',
+          uid: studentUid,
+          centreId,
+          pushTitle: `${centreName}: final notice`,
+          pushBody: `Your tuition balance of ${balance} is due today. If your payment is not confirmed by tomorrow, your access to the app will be paused until the centre confirms it.`,
+          sendAt: Date.now(),
+          sent: false,
+          attempts: 0,
+        });
+        out.pushed += 1;
+      }
+      if (ownerUid && ownerUid !== studentUid) {
+        const finalChatKey = `${centreId}__${studentUid}__final-${due}__chat`;
+        if (await markOnce(finalChatKey)) {
+          try {
+            const chatId = await ensurePersonalChat(centreId, ownerUid, studentUid);
+            await postChatMessage(chatId, ownerUid, centreName, finalChat);
+            out.chatted += 1;
+          } catch (e: any) {
+            out.reasons.push(`final-notice chat to ${studentName} failed: ${e?.message || 'unknown reason'}`);
+          }
+        }
+      }
+    }
+
+    // BATCH 986: the same day-before notice for a student with no payment
+    // record at all: they are paused the day after they were added, so their
+    // joining day is their warning day. Once per student.
+    if (settings.autoLock && !due && joinedDay === today) {
+      const firstName = studentName.split(' ')[0] || studentName;
+      const norecordChat = `Hello ${firstName}, this is a final reminder from ${centreName}. Your payment has not been recorded yet. If nothing is recorded by tomorrow, your access to the app will be paused until the centre records your payment. Please see the facility admin today. Thank you.`;
+      const norecordPushKey = `${centreId}__${studentUid}__final-norecord__push`;
+      if (await markOnce(norecordPushKey)) {
+        await adminDb.collection('pushQueue').doc(`fee-${norecordPushKey}`).set({
+          kind: 'fee_final_notice',
+          uid: studentUid,
+          centreId,
+          pushTitle: `${centreName}: final notice`,
+          pushBody: 'Your payment has not been recorded yet. If nothing is recorded by tomorrow, your access to the app will be paused until the centre records it.',
+          sendAt: Date.now(),
+          sent: false,
+          attempts: 0,
+        });
+        out.pushed += 1;
+      }
+      if (ownerUid && ownerUid !== studentUid) {
+        const norecordChatKey = `${centreId}__${studentUid}__final-norecord__chat`;
+        if (await markOnce(norecordChatKey)) {
+          try {
+            const chatId = await ensurePersonalChat(centreId, ownerUid, studentUid);
+            await postChatMessage(chatId, ownerUid, centreName, norecordChat);
+            out.chatted += 1;
+          } catch (e: any) {
+            out.reasons.push(`final-notice chat to ${studentName} failed: ${e?.message || 'unknown reason'}`);
+          }
+        }
       }
     }
 
