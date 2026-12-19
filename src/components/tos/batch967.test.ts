@@ -1,8 +1,8 @@
 // BATCH 967: the Worth another look card is the practice attempt history.
 // The user asked Sat 19 Dec 2026: every practice attempt shows on the card,
 // no accuracy restriction (everything, half, nothing, few all show), capped
-// at the five most recent; and the practice done screen carries a See my
-// analytics button at the top that opens Analytics, where those five sit.
+// at the five most recent; batch 970 made the done screen's top action a
+// second practise-again button instead of opening analytics.
 // The review wrong answers button stays removed (batch 963).
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
@@ -33,23 +33,21 @@ ok(analytics.includes("{r.topic || 'Practice'}"), 'an all-topics attempt reads a
 ok(analytics.includes('shrink-0 h-11 px-3.5 rounded-full bg-white border border-[#E2E8F0] text-[#0F172A] text-xs font-extrabold active:scale-[0.98]'), 'the always-visible Practise this pill keeps its batch 292 style');
 ok((analytics.split('bg-[var(--brand,#0F172A)]').length - 1) === 2, 'brand colour still stays on the Retry button and the week bar only');
 
-// ---- 2. the done screen opens analytics ----
-ok(practice.includes('onSeeAnalytics?: () => void;'), 'StudentPractice accepts onSeeAnalytics');
-ok(practice.includes('onReviewOpened, onSeeAnalytics }) => {'), 'the prop is destructured');
-ok(practice.includes('See my analytics'), 'the done screen carries the See my analytics button');
-ok(practice.includes('onClick={onSeeAnalytics}'), 'the button flips the practice view');
-const btnIdx = practice.indexOf('See my analytics');
-const scoreIdx = practice.indexOf('p-8 border border-slate-200/90 shadow-sm text-center');
+// ---- 2. the done screen's top action is Practise again (batch 970) ----
+ok(practice.includes('Practise again'), 'the done screen carries a Practise again button');
+ok((practice.match(/Practise again/g) || []).length >= 2, 'the done screen carries Practise again at the top and bottom');
+const btnIdx = practice.indexOf('Practise again');
+const scoreIdx = practice.indexOf('p-8 border border-slate-200/90 shadow-sm text-center space-y-2');
 ok(btnIdx > -1 && scoreIdx > btnIdx, 'the button sits at the top, above the score card');
 ok(!practice.includes('Review wrong answers'), 'the review wrong answers button stays removed (batch 963)');
 ok((practice.match(/Wrong only/g) || []).length === 1, 'the wrong-only filter survives only on the analytics review screen');
 
-// ---- 3. the wrapper wires the flip ----
-ok(cbtWrapper.includes("onSeeAnalytics={() => onPracticeViewChange('analytics')}"), 'the CBT wrapper flips to Analytics');
+// ---- 3. the wrapper (batch 970 removed the analytics flip prop) ----
+ok(!cbtWrapper.includes('onSeeAnalytics'), 'the CBT wrapper no longer passes onSeeAnalytics');
 
 // ---- 4. chain ----
-ok(chainState.includes('const NEWEST = 968;'), 'the chain horizon rides batch 968');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 969'), 'the chain guard rides the new horizon');
+ok(chainState.includes('const NEWEST = 970;'), 'the chain horizon rides batch 970');
+ok(read('src/components/tos/batch309.test.ts').includes('beyond 971'), 'the chain guard rides the new horizon');
 ok(existsSync('src/components/tos/batch967.test.ts'), 'the batch 967 test file exists');
 
 console.log(`batch967: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);

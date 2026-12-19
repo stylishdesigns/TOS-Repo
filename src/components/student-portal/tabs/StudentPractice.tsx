@@ -250,9 +250,8 @@ interface StudentPracticeProps {
   // opens it on the review screen here.
   reviewRequest?: PracticeReviewRequest | null;
   onReviewOpened?: () => void;
-  // Batch 967: the done screen's See my analytics button flips the CBT
-  // wrapper's practice view to Analytics, where the last five attempts sit.
-  onSeeAnalytics?: () => void;
+  // Batch 970: the done screen's top action restarts the session, matching
+  // the bottom button, so the analytics flip prop is gone.
 }
 
 // Batch 168: one review row, shared by the done screen and the reopened
@@ -356,7 +355,7 @@ const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boole
   </div>
 );
 
-export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, active, onHideBottomNav, onSessionActiveChange, reviewRequest, onReviewOpened, onSeeAnalytics }) => {
+export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, active, onHideBottomNav, onSessionActiveChange, reviewRequest, onReviewOpened }) => {
   const { activeCentre } = useApp();
   const { user } = useFirebase();
   const [screen, setScreen] = useState<Screen>('loading');
@@ -1446,14 +1445,14 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     const essayMaxAll = essayRowsAll.length * PRACTICE_ESSAY_MARKS;
     return (
       <div className="space-y-4">
-        {/* Batch 967: See my analytics rides at the top of the done screen.
-            The review wrong answers button stays removed (batch 963). */}
+        {/* Batch 970: the top action restarts the session, matching the
+            bottom button. The review wrong answers button stays removed (batch 963). */}
         <button
           type="button"
-          onClick={onSeeAnalytics}
+          onClick={startSession}
           className="w-full h-11 rounded-2xl bg-white border border-[#E2E8F0] text-[#0F172A] text-sm font-extrabold active:scale-[0.98] transition-transform cursor-pointer hover:border-[#CBD5E1]"
         >
-          See my analytics
+          Practise again
         </button>
         <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm text-center space-y-2">
           {score.total > 0 ? (
@@ -1966,7 +1965,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
                   <ModernSelect
                     value={['10', '20', '40'].includes(length) ? '' : length}
                     onChange={(v) => { lengthPickedRef.current = true; setLength(String(v)); }}
-                    options={lengthDropdownOptions.map((n) => ({ value: String(n), label: `${n} questions` }))}
+                    options={lengthDropdownOptions.map((n) => ({ value: String(n), label: String(n) }))}
                     placeholder="More questions"
                   />
                 </div>

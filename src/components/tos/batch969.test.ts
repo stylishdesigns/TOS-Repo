@@ -51,8 +51,8 @@ ok(ts.includes('overdueLock: FieldValue.delete()'), 'the lock stamp is still cle
 
 // ---- 5. the chain rides the new horizon ----
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 969;'), 'the chain horizon records batch 969');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 970'), 'the chain guard rides the new horizon');
+ok(chainState.includes('const NEWEST = 970;'), 'the chain horizon records batch 969');
+ok(read('src/components/tos/batch309.test.ts').includes('beyond 971'), 'the chain guard rides the new horizon');
 
 console.log(`batch969: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }
