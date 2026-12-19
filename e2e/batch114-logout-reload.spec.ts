@@ -16,15 +16,17 @@ test('batch 114: logout reloads and a second sign-in reaches the portal', async 
 
   // 1. First sign-in reaches the tutor portal through the proven helper walk.
   await qaPortalSignin(page, QA_TUTOR_EMAIL, QA_TUTOR_PASSWORD);
-  await expect(page.locator('#user-profile-menu-btn')).toBeVisible({ timeout: 60_000 });
+  // Batch 993: the tutor portal is its own surface (TutorPortal) with a bottom
+  // nav, not the admin shell, so the TopNav profile button never renders here.
+  await expect(page.locator('nav').getByRole('button', { name: 'More' })).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: 'e2e/artifacts/b114-first-signin.png' });
 
-  // 2. Mark this document, then log out from the TopNav user menu.
+  // 2. Mark this document, then log out from the portal's More tab.
   await page.evaluate(() => { (window as any).__b114 = 'alive'; });
-  await page.locator('#user-profile-menu-btn').click();
-  await page.getByText('Log Out', { exact: true }).first().click();
+  await page.locator('nav').getByRole('button', { name: 'More' }).click();
+  await page.getByRole('button', { name: 'Log out' }).first().click();
   // The confirm modal from the batch 114 rework.
-  await page.getByRole('button', { name: /log ?out/i }).last().click();
+  await page.getByRole('button', { name: 'Log out' }).last().click();
 
   // 3. The page must reload: the marker dies with the old document. On the
   //    old code the page never reloaded.
@@ -35,6 +37,6 @@ test('batch 114: logout reloads and a second sign-in reaches the portal', async 
 
   // 4. Sign in again through the same walk: the portal must open (no hang).
   await qaPortalSignin(page, QA_TUTOR_EMAIL, QA_TUTOR_PASSWORD);
-  await expect(page.locator('#user-profile-menu-btn')).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('nav').getByRole('button', { name: 'More' })).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: 'e2e/artifacts/b114-after-relogin.png' });
 });

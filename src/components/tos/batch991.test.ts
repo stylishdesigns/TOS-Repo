@@ -22,9 +22,9 @@ ok(chatManager.includes('Save settings'), 'the Save button stays');
 ok(chatManager.includes('Students can share videos'), 'the safety toggles stay');
 ok(chatManager.includes('Subjects a student must be assessed in'), 'the assessment controls stay');
 ok(chatManager.includes('Mute lengths tutors can offer'), 'the mute-length options stay');
-ok(chainState.includes('const NEWEST = 992;'), 'the horizon stands at 992');
-ok(batch309.includes('beyond 992'), 'the chain guard rides the new horizon');
-ok(batch309.includes("existsSync('src/components/tos/batch992.test.ts')"), 'the guard pins batch 991 as the newest chain file');
+ok(chainState.includes('const NEWEST = 993;'), 'the horizon stands at 992');
+ok(batch309.includes('beyond 993'), 'the chain guard rides the new horizon');
+ok(batch309.includes("existsSync('src/components/tos/batch993.test.ts')"), 'the guard pins batch 991 as the newest chain file');
 
 if (fails.length) { console.error(`batch991: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log('batch991: 11 checks passed');

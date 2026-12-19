@@ -53,14 +53,14 @@ check(smoke.includes("'Excellence Tutorial Centre'"), 'smoke binds the door to t
 check(smoke.includes("getByLabel('Facility access code')"), 'the TOS-landing gate test survives untouched');
 
 const chainState = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
-check(chainState.includes('const NEWEST = 992;'), 'chainState horizon moved to 992');
+check(chainState.includes('const NEWEST = 993;'), 'chainState horizon moved to 992');
 const b309 = readFileSync('src/components/tos/batch309.test.ts', 'utf8');
-check(b309.includes("'batch992 is the newest chain file'"), 'the newest-chain guard pins batch 992');
-check(b309.includes('beyond 992'), 'the future-batch guard rides the new horizon');
-check(b309.includes('993 + i'), 'the horizon array rides batch 992');
+check(b309.includes("'batch993 is the newest chain file'"), 'the newest-chain guard pins batch 992');
+check(b309.includes('beyond 993'), 'the future-batch guard rides the new horizon');
+check(b309.includes('994 + i'), 'the horizon array rides batch 992');
 const b989 = readFileSync('src/components/tos/batch989.test.ts', 'utf8');
-check(b989.includes('beyond 992'), 'batch 989 rider checks the new horizon');
-check(b989.includes("existsSync('src/components/tos/batch992.test.ts')"), 'batch 989 rider pins the newest chain file');
+check(b989.includes('beyond 993'), 'batch 989 rider checks the new horizon');
+check(b989.includes("existsSync('src/components/tos/batch993.test.ts')"), 'batch 989 rider pins the newest chain file');
 
 if (fails.length) { console.error(`batch990: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch990: ${checks} checks passed`);
