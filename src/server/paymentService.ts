@@ -64,6 +64,21 @@ export interface SubmitPaymentInput {
   effectiveFrom?: unknown;
   /** When the payment window expires (YYYY-MM-DD). */
   expiresAt?: unknown;
+  /**
+   * BATCH 969: test seam for the post-record overdue-lock release, the same
+   * seam the confirm path carries (batch 342). When set, the record path
+   * calls this instead of the real lock service, so the unit tests exercise
+   * the release step without the live Admin SDK. Production routes never
+   * send it.
+   */
+  releaseLock?: (params: {
+    studentUid: string;
+    centreId: string;
+    actorUid: string;
+    actorEmail: string;
+    newDue: string;
+    tos: boolean;
+  }) => Promise<{ restored: boolean }>;
 }
 
 const isISODate = (v: unknown): v is string =>
@@ -81,8 +96,11 @@ export async function submitPayment(
 ) {
   const { studentId, amount, method, note, evidenceUrl, evidenceName, effectiveFrom, expiresAt } = input;
   const { isAdminCaller, callerCentreId } = actor;
+  // BATCH 969: the facility the payment landed on, captured from the student
+  // record inside the transaction, so the post-record release can name it.
+  let recordedCentreId = '';
 
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     const studentRef = db.collection('students').doc(studentId);
     const studentSnap = await tx.get(studentRef);
     if (!studentSnap.exists) {
@@ -202,6 +220,7 @@ export async function submitPayment(
 
     const fees = applyPayment({ ...s, totalFee }, amount);
     const receipt = receiptNumber();
+    recordedCentreId = studentCentreId;
     const paymentDoc = {
       ...basePayment,
       receiptNumber: receipt,
@@ -242,6 +261,31 @@ export async function submitPayment(
       },
     };
   });
+
+  // BATCH 969: the admin record path carries the same auto-restore the
+  // confirm path has carried since batch 933. The fee sweep pauses a
+  // student a day after their due date and stamps the lock on their
+  // membership; confirming the payment that covers today switches them back
+  // on by itself. Recording a payment from the Record Payment modal must do
+  // the same: the moment this record lands with a window date that reaches
+  // today, the overdue lock releases. A student-submitted claim still waits
+  // for the confirm path, and a record with no window date leaves the lock
+  // for the sweep. Best effort: a failed restore never fails the record.
+  if (!result.pending && isISODate(expiresAt)) {
+    try {
+      const releaseOverdueLock =
+        input.releaseLock ?? (await import('./tenantService')).releaseOverdueLock;
+      await releaseOverdueLock({
+        studentUid: studentId,
+        centreId: recordedCentreId,
+        actorUid: caller.uid,
+        actorEmail: caller.email,
+        newDue: String(expiresAt).trim(),
+        tos: tosOverride(caller, actor),
+      });
+    } catch { /* the restore is best effort */ }
+  }
+  return result;
 }
 
 export interface SetFeeInput {
