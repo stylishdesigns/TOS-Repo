@@ -25,7 +25,7 @@ import { EssayQuestion } from '../../common/EssayQuestion';
 import { MathText } from './MathText';
 import { QbTable, type QbTableData } from '../../common/QbTable';
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
-import { ALL_TOPICS_PASSAGE_MIN, allTopicsMix, allTopicsServeMax, drawSessionPick, isPassageFamilyRow, passageFamilyTopicOf, passageServeStepOf, passageKeyOf, readingTextPoolTitleOf, readingTextRunsOf, splitPassageGroup, passageTopicOf, PASSAGE_TOPICS } from '../../../lib/qbPassages';
+import { ALL_TOPICS_PASSAGE_MIN, allTopicsMix, allTopicsServeMax, drawSessionPick, isPassageFamilyRow, passageFamilyTopicOf, passageServeStepOf, passageKeyOf, readingTextPoolTitleOf, readingTextRunsOf, splitPassageGroup, passageTopicOf, clozeStemAtPosition, clozePassageAtOffset, PASSAGE_TOPICS } from '../../../lib/qbPassages';
 import {
   PRACTISE_NOW_KEY,
   buildSummaryPayload,
@@ -64,9 +64,23 @@ function buildPassageSplits(rows: BankQuestion[]): Map<string, PassagePanelInfo>
     const firstIdx = rows.findIndex((row) => passageKeyOf(row) === key);
     const lastIdx = rows.length - 1 - [...rows].reverse().findIndex((row) => passageKeyOf(row) === key);
     const head = members[0];
+    // Batch 984: a cloze passage's gaps renumber to the session's own
+    // question numbers, so a passage sitting on questions 31 to 40 reads
+    // gaps 31 to 40, never the bank's 1 to 10.
+    const isCloze = passageTopicOf(head.topic) === 'cloze passage';
+    const posOf = new Map<string, number>();
+    rows.forEach((row, i) => { if (passageKeyOf(row) === key) posOf.set(String(row.id ?? ''), i); });
+    const stems: Record<string, string> = { ...split.stems };
+    if (isCloze) {
+      for (const m of members) {
+        const stem = stems[String(m.id ?? '')];
+        const pos = posOf.get(String(m.id ?? ''));
+        if (stem && pos != null) stems[String(m.id ?? '')] = clozeStemAtPosition(stem, pos + 1);
+      }
+    }
     out.set(key, {
-      passage: split.passage,
-      stems: split.stems,
+      passage: isCloze ? clozePassageAtOffset(split.passage, firstIdx, members.length) : split.passage,
+      stems,
       topicLabel: PASSAGE_TOPICS[passageTopicOf(head.topic)] || String(head.topic || ''),
       year: head.year ? String(head.year) : '',
       difficulty: String(head.difficulty || '').trim(),

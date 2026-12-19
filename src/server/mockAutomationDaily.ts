@@ -15,7 +15,7 @@ import { adminDb } from './firebaseAdmin';
 import { httpError } from './tenantService';
 import { addDaysYmd, DEFAULT_AUTOMATION_SETTINGS, jambWeekForDate, normalizeAutomationSettings, weekdayOfYmd } from '../lib/mockAutomationGrid';
 import {
-  assembleEnglishPaper, buildJambDailySubjects,
+  assembleEnglishPaper, buildJambDailySubjects, englishBucketOf,
   rotateSlice, type JambDailySubject, type PoolItem,
 } from '../lib/mockAutomationDaily';
 import {
@@ -43,13 +43,13 @@ interface PoolRow extends PoolItem { klass?: unknown; options?: unknown; text?: 
 // canonical subjectKey (mapKey of the registry name), which every row
 // carries, and only falls back to the display-name match when no keyed row
 // exists, so a legacy row without a subject key still answers.
-async function hardPoolRows(field: 'subjectKey' | 'subject', value: string, examKeys: string[]): Promise<PoolRow[]> {
+async function hardPoolRows(field: 'subjectKey' | 'subject', value: string, examKeys: string[], difficulty: 'hard' | 'easy' = 'hard'): Promise<PoolRow[]> {
   const snap = await adminDb.collection(QB_QUESTIONS)
     .where('kind', '==', 'practice')
     .where('status', '==', 'published')
     .where(field, '==', value)
     .where('examType', 'in', examKeys.slice(0, 10))
-    .where('difficulty', '==', 'hard')
+    .where('difficulty', '==', difficulty)
     .get();
   return snap.docs
     // Batch 341: the type filter left the query. Firestore equality never
@@ -67,9 +67,9 @@ async function hardPoolRows(field: 'subjectKey' | 'subject', value: string, exam
     .map((d) => ({ id: d.id, ...((d.data() || {}) as Record<string, unknown>) } as PoolRow));
 }
 
-async function pickPracticeHardPool(subject: string, examKeys: string[]): Promise<PoolRow[]> {
-  const keyed = await hardPoolRows('subjectKey', mapKey(subject), examKeys);
-  const eligible = keyed.length > 0 ? keyed : await hardPoolRows('subject', subject, examKeys);
+async function pickPracticeHardPool(subject: string, examKeys: string[], difficulty: 'hard' | 'easy' = 'hard'): Promise<PoolRow[]> {
+  const keyed = await hardPoolRows('subjectKey', mapKey(subject), examKeys, difficulty);
+  const eligible = keyed.length > 0 ? keyed : await hardPoolRows('subject', subject, examKeys, difficulty);
   if (eligible.length > QB_SCAN_CAP) {
     throw httpError(413, `Too many practice questions for "${subject}" to pick from; trim the bank.`);
   }
@@ -117,7 +117,20 @@ export async function pickPracticeHardMcq(subject: string, count: number, examKe
 // sections, each section taking its window in the paper's order.
 export async function pickUseOfEnglish(subject: string, count: number, examKeys: string[], dayKey: string): Promise<{ paper: PaperQuestion[]; key: KeyItem[] }> {
   const pool = await pickPracticeHardPool(subject, examKeys);
-  const { items } = assembleEnglishPaper(pool, count, dayKey);
+  // Batch 984: the cloze section takes ONE whole passage, every one of its
+  // ten questions easy and hard alike, in the passage's own gap order. The
+  // hard-only pool carries just five of a passage's ten, which split the
+  // section across two passages; the easy rows complete the passage.
+  const easyPool = await pickPracticeHardPool(subject, examKeys, 'easy');
+  const seenIds = new Set<string>();
+  const clozeFull: PoolRow[] = [];
+  for (const row of [...pool, ...easyPool]) {
+    if (englishBucketOf(row.topic, row.klass) !== 'cloze') continue;
+    if (seenIds.has(row.id)) continue;
+    seenIds.add(row.id);
+    clozeFull.push(row);
+  }
+  const { items } = assembleEnglishPaper(pool, count, dayKey, { clozeFull });
   if (items.length < count) {
     throw httpError(409, `Not enough hard practice questions for "${subject}": ${items.length} available, ${count} needed. The day builds once the bank has more.`);
   }

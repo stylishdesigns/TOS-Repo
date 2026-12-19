@@ -2,6 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
+import { liveMockTitle } from '../lib/mockTitles';
 import { addDaysYmd, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, jambWeekForDate, normalizeAutomationSettings, weekdayOfYmd } from '../lib/mockAutomationGrid';
 import { centreMockGate, examKeyOf, examMatchesProgramme, programmeChipsFor, programmeMockIdFor } from './examProgrammeGate';
 import { postMockOpenOnce } from './chatAutoPosts';
@@ -530,7 +531,7 @@ async function markMockEssayAttempt(mockId: string, uid: string, attemptDocIdIn?
     if (sched.resultsMode === 'unfixed') {
       const meta = {
         examType: String(mock?.examType || '') || null,
-        mockTitle: String(mock?.title || ''),
+        mockTitle: liveMockTitle(mock),
         mockDate: String(mock?.date || mockId.slice(5)),
       };
       const groupId = mock && mock.groupId ? String(mock.groupId) : '';
@@ -642,11 +643,12 @@ export function visibleMockSubjects(mock: any, programmes: unknown, onDate?: str
   return all.filter((s) => registered.includes(normSubject(s)));
 }
 
-/** Batch 936: strip the automation word before a student reads a mock title.
- *  Old Firestore drafts still store "Automated NECO mock"; the student
- *  reads "NECO mock". Admin screens keep the stored wording. */
+/** Batch 936 -> 984: no surface reads the word "Automated" any more, admin
+ *  or student. An automation-made mock reads "Live" (liveMockTitle, keyed on
+ *  the doc's automation mark); stored legacy strings like
+ *  "Automated NECO mock" map here. Manual mocks keep their own title. */
 export function studentMockTitle(t: unknown): string {
-  return String(t || '').replace(/^\s*automated\s+/i, '');
+  return String(t || '').replace(/^\s*automated\s+/i, 'Live ');
 }
 
 /** Batch 320: the registered exam programme a picker name points at,
@@ -1073,7 +1075,7 @@ async function dayStatus(
       && (past || !qProg || examMatchesProgramme(String(m.examType || ''), qProg));
     const mock = usable && allowed ? {
       id: String(m.id),
-      title: studentMockTitle(m.title || ''),
+      title: liveMockTitle(m),
       examType: String(m.examType || ''),
       subjects: (m.subjects || []).map((x: any) => String(x.subject || x)),
       questionCount: Number(m.questionCount || 0),
@@ -1174,7 +1176,7 @@ async function dayStatus(
         );
         return {
           mockId: f.mockId,
-          title: studentMockTitle(md.title || f.attempt.mockTitle || ''),
+          title: liveMockTitle(md) || studentMockTitle(f.attempt.mockTitle || ''),
           examType,
           programme: labelFor(examType),
           subjects: (md.subjects || []).map((x: any) => String(x.subject || x)),
@@ -1662,7 +1664,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         .filter((m) => !['cancelled', 'void', 'draft', 'archived'].includes(String(m.status)))
         .sort((a, b) => String(a.date).localeCompare(String(b.date)))
         .map((m) => ({
-          id: m.id, date: m.date, title: studentMockTitle(m.title), examType: m.examType, status: m.status,
+          id: m.id, date: m.date, title: liveMockTitle(m), examType: m.examType, status: m.status,
           durationMinutes: m.durationMinutes, subjects: m.subjects, questionCount: m.questionCount,
           // Batch 316: the per-question clock rides the week row so the
           // today card can show the style picker.
@@ -1860,7 +1862,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         canStart,
         mock: todayMock ? {
           id: todayMock.id,
-          title: studentMockTitle(todayMock.title),
+          title: liveMockTitle(todayMock),
           examType: todayMock.examType,
           subjects: (todayMock.subjects || []).map((s: any) => s.subject),
           // Batch 953: the registered subjects of that day's paper, so the
@@ -2323,7 +2325,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
           return {
             id: String(m.id || `mock-${m.date}`),
             date: String(m.date),
-            title: String(m.title || 'Mock'),
+            // Batch 984: the automation word reads "Live" on the admin too.
+            title: liveMockTitle(m) || 'Mock',
             examType: String(m.examType || ''),
             status: String(m.status || ''),
             durationMinutes: Number(m.durationMinutes || 0),
@@ -2396,7 +2399,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
         paper: {
           mockId,
           date,
-          title: String(mock.title || 'Mock'),
+          // Batch 984: the automation word reads "Live" on the admin too.
+          title: liveMockTitle(mock) || 'Mock',
           examType: String(paper.examType || mock.examType || ''),
           durationMinutes: Number(paper.durationMinutes ?? mock.durationMinutes ?? 0),
           questionCount: questions.length,
@@ -2475,7 +2479,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       if (!boardSnap.exists) {
         return res.json({
           ok: true, date, released: false,
-          mockTitle: studentMockTitle(mock.title || 'Mock'),
+          mockTitle: liveMockTitle(mock) || 'Mock',
           examType: String(mock.examType || ''),
           resultsMode,
           releaseAt, totalAttempts: 0, cycle, entries: [],
@@ -2526,7 +2530,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
       }
       res.json({
         ok: true, date, released: true, window: 'daily',
-        mockTitle: studentMockTitle(board.mockTitle || mock.title || 'Mock'),
+        mockTitle: liveMockTitle(mock) || studentMockTitle(board.mockTitle) || 'Mock',
         examType: String(board.examType || mock.examType || ''),
         resultsMode,
         releaseAt,
@@ -2749,7 +2753,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           lastSavedAt: null as string | null,
           shuffleSeed: Math.floor(Math.random() * 2_147_483_647),
           username: String((usernameDoc!.data() as any).username || ''),
-          mockTitle: studentMockTitle(mock.title || 'Mock'),
+          mockTitle: liveMockTitle(mock) || 'Mock',
           releasesAt: new Date(
             mockReleaseDueMs(String(mock.date), sched)
           ).toISOString(),
@@ -3233,7 +3237,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           mockId: String(a.mockId || ''),
           attemptNo: Number(a.attemptNo || 1),
           date: String(a.mockId || '').slice(5),
-          title: String(a.mockTitle || 'Mock'),
+          title: studentMockTitle(a.mockTitle || 'Mock'),
           examType: String(a.examType || ''),
           scoreCorrect: Number(a.scoreCorrect || 0),
           questionCount: Number(a.questionCount || 0),

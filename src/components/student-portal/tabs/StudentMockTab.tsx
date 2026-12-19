@@ -14,7 +14,7 @@ import { QbTable } from '../../common/QbTable';
 // (same component, same corner) whenever the paper's subject combination
 // carries a calculation subject.
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
-import { passageKeyOf, splitPassageGroup, PASSAGE_TOPICS, passageTopicOf, readingTextRunsOf } from '../../../lib/qbPassages';
+import { passageKeyOf, splitPassageGroup, PASSAGE_TOPICS, passageTopicOf, readingTextRunsOf, clozeStemAtPosition, clozePassageAtOffset } from '../../../lib/qbPassages';
 import { useApp } from '../../../context/AppContext';
 import type { Student } from '../../../types';
 
@@ -244,11 +244,22 @@ const MockExam: React.FC<{
       const split = splitPassageGroup(members);
       if (!split) return;
       const head: any = members[0];
+      // Batch 984: a cloze passage's gaps renumber to the paper's own
+      // question numbers, so a passage sitting on questions 11 to 20 reads
+      // gaps 11 to 20, never the bank's 1 to 10.
+      const isCloze = passageTopicOf(head?.topic) === 'cloze passage';
+      const stems: Record<string, string> = { ...split.stems };
+      if (isCloze) {
+        members.forEach((m: any, k: number) => {
+          const stem = stems[String(m?.id ?? '')];
+          if (stem) stems[String(m?.id ?? '')] = clozeStemAtPosition(stem, idxs[k] + 1);
+        });
+      }
       pMap.set(key, {
         topicLabel: PASSAGE_TOPICS[passageTopicOf(head?.topic)] || String(head?.topic || ''),
         year: head?.year,
-        passage: split.passage,
-        stems: split.stems,
+        passage: isCloze ? clozePassageAtOffset(split.passage, idxs[0], idxs.length) : split.passage,
+        stems,
         first: idxs[0] + 1,
         last: idxs[idxs.length - 1] + 1,
       });
@@ -837,7 +848,7 @@ const ReviewScreen: React.FC<{ mockId: string; attemptNo?: number; onBack: () =>
   // stem carries its passage inside the text, so the review shows the passage
   // only on the family's first question; the rest show their own question and
   // point back up to the passage.
-  const passageStems: Map<string, { firstN: number; stems: Record<string, string> }> = (() => {
+  const passageStems: Map<string, { firstN: number; stems: Record<string, string>; cloze: boolean; count: number }> = (() => {
     const groups = new Map<string, Json[]>();
     for (const r of data.review as Json[]) {
       const key = passageKeyOf(r as { subject?: unknown; topic?: unknown; year?: unknown });
@@ -846,13 +857,22 @@ const ReviewScreen: React.FC<{ mockId: string; attemptNo?: number; onBack: () =>
       list.push(r);
       groups.set(key, list);
     }
-    const out = new Map<string, { firstN: number; stems: Record<string, string> }>();
+    const out = new Map<string, { firstN: number; stems: Record<string, string>; cloze: boolean; count: number }>();
     for (const [key, members] of groups) {
       if (members.length < 2) continue;
       const sorted = members.slice().sort((a, b) => Number(a.n) - Number(b.n));
       const split = splitPassageGroup(sorted as { id?: unknown; text?: unknown }[]);
       if (!split) continue;
-      out.set(key, { firstN: Number(sorted[0].n), stems: split.stems });
+      // Batch 984: cloze gaps renumber to the review list's question numbers.
+      const cloze = passageTopicOf((sorted[0] as any)?.topic) === 'cloze passage';
+      const stems: Record<string, string> = { ...split.stems };
+      if (cloze) {
+        sorted.forEach((m: any, k: number) => {
+          const stem = stems[String(m?.id ?? '')];
+          if (stem) stems[String(m?.id ?? '')] = clozeStemAtPosition(stem, Number(m?.n) || k + 1);
+        });
+      }
+      out.set(key, { firstN: Number(sorted[0].n), stems, cloze, count: sorted.length });
     }
     return out;
   })();
@@ -948,7 +968,13 @@ const ReviewScreen: React.FC<{ mockId: string; attemptNo?: number; onBack: () =>
             {(() => {
               const pk = passageKeyOf(r as { subject?: unknown; topic?: unknown; year?: unknown });
               const fam = pk ? passageStems.get(pk) : undefined;
-              const stem = fam && fam.firstN !== Number(r.n) ? (fam.stems[String(r.id)] || null) : null;
+              let stem = fam && fam.firstN !== Number(r.n) ? (fam.stems[String(r.id)] || null) : null;
+              // Batch 984: the family's first question shows the passage with
+              // its gaps renumbered to the review list's question numbers, and
+              // every cloze stem reads its own question number.
+              let body: string = stem || String(r.text || '');
+              if (fam && fam.cloze && fam.firstN === Number(r.n)) body = clozePassageAtOffset(r.text, fam.firstN - 1, fam.count);
+              else if (stem && fam && fam.cloze) stem = clozeStemAtPosition(stem, Number(r.n));
               return (
                 <>
                   {stem && fam && (
@@ -958,7 +984,7 @@ const ReviewScreen: React.FC<{ mockId: string; attemptNo?: number; onBack: () =>
                       </span>
                     </div>
                   )}
-                  <MathText text={stem || r.text} className="text-[16px] font-black text-slate-900 leading-relaxed" />
+                  <MathText text={body} className="text-[16px] font-black text-slate-900 leading-relaxed" />
                 </>
               );
             })()}

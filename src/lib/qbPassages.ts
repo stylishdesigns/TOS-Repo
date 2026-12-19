@@ -139,6 +139,27 @@ export function orderPassageMembers<T>(members: T[], stems: Record<string, strin
     .map((x) => x.m);
 }
 
+// Batch 984: a cloze passage's gaps renumber to where the passage sits in
+// the session. JAMB numbers each blank with the question that answers it,
+// so a passage landing on questions 11 to 20 reads gaps 11 to 20, not the
+// bank's 1 to 10. Pure display: the bank keeps its own numbering.
+export function clozeStemAtPosition(stem: unknown, position: number): string {
+  const n = Math.max(1, Math.round(Number(position) || 1));
+  return String(stem || '').replace(/gap\s*\(\d+\)/i, `gap (${n})`);
+}
+
+// The passage text's own blank markers "(1)".."(count)" ride the same
+// offset, so the numbered gaps a student reads match the question numbers
+// above them. Anything outside the passage's gap range stays untouched.
+export function clozePassageAtOffset(passage: unknown, offset: number, gapCount: number): string {
+  const base = Math.max(0, Math.floor(Number(offset) || 0));
+  const count = Math.max(1, Math.floor(Number(gapCount) || 10));
+  return String(passage || '').replace(/\((\d+)\)/g, (m, d: string) => {
+    const k = Number(d);
+    return k >= 1 && k <= count ? `(${base + k})` : m;
+  });
+}
+
 export interface DrawSessionOptions<T> {
   stemGroupOf?: (row: T) => string;
   isReadingTextRow?: (row: T) => boolean;

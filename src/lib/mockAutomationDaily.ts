@@ -188,6 +188,54 @@ export function passageSlice<T extends PoolItem>(pool: T[], count: number, dayKe
   return out;
 }
 
+// The gap number a cloze question answers: the "gap (n)" in its stem, the
+// last match when the passage text itself carries gap wording. Unparsed
+// rows sort last.
+export function clozeGapNumberOf(text: unknown): number {
+  const hay = String(text ?? '');
+  let gap = Number.MAX_SAFE_INTEGER;
+  const re = /gap\s*\((\d+)\)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(hay))) gap = Number(m[1]);
+  return gap;
+}
+
+// Batch 984: the cloze section's own draw. One whole passage — every one of
+// its questions, easy and hard alike — in the passage's own gap order: JAMB
+// runs the gaps 1 to 10 in exam order and never shuffles them, so a frozen
+// paper must not either. The passage rotates day by day over the bank's
+// passages, and when no single passage can fill the want, whole passages
+// stack in the rotated order, each one still a single gap-ordered block.
+export function pickClozePassage<T extends { id: string; year?: unknown; text?: unknown }>(pool: T[], want: number, dayKey: string): T[] {
+  if (!pool || pool.length === 0 || want < 1) return [];
+  const groups = new Map<string, T[]>();
+  for (const q of pool) {
+    const key = String((q as { year?: unknown }).year ?? '');
+    const arr = groups.get(key) || [];
+    arr.push(q);
+    groups.set(key, arr);
+  }
+  const keys = Array.from(groups.keys()).sort((a, b) => hashId(a) - hashId(b) || a.localeCompare(b));
+  if (keys.length === 0) return [];
+  const start = ((daysSinceEpoch(dayKey) % keys.length) + keys.length) % keys.length;
+  const ordered = keys.map((_, k) => {
+    const members = (groups.get(keys[(start + k) % keys.length]) || []).slice();
+    members.sort((a, b) => clozeGapNumberOf((a as { text?: unknown }).text) - clozeGapNumberOf((b as { text?: unknown }).text) || String(a.id).localeCompare(String(b.id)));
+    return members;
+  });
+  const big = ordered.find((g) => g.length >= want);
+  if (big) return big.slice(0, want);
+  const out: T[] = [];
+  for (const g of ordered) {
+    for (const q of g) {
+      if (out.length >= want) break;
+      out.push(q);
+    }
+    if (out.length >= want) break;
+  }
+  return out;
+}
+
 // A flat bucket's window, shuffled inside the section only. The shuffle is
 // seeded by the day and the section, so the same day always builds the same
 // section and neighbouring days differ.
@@ -211,6 +259,7 @@ export function assembleEnglishPaper<T extends PoolItem>(
   pool: T[],
   want: number,
   dayKey: string,
+  opts?: { clozeFull?: Array<T & { text?: unknown }> },
 ): { items: T[]; shortfalls: Array<{ section: string; missing: number }> } {
   const wants = scaledEnglishWants(want);
   const buckets = new Map<string, T[]>();
@@ -225,9 +274,15 @@ export function assembleEnglishPaper<T extends PoolItem>(
   for (const w of wants) {
     const need = Math.min(w.want, Math.max(0, want - items.length));
     if (need < 1) break;
-    const got = PASSAGE_BUCKETS.has(w.key)
-      ? passageSlice(buckets.get(w.key) || [], need, dayKey)
-      : sectionSlice(buckets.get(w.key) || [], need, dayKey, w.key);
+    // Batch 984: the cloze section rides one whole passage (the full easy
+    // plus hard pool, gap-ordered) instead of the hard-only slice, which
+    // split a passage across two because each passage holds only five hard
+    // questions of its ten.
+    const got = w.key === 'cloze' && opts?.clozeFull && opts.clozeFull.length > 0
+      ? pickClozePassage(opts.clozeFull, need, dayKey)
+      : PASSAGE_BUCKETS.has(w.key)
+        ? passageSlice(buckets.get(w.key) || [], need, dayKey)
+        : sectionSlice(buckets.get(w.key) || [], need, dayKey, w.key);
     items.push(...got);
     if (got.length < need) shortfalls.push({ section: w.key, missing: need - got.length });
   }

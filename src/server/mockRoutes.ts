@@ -1,6 +1,7 @@
 import express from 'express';
 import { FieldValue, WriteBatch } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
+import { liveMockTitle } from '../lib/mockTitles';
 import { Caller, httpError } from './tenantService';
 import * as crypto from 'crypto';
 // Batch 315: the registry's compulsory subject pins gate every mock save.
@@ -1029,7 +1030,7 @@ export async function freezeScheduledMock(mock: any, caller: { uid: string }): P
       id: childId,
       examType: mock.examType,
       examQuestionType: mock.examQuestionType || null,
-      title: mock.title,
+      title: liveMockTitle(mock),
       date: d,
       dates,
       // Batch 405: multi-day mocks link their days by group id (the
@@ -1483,7 +1484,7 @@ export function registerMockRoutes(app: express.Express): void {
       const b = boardSnap.data() as any;
       res.json({
         ok: true,
-        mock: { id, title: mock.title, date: mock.date, examType: mock.examType, status: mock.status },
+        mock: { id, title: liveMockTitle(mock), date: mock.date, examType: mock.examType, status: mock.status },
         board: {
           releasedAt: b.releasedAt || null,
           totalAttempts: Number.isInteger(b.totalAttempts) ? b.totalAttempts : null,
@@ -1554,7 +1555,7 @@ export function registerMockRoutes(app: express.Express): void {
         const entries = ((board.entries || []) as any[]).slice(0, 100).map((e) => ({
           rank: Number(e.rank), username: String(e.username || ''), score: Number(e.score),
           sortMs: Number(e.sortMs) || 0, scale,
-          mockTitle: String(mockData.title || ''), mockDate: String(board.mockDate || mockData.date || date),
+          mockTitle: liveMockTitle(mockData), mockDate: String(board.mockDate || mockData.date || date),
         }));
         return res.json({ ok: true, window: 'daily', date, released: true, entries, totalAttempts: Number(board.totalAttempts) || entries.length });
       }
@@ -1581,7 +1582,7 @@ export function registerMockRoutes(app: express.Express): void {
           const prev = best.get(username);
           const pct = score / scale;
           const better = !prev || pct > prev.score / prev.scale || (pct === prev.score / prev.scale && (Number(e.sortMs) || 0) < prev.sortMs);
-          if (better) best.set(username, { username, score, scale, sortMs: Number(e.sortMs) || 0, mockTitle: String(b.mockTitle || m.data.title || ''), mockDate: String(b.mockDate || m.data.date || '') });
+          if (better) best.set(username, { username, score, scale, sortMs: Number(e.sortMs) || 0, mockTitle: liveMockTitle(m.data) || String(b.mockTitle || ''), mockDate: String(b.mockDate || m.data.date || '') });
         }
       });
       const rows = [...best.values()]
