@@ -22,7 +22,7 @@ const studentRoutes = read('src/server/studentMockRoutes.ts');
 // ---- 1. client: the board refetches when its window or programme changes ----
 ok(mockTab.includes('const boardFetchedKey = useRef<string>('), 'batch972: the board remembers the window+programme it was fetched for');
 ok(mockTab.includes('boardFetchedKey.current = fetchedKey; setBoard(r)'), 'batch972: a successful board fetch records its key');
-ok(mockTab.includes('boardFetchedKey.current = fetchedKey; setBoard({ ok: true'), 'batch972: a failed board fetch records its key too');
+ok(mockTab.includes('boardFetchedKey.current = fetchedKey;') && mockTab.includes('setBoard((cur) => cur || { ok: true'), 'batch972: a failed board fetch records its key too');
 ok(/if \(boardFetchedKey\.current && boardFetchedKey\.current !== boardKey\) loadBoard\(\);/.test(mockTab), 'batch972: a changed window or programme refetches while a board is on screen');
 ok(mockTab.includes('if (board === null) { loadBoard(); return; }'), 'batch972: the first open still fetches');
 ok(/if \(tab !== 'board'\) \{ boardFetchedKey\.current = ''/.test(mockTab), 'batch972: leaving the board view clears the remembered key');

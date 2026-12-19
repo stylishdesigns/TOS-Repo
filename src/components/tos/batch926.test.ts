@@ -48,14 +48,14 @@ ok(mockRoutes.includes("examKeyOf(d?.examType) !== key"), 'the existing-day map 
 ok(mockRoutes.includes("doc(programmeMockIdFor(p.date, 'waec_neco'))"), 'the series writes programme-scoped documents');
 ok(mockRoutes.includes("id: programmeMockIdFor(p.date, 'waec_neco'),"), 'the series document id carries the programme');
 ok(!mockRoutes.includes('function examKeyOf(raw: unknown): string {'), 'the local exam key helper moved to the shared module');
-ok(mockRoutes.includes("import { examKeyOf, programmeMockIdFor } from './examProgrammeGate';"), 'the shared helpers are imported');
+ok(mockRoutes.includes("import { examKeyOf, examMatchesProgramme, programmeMockIdFor } from './examProgrammeGate';"), 'the shared helpers are imported');
 
 // 4. Student side: every date read is programme-aware.
 ok(studentRoutes.includes('export async function mocksForDate(date: string)'), 'the date read helper exists');
 ok(studentRoutes.includes('async function openTodayAttempt('), 'the open-attempt resolver exists');
 ok(studentRoutes.includes('String(bodyMockId'), 'the resolver honours the mock id the exam screen names');
 ok(studentRoutes.includes('`mock-${today}`,'), 'legacy attempts still answer on their plain id');
-ok(studentRoutes.includes('const dateMocks = (await mocksForDate(date)).slice()'), 'the day card reads every mock on the date');
+ok(studentRoutes.includes('const allMocks = (await mocksForDate(date)).slice()'), 'the day card reads every mock on the date');
 ok(studentRoutes.includes("const sat = dateMocks.find((mm) => String((attemptOf.get(String(mm.id)) || {}).status || '') === 'submitted');"), 'a past day answers with the mock the student actually sat');
 ok(studentRoutes.includes('const yMocks = await mocksForDate(yesterday);'), 'the unseen check reads every mock on yesterday');
 ok(studentRoutes.includes('unseen = { mockId: String(yMocks[yi].id), date: yesterday };'), 'the unseen result names the mock it belongs to');

@@ -200,9 +200,13 @@ export async function runAutomationDailySweep(opts: { budgetMs?: number; clearCa
   const week = jambWeekForDate(today);
   // Batch 971: days the running week no longer covers must not keep a JAMB
   // mock the automation fixed earlier. The automation's own draft or
-  // scheduled mock on a coming Sunday or beyond this week's Sunday is
-  // cancelled here, so the calendar reads free; a mock the admin made by
-  // hand stays theirs to keep or cancel.
+  // scheduled mock beyond this week's Sunday is cancelled here, so the
+  // calendar reads free; a mock the admin made by hand stays theirs to
+  // keep or cancel.
+  // Batch 972: Sunday is a rest day for every programme, so a scheduled
+  // mock fixed on any Sunday is cancelled too, whoever fixed it; the
+  // automation's own Sunday drafts join them, and a draft the admin made
+  // by hand stays theirs to schedule or drop.
   try {
     const strayEnd = addDaysYmd(today, 30);
     const stray = await adminDb.collection(MOCKS)
@@ -211,13 +215,21 @@ export async function runAutomationDailySweep(opts: { budgetMs?: number; clearCa
       .get();
     for (const doc of stray.docs) {
       const md = doc.data() as Record<string, unknown>;
-      if (String(md.examType || '') !== 'jamb') continue;
       const strayDate = String(md.date || '');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(strayDate)) continue;
-      const outside = strayDate > week.weekEnd || weekdayOfYmd(strayDate) === 'Sunday';
-      if (!outside) continue;
-      if (!(md.automated === true || String(md.questionSource || '') === 'automation')) continue;
-      if (!['draft', 'scheduled'].includes(String(md.status || ''))) continue;
+      const strayStatus = String(md.status || '');
+      if (weekdayOfYmd(strayDate) === 'Sunday') {
+        const isAuto = md.automated === true || String(md.questionSource || '') === 'automation';
+        if (strayStatus !== 'scheduled' && !(isAuto && strayStatus === 'draft')) continue;
+      } else {
+        // Batch 971: beyond the running week's Sunday only the automation's
+        // own JAMB strays are cleaned; a mock the admin made by hand stays
+        // theirs to keep or cancel.
+        if (String(md.examType || '') !== 'jamb') continue;
+        if (!(strayDate > week.weekEnd)) continue;
+        if (!(md.automated === true || String(md.questionSource || '') === 'automation')) continue;
+        if (!['draft', 'scheduled'].includes(String(md.status || ''))) continue;
+      }
       await adminDb.collection(MOCKS).doc(String(doc.id)).set(
         { status: 'cancelled', updatedAt: new Date().toISOString(), updatedBy: 'automation' },
         { merge: true },

@@ -1353,7 +1353,10 @@ const UpcomingMocks: React.FC<{
       <p className="text-xs text-slate-500 mb-3">{cycleEnd ? `The rest of this ${cycleNoun || 'cycle'}. Tap a mock to open it, or a free day to create its mock.` : 'The next 14 days. Tap a mock to open it, or a free day to create its mock.'}</p>
       <div className="space-y-1.5">
         {days.map((date) => {
-          const mk = byDate[date] || null;
+          const raw = byDate[date] || null;
+          // Batch 972: a cancelled or void stray is not a mock the day runs;
+          // the row reads free or rest instead of a Cancelled chip.
+          const mk = raw && !['cancelled', 'void'].includes(String(raw.status)) ? raw : null;
           const label = date === start
             ? 'Today'
             : new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -1983,7 +1986,12 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
           {cells.map((c, i) => (
             <div key={i} className="min-h-[64px]">
               {c.date && (() => {
-                const mk = scopedByDate[c.date];
+                const mkRaw = scopedByDate[c.date];
+                // Batch 972: a cancelled or void stray is not a mock the day
+                // runs; it must not light a quiet day, and on a rest day the
+                // cell reads Rest instead of Cancelled.
+                const deadMk = !!mkRaw && ['cancelled', 'void'].includes(String(mkRaw.status));
+                const mk = deadMk ? null : mkRaw;
                 const day = Number(c.date.slice(8));
                 // Batch 971: JAMB rides a weekly cycle. The days beyond
                 // the running week's Sunday stay quiet (no tap, no hover)

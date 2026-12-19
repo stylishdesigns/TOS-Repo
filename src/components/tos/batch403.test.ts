@@ -28,7 +28,7 @@ ok('no username assign or free endpoint is called from the console', !tm.include
 // The leaderboard takes its place.
 ok('a Leaderboard sub-tab replaces it', tm.includes("{ id: 'leaderboard', label: 'Leaderboard' }"));
 ok('the leaderboard panel reads the programme board route', tm.includes('/api/tos/mocks/leaderboard?exam='));
-ok('the board is ranked by best score with first attempts only', tm.includes('ranked by best score') && tm.includes("first attempt"));
+ok('the board is ranked by best score with first attempts only', tm.includes('first attempts only') && tm.includes("first attempt"));
 ok('the server board route exists and validates the exam key', routes.includes("'/api/tos/mocks/leaderboard'") && routes.includes('Name the exam programme.'));
 ok('only released boards feed the programme board', routes.includes("String(m.data.status) === 'released'"));
 ok('the board ranks by best score with ties sharing a rank', routes.includes('(b.score / b.scale) - (a.score / a.scale)') && routes.includes('const rank = prev &&'));
@@ -41,7 +41,7 @@ ok('the exam pick is remembered on this device', tm.includes('TOS_mocks_exam'));
 ok('the All-exams escape hatch is gone from the mocks tab', !tm.includes('All exams'));
 ok('no programme picked shows the picker gate alone', tm.includes('Choose an exam programme'));
 ok('the calendar lists only the picked programme', tm.includes('const scopedByDate') && tm.includes('byDate={scopedByDate}'));
-ok('the today banner follows the picked programme', tm.includes('{!scopedByDate[today] && ('));
+ok('the today banner follows the picked programme', tm.includes("{!scopedByDate[today] && !(pickedIsJamb && weekdayOfYmd(today) === 'Sunday') && ("));
 ok('the sub-tab memory no longer accepts series', tm.includes("v === 'settings' || v === 'leaderboard'") && !tm.includes("'series'"));
 
 // Settings and series scoping.

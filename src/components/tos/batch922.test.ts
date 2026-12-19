@@ -63,7 +63,7 @@ ok(routes.includes('await buildWindowBoard(window, { programme, meUid:'), 'the s
 ok(tab.includes("const [boardWindow, setBoardWindow] = useState<'daily' | 'weekly' | 'monthly'>('daily');"), 'the student board carries the window pick');
 ok(tab.includes("{w === 'daily' ? 'Daily' : w === 'weekly' ? 'Weekly' : 'Monthly'}"), 'the pills read Daily, Weekly, Monthly');
 ok(tab.includes("boardWindow === w ? 'bg-white text-slate-900 shadow-sm'"), 'the active pill is white on the soft track');
-ok(tab.includes('if (tab === \'board\' && board === null) loadBoard();'), 'the board loads for the pick alone, no date');
+ok(tab.includes('if (board === null) { loadBoard(); return; }'), 'the board loads for the pick alone, no date');
 ok(tab.includes("q.set('window', boardWindow)"), 'the fetch carries the window');
 ok(tab.includes("q.set('programme', activeProg)"), 'the fetch carries the programme');
 ok(tab.includes('{progOptions.length > 1 && ('), 'the exam chips show only when more than one programme exists');
