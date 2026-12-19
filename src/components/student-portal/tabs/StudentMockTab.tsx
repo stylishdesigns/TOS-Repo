@@ -10,6 +10,10 @@ import { initialsAvatar } from '../../../lib/avatar';
 import { PqState, pqAdvance, pqCatchUp, PQ_BLINK_FRACTION } from '../../../lib/mockTimer';
 import { MathText, cleanOptionText } from '../../common/MathText';
 import { QbTable } from '../../common/QbTable';
+// Batch 978: the mock exam borrows the practice session's floating calculator
+// (same component, same corner) whenever the paper's subject combination
+// carries a calculation subject.
+import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
 import { useApp } from '../../../context/AppContext';
 import type { Student } from '../../../types';
 
@@ -41,7 +45,11 @@ function mulberry(seed: number): () => number {
 
 /** Batch 916: the subjects never mix. Every question sits inside its own
  * subject's block, and the seeded shuffle runs inside each block only, so
- * the paper stays unpredictable without scrambling subjects together. */
+ * the paper stays unpredictable without scrambling subjects together.
+ * Batch 978: the Use of English block keeps the sectional order the paper
+ * was written in (comprehension first, then cloze passages, then the
+ * reading text, then every other topic in served order) instead of a flat
+ * shuffle, so a passage never loses the questions that sit around it. */
 function groupedOrder(questions: Json[], seed: number): number[] {
   const bySubject = new Map<string, number[]>();
   questions.forEach((q: Json, i: number) => {
@@ -51,7 +59,24 @@ function groupedOrder(questions: Json[], seed: number): number[] {
   });
   const out: number[] = [];
   let block = 0;
-  for (const list of bySubject.values()) {
+  for (const [subject, list] of bySubject) {
+    if (/use of english/i.test(subject)) {
+      // Sectional order only; the served order inside each section stands,
+      // which keeps every passage's questions sitting together.
+      const buckets: number[][] = [[], [], []];
+      const rest: number[] = [];
+      list.forEach((qi: number) => {
+        const q: any = questions[qi] || {};
+        const hay = `${q.topic || ''} ${q.section || ''}`;
+        if (/cloze/i.test(hay)) buckets[1].push(qi);
+        else if (/reading text|the life changer|wounds to wings|approved text/i.test(hay)) buckets[2].push(qi);
+        else if (/comprehension/i.test(hay)) buckets[0].push(qi);
+        else rest.push(qi);
+      });
+      out.push(...buckets[0], ...buckets[1], ...buckets[2], ...rest);
+      block += 1;
+      continue;
+    }
     const chunk = list.slice();
     const rand = mulberry(((Number(seed) >>> 0) + Math.imul(block + 1, 0x9e3779b9)) >>> 0);
     for (let i = chunk.length - 1; i > 0; i -= 1) {
@@ -155,6 +180,14 @@ const MockExam: React.FC<{
     });
     return list;
   }, [order, paper.questions]);
+  // Batch 978: the question-number sheet lists only the subject on screen,
+  // never the whole paper: the block holding the current question.
+  const gridBlock = blocks.find((b) => idx >= b.start && idx <= b.end);
+  const gridSubject = gridBlock ? String(paper.questions[order[gridBlock.start]]?.subject || 'Questions') : 'Questions';
+  const gridRange: number[] = gridBlock ? Array.from({ length: gridBlock.end - gridBlock.start + 1 }, (_, k) => gridBlock.start + k) : [];
+  // Batch 978: the paper carries a calculator only when its combination
+  // includes a calculation subject, the same gate the practice session uses.
+  const mockCalc = paper.questions.some((q: any) => isCalculationSubject(q?.subject));
   // Batch 316: the per-question clock. TOS may set seconds per question; a
   // mock style (Flexible or One chance) then runs that clock. Its state
   // rides the attempt, so a reload resumes the same pointer, and the
@@ -578,11 +611,11 @@ const MockExam: React.FC<{
         <div className="fixed inset-0 z-30 bg-black/40 flex items-end" onClick={() => setGrid(false)}>
           <div className="w-full bg-white rounded-t-3xl p-5 max-h-[70vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-black text-slate-900">All questions</h3>
+              <h3 className="text-base font-black text-slate-900">{gridSubject}</h3>
               <button onClick={() => setGrid(false)} className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center"><X className="w-5 h-5" /></button>
             </div>
             <div className="grid grid-cols-6 gap-2">
-              {paper.questions.map((_: Json, i: number) => {
+              {gridRange.map((i: number) => {
                 const qid = paper.questions[order[i]].id;
                 const a = answers[qid];
                 // Batch 316: the clock's future is locked out of the grid;
@@ -623,6 +656,9 @@ const MockExam: React.FC<{
           </div>
         </div>
       )}
+      {/* Batch 978: the practice calculator, same corner, for combinations
+          that carry a calculation subject. */}
+      {mockCalc ? <PracticeCalculator /> : null}
     </div>
   );
 };

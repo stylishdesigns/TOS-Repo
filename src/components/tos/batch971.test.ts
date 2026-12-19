@@ -24,7 +24,7 @@ const chainState = read('src/components/tos/chainState.test.ts');
 // ---- 1. the week window math is pure and correct ----
 const week = read('src/lib/mockAutomationGrid.ts').match(/jambWeekForDate[\s\S]*?^}/m);
 ok(week !== null, 'jambWeekForDate exists in the grid helpers');
-const fnMod = await import('../../lib/mockAutomationGrid');
+const fnMod = await import('../../lib/mockAutomationGrid.ts');
 const wSat = fnMod.jambWeekForDate('2026-12-19'); // Saturday: the week is Mon Dec 14 to Sun Dec 20
 ok(wSat.weekStart === '2026-12-14', 'Saturday Dec 19 rides the week that starts Mon Dec 14');
 ok(wSat.weekLast === '2026-12-19', 'the writable window ends on the week\'s Saturday');
@@ -83,9 +83,9 @@ ok(consoleMocks.includes("JAMB · every day</p>"), 'the JAMB automation card sur
 ok(consoleMocks.includes("a weekly cycle, Monday to Saturday, Sunday rests"), 'the card explains the weekly rule');
 
 // ---- 6. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 976;'), 'the chain horizon records batch 971');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 977'), 'the chain guard rides the new horizon');
-ok(read('src/components/tos/batch970.test.ts').includes("NEWEST = 976"), 'the previous batch rides the new horizon');
+ok(chainState.includes('const NEWEST = 978;'), 'the chain horizon records batch 971');
+ok(read('src/components/tos/batch309.test.ts').includes('beyond 978'), 'the chain guard rides the new horizon');
+ok(read('src/components/tos/batch970.test.ts').includes("NEWEST = 978"), 'the previous batch rides the new horizon');
 ok(existsSync('src/components/tos/batch969.test.ts'), 'the batch 969 test file exists');
 
 console.log(`batch971: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
