@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  CalendarDays,
   Check,
   CheckCheck,
+  ClipboardList,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -18,8 +20,8 @@ import {
   Plus,
   Send,
   Settings,
+  Settings2,
   ShieldAlert,
-  ShieldCheck,
   User,
   UserPlus,
   Users,
@@ -30,6 +32,12 @@ import { senderNameColor, readTickColor } from '../../lib/chatColors';
 import { api } from '../tos/tosShared';
 import { copyText, EmojiText, isEmojiOnly, makeLongPress, MessageActionSheet, ReactionChips } from './chatActions';
 import { loadLastGood, saveLastGood } from '../../lib/lastGood';
+// Batch 930: chat reference cards for study materials.
+import { MaterialRefCard, MaterialPickerSheet, refToStudyMaterial, studyMaterialToRef, type MaterialRef } from './materialRef';
+import { AssessmentRefCard, AssessmentPickerSheet, AssessmentRefViewer, cbtExamToRef, type AssessmentRef } from './assessmentRef';
+import { TimetableRefCard, TimetablePickerSheet, TimetableRefViewer, timetableSlotToRef, type TimetableRef } from './timetableRef';
+import { MaterialViewer } from '../common/MaterialViewer';
+import type { StudyMaterial, CBTExam, TimetableSlot } from '../../types';
 
 // ============================================================================
 // CH1 centre admin chat screens (Step 4). Groups, settings and the reports
@@ -161,7 +169,11 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 // straight away while a fresh sync runs behind it.
 const bootstrapCache = new Map<string, Bootstrap>();
 
-export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => void }> = ({ onThreadOpenChange }) => {
+export const ChatManager: React.FC<{
+  onThreadOpenChange?: (open: boolean) => void;
+  // Batch 278: tapping a status-reply quote opens the status it answers.
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
+}> = ({ onThreadOpenChange, onOpenStatusReply }) => {
   const { activeCentreId, addToast } = useApp();
   const cachedBoot: Bootstrap | null = activeCentreId
     ? (bootstrapCache.has(activeCentreId) ? bootstrapCache.get(activeCentreId) || null : loadLastGood<Bootstrap>(`chat:bootstrap:${activeCentreId}`))
@@ -195,6 +207,20 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
 
   useEffect(() => {
     load();
+    // Batch 254: a message that arrives while the list is on screen must
+    // show up on its own, so the list refreshes every 15 seconds while the
+    // tab is visible and at once when the app comes back into focus. A
+    // hidden tab waits for its next visible tick.
+    const tick = () => { if (document.visibilityState === 'visible') load(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    const t = setInterval(tick, 15000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [load]);
 
   const pendingReports = data?.reports.filter((r) => r.status === 'pending').length || 0;
@@ -209,10 +235,21 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
     { id: 'channels', label: 'Channels', icon: Megaphone },
   ];
 
+  // Batch 278: the chat list wears skeleton rows while its first sync runs.
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center p-8">
-        <Loader2 className="w-6 h-6 animate-spin text-orange-600" />
+      <div className="flex-1 overflow-y-auto" role="status" aria-label="Loading chats">
+        <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-2">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm flex items-center gap-3 animate-pulse">
+              <span className="w-11 h-11 rounded-2xl bg-slate-200/80 shrink-0" />
+              <span className="min-w-0 flex-1 space-y-2">
+                <span className="block h-3 w-1/3 rounded bg-slate-200/80" />
+                <span className="block h-2.5 w-2/3 rounded bg-slate-100" />
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -243,7 +280,10 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
               aria-label="My chat privacy"
               className="w-9 h-9 rounded-xl flex items-center justify-center transition bg-white text-slate-500 border border-slate-200 active:scale-95"
             >
-              <ShieldCheck className="w-4 h-4" />
+              {/* Batch 262: the tutor's chat settings icon is the same
+                  Settings2 sliders the student chat uses, not the old
+                  shield-check. */}
+              <Settings2 className="w-4 h-4" />
             </button>
           {isAdmin && (
             <>
@@ -291,7 +331,7 @@ export const ChatManager: React.FC<{ onThreadOpenChange?: (open: boolean) => voi
         </div>
         )}
 
-        {(view === 'personal' || view === 'groups' || view === 'channels') && data && <GroupsSection data={data} setData={setData} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} onThreadOpenChange={onThreadOpenChange} staffFilter={view} />}
+        {(view === 'personal' || view === 'groups' || view === 'channels') && data && <GroupsSection data={data} setData={setData} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} onThreadOpenChange={onThreadOpenChange} onOpenStatusReply={onOpenStatusReply} staffFilter={view} />}
         {view === 'settings' && data && <SettingsSection data={data} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} />}
         {view === 'reports' && data && <ReportsSection data={data} isAdmin={isAdmin} reload={load} addToast={addToast} centreId={activeCentreId || ''} />}
         {privacyOpen && activeCentreId && activeCentreId !== 'none' && (
@@ -314,9 +354,11 @@ interface SectionProps {
   reload: () => Promise<void>;
   addToast: (msg: string, kind?: string) => void;
   centreId: string;
+  // Batch 278: tapping a status-reply quote opens the status it answers.
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
 }
 
-const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups' | 'channels' }> = ({ data, isAdmin, reload, addToast, centreId, onThreadOpenChange, setData, staffFilter }) => {
+const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups' | 'channels' }> = ({ data, isAdmin, reload, addToast, centreId, onThreadOpenChange, setData, staffFilter, onOpenStatusReply }) => {
   const [listImage, setListImage] = useState('');
   const [listImageName, setListImageName] = useState('');
   const [creating, setCreating] = useState(false);
@@ -418,6 +460,8 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
           ].map((g) => ({ id: g.id, name: g.name, kind: g.kind }))}
           addToast={addToast}
           onBack={() => setOpenId(null)}
+          onOpenStatusReply={onOpenStatusReply}
+          isAdmin={isAdmin}
         />
       ) : (
       <>
@@ -962,10 +1006,19 @@ interface ThreadMsg {
   mine: boolean;
   forwardedFrom?: string | null;
   replyTo?: { id: string; username: string; excerpt: string } | null;
+  // Batch 255: context for a message that mirrors a status reply, so the
+  // thread shows the status it answers at the head of the reply.
+  // Batch 278: the ids let the chat open the status this reply answers.
+  statusReply?: { ownerName: string; ownerUsername: string; kind: string; text: string; bg?: string; photoUrl?: string | null; videoUrl?: string | null; statusId?: string; ownerUid?: string } | null;
   reactions?: Record<string, string> | null;
   pending?: boolean;
   localUrl?: string;
   progress?: number;
+  // Batch 930: a study material reference carried with its snapshot.
+  materialRef?: MaterialRef | null;
+  // Batch 932: assessment and timetable references ride the same way.
+  assessmentRef?: AssessmentRef | null;
+  timetableRef?: TimetableRef | null;
   status?: 'sent' | 'delivered' | 'seen';
 }
 
@@ -990,7 +1043,7 @@ function lastLineFor(g: { lastMessage?: { text: string; removed: boolean; fileKi
   const lm = g.lastMessage;
   if (!lm) return '';
   if (lm.removed) return 'Message removed';
-  return lm.text || (lm.fileKind === 'video' ? 'Video' : lm.fileKind ? 'File' : 'Photo');
+  return lm.text || (lm.fileKind === 'video' ? 'Video' : lm.fileKind === 'material' ? 'Study material' : lm.fileKind === 'assessment' ? 'Assessment' : lm.fileKind === 'timetable' ? 'Timetable class' : lm.fileKind ? 'File' : 'Photo');
 }
 
 function fmtListTime(at: number): string {
@@ -1011,17 +1064,17 @@ const fmtVvTime = (n: number): string => {
 };
 
 function roleChip(role: string): string {
-  if (role === 'admin') return 'Admin';
+  // Batch 254: automated staff messages (recorded payments and reminders)
+  // carry the role 'staff', so they must read as Admin, never as student.
   if (role === 'tutor') return 'Tutor';
-  if (role === 'tos') return 'Admin';
-  return 'Student';
+  if (role === 'student') return 'Student';
+  return 'Admin';
 }
 
 function roleChipClass(role: string): string {
-  if (role === 'tos') return 'bg-orange-100 text-orange-600';
-  if (role === 'admin') return 'bg-orange-100 text-orange-600';
   if (role === 'tutor') return 'bg-amber-100 text-amber-700';
-  return 'bg-slate-100 text-slate-500';
+  if (role === 'student') return 'bg-slate-100 text-slate-500';
+  return 'bg-orange-100 text-orange-600';
 }
 
 // The last thread shown for each group, kept in memory so reopening a chat puts
@@ -1036,10 +1089,15 @@ const ThreadPanel: React.FC<{
   forwardOptions?: { id: string; name: string; kind: string }[];
   addToast: (msg: string, kind?: string) => void;
   onBack: () => void;
-}> = ({ group, centreId, messageMaxChars, videosAllowed, forwardOptions, addToast, onBack }) => {
+  // Batch 278: tapping a status-reply quote opens the status it answers.
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
+  // Batch 932: only staff reach the plus menu, and only a facility admin
+  // reaches the timetable reference row.
+  isAdmin?: boolean;
+}> = ({ group, centreId, messageMaxChars, videosAllowed, forwardOptions, addToast, onBack, onOpenStatusReply, isAdmin }) => {
   // Batch 160: facility brand colours for sender names and read ticks, the
   // roster that resolves a sender's photo, and the clock under each message.
-  const { brandAccent, students } = useApp();
+  const { brandAccent, students, studyMaterials, exams, timetable } = useApp();
   const nameColor = senderNameColor(String(brandAccent || ''));
   const tickColor = readTickColor(String(brandAccent || ''));
   const fmtClock = (at: number): string => (at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
@@ -1059,6 +1117,59 @@ const ThreadPanel: React.FC<{
   const [attachCaption, setAttachCaption] = useState('');
   const [attachProgress, setAttachProgress] = useState(0);
   const [attachSheet, setAttachSheet] = useState(false);
+  // Batch 930: reference a study material instead of re-uploading one.
+  const [refSheetOpen, setRefSheetOpen] = useState(false);
+  const [refModal, setRefModal] = useState<StudyMaterial | null>(null);
+  const [refCaption, setRefCaption] = useState('');
+  const [refViewer, setRefViewer] = useState<StudyMaterial | null>(null);
+  // Batch 932: assessment and timetable references from the plus menu, and
+  // the popups tapping a shared card opens.
+  const [assessSheetOpen, setAssessSheetOpen] = useState(false);
+  const [assessModal, setAssessModal] = useState<CBTExam | null>(null);
+  const [assessCaption, setAssessCaption] = useState('');
+  const [assessViewer, setAssessViewer] = useState<AssessmentRef | null>(null);
+  const [ttSheetOpen, setTtSheetOpen] = useState(false);
+  const [ttModal, setTtModal] = useState<TimetableSlot | null>(null);
+  const [ttCaption, setTtCaption] = useState('');
+  const [ttViewer, setTtViewer] = useState<TimetableRef | null>(null);
+  // The picker lists the facility's own materials from the last 30 days,
+  // newest first, capped so the sheet never runs long.
+  const pickerItems = useMemo(() => {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return (studyMaterials || [])
+      .filter((m) => m.uploadedAt && Date.parse(String(m.uploadedAt)) >= cutoff)
+      .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')))
+      .slice(0, 10);
+  }, [studyMaterials]);
+  // Batch 932: the assessment picker lists the facility's active assessments
+  // (drafts and anything already past are not shareable), newest first,
+  // capped at ten.
+  const assessmentItems = useMemo(() => {
+    const nowMs = Date.now();
+    const today = new Date(nowMs);
+    const todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    return (exams || [])
+      .filter((e: any) => e && e.status !== 'Draft' && e.frequency !== 'Mock')
+      .filter((e: any) => {
+        const end = e.endTime ? Date.parse(String(e.endTime)) : NaN;
+        if (Number.isFinite(end) && end < nowMs) return false;
+        const start = e.startTime ? Date.parse(String(e.startTime)) : NaN;
+        return !(Number.isFinite(start) && start < todayMid);
+      })
+      .sort((a: any, b: any) => String(b.createdAt || b.startTime || '').localeCompare(String(a.createdAt || a.startTime || '')))
+      .slice(0, 10);
+  }, [exams]);
+  // The timetable picker lists the facility's upcoming active classes,
+  // soonest first, capped at ten.
+  const timetableItems = useMemo(() => {
+    const today = new Date();
+    const y = today.getFullYear(); const mo = String(today.getMonth() + 1).padStart(2, '0'); const d = String(today.getDate()).padStart(2, '0');
+    const todayIso = `${y}-${mo}-${d}`;
+    return (timetable || [])
+      .filter((sl: any) => sl && sl.status === 'active' && String(sl.date || '') >= todayIso)
+      .sort((a: any, b: any) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.time || '').localeCompare(String(b.time || '')))
+      .slice(0, 10);
+  }, [timetable]);
   const [videoViewerUrl, setVideoViewerUrl] = useState('');
   const [videoPaused, setVideoPaused] = useState(false);
   const [vvAt, setVvAt] = useState(0);
@@ -1231,13 +1342,16 @@ const ThreadPanel: React.FC<{
     });
   };
 
-  const send = async (override?: { preview?: string; file?: File | null; text?: string }) => {
+  const send = async (override?: { preview?: string; file?: File | null; text?: string; material?: StudyMaterial; assessment?: CBTExam | null; timetableSlot?: TimetableSlot | null }) => {
     if (busy) return;
     const value = (override && override.text !== undefined ? override.text : text).trim();
     const preview = override ? override.preview ?? '' : attachPreview;
     const file = override ? override.file ?? null : attachFile;
+    const material = override ? override.material ?? null : null;
+    const assessment = override ? override.assessment ?? null : null;
+    const timetableSlot = override ? override.timetableSlot ?? null : null;
     const rt = replyTo;
-    if (!value && !preview && !file) return;
+    if (!value && !preview && !file && !material && !assessment && !timetableSlot) return;
     setBusy(true);
     // The message shows in the room straight away, media included, with the
     // upload percentage on the media itself instead of a loading screen.
@@ -1261,6 +1375,11 @@ const ThreadPanel: React.FC<{
       pending: true,
       progress: 0,
       localUrl,
+      // Batch 930: the card shows the same snapshot the server will store.
+      materialRef: material ? studyMaterialToRef(material, 'centre') : null,
+      // Batch 932: assessment and timetable references ride the same way.
+      assessmentRef: assessment ? cbtExamToRef(assessment) : null,
+      timetableRef: timetableSlot ? timetableSlotToRef(timetableSlot) : null,
     };
     setMessages((prev) => [...(prev || []), pen]);
     setText('');
@@ -1290,6 +1409,11 @@ const ThreadPanel: React.FC<{
           fileName: file ? file.name : undefined,
           fileSize: file ? file.size : undefined,
           fileKind: file ? kindOf(file) : undefined,
+          // Batch 930: only the id travels; the server writes the snapshot.
+          materialId: material ? material.id : undefined,
+          // Batch 932: only the id travels; the server writes the snapshot.
+          assessmentId: assessment ? assessment.id : undefined,
+          timetableId: timetableSlot ? timetableSlot.id : undefined,
           replyTo: rt ? rt.id : undefined,
         },
       });
@@ -1425,9 +1549,9 @@ const ThreadPanel: React.FC<{
         <button onClick={onBack} className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition shrink-0" aria-label="Back to groups">
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <div className="flex-1 min-w-0 flex items-center gap-2.5">
+        <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
           {group.kind === 'personal' ? (
-            <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
+            <span className="w-12 h-12 rounded-full bg-white/20 text-white flex items-center justify-center text-sm font-black overflow-hidden shrink-0">
               {group.peerAvatar ? <img src={group.peerAvatar} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : (initialsOf(group.name) || <User className="w-5 h-5" />)}
             </span>
           ) : group.photoUrl ? (
@@ -1435,7 +1559,7 @@ const ThreadPanel: React.FC<{
               <img src={group.photoUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
             </span>
           ) : null}
-          <p className="text-base font-black text-white truncate">{group.name}</p>
+          <p className={`${group.kind === 'personal' ? 'text-lg' : 'text-base'} font-black text-white truncate`}>{group.name}</p>
         </div>
         <button
           onClick={() => setInfoOpen(true)}
@@ -1454,7 +1578,19 @@ const ThreadPanel: React.FC<{
 
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
         {messages === null && (
-          <div className="flex items-center justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-orange-600" /></div>
+          /* Batch 298: skeleton bubbles while the thread's first read runs,
+             the same stand-in the student thread uses - the header and the
+             composer are already real, the messages fade in over them. */
+          <div className="flex-1 overflow-y-auto p-4 space-y-3" role="status" aria-label="Loading messages">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className={`flex ${i % 2 ? 'justify-end' : 'justify-start'}`}>
+                <div className={`max-w-[70%] rounded-2xl px-3 py-2.5 space-y-1.5 animate-pulse ${i % 2 ? 'bg-orange-300/50' : 'bg-white'}`}>
+                  <span className={`block h-2.5 w-36 rounded ${i % 2 ? 'bg-orange-100/70' : 'bg-slate-200/80'}`} />
+                  <span className={`block h-2.5 w-24 rounded ${i % 2 ? 'bg-orange-100/70' : 'bg-slate-100'}`} />
+                </div>
+              </div>
+            ))}
+          </div>
         )}
         {messages !== null && messages.length === 0 && (
           <p className="text-center text-xs text-slate-400 font-medium py-8">No messages yet. Send the first one.</p>
@@ -1504,6 +1640,35 @@ const ThreadPanel: React.FC<{
             </div>
             {m.forwardedFrom && (
               <p className={`text-[9px] font-bold italic ${m.mine ? 'text-orange-100' : 'text-slate-400'}`}>Forwarded from {m.forwardedFrom}</p>
+            )}
+            {/* Batch 930: a study material reference renders as its own card. */}
+            {!m.removed && m.materialRef && (
+              <MaterialRefCard
+                mat={m.materialRef}
+                mine={m.mine}
+                pending={m.pending}
+                onOpen={() => { if (!m.pending) setRefViewer(refToStudyMaterial(m.materialRef as MaterialRef)); }}
+                pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+              />
+            )}
+            {/* Batch 932: assessment and timetable references render as their own cards. */}
+            {!m.removed && m.assessmentRef && (
+              <AssessmentRefCard
+                item={m.assessmentRef}
+                mine={m.mine}
+                pending={m.pending}
+                onOpen={() => { if (!m.pending) setAssessViewer(m.assessmentRef as AssessmentRef); }}
+                pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+              />
+            )}
+            {!m.removed && m.timetableRef && (
+              <TimetableRefCard
+                item={m.timetableRef}
+                mine={m.mine}
+                pending={m.pending}
+                onOpen={() => { if (!m.pending) setTtViewer(m.timetableRef as TimetableRef); }}
+                pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+              />
             )}
             {!m.removed && mediaUrl && mediaKind === 'image' && (
               <span
@@ -1561,7 +1726,46 @@ const ThreadPanel: React.FC<{
               {...press}
               className={`max-w-[85%] select-none px-3.5 py-2 rounded-2xl text-xs leading-relaxed cursor-pointer ${m.mine && !emojiOnly ? 'bg-orange-600 text-white' : 'bg-white text-slate-800 border border-slate-200'}`}
             >
-              {m.replyTo && (
+              {m.statusReply && (
+                /* Batch 278: when the mirror carried the status it answers, the
+                   quote is a button that opens that status in the viewer,
+                   WhatsApp-style. Older mirrors without the ids stay plain. */
+                m.statusReply.statusId && m.statusReply.ownerUid && onOpenStatusReply ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenStatusReply({ ownerUid: m.statusReply!.ownerUid as string, statusId: m.statusReply!.statusId as string, ownerName: m.statusReply!.ownerName, ownerUsername: m.statusReply!.ownerUsername, kind: m.statusReply!.kind, text: m.statusReply!.text, bg: m.statusReply!.bg, photoUrl: m.statusReply!.photoUrl || undefined, videoUrl: m.statusReply!.videoUrl || undefined })}
+                    aria-label="Open the status this reply answers"
+                    className={`mb-1 w-full text-left rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}
+                  >
+                    {m.statusReply.photoUrl ? (
+                      <img src={m.statusReply.photoUrl} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" referrerPolicy="no-referrer" />
+                    ) : m.statusReply.videoUrl ? (
+                      <span className={`w-8 h-8 rounded-md shrink-0 flex items-center justify-center text-[10px] font-black ${m.mine ? 'bg-white/15 text-orange-100' : 'bg-orange-100 text-orange-700'}`}>▶</span>
+                    ) : (
+                      <span className="w-8 h-8 rounded-md shrink-0" style={{ background: m.statusReply.bg || '#1e293b' }} />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status</p>
+                      <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.statusReply.kind === 'photo' ? (m.statusReply.text || 'Photo status') : m.statusReply.kind === 'video' ? (m.statusReply.text || 'Video status') : (m.statusReply.text || 'Status')}</p>
+                    </span>
+                  </button>
+                ) : (
+                  <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
+                    {m.statusReply.photoUrl ? (
+                      <img src={m.statusReply.photoUrl} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" referrerPolicy="no-referrer" />
+                    ) : m.statusReply.videoUrl ? (
+                      <span className={`w-8 h-8 rounded-md shrink-0 flex items-center justify-center text-[10px] font-black ${m.mine ? 'bg-white/15 text-orange-100' : 'bg-orange-100 text-orange-700'}`}>▶</span>
+                    ) : (
+                      <span className="w-8 h-8 rounded-md shrink-0" style={{ background: m.statusReply.bg || '#1e293b' }} />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status</p>
+                      <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.statusReply.kind === 'photo' ? (m.statusReply.text || 'Photo status') : m.statusReply.kind === 'video' ? (m.statusReply.text || 'Video status') : (m.statusReply.text || 'Status')}</p>
+                    </span>
+                  </div>
+                )
+              )}
+{m.replyTo && (
                 <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
                   <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>{m.replyTo.username}</p>
                   <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.replyTo.excerpt}</p>
@@ -1638,11 +1842,11 @@ const ThreadPanel: React.FC<{
           maxLength={messageMaxChars}
           rows={2}
           placeholder="Write a message…"
-          className="flex-1 resize-none px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:border-orange-300"
+          className="flex-1 min-w-0 resize-none px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-base font-medium text-slate-800 focus:outline-none focus:border-orange-300"
         />
         <button
           onClick={() => send()}
-          className="px-4 py-2.5 rounded-xl bg-orange-600 text-white text-xs font-black active:scale-95 transition flex items-center gap-1.5"
+          className="px-4 py-2.5 rounded-xl bg-orange-600 text-white text-xs font-black active:scale-95 transition flex items-center gap-1.5 shrink-0"
         >
           <Send className="w-3.5 h-3.5" /> Send
         </button>
@@ -1729,10 +1933,134 @@ const ThreadPanel: React.FC<{
                 <span className="block text-[11px] text-slate-500 font-medium">PDF, slides, anything else</span>
               </span>
             </button>
+            {/* Batch 930: reference a study material already on file. */}
+            <button onClick={() => { setAttachSheet(false); setRefSheetOpen(true); }} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
+              <span className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center"><BookOpen className="w-4 h-4" /></span>
+              <span>
+                <span className="block text-sm font-black text-slate-900">Study material</span>
+                <span className="block text-[11px] text-slate-500 font-medium">Share one from your facility's materials</span>
+              </span>
+            </button>
+            {/* Batch 932: reference an active assessment. */}
+            <button onClick={() => { setAttachSheet(false); setAssessSheetOpen(true); }} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
+              <span className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center"><ClipboardList className="w-4 h-4" /></span>
+              <span>
+                <span className="block text-sm font-black text-slate-900">Assessment</span>
+                <span className="block text-[11px] text-slate-500 font-medium">Share one of your facility's active assessments</span>
+              </span>
+            </button>
+            {/* Batch 932: an admin can reference an upcoming timetable class. */}
+            {isAdmin && (
+              <button onClick={() => { setAttachSheet(false); setTtSheetOpen(true); }} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left active:scale-[0.99] transition">
+                <span className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-100 text-sky-600 flex items-center justify-center"><CalendarDays className="w-4 h-4" /></span>
+                <span>
+                  <span className="block text-sm font-black text-slate-900">Timetable</span>
+                  <span className="block text-[11px] text-slate-500 font-medium">Share an upcoming class from your timetable</span>
+                </span>
+              </button>
+            )}
           </div>
         </div>
       )}
 
+      {/* Batch 932: the assessment and timetable pickers and their previews. */}
+      <AssessmentPickerSheet
+        open={assessSheetOpen}
+        items={assessmentItems}
+        emptyNote="No active assessments in your facility yet. Assessments set in the Assessments section appear here once they are live or scheduled."
+        onPick={(e) => { setAssessSheetOpen(false); setAssessModal(e); setAssessCaption(''); }}
+        onClose={() => setAssessSheetOpen(false)}
+      />
+      <TimetablePickerSheet
+        open={ttSheetOpen}
+        items={timetableItems}
+        emptyNote="No upcoming classes on your facility's timetable yet."
+        onPick={(sl) => { setTtSheetOpen(false); setTtModal(sl); setTtCaption(''); }}
+        onClose={() => setTtSheetOpen(false)}
+      />
+      {assessModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={() => setAssessModal(null)}>
+          <div className="bg-white rounded-t-3xl w-full max-w-md p-4 space-y-3 animate-in slide-in-from-bottom duration-300" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-1 pb-1">
+              <p className="text-sm font-black text-slate-900">Share assessment</p>
+              <button onClick={() => setAssessModal(null)} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="flex justify-center py-1">
+              <AssessmentRefCard item={cbtExamToRef(assessModal)} mine={false} onOpen={() => {}} />
+            </div>
+            <textarea value={assessCaption} onChange={(e) => setAssessCaption(e.target.value)} rows={2} placeholder="Add a caption (optional)" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-200 resize-none" />
+            <div className="flex gap-2">
+              <button onClick={() => setAssessModal(null)} className="flex-1 h-11 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-extrabold text-xs transition cursor-pointer">Cancel</button>
+              <button
+                onClick={() => { const e = assessModal; setAssessModal(null); setAssessCaption(''); send({ assessment: e, text: assessCaption.trim() }); }}
+                disabled={busy}
+                className="flex-1 h-11 rounded-xl bg-orange-600 text-white hover:bg-orange-500 font-extrabold text-xs transition cursor-pointer disabled:opacity-40"
+              >
+                Send
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {ttModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={() => setTtModal(null)}>
+          <div className="bg-white rounded-t-3xl w-full max-w-md p-4 space-y-3 animate-in slide-in-from-bottom duration-300" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-1 pb-1">
+              <p className="text-sm font-black text-slate-900">Share timetable class</p>
+              <button onClick={() => setTtModal(null)} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="flex justify-center py-1">
+              <TimetableRefCard item={timetableSlotToRef(ttModal)} mine={false} onOpen={() => {}} />
+            </div>
+            <textarea value={ttCaption} onChange={(e) => setTtCaption(e.target.value)} rows={2} placeholder="Add a caption (optional)" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-200 resize-none" />
+            <div className="flex gap-2">
+              <button onClick={() => setTtModal(null)} className="flex-1 h-11 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-extrabold text-xs transition cursor-pointer">Cancel</button>
+              <button
+                onClick={() => { const sl = ttModal; setTtModal(null); setTtCaption(''); send({ timetableSlot: sl, text: ttCaption.trim() }); }}
+                disabled={busy}
+                className="flex-1 h-11 rounded-xl bg-orange-600 text-white hover:bg-orange-500 font-extrabold text-xs transition cursor-pointer disabled:opacity-40"
+              >
+                Send
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Batch 930: the study material picker and its preview. */}
+      <MaterialPickerSheet
+        open={refSheetOpen}
+        items={pickerItems}
+        emptyNote="Nothing shared in the last 30 days. Upload one from the Study materials tab first."
+        onPick={(m) => { setRefSheetOpen(false); setRefModal(m); setRefCaption(''); }}
+        onClose={() => setRefSheetOpen(false)}
+      />
+      {refModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={() => setRefModal(null)}>
+          <div className="bg-white rounded-t-3xl w-full max-w-md p-4 space-y-3 animate-in slide-in-from-bottom duration-300" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-1 pb-1">
+              <p className="text-sm font-black text-slate-900">Share study material</p>
+              <button onClick={() => setRefModal(null)} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="flex justify-center py-1">
+              <MaterialRefCard mat={refToStudyMaterial(studyMaterialToRef(refModal, 'centre'))} mine={false} onOpen={() => {}} />
+            </div>
+            <textarea value={refCaption} onChange={(e) => setRefCaption(e.target.value)} rows={2} placeholder="Add a caption (optional)" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-200 resize-none" />
+            <div className="flex gap-2">
+              <button onClick={() => setRefModal(null)} className="flex-1 h-11 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-extrabold text-xs transition cursor-pointer">Cancel</button>
+              <button
+                onClick={() => { const m = refModal; setRefModal(null); setRefCaption(''); send({ material: m, text: refCaption.trim() }); }}
+                disabled={busy}
+                className="flex-1 h-11 rounded-xl bg-orange-600 text-white hover:bg-orange-500 font-extrabold text-xs transition cursor-pointer disabled:opacity-40"
+              >
+                Send
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {refViewer && <MaterialViewer material={refViewer} onClose={() => setRefViewer(null)} />}
+      {assessViewer && <AssessmentRefViewer item={assessViewer} onClose={() => setAssessViewer(null)} />}
+      {ttViewer && <TimetableRefViewer item={ttViewer} onClose={() => setTtViewer(null)} />}
       {infoOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={() => setInfoOpen(false)}>
           <div className="bg-white rounded-t-3xl w-full max-w-md p-5 space-y-3 animate-in slide-in-from-bottom duration-300" onClick={(e) => e.stopPropagation()}>

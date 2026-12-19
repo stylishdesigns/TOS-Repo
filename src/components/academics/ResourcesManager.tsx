@@ -134,10 +134,6 @@ export const ResourcesManager: React.FC = () => {
       {vcTermsOpen && <VideoTermsModal onClose={() => setVcTermsOpen(false)} />}
 
       <div>
-        <h2 className="text-sm font-black text-slate-800 dark:text-slate-100 mb-1">Facility uploads</h2>
-        <p className="text-[13px] text-slate-700 dark:text-slate-400 mb-3">
-          Upload PDFs, images and video links for your students, the same way tutors do. Students see everything uploaded here in their app.
-        </p>
         <TutorMaterialsSection tutor={adminTutor} />
       </div>
     </div>

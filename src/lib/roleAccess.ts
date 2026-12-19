@@ -11,7 +11,7 @@
 
 export const ALL_ADMIN_SECTIONS = [
   'dashboard', 'overview', 'students', 'subjects', 'admissions', 'tutors',
-  'programmes', 'timetable', 'attendance', 'results', 'cbt', 'resources',
+  'programmes', 'timetable', 'attendance', 'results', 'cbt', 'cbt-mock', 'resources',
   'payments', 'announcements', 'chat', 'website', 'cms-editor', 'branches',
   'settings', 'account', 'profile', 'staff-roles', 'staff-pay', 'parent-portal',
   'student-portal', 'tutor-portal',
@@ -39,9 +39,11 @@ const BASE_SECTIONS = ['dashboard', 'overview', 'account', 'profile'];
 /** The approved section lists per role. */
 export const ROLE_SECTIONS: Record<string, string[]> = {
   'Super Admin': [...ALL_ADMIN_SECTIONS],
+  // Batch 324: 'branches' joins Facility Admin (owner's ruling, 14 Dec 2026:
+  // the role closest to the owner carries the owner's branch powers).
   'Facility Admin': [...BASE_SECTIONS, 'students', 'tutors', 'subjects',
-    'programmes', 'timetable', 'attendance', 'results', 'cbt', 'resources',
-    'announcements', 'chat', 'website', 'cms-editor', 'admissions'],
+    'programmes', 'timetable', 'attendance', 'results', 'cbt', 'cbt-mock', 'resources',
+    'announcements', 'chat', 'website', 'cms-editor', 'branches', 'admissions'],
   'Admin Secretary': [...BASE_SECTIONS, 'students', 'timetable', 'attendance',
     'payments', 'chat', 'admissions'],
   'Finance Admin': [...BASE_SECTIONS, 'students', 'payments', 'staff-pay'],

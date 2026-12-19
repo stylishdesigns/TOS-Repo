@@ -2,6 +2,7 @@ import express from 'express';
 import { ServerValue } from 'firebase-admin/database';
 import { DocumentData, FieldPath, FieldValue, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { adminDb, adminRtdb } from './firebaseAdmin';
+import { tickFor } from './chatTicks';
 import {
   Caller,
   getCentreEntitlements,
@@ -900,6 +901,25 @@ async function unreadFor(groupId: string, uid: string, opts?: { seedIfNew?: bool
   return Math.max(0, meta.msgCount - meta.pruned - read);
 }
 
+// Batch 934: one number for the unread badges: the caller's unread across
+// their personal chats only. Groups, subject rooms and channels never count.
+// The same personal-list rule the chat home and the staff bootstrap use
+// drives it: kind 'personal', active, exactly two members including caller.
+async function personalUnreadTotal(callerUid: string): Promise<number> {
+  const snap = await adminDb.collection('chatGroups')
+    .where('members', 'array-contains', callerUid).limit(100).get();
+  const ids: string[] = [];
+  snap.forEach((d) => {
+    const v = d.data() as any;
+    if (v.kind !== 'personal' || v.active === false) return;
+    const members = Array.isArray(v.members) ? v.members.map((x: any) => cleanStr(x, 64)).filter(Boolean) : [];
+    if (members.length !== 2 || !members.includes(callerUid)) return;
+    ids.push(d.id);
+  });
+  const unreadList = await Promise.all(ids.map((id) => unreadFor(id, callerUid, { seedIfNew: true })));
+  return unreadList.reduce((sum, n) => sum + Math.max(0, n), 0);
+}
+
 async function mutedUntil(uid: string, centreId: string): Promise<number | null> {
   const snap = await adminDb.collection('chatMutes').doc(`${centreId}__${uid}`).get();
   if (!snap.exists) return null;
@@ -966,19 +986,138 @@ async function loadReadStates(gid: string): Promise<Record<string, { deliveredAt
   } catch { return {}; }
 }
 
-/** One of the caller's own messages: seen when someone else had the room open
- *  after it was written, delivered when their app pulled the thread, sent
- *  otherwise. */
-function tickFor(at: number, states: Record<string, { deliveredAt?: number; seenAt?: number }>, callerUid: string, otherUids?: string[]): 'sent' | 'delivered' | 'seen' {
-  const targets = (otherUids && otherUids.length ? otherUids : Object.keys(states || {})).filter((u) => u && u !== callerUid);
-  if (!targets.length) return 'sent';
-  // Groups tick all-or-nothing: the double tick moves only when every
-  // member has been delivered, and to yellow only when every member has
-  // had the room open.
-  if (targets.every((uid) => Number(states?.[uid]?.seenAt) >= at)) return 'seen';
-  if (targets.every((uid) => Number(states?.[uid]?.deliveredAt) >= at)) return 'delivered';
-  return 'sent';
+// Batch 278: tickFor moved to src/server/chatTicks.ts (floors added).
+
+/** Batch 930: chat reference cards. A staff or console message can carry a
+ *  reference to a study material instead of a raw upload. The caller sends
+ *  only the material's id; the server reads the material itself and writes a
+ *  compact snapshot into the message, so the card in the thread always shows
+ *  what the material still is and no client payload can ride along. */
+const cleanRefStr = (v: unknown, max: number): string =>
+  typeof v === 'string' ? v.trim().slice(0, max) : '';
+const cleanRefUrl = (v: unknown): string => {
+  const u = cleanRefStr(v, 2048);
+  return u.startsWith('https://') ? u : '';
+};
+function materialRefPayload(id: string, d: any, source: 'centre' | 'tos') {
+  const files = Array.isArray(d?.files)
+    ? d.files.slice(0, 20).map((f: any) => ({ url: cleanRefUrl(f?.url), name: cleanRefStr(f?.name, 120) })).filter((f: { url: string }) => f.url)
+    : [];
+  const uploadedAt = typeof d?.uploadedAt === 'string' ? d.uploadedAt.slice(0, 64)
+    : d?.uploadedAt && typeof d.uploadedAt.toDate === 'function' ? d.uploadedAt.toDate().toISOString() : '';
+  return {
+    id: id.slice(0, 128),
+    title: cleanRefStr(d?.title, 200) || 'Study material',
+    subject: cleanRefStr(d?.subject, 80) || 'General',
+    topic: cleanRefStr(d?.topic, 120) || '',
+    description: cleanRefStr(d?.description, 600) || '',
+    type: cleanRefStr(d?.type, 20) || '',
+    videoUrl: cleanRefUrl(d?.videoUrl) || '',
+    downloadUrl: cleanRefUrl(d?.downloadUrl) || '',
+    fileName: cleanRefStr(d?.fileName, 120) || '',
+    files,
+    uploadedAt,
+    source,
+  };
 }
+function readMaterialRefValue(v: any) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const id = cleanRefStr(v.id, 128);
+  if (!id) return null;
+  return {
+    id,
+    title: cleanRefStr(v.title, 200) || 'Study material',
+    subject: cleanRefStr(v.subject, 80) || 'General',
+    topic: cleanRefStr(v.topic, 120) || '',
+    description: cleanRefStr(v.description, 600) || '',
+    type: cleanRefStr(v.type, 20) || '',
+    videoUrl: cleanRefUrl(v.videoUrl) || '',
+    downloadUrl: cleanRefUrl(v.downloadUrl) || '',
+    fileName: cleanRefStr(v.fileName, 120) || '',
+    files: Array.isArray(v.files) ? v.files.slice(0, 20).map((f: any) => ({ url: cleanRefUrl(f?.url), name: cleanRefStr(f?.name, 120) })).filter((f: { url: string }) => f.url) : [],
+    uploadedAt: cleanRefStr(v.uploadedAt, 64) || '',
+    source: v.source === 'tos' ? 'tos' as const : 'centre' as const,
+  };
+}
+/** Batch 932: an assessment reference snapshot. Only ids travel; the server
+ *  reads the facility's assessment itself, so a card always shows the real
+ *  thing and no client payload can ride along. */
+function assessmentRefPayload(id: string, d: any) {
+  const subjects = Array.isArray(d?.subjects)
+    ? d.subjects.slice(0, 8).map((x: any) => cleanRefStr(x, 80)).filter(Boolean)
+    : [];
+  const num = (v: any) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : undefined);
+  const iso = (v: any) => (typeof v === 'string' ? v.slice(0, 64) : v && typeof v.toDate === 'function' ? v.toDate().toISOString() : '');
+  return {
+    id: id.slice(0, 128),
+    title: cleanRefStr(d?.title, 200) || 'Assessment',
+    subjects,
+    questionCount: num(d?.questionCount),
+    durationMinutes: num(d?.durationMinutes),
+    mode: cleanRefStr(d?.mode, 20) || '',
+    status: cleanRefStr(d?.status, 20) || '',
+    startTime: iso(d?.startTime),
+    endTime: iso(d?.endTime),
+    tutorName: cleanRefStr(d?.tutorName, 80) || '',
+    createdAt: iso(d?.createdAt),
+  };
+}
+function readAssessmentRefValue(v: any) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const id = cleanRefStr(v.id, 128);
+  if (!id) return null;
+  const subjects = Array.isArray(v.subjects)
+    ? v.subjects.slice(0, 8).map((x: any) => cleanRefStr(x, 80)).filter(Boolean)
+    : [];
+  return {
+    id,
+    title: cleanRefStr(v.title, 200) || 'Assessment',
+    subjects,
+    questionCount: Number.isFinite(Number(v.questionCount)) ? Math.max(0, Math.round(Number(v.questionCount))) : undefined,
+    durationMinutes: Number.isFinite(Number(v.durationMinutes)) ? Math.max(0, Math.round(Number(v.durationMinutes))) : undefined,
+    mode: cleanRefStr(v.mode, 20) || '',
+    status: cleanRefStr(v.status, 20) || '',
+    startTime: cleanRefStr(v.startTime, 64) || '',
+    endTime: cleanRefStr(v.endTime, 64) || '',
+    tutorName: cleanRefStr(v.tutorName, 80) || '',
+    createdAt: cleanRefStr(v.createdAt, 64) || '',
+  };
+}
+
+/** Batch 932: a timetable class reference snapshot, the same rule: the id
+ *  travels, the server reads the facility's class itself. */
+function timetableRefPayload(id: string, d: any) {
+  return {
+    id: id.slice(0, 128),
+    subject: cleanRefStr(d?.subject, 80) || 'Class',
+    day: cleanRefStr(d?.day, 12) || '',
+    date: cleanRefStr(d?.date, 32) || '',
+    time: cleanRefStr(d?.time, 40) || '',
+    tutorName: cleanRefStr(d?.tutorName, 80) || '',
+    programmeName: cleanRefStr(d?.programmeName, 80) || '',
+    room: cleanRefStr(d?.room, 80) || '',
+    topic: cleanRefStr(d?.topic, 120) || '',
+    status: cleanRefStr(d?.status, 32) || '',
+  };
+}
+function readTimetableRefValue(v: any) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const id = cleanRefStr(v.id, 128);
+  if (!id) return null;
+  return {
+    id,
+    subject: cleanRefStr(v.subject, 80) || 'Class',
+    day: cleanRefStr(v.day, 12) || '',
+    date: cleanRefStr(v.date, 32) || '',
+    time: cleanRefStr(v.time, 40) || '',
+    tutorName: cleanRefStr(v.tutorName, 80) || '',
+    programmeName: cleanRefStr(v.programmeName, 80) || '',
+    room: cleanRefStr(v.room, 80) || '',
+    topic: cleanRefStr(v.topic, 120) || '',
+    status: cleanRefStr(v.status, 32) || '',
+  };
+}
+
 
 /** Messages stored before file kinds existed still read as videos when the
  *  URL itself is one. */
@@ -1154,13 +1293,13 @@ async function uploadStatusMedia(kind: 'photo' | 'video' | 'music', dataUrl: str
   }
   const bytes = Math.floor((m[2].length * 3) / 4);
   if (kind === 'photo' && bytes > photoMaxKb * 1024) {
-    throw httpError(413, `Photos can be up to ${photoMaxKb} KB after compression.`);
+    throw httpError(413, 'That photo could not be shared. Try another.');
   }
   if (kind === 'video' && bytes > st.maxVideoMb * 1024 * 1024) {
-    throw httpError(413, `Videos can be up to ${st.maxVideoMb} MB.`);
+    throw httpError(413, 'That video could not be shared. Try a shorter one.');
   }
   if (kind === 'music' && bytes > st.maxAudioMb * 1024 * 1024) {
-    throw httpError(413, `Music files can be up to ${st.maxAudioMb} MB.`);
+    throw httpError(413, 'That music file could not be shared. Try a smaller one.');
   }
   const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
   const preset = String(process.env.CLOUDINARY_UPLOAD_PRESET || '');
@@ -1380,7 +1519,7 @@ export function registerChatRoutes(app: express.Express): void {
         const snap = await adminRtdb.ref(`chat/groups/${group.id}/messages`).limitToLast(1).get();
         snap.forEach((c) => {
           const v = c.val() || {};
-          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) };
+          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) || (readAssessmentRefValue(v.assessmentRef) ? 'assessment' : null) || (readTimetableRefValue(v.timetableRef) ? 'timetable' : null) };
         });
         groups.push({
           id: group.id,
@@ -1423,7 +1562,7 @@ export function registerChatRoutes(app: express.Express): void {
         const snap = await adminRtdb.ref(`chat/groups/${p.id}/messages`).limitToLast(1).get();
         snap.forEach((c) => {
           const v = c.val() || {};
-          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) };
+          last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) || (readAssessmentRefValue(v.assessmentRef) ? 'assessment' : null) || (readTimetableRefValue(v.timetableRef) ? 'timetable' : null) };
         });
         groups.push({
           id: p.id,
@@ -1830,7 +1969,7 @@ export function registerChatRoutes(app: express.Express): void {
       const caller = getCaller(req);
       const centreId = cleanStr(String(req.query.centreId || ''), 120);
       await staffStatusContext(caller, centreId);
-      res.json(await statusOverviewCore(caller, [centreId], { name: await staffDisplayName(caller), username: '' }));
+      res.json(await statusOverviewCore(caller, [centreId], await staffDisplayProfile(caller)));
     } catch (error: any) {
       handleRouteError(res, error, '[chat] staff status overview failed');
     }
@@ -2231,6 +2370,27 @@ export function registerChatRoutes(app: express.Express): void {
           removed: Boolean(v.removed),
           forwardedFrom: typeof v.forwardedFrom === 'string' ? cleanStr(v.forwardedFrom, 80) : null,
           replyTo: v.replyTo && typeof v.replyTo === 'object' ? { id: cleanStr(v.replyTo.id, 128), username: cleanStr(v.replyTo.username, 16), excerpt: String(v.replyTo.excerpt ?? '').slice(0, 140) } : null,
+          // Batch 260: a mirrored status reply carries the status it answers
+          // through to the app, so the thread can quote it at the head of
+          // the message.
+          statusReply: v.statusReply && typeof v.statusReply === 'object' ? {
+            ownerName: cleanStr(v.statusReply.ownerName, MAX_NAME_CHARS),
+            ownerUsername: cleanStr(v.statusReply.ownerUsername, 16),
+            kind: cleanStr(v.statusReply.kind, 10) || 'text',
+            text: String(v.statusReply.text ?? '').slice(0, 120),
+            bg: typeof v.statusReply.bg === 'string' ? v.statusReply.bg.slice(0, 9) : '',
+            photoUrl: typeof v.statusReply.photoUrl === 'string' ? v.statusReply.photoUrl.slice(0, 2000) : null,
+            videoUrl: typeof v.statusReply.videoUrl === 'string' ? v.statusReply.videoUrl.slice(0, 2000) : null,
+            // Batch 278: the ids the chat needs to open the status this
+            // reply answers.
+            statusId: cleanStr(v.statusReply.statusId, 64),
+            ownerUid: cleanStr(v.statusReply.ownerUid, 64),
+          } : null,
+          // Batch 930: a study material reference rides with its snapshot.
+          materialRef: readMaterialRefValue(v.materialRef),
+          // Batch 932: assessment and timetable references ride the same way.
+          assessmentRef: readAssessmentRefValue(v.assessmentRef),
+          timetableRef: readTimetableRefValue(v.timetableRef),
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });
@@ -2241,7 +2401,14 @@ export function registerChatRoutes(app: express.Express): void {
       await markReadState(ctx.group.id, caller.uid, 'seen');
       const readStates = await loadReadStates(ctx.group.id);
       const otherUids = (ctx.group.members || []).filter((u: string) => u !== caller.uid);
-      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids); });
+      // Batch 278: a member's messages in the loaded window prove the room
+      // was open by then, so old conversations tick from the reply history
+      // instead of freezing at the lone grey tick. Batch 280: every message
+      // of theirs counts, not just their first, so the later turns of a
+      // back-and-forth chat tick too.
+      const memberMsgAts: Record<string, number[]> = {};
+      messages.forEach((m) => { if (!m.mine && m.uid && m.at > 0) { const arr = memberMsgAts[m.uid]; if (arr) arr.push(m.at); else memberMsgAts[m.uid] = [m.at]; } });
+      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids, memberMsgAts); });
       // Channel posts show a Comments button with a live count, so count the
       // stored comments per post in one read.
       if (ctx.group.kind === 'tos_channel') {
@@ -2623,6 +2790,55 @@ async function staffGroupContext(caller: Caller, centreId: string, groupId: stri
 }
 
 /** Staff display name: their centre staff record's name, else the email prefix. */
+// The staff caller's display name AND their own profile picture, read from
+// the admins record the same way staffDisplayName finds it. The overview
+// passes both, so a staff member's own status cards show their picture like
+// every other poster's do.
+async function staffDisplayProfile(caller: Caller): Promise<{ name: string; username: string; avatar: string }> {
+  try {
+    let snap = await adminDb.collection('admins').where('uid', '==', caller.uid).limit(1).get();
+    if (snap.empty && cleanStr(caller.email, 120)) {
+      snap = await adminDb.collection('admins').where('email', '==', cleanStr(caller.email, 120).toLowerCase()).limit(1).get();
+    }
+    if (!snap.empty) {
+      const d = snap.docs[0].data() as any;
+      const nm = cleanStr(d.name || d.displayName || d.fullName, 40);
+      const av = cleanStr(d.avatar || d.photoUrl, 400);
+      if (nm || av) {
+        return {
+          name: nm || (cleanStr(caller.email, 120).split('@')[0] || 'Staff').slice(0, 40),
+          username: '',
+          avatar: av,
+        };
+      }
+    }
+    // Batch 236: a tutor is not in the admins collection, so their own
+    // profile picture never reached their status tab and the row fell back
+    // to initials. Look in the tutors collection the same way the chat
+    // directory does, by uid first and then by email.
+    if (snap.empty) {
+      let tut = await adminDb.collection('tutors').where('uid', '==', caller.uid).limit(1).get();
+      if (tut.empty && cleanStr(caller.email, 120)) {
+        tut = await adminDb.collection('tutors').where('email', '==', cleanStr(caller.email, 120).toLowerCase()).limit(1).get();
+      }
+      if (!tut.empty) {
+        const d = tut.docs[0].data() as any;
+        const nm = cleanStr(d.name || d.displayName || d.fullName, 40);
+        const av = cleanStr(d.avatar || d.photoUrl, 400);
+        if (nm || av) {
+          return {
+            name: nm || (cleanStr(caller.email, 120).split('@')[0] || 'Staff').slice(0, 40),
+            username: '',
+            avatar: av,
+          };
+        }
+      }
+    }
+  } catch { /* fall through to the email prefix */ }
+  const prefix = cleanStr(caller.email, 120).split('@')[0] || '';
+  return { name: cleanStr(prefix, 40) || 'Staff', username: '', avatar: '' };
+}
+
 async function staffDisplayName(caller: Caller): Promise<string> {
   try {
     let snap = await adminDb.collection('admins').where('uid', '==', caller.uid).limit(1).get();
@@ -2886,6 +3102,11 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
   const now = Date.now();
   interface One { centreId: string; uid: string; statusId: string; kind: string; at: number; expiresAt: number; text: string; bg: string; photoUrl: string; videoUrl: string; audioUrl: string; durationSeconds: number; }
   const latestByUid = new Map<string, One>();
+  // Batch 238: the overview carries EVERY live update each person has up,
+  // not only their latest one, so a viewer picks its WhatsApp-style start
+  // (first unseen, or the first one for a replay) the moment it is tapped,
+  // with the whole list in hand and no jump afterwards.
+  const othersAll: One[] = [];
   // Every live update the caller themself posted, across all their feeds;
   // the overview lists each one separately for the owner.
   const mineAll: One[] = [];
@@ -2921,6 +3142,7 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
         const ck = `${centreId}:${uid}`;
         counts.set(ck, (counts.get(ck) || 0) + 1);
         if (uid === caller.uid) mineAll.push(item);
+        else othersAll.push(item);
         const prev = latestByUid.get(uid);
         if (!prev || item.at > prev.at) latestByUid.set(uid, item);
       });
@@ -2932,11 +3154,9 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
   }
 
   const myLatest = latestByUid.get(caller.uid) || null;
-  const others = [...latestByUid.values()]
-    .filter((o) => o.uid !== caller.uid)
-    .sort((a, b) => b.at - a.at);
+  const others = [...othersAll].sort((a, b) => b.at - a.at);
 
-  const names = await statusNamesFor(others.map((o) => o.uid));
+  const names = await statusNamesFor([...new Set(others.map((o) => o.uid))]);
   // The owner tracks their own latest update: how many people have seen it
   // and how many replies it has collected.
   let myViews = 0;
@@ -3005,6 +3225,7 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
       audioUrl: o.audioUrl, durationSeconds: o.durationSeconds,
       views, replyCount,
       lovedByMe: lovedSet.has(`${o.centreId}:${o.statusId}`),
+      avatar: me.avatar || '',
     });
   }
 
@@ -3013,6 +3234,7 @@ async function statusOverviewCore(caller: Caller, centreIds: string[], me: { nam
     uid: o.uid,
     name: o.centreId === TOS_STATUS_CENTRE ? 'TOS' : (names.get(o.uid)?.name || names.get(o.uid)?.emailPrefix || ''),
     username: o.centreId === TOS_STATUS_CENTRE ? '' : (names.get(o.uid)?.username || ''),
+    avatar: o.centreId === TOS_STATUS_CENTRE ? '' : (names.get(o.uid)?.avatar || ''),
     statusId: o.statusId,
     kind: o.kind,
     at: o.at,
@@ -3124,6 +3346,23 @@ async function statusUserCore(caller: Caller, centreId: string, ownerUid: string
       loves.sort((a, b) => b.at - a.at);
       s.loves = loves.slice(0, 100);
     }
+    // Batch 231: every person listed on the owner's updates carries their
+    // profile picture, so the seen-by and replies sheets paint photos, not
+    // just initials.
+    const people = new Set<string>();
+    for (const s of statuses) {
+      (s.viewers || []).forEach((v: any) => people.add(v.uid));
+      (s.replies || []).forEach((r: any) => people.add(r.uid));
+      (s.loves || []).forEach((l: any) => people.add(l.uid));
+    }
+    if (people.size) {
+      const names = await statusNamesFor([...people]);
+      for (const s of statuses) {
+        (s.viewers || []).forEach((v: any) => { v.avatar = names.get(v.uid)?.avatar || ''; });
+        (s.replies || []).forEach((r: any) => { r.avatar = names.get(r.uid)?.avatar || ''; });
+        (s.loves || []).forEach((l: any) => { l.avatar = names.get(l.uid)?.avatar || ''; });
+      }
+    }
   } else {
     for (const s of statuses) {
       const loved = await adminRtdb.ref(`chat/statusLoves/${centreId}/${s.statusId}/${caller.uid}`).get();
@@ -3171,7 +3410,7 @@ async function statusPostCore(caller: Caller, centreId: string, body: Record<str
     if (kind === 'video') {
       const dur = Math.round(Number(body.durationSeconds) || 0);
       if (dur <= 0 || dur > st.maxVideoSeconds) {
-        throw httpError(400, `Videos can be up to ${st.maxVideoSeconds} seconds.`);
+        throw httpError(400, 'That video is too long to share here.');
       }
     }
   } else {
@@ -3233,7 +3472,7 @@ async function statusUploadCore(caller: Caller, centreId: string, body: Record<s
   if (kind === 'video') {
     const dur = Math.round(Number(body.durationSeconds) || 0);
     if (dur <= 0 || dur > st.maxVideoSeconds) {
-      throw httpError(400, `Videos can be up to ${st.maxVideoSeconds} seconds.`);
+      throw httpError(400, 'That video is too long to share here.');
     }
   }
   const url = await uploadStatusMedia(kind, String(body.dataUrl || ''), st, tosChat.photoMaxKb);
@@ -3259,13 +3498,13 @@ async function statusUploadConfigCore(caller: Caller, centreId: string, body: Re
   const sizeBytes = Math.floor(Number(body.sizeBytes) || 0);
   if (sizeBytes <= 0) throw httpError(400, 'Choose the file first.');
   if (kind === 'photo' && sizeBytes > Math.max(10, tosChat.photoMaxKb) * 1024) {
-    throw httpError(413, `Photos can be up to ${tosChat.photoMaxKb} KB after compression.`);
+    throw httpError(413, 'That photo could not be shared. Try another.');
   }
   if (kind === 'video') {
-    if (sizeBytes > st.maxVideoMb * 1024 * 1024) throw httpError(413, `Videos can be up to ${st.maxVideoMb} MB.`);
+    if (sizeBytes > st.maxVideoMb * 1024 * 1024) throw httpError(413, 'That video could not be shared. Try a shorter one.');
     const dur = Math.round(Number(body.durationSeconds) || 0);
     if (dur <= 0 || dur > st.maxVideoSeconds) {
-      throw httpError(400, `Videos can be up to ${st.maxVideoSeconds} seconds.`);
+      throw httpError(400, 'That video is too long to share here.');
     }
   }
   const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || '');
@@ -3290,10 +3529,10 @@ async function verifyStatusMediaSize(kind: 'photo' | 'video' | 'music', url: str
         : st.maxAudioMb * 1024 * 1024;
     if (len > cap) {
       const what = kind === 'photo'
-        ? `Photos can be up to ${photoMaxKb} KB after compression.`
+        ? 'That photo could not be shared. Try another.'
         : kind === 'video'
-          ? `Videos can be up to ${st.maxVideoMb} MB.`
-          : `Music files can be up to ${st.maxAudioMb} MB.`;
+          ? 'That video could not be shared. Try a shorter one.'
+          : 'That music file could not be shared. Try a smaller one.';
       throw httpError(413, what);
     }
   } catch (e: any) {
@@ -3404,9 +3643,10 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
   await ref.set(reply);
 
   // Mirror the reply into the personal chat between the replier and the
-  // status owner when the owner is centre staff, so replies reach admins
-  // and tutors in a chat they can answer from. The viewer still shows the
-  // reply either way, and a mirror problem must never block the reply.
+  // status owner, students included, so a status reply reads like a DM the
+  // moment it is sent instead of living only in the status viewer. The
+  // viewer still shows the reply either way, and a mirror problem must
+  // never block the reply.
   if (centreId !== TOS_STATUS_CENTRE) {
     try {
       const ownerMem = await adminDb.collection('memberships').where('uid', '==', ownerUid).limit(20).get();
@@ -3415,7 +3655,9 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
         const v = d.data() as any;
         if (cleanStr(v?.centreId, 120) === centreId) ownerRole = cleanStr(v?.role, 20);
       });
-      if (['owner', 'admin', 'tutor'].includes(ownerRole)) {
+      // Batch 254: every facility member's status reply reaches their DM,
+      // not only staff owners'.
+      if (ownerRole) {
         const chatId = pairId('dm', caller.uid, ownerUid);
         const gSnap = await adminDb.collection('chatGroups').doc(chatId).get();
         const prev = (gSnap.data() || {}) as any;
@@ -3433,11 +3675,28 @@ async function statusReplyCore(caller: Caller, centreId: string, body: Record<st
           active: true,
         };
         await adminDb.collection('chatGroups').doc(chatId).set(doc, { merge: true });
+        // Batch 255: the mirrored reply carries the status it answers, so
+        // the thread shows that context at the head of the reply.
+        const ownerInfo = await chatTargetInfo(ownerUid);
+        const statusReply = {
+          ownerName: cleanStr(ownerInfo?.name, MAX_NAME_CHARS),
+          ownerUsername: cleanStr(ownerInfo?.username, 16),
+          kind: cleanStr(sv.kind, 10) || 'text',
+          text: cleanStr(sv.text, 120),
+          bg: cleanStr(sv.bg, 9),
+          photoUrl: cleanStr(sv.photoUrl, 2000),
+          videoUrl: cleanStr(sv.videoUrl, 2000),
+          // Batch 278: the quote in the chat carries the exact status it
+          // answers, so tapping it opens that status in the viewer.
+          statusId: cleanStr(statusId, 64),
+          ownerUid: cleanStr(ownerUid, 64),
+        };
         await writeMessage(
           { id: chatId } as any,
           { uid: caller.uid, username: cleanStr(identity.username, 16), role: cleanStr(identity.role, 20) || 'student' },
           text.slice(0, tosChat.messageMaxChars),
           null,
+          { statusReply },
         );
       }
     } catch {
@@ -3568,6 +3827,27 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           removed: Boolean(v.removed),
           forwardedFrom: typeof v.forwardedFrom === 'string' ? cleanStr(v.forwardedFrom, 80) : null,
           replyTo: v.replyTo && typeof v.replyTo === 'object' ? { id: cleanStr(v.replyTo.id, 128), username: cleanStr(v.replyTo.username, 16), excerpt: String(v.replyTo.excerpt ?? '').slice(0, 140) } : null,
+          // Batch 260: a mirrored status reply carries the status it answers
+          // through to the app, so the thread can quote it at the head of
+          // the message.
+          statusReply: v.statusReply && typeof v.statusReply === 'object' ? {
+            ownerName: cleanStr(v.statusReply.ownerName, MAX_NAME_CHARS),
+            ownerUsername: cleanStr(v.statusReply.ownerUsername, 16),
+            kind: cleanStr(v.statusReply.kind, 10) || 'text',
+            text: String(v.statusReply.text ?? '').slice(0, 120),
+            bg: typeof v.statusReply.bg === 'string' ? v.statusReply.bg.slice(0, 9) : '',
+            photoUrl: typeof v.statusReply.photoUrl === 'string' ? v.statusReply.photoUrl.slice(0, 2000) : null,
+            videoUrl: typeof v.statusReply.videoUrl === 'string' ? v.statusReply.videoUrl.slice(0, 2000) : null,
+            // Batch 278: the ids the chat needs to open the status this
+            // reply answers.
+            statusId: cleanStr(v.statusReply.statusId, 64),
+            ownerUid: cleanStr(v.statusReply.ownerUid, 64),
+          } : null,
+          // Batch 930: a study material reference rides with its snapshot.
+          materialRef: readMaterialRefValue(v.materialRef),
+          // Batch 932: assessment and timetable references ride the same way.
+          assessmentRef: readAssessmentRefValue(v.assessmentRef),
+          timetableRef: readTimetableRefValue(v.timetableRef),
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });
@@ -3578,7 +3858,14 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       await markReadState(ctx.group.id, caller.uid, 'seen');
       const readStates = await loadReadStates(ctx.group.id);
       const otherUids = (ctx.group.members || []).filter((u: string) => u !== caller.uid);
-      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids); });
+      // Batch 278: a member's messages in the loaded window prove the room
+      // was open by then, so old conversations tick from the reply history
+      // instead of freezing at the lone grey tick. Batch 280: every message
+      // of theirs counts, not just their first, so the later turns of a
+      // back-and-forth chat tick too.
+      const memberMsgAts: Record<string, number[]> = {};
+      messages.forEach((m) => { if (!m.mine && m.uid && m.at > 0) { const arr = memberMsgAts[m.uid]; if (arr) arr.push(m.at); else memberMsgAts[m.uid] = [m.at]; } });
+      messages.forEach((m) => { if (m.mine) m.status = tickFor(m.at, readStates, caller.uid, otherUids, memberMsgAts); });
       const isChannel = ctx.group.kind === 'tos_channel';
       const meta = await readMeta(ctx.group.id);
       res.json({
@@ -3639,13 +3926,53 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       if (fileUrl && (fileKind === 'video' || VIDEO_URL_RE.test(fileUrl)) && !ctx.centreChat.videosAllowed) {
         throw httpError(403, 'Your facility has turned video sharing off.');
       }
-      if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
+      // Batch 930: a study material referenced from the plus menu. The
+      // caller sends the id; the server reads the facility's own material
+      // and writes the snapshot itself, so a card in the thread always
+      // shows the real thing and only their facility's materials pass.
+      let materialRef: Record<string, unknown> | null = null;
+      const wantedMaterial = cleanRefStr(body.materialId ?? '', 128);
+      if (wantedMaterial) {
+        const doc = await adminDb.collection('studyMaterials').doc(wantedMaterial).get();
+        if (!doc.exists) throw httpError(404, "That study material is not in your facility's materials anymore.");
+        const d = doc.data() as any;
+        if (cleanRefStr(d?.centreId, 120) !== centreId) throw httpError(403, "That study material belongs to another facility.");
+        materialRef = materialRefPayload(wantedMaterial, d, 'centre');
+      }
+      // Batch 932: an assessment referenced from the plus menu. Same
+      // snapshot rule: the server reads the facility's assessment, checks
+      // it belongs to the poster's facility and is not a draft, so a card
+      // always shows the real thing.
+      let assessmentRef: Record<string, unknown> | null = null;
+      const wantedAssessment = cleanRefStr(body.assessmentId ?? '', 128);
+      if (wantedAssessment) {
+        const doc = await adminDb.collection('cbt_exams').doc(wantedAssessment).get();
+        if (!doc.exists) throw httpError(404, "That assessment is not in your facility's assessments anymore.");
+        const d = doc.data() as any;
+        if (cleanRefStr(d?.centreId, 120) !== centreId) throw httpError(403, "That assessment belongs to another facility.");
+        if (cleanRefStr(d?.status, 20) === 'Draft') throw httpError(403, 'Draft assessments cannot be shared yet.');
+        assessmentRef = assessmentRefPayload(wantedAssessment, d);
+      }
+      // Batch 932: an upcoming timetable class referenced from the plus
+      // menu. Only active classes can be shared, and only from the poster's
+      // facility.
+      let timetableRef: Record<string, unknown> | null = null;
+      const wantedSlot = cleanRefStr(body.timetableId ?? '', 128);
+      if (wantedSlot) {
+        const doc = await adminDb.collection('timetable').doc(wantedSlot).get();
+        if (!doc.exists) throw httpError(404, "That class is not on your facility's timetable anymore.");
+        const d = doc.data() as any;
+        if (cleanRefStr(d?.centreId, 120) !== centreId) throw httpError(403, "That class belongs to another facility.");
+        if (cleanRefStr(d?.status, 32) !== 'active') throw httpError(403, 'Only active classes can be shared.');
+        timetableRef = timetableRefPayload(wantedSlot, d);
+      }
+      if (!text && !photoUrl && !fileUrl && !materialRef && !assessmentRef && !timetableRef) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
       const username = (await staffDisplayName(caller)).slice(0, 16);
       const role = ctx.membership.role === 'tutor' ? 'tutor' : 'admin';
       const replyTo = await buildReplyTo(ctx.group.id, body.replyTo);
       const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
-      await writeMessage(ctx.group, { uid: caller.uid, username, role }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras });
+      await writeMessage(ctx.group, { uid: caller.uid, username, role }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras, ...(materialRef ? { materialRef } : {}), ...(assessmentRef ? { assessmentRef } : {}), ...(timetableRef ? { timetableRef } : {}) });
       const meta = await readMeta(ctx.group.id);
       res.json({ ok: true, meta });
     } catch (error: any) {
@@ -3918,7 +4245,7 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           let last: any = null;
           s.forEach((c) => {
             const v = c.val() || {};
-            last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) };
+            last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) || (readAssessmentRefValue(v.assessmentRef) ? 'assessment' : null) || (readTimetableRefValue(v.timetableRef) ? 'timetable' : null) };
           });
           return last;
         } catch { return null; }
@@ -3949,6 +4276,44 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] facility bootstrap failed');
+    }
+  });
+
+  // Batch 934: the live badge behind the student's chat orb. One number, the
+  // unread total across the student's PERSONAL chats only (groups, subject
+  // rooms and channels never count), cheap enough for the hub to poll every
+  // few seconds without ever opening the chat screen.
+  app.get('/api/student/chat/unread-badge', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const stuSnap = await getStudentDoc(caller.uid);
+      if (!stuSnap) return res.status(403).json({ error: 'No student record is linked to this account.' });
+      const student = stuSnap.data() as any;
+      const centreId = cleanStr(student.centreId, 120);
+      if (!centreId) return res.status(403).json({ error: 'No facility is linked to this account.' });
+      await requireMembership(caller, centreId);
+      const entitlements = await getCentreEntitlements(centreId);
+      if (entitlements.chat !== true) return res.json({ ok: true, unread: 0 });
+      const unread = await personalUnreadTotal(caller.uid);
+      res.json({ ok: true, unread });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] student unread badge failed');
+    }
+  });
+
+  // The same badge for the facility side: admins see it beside Chat in the
+  // sidebar, tutors on the chat button in their bottom navigation. Personal
+  // chats only, the same rule the chat lists themselves use.
+  app.get('/api/centre/chat/unread-badge', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = cleanStr(req.query.centreId, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
+      const unread = await personalUnreadTotal(caller.uid);
+      res.json({ ok: true, unread });
+    } catch (error: any) {
+      handleRouteError(res, error, '[chat] staff unread badge failed');
     }
   });
 
@@ -4375,6 +4740,27 @@ async function staffStatusContext(caller: Caller, centreId: string) {
           removed: Boolean(v.removed),
           forwardedFrom: typeof v.forwardedFrom === 'string' ? cleanStr(v.forwardedFrom, 80) : null,
           replyTo: v.replyTo && typeof v.replyTo === 'object' ? { id: cleanStr(v.replyTo.id, 128), username: cleanStr(v.replyTo.username, 16), excerpt: String(v.replyTo.excerpt ?? '').slice(0, 140) } : null,
+          // Batch 260: a mirrored status reply carries the status it answers
+          // through to the app, so the thread can quote it at the head of
+          // the message.
+          statusReply: v.statusReply && typeof v.statusReply === 'object' ? {
+            ownerName: cleanStr(v.statusReply.ownerName, MAX_NAME_CHARS),
+            ownerUsername: cleanStr(v.statusReply.ownerUsername, 16),
+            kind: cleanStr(v.statusReply.kind, 10) || 'text',
+            text: String(v.statusReply.text ?? '').slice(0, 120),
+            bg: typeof v.statusReply.bg === 'string' ? v.statusReply.bg.slice(0, 9) : '',
+            photoUrl: typeof v.statusReply.photoUrl === 'string' ? v.statusReply.photoUrl.slice(0, 2000) : null,
+            videoUrl: typeof v.statusReply.videoUrl === 'string' ? v.statusReply.videoUrl.slice(0, 2000) : null,
+            // Batch 278: the ids the chat needs to open the status this
+            // reply answers.
+            statusId: cleanStr(v.statusReply.statusId, 64),
+            ownerUid: cleanStr(v.statusReply.ownerUid, 64),
+          } : null,
+          // Batch 930: a study material reference rides with its snapshot.
+          materialRef: readMaterialRefValue(v.materialRef),
+          // Batch 932: assessment and timetable references ride the same way.
+          assessmentRef: readAssessmentRefValue(v.assessmentRef),
+          timetableRef: readTimetableRefValue(v.timetableRef),
           reactions: sanitizeReactions(v.reactions),
           mine: v.uid === caller.uid,
         });
@@ -4425,11 +4811,21 @@ async function staffStatusContext(caller: Caller, centreId: string) {
         fileKind = cleanStr(String(body.fileKind ?? ''), 20) || 'file';
         fileSize = Math.max(0, Math.round(Number(body.fileSize) || 0)) || null;
       }
-      if (!text && !photoUrl && !fileUrl) throw httpError(400, 'Write a message first.');
+      // Batch 930: the console can reference a Library study material in a
+      // channel post. Same snapshot rule: the server reads the material
+      // itself and writes the compact payload.
+      let materialRef: Record<string, unknown> | null = null;
+      const wantedMaterial = cleanRefStr(body.materialId ?? '', 128);
+      if (wantedMaterial) {
+        const doc = await adminDb.collection('tosMaterials').doc(wantedMaterial).get();
+        if (!doc.exists) throw httpError(404, 'That study material is no longer in the Library.');
+        materialRef = materialRefPayload(wantedMaterial, doc.data() as any, 'tos');
+      }
+      if (!text && !photoUrl && !fileUrl && !materialRef) throw httpError(400, 'Write a message first.');
       if (text.length > tosChat.messageMaxChars) throw httpError(400, `Messages can be up to ${tosChat.messageMaxChars} characters.`);
       const replyTo = await buildReplyTo(group.id, body.replyTo);
       const fileExtras = fileUrl ? { fileUrl, fileName, fileKind, fileSize } : {};
-      await writeMessage(group, { uid: caller.uid, username: 'Admin', role: 'tos' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras });
+      await writeMessage(group, { uid: caller.uid, username: 'Admin', role: 'tos' }, text.slice(0, tosChat.messageMaxChars), photoUrl, { ...(replyTo ? { replyTo } : {}), ...fileExtras, ...(materialRef ? { materialRef } : {}) });
       res.json({ ok: true });
     } catch (error: any) {
       handleRouteError(res, error, '[chat] tos post failed');

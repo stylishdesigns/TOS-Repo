@@ -3,9 +3,9 @@ import { getAuth, signOut, updateProfile, updatePassword, reauthenticateWithCred
 import {
   LayoutDashboard, Users, Building2, Wallet, ScrollText, UserPlus, Loader2,
   RefreshCw, Send, Ban, CheckCircle2, PlayCircle, Check, Plus,
-  ArrowUpRight, UserRound, BookOpen, CalendarDays, Copy, HelpCircle, Sparkles,
+  ArrowUpRight, UserRound, BookOpen, CalendarDays, Copy, Sparkles,
   AlertTriangle, X, ChevronRight, MessageSquare, Globe, Trash2, Settings, FileText,
-  PanelLeftClose, PanelLeftOpen, Share2, MonitorPlay, Shapes,
+  PanelLeftClose, PanelLeftOpen, Share2, MonitorPlay, Shapes, GraduationCap,
 } from 'lucide-react';
 import {
   api, fmtDate, fmtDateTime, LEAD_STATUS_LABELS, STATUS_STYLES, Json,
@@ -515,10 +515,9 @@ const SettingsTab: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Batch 134: the exam registry lives in Settings now, at the top, so
-          the registered exams and each exam's subject list editor are easy to
-          find. */}
-      <TosExamRegistry />
+      {/* Batch 306: the exam registry moved out of Settings into its own
+          Subjects sidebar section, so the registered exams and each exam's
+          subject list editor sit in one clear place. */}
       <Card title="Seat policy">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <Field label="Paid seats for facilities not on trial">
@@ -540,9 +539,12 @@ const SettingsTab: React.FC = () => {
           <Field label="Minimum paid seats">
             <input type="number" min="0" value={config.paidSeatMinimum ?? ''} onChange={(e) => setConfig((c: any) => ({ ...c, paidSeatMinimum: e.target.value }))} className={inputCls} />
           </Field>
+          <Field label="Days a paid seat runs">
+            <input type="number" min="1" value={config.paidSeatDays ?? ''} onChange={(e) => setConfig((c: any) => ({ ...c, paidSeatDays: e.target.value }))} className={inputCls} />
+          </Field>
         </div>
         <p className="text-[11px] text-slate-500 mt-3">
-          Saving applies these numbers to every facility right away: lowering a number trims the extra seats live and moves students off removed seats (their access switches off), raising it adds seats. The minimum is judged on paid seats only; free seats never count toward it. A lead below the minimum cannot create paid seats at all: it upgrades by paying for the minimum in one go. Every facility runs on its free-seat grant, and each facility can carry its own override on its page.
+          Saving applies these numbers to every facility right away: lowering a number trims the extra seats live and moves students off removed seats (their access switches off), raising it adds seats. The minimum is judged on paid seats only; free seats never count toward it. A lead below the minimum cannot create paid seats at all: it upgrades by paying for the minimum in one go. Paid seats run for the day count in Days a paid seat runs before they lock, so shortening it lets you watch a seat expire end to end. Every facility runs on its free-seat grant, and each facility can carry its own override on its page.
         </p>
       </Card>
 
@@ -1058,12 +1060,12 @@ const AccountTab: React.FC = () => {
   );
 };
 
-// N2: the sidebar groups its items into Business / Content / Settings / System. The
+// N2: the sidebar groups its items into Business / Subjects / Content / Settings / System. The
 // same nav array and groups drive the desktop sidebar and the phone panel:
 // on phones the sections sit by the side exactly as arranged on the desktop,
 // with a collapse button that closes the panel and a round button that
 // brings it back.
-const GROUPS = ['Business', 'Content', 'Settings', 'System'] as const;
+const GROUPS = ['Business', 'Subjects', 'Content', 'Settings', 'System'] as const;
 
 // ---------------------------------------------------------------------------
 // BATCH 27: UPGRADE REQUESTS
@@ -1262,6 +1264,7 @@ const TABS = [
   { id: 'plans', label: 'Plans', mlabel: 'Plans', icon: Wallet, group: 'Business' },
   { id: 'upgrades', label: 'Upgrade Requests', mlabel: 'Upgrades', icon: FileText, group: 'Business' },
   { id: 'proposals', label: 'Proposals', mlabel: 'Proposals', icon: Share2, group: 'Business' },
+  { id: 'subjects', label: 'Subjects', mlabel: 'Subjects', icon: GraduationCap, group: 'Subjects' },
   { id: 'settings', label: 'Settings', mlabel: 'Settings', icon: Settings, group: 'Settings' },
   { id: 'questions', label: 'Question Bank', mlabel: 'Bank', icon: BookOpen, group: 'Content' },
   { id: 'mocks', label: 'Mocks', mlabel: 'Mocks', icon: CalendarDays, group: 'Content' },
@@ -1297,78 +1300,6 @@ const QB_SUBS_MOCK = [
   { id: 'papers', label: 'Mock papers' },
 ] as const;
 
-// U1: the "How this works" guide. A plain-language side panel for a new
-// staff member: what the shelf is, what the statuses mean, and the order of
-// work. Nothing in it is hard-coded to the current data. It opens by itself
-// the first time Question Bank is opened on this device (remembered in
-// localStorage, best effort); the (?) button always brings it back.
-const QB_GUIDE_SEEN_KEY = 'TOS_qb_guide_seen';
-
-const QbGuidePanel: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-950 lg:bg-slate-950/80 lg:flex lg:justify-end" onClick={onClose}>
-      <div className="w-full lg:max-w-[480px] h-full bg-slate-950 border-l border-slate-800 overflow-y-auto p-5 lg:p-6 space-y-5" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <p className="text-lg font-black text-white">How this works</p>
-          <button onClick={onClose} aria-label="Close the guide" className="p-2 rounded-lg text-slate-400 hover:text-white min-h-[44px] min-w-[44px]"><X className="w-5 h-5" /></button>
-        </div>
-
-        <div>
-          <p className="text-sm font-bold text-orange-300 mb-2">The shelf, top to bottom</p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {['Stream', 'Exam', 'Subject', 'Topic', 'Year', 'Question'].map((step, i) => (
-              <React.Fragment key={step}>
-                {i > 0 && <ChevronRight className="w-3.5 h-3.5 text-slate-600 shrink-0" />}
-                <span className="px-2.5 py-1 rounded-full bg-orange-500/15 border border-orange-500/30 text-orange-200 text-xs font-bold whitespace-nowrap">{step}</span>
-              </React.Fragment>
-            ))}
-          </div>
-          <p className="text-sm text-slate-300 mt-2">You open one level at a time: pick a stream, then an exam, a subject, a topic and a year. Questions only appear at the bottom of that path, or in search results. Search looks across the whole stream from wherever you are.</p>
-        </div>
-
-        <div>
-          <p className="text-sm font-bold text-orange-300 mb-1">Practice and Mock are two separate banks</p>
-          <p className="text-sm text-slate-300">Practice feeds student practice across every facility. Mock feeds the daily mock exam. Each keeps its own questions, its own counts and its own published file, so switching the stream at the top switches every tab below it.</p>
-        </div>
-
-        <div>
-          <p className="text-sm font-bold text-orange-300 mb-1">Every question carries an exam pipeline</p>
-          <p className="text-sm text-slate-300">JAMB or WAEC/NECO. The shelf can filter by it, and each import chooses it once for the whole batch.</p>
-        </div>
-
-        <div>
-          <p className="text-sm font-bold text-orange-300 mb-1">What the statuses mean</p>
-          <ul className="text-sm text-slate-300 space-y-1.5">
-            <li><span className="font-bold text-slate-100">Draft:</span> saved but not live for students yet.</li>
-            <li><span className="font-bold text-slate-100">Published:</span> went live with a publish.</li>
-            <li><span className="font-bold text-slate-100">Changed since publish:</span> a published question you edited; the next publish carries the change.</li>
-            <li><span className="font-bold text-slate-100">Removed:</span> taken out of the bank; it waits in the Removed list until the bin is emptied.</li>
-          </ul>
-        </div>
-
-        <div>
-          <p className="text-sm font-bold text-orange-300 mb-1">The order of work</p>
-          <p className="text-sm text-slate-300">Import & edit first: paste questions in (they arrive as drafts) and fix anything that needs it. Publish second: review the change list, then confirm. A publish writes one new versioned file and never overwrites an older one.</p>
-        </div>
-
-        <div>
-          <p className="text-sm font-bold text-orange-300 mb-1">"Setup needed"</p>
-          <p className="text-sm text-slate-300">The library counts questions from counter documents, not by scanning the bank. The first time a stream is used it needs a backfill (adds search keys to existing questions) and a recount (builds those counters). Both show a preview first and write nothing until you confirm.</p>
-        </div>
-
-        <button onClick={() => { try { localStorage.setItem(QB_GUIDE_SEEN_KEY, '1'); } catch { /* storage unavailable */ } onClose(); }} className={btnPrimary}>Got it, don't show this again</button>
-        <p className="text-[11px] text-slate-500">The (?) button at the top of Question Bank brings this back at any time.</p>
-      </div>
-    </div>
-  );
-};
 
 type BankMode = 'hub' | 'practice' | 'mock';
 
@@ -1377,16 +1308,12 @@ const QuestionBankShell: React.FC<{ refreshKey: number; onNewMock?: () => void }
   const [mode, setMode] = useState<BankMode>('hub');
   const [sub, setSub] = useState<string>('library');
   const [localRefresh, setLocalRefresh] = useState(0);
-  const [guideOpen, setGuideOpen] = useState(false);
   // One small server read serves the hub cards, the tab badges and the
   // banner's live-version line. It loads on entry and on Refresh.
   const [summary, setSummary] = useState<Json | null>(null);
   const [summaryError, setSummaryError] = useState('');
   const [summaryLoading, setSummaryLoading] = useState(false);
 
-  useEffect(() => {
-    try { if (!localStorage.getItem(QB_GUIDE_SEEN_KEY)) setGuideOpen(true); } catch { /* storage unavailable */ }
-  }, []);
 
   const fullKey = refreshKey + localRefresh;
   useEffect(() => {
@@ -1410,19 +1337,13 @@ const QuestionBankShell: React.FC<{ refreshKey: number; onNewMock?: () => void }
   if (mode === 'hub') {
     return (
       <div className="space-y-5">
-        <div className="flex justify-end gap-2">
-          <button onClick={() => setGuideOpen(true)} aria-label="How this works" title="How this works"
-            className="p-2.5 rounded-xl border border-slate-700/60 text-slate-300 hover:text-white min-h-[44px] min-w-[44px]">
-            <HelpCircle className="w-4 h-4" />
-          </button>
-        </div>
         <QuestionBankHub
           summary={summary as { practice: any; mock: any } | null}
           loading={summaryLoading}
           error={summaryError}
           onOpen={openBank}
         />
-        <QbGuidePanel open={guideOpen} onClose={() => setGuideOpen(false)} />
+
       </div>
     );
   }
@@ -1460,10 +1381,6 @@ const QuestionBankShell: React.FC<{ refreshKey: number; onNewMock?: () => void }
             className="p-2.5 rounded-xl border border-slate-700/60 text-slate-300 hover:text-white min-h-[44px] min-w-[44px]">
             <RefreshCw className="w-4 h-4" />
           </button>
-          <button onClick={() => setGuideOpen(true)} aria-label="How this works" title="How this works"
-            className="p-2.5 rounded-xl border border-slate-700/60 text-slate-300 hover:text-white min-h-[44px] min-w-[44px]">
-            <HelpCircle className="w-4 h-4" />
-          </button>
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-0.5 mt-2">
           {subs.map((t) => (
@@ -1486,7 +1403,7 @@ const QuestionBankShell: React.FC<{ refreshKey: number; onNewMock?: () => void }
       {isMock && sub === 'papers' && <MockPapersTab refreshKey={fullKey} onNewMock={onNewMock} />}
       {!isMock && sub === 'edit' && <QuestionBankTab refreshKey={fullKey} view="edit" kind={kind} onKindChange={openBank} />}
       {!isMock && sub === 'publish' && <QuestionBankTab refreshKey={fullKey} view="publish" kind={kind} onKindChange={openBank} />}
-      <QbGuidePanel open={guideOpen} onClose={() => setGuideOpen(false)} />
+
     </div>
   );
 };
@@ -1659,6 +1576,7 @@ export const TosPortal: React.FC = () => {
             {tab === 'upgrades' && 'Facilities that paid for seats and are waiting on your word. Approving creates their seats and emails them.'}
             {tab === 'proposals' && 'Generate a partnership proposal link or PDF for any facility, addressed to them by name.'}
             {tab === 'settings' && 'Seat policy, payment account, platform settings and AI credits. Saved values are enforced live and checked on the server.'}
+            {tab === 'subjects' && "The exams TOS runs and each exam's subject list facilities pick from."}
             {tab === 'questions' && 'Two separate banks: Practice and Mock. Pick one on the hub to work in.'}
             {tab === 'mocks' && "One mock a day for every facility's students. Create, freeze and manage them from here."}
             {tab === 'videos' && 'YouTube lesson videos for students. Add a link, preview and watch it here, and every facility\'s Resources shows it.'}
@@ -1687,6 +1605,7 @@ export const TosPortal: React.FC = () => {
         {tab === 'upgrades' && <UpgradeRequestsTab />}
         {tab === 'proposals' && <ProposalsTab />}
         {tab === 'settings' && <SettingsTab />}
+        {tab === 'subjects' && <TosExamRegistry />}
         {tab === 'audit' && <AuditTab />}
         {tab === 'team' && <TeamTab />}
         {tab === 'account' && <AccountTab />}

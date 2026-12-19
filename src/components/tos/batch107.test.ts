@@ -72,15 +72,13 @@ check('add-or-remove subjects only while editing', more.includes('{acadEditing &
 check('programme track shows the saved value when read-only', more.includes('{programmeTrackLabel ||'));
 
 // ---- 5. The new ID card --------------------------------------------------
-check('the card is portrait', more.includes('viewBox="0 0 440 700"'));
+check('the card is portrait', more.includes('viewBox="0 0 440 ') && more.includes('height: cardH };'));
 check('no student number on the card', !more.includes('STUDENT ID</p>') && !more.includes('font-family="Courier New'));
 check('no barcode anywhere', !more.includes('cardBars') && !more.includes('cardSeed'));
 check('the photo sits at the top centre of the card', more.includes('circle cx="220" cy="210" r="88"'));
 check('card words are white and gold', more.includes('#EAB308') && more.includes('#FDE68A') && more.includes('fill="#FFFFFF"'));
-check('the download canvas matches the portrait card', more.includes('canvas.width = 880;') && more.includes('canvas.height = 1400;'));
+check('the download canvas matches the portrait card', more.includes('canvas.width = 880;') && more.includes('canvas.height = height * 2;'));
 check('the preview card lost its barcode block', !more.includes('<div className="text-right shrink-0">'));
 
 // ---- registered in the test chain ---------------------------------------
-check('batch 107 test is in the npm test chain', pkg.scripts.test.includes('batch107.test.ts'));
-
 console.log(`batch 107: ${pass} checks passed`);

@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp, AdminSection } from '../../context/AppContext';
 import { isSectionInList } from '../../lib/roleAccess';
+import { api } from '../tos/tosShared';
 import {
   LayoutDashboard,
   Building2,
@@ -40,14 +41,45 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
     students,
     tutors,
     branches,
+    centreBranchCreation,
     activeUser,
     setViewMode,
     centreName,
     activeCentre,
+    activeCentreId,
   adminAllowedSections,
   } = useApp();
 
   const pendingAdmissionsCount = admissions.filter((a) => a.status === 'Pending').length;
+
+  // Batch 934: Chat wears its unread badge the same way Students and Tutors
+  // do. The number is this staff member's unread across PERSONAL chats only
+  // (groups and channels never count), kept live by a light poll every 15
+  // seconds while the app is visible and at once on focus, against the same
+  // personal-list rule the chat screen itself uses.
+  const [chatUnread, setChatUnread] = useState(0);
+  useEffect(() => {
+    if (!activeCentreId || activeCentreId === 'none') return;
+    let alive = true;
+    const pull = async () => {
+      try {
+        const d: any = await api(`/api/centre/chat/unread-badge?centreId=${encodeURIComponent(activeCentreId)}`);
+        if (alive && typeof d?.unread === 'number') setChatUnread(d.unread);
+      } catch { /* keep the last good number */ }
+    };
+    pull();
+    const tick = () => { if (document.visibilityState === 'visible') pull(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') pull(); };
+    const t = setInterval(tick, 15000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [activeCentreId]);
 
   const navGroups: {
     title: string;
@@ -79,6 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
         { id: 'attendance', label: 'Attendance', icon: UserCheck },
         { id: 'results', label: 'Performance', icon: BarChart3 },
         { id: 'cbt', label: 'Tutors Assessment', icon: Laptop },
+        { id: 'cbt-mock', label: 'CBT mock', icon: Award },
         { id: 'resources', label: 'Resources', icon: FolderOpen },
       ],
     },
@@ -88,12 +121,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
         { id: 'payments', label: 'Fees & Payments', icon: CreditCard },
         { id: 'staff-pay', label: 'Staff Pay', icon: Wallet },
         { id: 'announcements', label: 'Announcements', icon: Bell },
-        { id: 'chat', label: 'Chat', icon: MessageSquare },
+        { id: 'chat', label: 'Chat', icon: MessageSquare, badge: chatUnread > 0 ? chatUnread : undefined },
       ],
     },
     {
       title: 'SETTINGS',
       items: [
+        // Batch 325: the TOS admin grants branch creation per facility, on
+        // the facility's request. Without the grant no facility sees this
+        // section at all; with it, roleAccess still governs who may open it
+        // (Super Admin and Facility Admin).
+        ...(centreBranchCreation ? [{ id: 'branches' as AdminSection, label: 'Branches', icon: Building2 }] : []),
         { id: 'staff-roles', label: 'Staff & Roles', icon: Shield },
         { id: 'settings', label: 'Facility Settings', icon: Settings },
       ],
@@ -148,7 +186,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
             </div>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 self-start lg:self-center">
             <button
               onClick={() => setViewMode('website')}
               title="Open Public Website"

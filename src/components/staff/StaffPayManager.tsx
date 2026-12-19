@@ -12,7 +12,6 @@ import {
   AlertTriangle,
   Banknote,
   Landmark,
-  RefreshCw,
   Users,
   CheckCircle2,
 } from 'lucide-react';
@@ -324,13 +323,6 @@ export const StaffPayManager: React.FC = () => {
             Pay your tutors and admins, keep the record, and attach the screenshot as evidence.
           </p>
         </div>
-        <button
-          onClick={loadPayments}
-          className="px-3 py-2 text-[10px] font-black text-slate-600 bg-white border border-slate-200 rounded-lg uppercase tracking-wider inline-flex items-center space-x-1.5 hover:bg-slate-50"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh</span>
-        </button>
       </div>
 
       <div className="grid grid-cols-3 gap-3">

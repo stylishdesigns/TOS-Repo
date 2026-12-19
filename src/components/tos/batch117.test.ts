@@ -1,13 +1,3 @@
-/**
- * Batch 117 checks: exam programme lifecycle and the TOS registry popup.
- * (1) The registered-exams panel (in the console's Settings tab since batch
- * 134) keeps its list scrollable and its own Refresh control. (2) An archived exam programme actually shows in the Archived
- * Exam Programs tab, is hidden from every new-student enrolment picker,
- * and stays on the students already enrolled in it. (3) The edit form
- * carries a delete button with a confirmation, and deleting removes the
- * programme from every student enrolled on it and prunes fee packages.
- * Run: npx tsx src/components/tos/batch117.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

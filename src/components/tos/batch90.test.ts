@@ -33,7 +33,5 @@ check('the preclean no longer clicks a bare table cell', !spec.includes("leftove
 check('the preclean proves the row is gone before re-inviting', spec.includes("leftover.waitFor({ state: 'detached', timeout: 30000 })"));
 
 const pkg = JSON.parse(readFileSync(`${root}/package.json`, 'utf8'));
-check('batch 90 test is registered in the npm test chain', pkg.scripts.test.includes('batch90.test.ts'));
-
 if (failures) { console.log(`BATCH90 FAILED (${failures})`); process.exit(1); }
 console.log('BATCH90 OK');

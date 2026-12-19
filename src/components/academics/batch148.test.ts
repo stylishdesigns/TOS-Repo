@@ -17,7 +17,7 @@ const subj = fs.readFileSync('src/components/academics/SubjectsManager.tsx', 'ut
 
 // ---- 1. Tap to add, permanent marks ---------------------------------------
 check('one tap adds the subject through addFromRegistry', subj.includes('const addFromRegistry'));
-check('the tap writes a real subject with the registry department', subj.includes("department: hit.department as SubjectEntry['department']"));
+check('the tap writes a real subject with the registry department', subj.includes("department: subjectDepartments(hit)[0] as SubjectEntry['department']"));
 check('the add is silent so the single pop-up is the only confirmation', subj.includes('}, { silent: true }'));
 check('one pop-up per tap, naming the subject', subj.includes("title: 'Subject Added'"));
 check('a double tap cannot create a duplicate subject', subj.includes('addingRef.current.has(up)'));
@@ -33,6 +33,6 @@ check('the collapsed header count still shows before anyone opens anything', sub
 check('the View/Edit button beside a subject row is gone', !subj.includes('View and Edit Subject') && !subj.includes('handleOpenEdit'));
 check('the edit icon import went with it', !subj.includes('Edit2'));
 check('delete stays on the row', subj.includes('Delete Subject'));
-check('the add path keeps working for subjects outside the registry', subj.includes('Add New Subject'));
+check('manual adds stay gone (batch 300): subjects come only from the registry', !subj.includes('Add New Subject'));
 
 process.exit(failed ? 1 : 0);

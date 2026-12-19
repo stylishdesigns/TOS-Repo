@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { useApp } from '../../context/AppContext';
 import { InstallGuide } from '../public/landing/InstallGuide';
 import {
   Download,
@@ -30,6 +31,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   guideUrl,
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { centreName: ctxCentreName, activeCentre } = useApp();
+  // Batch 273: the install guide tile shows the facility's own logo, not
+  // a hardcoded 'EX'; without a logo it falls back to the facility's initials.
+  const centreLogo = String(activeCentre?.logoUrl || activeCentre?.branding?.logo || activeCentre?.branding?.logoUrl || '');
+  const centreInitials = ((centreName || ctxCentreName) || '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '')).join('').toUpperCase();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [showNewGuide, setShowNewGuide] = useState(false);
   const [installing, setInstalling] = useState(false);
@@ -86,8 +92,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-200 space-y-4 text-slate-900">
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <div className="flex items-center space-x-2">
-              <div className="w-8 h-8 rounded-xl bg-[#EA580C] text-white flex items-center justify-center font-black text-xs shadow-xs">
-                EX
+              <div className="w-8 h-8 rounded-xl bg-[#EA580C] text-white flex items-center justify-center font-black text-xs shadow-xs overflow-hidden">
+                {centreLogo ? (
+                  <img src={centreLogo} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                ) : (
+                  centreInitials
+                )}
               </div>
               <div>
                 <h3 className="text-sm font-black text-slate-900">Install the App</h3>

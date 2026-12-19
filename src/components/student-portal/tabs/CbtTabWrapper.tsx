@@ -44,6 +44,11 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
   // Batch 125: the Practice | Analytics toggle stands down while a practice
   // session is live, so nothing can pull the student out mid-session.
   const [practiceSessionActive, setPracticeSessionActive] = useState(false);
+  // Batch 916: the Mock | Leaderboard toggle stands down while a mock
+  // session is live, so nothing can pull the student out mid-exam. The
+  // facility name above stays. Batch 320: the result page stands it down
+  // too, so a student reading their outcome reads it without the toggle.
+  const [mockSessionActive, setMockSessionActive] = useState(false);
   // Batch 168: both screens stay mounted once visited, so the screen a
   // student leaves is exactly the screen they come back to. Analytics mounts
   // lazily on its first visit so its summary fetch never runs before the
@@ -60,8 +65,9 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
   if (subPage === 'mock') {
     return (
       <div className="space-y-3">
-        {/* Top Segmented Control: Mock | Leaderboard */}
-        <div className="px-4 pt-3 max-w-lg mx-auto">
+        {/* Top Segmented Control: Mock | Leaderboard (hidden while a mock
+            session or the result page is up) */}
+        {!mockSessionActive && <div className="px-4 pt-3 max-w-lg mx-auto">
           <div className={`${dark ? 'bg-slate-800/90 p-1 border border-slate-700 shadow-2xs grid grid-cols-2 gap-1' : 'bg-white rounded-[14px] p-1 border border-[#E2E8F0] shadow-2xs grid grid-cols-2 gap-1'}`}>
             <button
               type="button"
@@ -86,7 +92,7 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
               Leaderboard
             </button>
           </div>
-        </div>
+        </div>}
 
         <StudentMockTab
           key={mockView}
@@ -98,6 +104,7 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
             try { sessionStorage.setItem('tos:defer-pwa-reload', hide ? '1' : '0'); } catch {}
             onHideBottomNav?.(hide);
           }}
+          onSessionActiveChange={setMockSessionActive}
         />
       </div>
     );
@@ -144,6 +151,7 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
         <div className={practiceView === 'practice' ? 'animate-in fade-in duration-300' : 'hidden'}>
           <StudentPractice
             student={student}
+            active={practiceView === 'practice'}
             onHideBottomNav={(hide) => {
               // Hold the PWA auto-reload while a practice session is up.
               try { sessionStorage.setItem('tos:defer-pwa-reload', hide ? '1' : '0'); } catch {}
@@ -152,6 +160,7 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
             onSessionActiveChange={setPracticeSessionActive}
             reviewRequest={reviewRequest}
             onReviewOpened={() => setReviewRequest(null)}
+            onSeeAnalytics={() => onPracticeViewChange('analytics')}
           />
         </div>
         {analyticsMounted ? (

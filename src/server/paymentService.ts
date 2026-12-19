@@ -394,6 +394,20 @@ export interface DecidePaymentInput {
   /** Admin may set the payment window when confirming (YYYY-MM-DD). */
   effectiveFrom?: unknown;
   expiresAt?: unknown;
+  /**
+   * BATCH 342: test seam for the post-confirmation overdue-lock release.
+   * When set, the confirm path calls this instead of the real lock service,
+   * so the unit tests exercise the release step without the live Admin SDK.
+   * Production routes never send it.
+   */
+  releaseLock?: (params: {
+    studentUid: string;
+    centreId: string;
+    actorUid: string;
+    actorEmail: string;
+    newDue: string;
+    tos: boolean;
+  }) => Promise<{ restored: boolean }>;
 }
 
 /** Admin: confirm or reject a pending claim, exactly once. */
@@ -408,8 +422,15 @@ export async function decidePayment(
   }
   const { paymentId, action, reason, effectiveFrom, expiresAt } = input;
   const { callerCentreId } = actor;
+  // BATCH 933: the confirm's payment window is the student's new coverage, so
+  // the post-transaction step below can release a lock the daily fee sweep
+  // placed for overdue payment. Captured inside the transaction because the
+  // payment document is read there.
+  const override = tosOverride(caller, actor);
+  let confirmStudentId = '';
+  let confirmCentreId = '';
 
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     const paymentRef = db.collection('payments').doc(paymentId);
     const paymentSnap = await tx.get(paymentRef);
     if (!paymentSnap.exists) {
@@ -426,7 +447,8 @@ export async function decidePayment(
     const s = studentSnap.data() as Record<string, any>;
     const paymentCentreId = typeof p.centreId === 'string' ? p.centreId : '';
     const studentCentreId = typeof s.centreId === 'string' ? s.centreId : '';
-    const override = tosOverride(caller, actor);
+    confirmStudentId = String(p.studentId || '');
+    confirmCentreId = studentCentreId;
     // The caller must share a centre with BOTH the payment and the student.
     assertCentreAccess({ tos: override, callerCentreId, recordCentreId: paymentCentreId });
     assertCentreAccess({ tos: override, callerCentreId, recordCentreId: studentCentreId });
@@ -450,6 +472,15 @@ export async function decidePayment(
         at: new Date().toISOString(),
       });
       return { status: 'Rejected' as const };
+    }
+
+    // BATCH 270: a confirm needs the payment window the admin sets in the
+    // Review modal - the start and the due date the payment covers. The
+    // client disables Confirm until both dates are picked; the server
+    // enforces the same rule, so a hand-built API call cannot confirm a
+    // claim with no window. A reject stays possible without dates.
+    if (!isISODate(effectiveFrom) || !isISODate(expiresAt)) {
+      throw new PaymentError(400, 'Set the payment window (start and due dates) before confirming.');
     }
 
     // Confirm: the amount comes from the stored claim, never from the request.
@@ -518,4 +549,29 @@ export async function decidePayment(
       },
     };
   });
+
+  // BATCH 933: the confirmed window is the student's coverage, so a seat the
+  // daily fee sweep locked for overdue payment comes back on its own the
+  // moment this confirmation lands. Best effort: a failed restore never
+  // fails the confirm; the lock stays and the sweep or the admin can act.
+  if (action !== 'reject' && confirmStudentId && confirmCentreId) {
+    try {
+      // Imported lazily: the unit tests run this service against an in-memory
+      // Firestore, and the lock's own module pulls the real Admin SDK.
+      // BATCH 342: the tests inject a stub through input.releaseLock;
+      // production keeps the lazy real-SDK import.
+      const releaseOverdueLock =
+        input.releaseLock ?? (await import('./tenantService')).releaseOverdueLock;
+      const release = await releaseOverdueLock({
+        studentUid: confirmStudentId,
+        centreId: confirmCentreId,
+        actorUid: caller.uid,
+        actorEmail: caller.email,
+        newDue: String(expiresAt || '').trim(),
+        tos: override,
+      });
+      if (release.restored) (result as Record<string, unknown>).accessRestored = true;
+    } catch { /* the restore is best effort */ }
+  }
+  return result;
 }

@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Bell, CalendarDays, BookOpen, ClipboardList, Trophy, Star, Clock, X, ArrowLeft, Mail, MailCheck, Megaphone } from 'lucide-react';
+import { Bell, CalendarDays, BookOpen, ClipboardList, Trophy, Star, Clock, X, ArrowLeft, Mail, MailCheck, Megaphone, Wallet} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../tos/tosShared';
-import { pushStatus } from './push';
 
 // The student portal's notification bell (rebuilt Nov 19): unread badge in
 // the header, and a tap-open panel listing everything the facility has sent
@@ -68,6 +67,7 @@ const TYPE_STYLES: Record<string, { icon: React.ReactNode; chip: string }> = {
   mock: { icon: <ClipboardList className="w-4 h-4" />, chip: 'bg-orange-100 text-orange-700', },
   leaderboard: { icon: <Trophy className="w-4 h-4" />, chip: 'bg-amber-100 text-amber-700', },
   announcement: { icon: <Megaphone className="w-4 h-4" />, chip: 'bg-sky-100 text-sky-700', },
+  payment: { icon: <Wallet className="w-4 h-4" />, chip: 'bg-emerald-100 text-emerald-700', },
   welcome: { icon: <Star className="w-4 h-4" />, chip: 'bg-emerald-100 text-emerald-700', },
   reminder: { icon: <Clock className="w-4 h-4" />, chip: 'bg-amber-100 text-amber-700', },
 };
@@ -110,7 +110,6 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
   const [lastReadAt, setLastReadAt] = useState(0);
   const unreadRef = React.useRef<Set<string>>(new Set(loadIdList(UNREAD_KEY)));
   const [filter, setFilter] = useState('all');
-  const [push, setPush] = useState(() => pushStatus());
   const { plannerReminders, addToast } = useApp() as any;
 
   const readRef = React.useRef<Set<string>>(new Set(loadRead()));
@@ -268,7 +267,6 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
     setOpen(true);
     onOpenChange?.(true);
     setLoading(true);
-    setPush(pushStatus());
     await refresh();
     setLoading(false);
     markAllRead();
@@ -321,9 +319,9 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
         <div className="fixed inset-0 z-[70]" role="dialog" aria-label="Notifications">
           <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm" onClick={closeSplash} />
           <div className="tos-splash-up absolute bottom-0 inset-x-0 bg-white rounded-t-3xl shadow-2xl overflow-hidden flex flex-col max-h-[70vh]">
-            <div className="bg-slate-950 text-white px-4 py-3.5 flex items-center justify-between shrink-0">
+            <div className="bg-[var(--brand,#0f172a)] text-white px-4 py-3.5 flex items-center justify-between shrink-0">
               <div>
-                <p className="text-base font-black text-white">Notifications</p>
+                <p className="text-base font-black">Notifications</p>
               </div>
               <button onClick={closeSplash} className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center hover:bg-white/20 transition-colors" aria-label="Close notifications">
                 <X className="w-4 h-4" />
@@ -408,10 +406,10 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
                 );
               })}
             </div>
-            <div className="shrink-0 border-t border-slate-100 p-3 bg-white">
+            <div className="shrink-0 border-t border-slate-100 p-3 bg-white flex justify-center">
               <button
                 onClick={() => setView('history')}
-                className="w-full py-3 rounded-2xl bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] text-[13px] font-black flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[var(--brand,#0f172a)] text-white text-[13px] font-black hover:brightness-110 active:scale-[0.98] transition-all"
               >
                 View more
               </button>
@@ -422,12 +420,12 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
 
       {open && view === 'history' && (
         <div className="tos-history-in fixed inset-0 z-[70] bg-white flex flex-col" role="dialog" aria-label="All notifications">
-          <div className="bg-slate-950 text-white px-4 py-3.5 flex items-center gap-3 shrink-0">
+          <div className="bg-[var(--brand,#0f172a)] text-white px-4 py-3.5 flex items-center gap-3 shrink-0">
             <button onClick={() => setView('splash')} className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center hover:bg-white/20 transition-colors" aria-label="Back to notifications">
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div>
-              <p className="text-base font-black text-white">All notifications</p>
+              <p className="text-base font-black">All notifications</p>
             </div>
           </div>
           <div className="shrink-0 border-b border-slate-100 px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
@@ -435,7 +433,7 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
               <button
                 key={f.key}
                 onClick={() => setFilter(f.key)}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap transition-colors ${filter === f.key ? 'bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)]' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap transition-colors ${filter === f.key ? 'bg-[var(--brand,#0f172a)] text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
               >
                 {f.label}
               </button>
@@ -510,13 +508,6 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
                 </div>
               );
             })}
-          </div>
-          <div className="shrink-0 border-t border-slate-100 px-4 py-2.5 flex items-start gap-2.5 bg-white">
-            <div className={`w-2 h-2 rounded-full mt-1 shrink-0 ${push.on ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-            <div className="min-w-0">
-              <p className="text-[11px] font-black text-slate-700 leading-tight">{push.label}</p>
-              <p className="text-[10px] text-slate-500 font-medium leading-snug">{push.detail}</p>
-            </div>
           </div>
         </div>
       )}

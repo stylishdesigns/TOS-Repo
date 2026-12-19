@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAuth } from 'firebase/auth';
 import { GraduationCap, RefreshCw, MonitorPlay, RotateCcw } from 'lucide-react';
 import { tiktokPlayerUrl } from '../../../../lib/videoLinks';
@@ -64,8 +64,8 @@ const hashStr = (s: string) => {
   return h >>> 0;
 };
 
-export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: boolean) => void; onHideToggles?: (hide: boolean) => void }> = ({ dark, onHideBottomNav, onHideToggles }) => {
-  const [shorts, setShorts] = useState<VideoResource[]>(cache || []);
+export const ShortsFeed: React.FC<{ dark: boolean; query?: string; onHideBottomNav?: (hide: boolean) => void; onHideToggles?: (hide: boolean) => void }> = ({ dark, query = '', onHideBottomNav, onHideToggles }) => {
+  const [allShorts, setAllShorts] = useState<VideoResource[]>(cache || []);
   const [loading, setLoading] = useState(!cache);
   const [err, setErr] = useState('');
   const [active, setActive] = useState(0);
@@ -75,6 +75,20 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastEndedAt = useRef(0);
   const activeRef = useRef(0);
+
+  // Batch 945: the search box above the mode toggle filters the feed too,
+  // the way the lessons list and the study materials search do.
+  const shorts = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return allShorts;
+    return allShorts.filter((v) => `${v.topic || ''} ${v.subject || ''} ${v.title || ''}`.toLowerCase().includes(q));
+  }, [allShorts, query]);
+
+  // A new query restarts the feed from the top.
+  useEffect(() => {
+    setActive(0);
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [query]);
 
   const load = useCallback(async () => {
     const user = getAuth().currentUser;
@@ -94,7 +108,7 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
       const seed = daySeed();
       const ordered = list.slice().sort((a, b) => hashStr(seed + a.id) - hashStr(seed + b.id));
       cache = ordered;
-      setShorts(ordered);
+      setAllShorts(ordered);
       setErr('');
     } catch (e: any) {
       setErr(e?.message || 'Could not load the shorts. Pull down to retry.');

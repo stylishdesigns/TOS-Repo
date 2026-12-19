@@ -23,6 +23,13 @@ export interface PracticeSummaryPayload {
   at: number;
   day: string;
   topics: PracticeTopicSplit[];
+  /** Batch 288: essays ride practice sessions too. Objective answers keep the
+   * letter map; essays carry their written parts as JSON per question id, the
+   * AI marks per essay, and the flat marks each essay is graded out of. */
+  essays?: number;
+  essayAnswers?: Record<string, string>;
+  essayMarks?: Record<string, number>;
+  essayMaxMarks?: number;
   /** Batch 168: question id -> the option letter the student chose, so the
    * Analytics Review button can reopen this session's review page. */
   answers?: Record<string, string>;
@@ -33,6 +40,8 @@ export interface SummaryQuestionInput {
   subject: string;
   topic: string;
   correct: string;
+  /** Batch 288: essay rows carry the stamp; they never count as wrong. */
+  type?: string;
 }
 
 const PENDING_KEY = 'TOS_practice_pending_summaries';
@@ -77,6 +86,11 @@ export function buildSummaryPayload(args: {
   mode: 'instant' | 'end';
   questions: SummaryQuestionInput[];
   answers: Record<string, string>;
+  /** Batch 288: essays written in this session, as JSON per question id,
+   * with the AI marks once marking lands and the flat marks cap. */
+  essayAnswers?: Record<string, string>;
+  essayMarks?: Record<string, number>;
+  essayMaxMarks?: number;
 }): PracticeSummaryPayload | null {
   const centreId = String(args.centreId || '').trim();
   if (!centreId) return null;
@@ -84,6 +98,9 @@ export function buildSummaryPayload(args: {
   let correct = 0;
   const perTopic = new Map<string, PracticeTopicSplit>();
   for (const q of args.questions || []) {
+    // Batch 288: essays never count as right or wrong here. Their marks ride
+    // the payload separately once AI marking lands.
+    if (String(q.type || '').trim().toLowerCase() === 'essay') continue;
     const given = args.answers?.[q.id];
     if (!given) continue;
     const ok = given === q.correct;
@@ -120,6 +137,29 @@ export function buildSummaryPayload(args: {
     if (id && /^[A-E]$/.test(v)) answers[id] = v;
   }
   if (Object.keys(answers).length > 0) payload.answers = answers;
+  // Batch 288: the essays the student actually wrote, capped so a runaway
+  // answer cannot bloat the stored session. Marks ride separately because
+  // marking finishes after the summary would otherwise have left.
+  const essayOut: Record<string, string> = {};
+  for (const [qid, v] of Object.entries(args.essayAnswers || {})) {
+    const id = String(qid || '').trim().slice(0, 120);
+    const text = String(v || '').trim().slice(0, 8000);
+    if (id && text) essayOut[id] = text;
+    if (Object.keys(essayOut).length >= 60) break;
+  }
+  if (Object.keys(essayOut).length > 0) {
+    payload.essays = Object.keys(essayOut).length;
+    payload.essayAnswers = essayOut;
+    const marksOut: Record<string, number> = {};
+    for (const [qid, n] of Object.entries(args.essayMarks || {})) {
+      const id = String(qid || '').trim().slice(0, 120);
+      const num = Number(n);
+      if (id && Number.isFinite(num) && num >= 0) marksOut[id] = Math.round(num * 2) / 2;
+    }
+    if (Object.keys(marksOut).length > 0) payload.essayMarks = marksOut;
+    const max = Number(args.essayMaxMarks);
+    if (Number.isFinite(max) && max > 0) payload.essayMaxMarks = max;
+  }
   return payload;
 }
 

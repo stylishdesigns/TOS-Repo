@@ -95,8 +95,11 @@ export const feeReminderSweep = onSchedule(
   },
 );
 
+// Batch 401: hourly, not once at 06:00 Lagos. Each mock releases when its
+// programme's own results time passes (the default 06:00 the morning after
+// is unchanged); a same-day results time lands during the day.
 export const mockReleaseSweep = onSchedule(
-  { schedule: '0 5 * * *', memory: '256MiB', timeoutSeconds: 540 },
+  { schedule: '0 * * * *', memory: '256MiB', timeoutSeconds: 540 },
   async () => {
     const { runReleaseSweep } = await import('../../src/server/mockRelease');
     const result = await runReleaseSweep({ budgetMs: 8000 });
@@ -105,7 +108,7 @@ export const mockReleaseSweep = onSchedule(
 );
 
 export const pushSenderSweep = onSchedule(
-  { schedule: '*/10 * * * *', memory: '256MiB', timeoutSeconds: 540 },
+  { schedule: '0 * * * *', memory: '256MiB', timeoutSeconds: 540 },
   async () => {
     const { runPushSweep } = await import('../../src/server/pushSender');
     const { runAnnouncementSweep } = await import('../../src/server/announcementRoutes');
@@ -141,5 +144,22 @@ export const staffPayRemindersSweep = onSchedule(
     const reminders = await runStaffPayReminderSweep({});
     const push = reminders.pushed > 0 ? await runPushSweep({ limit: 50 }) : undefined;
     console.log('[staff-pay-reminders]', JSON.stringify({ reminders, push }));
+  },
+);
+
+// Batch 334: the daily generator. Hourly, twenty minutes after the release
+// sweep so the two never stack. Each pass makes sure the next seven days
+// carry their automated JAMB mock; a day the bank cannot yet fill is
+// reported and tried again the next hour.
+export const mockAutomationSweep = onSchedule(
+  { schedule: '20 * * * *', memory: '512MiB', timeoutSeconds: 540 },
+  async () => {
+    const { runAutomationDailySweep } = await import('../../src/server/mockAutomationDaily');
+    const daily = await runAutomationDailySweep({ budgetMs: 240_000 });
+    // Batch 335: the WAEC/NECO cycle rides the same hourly sweep. The two
+    // budgets together stay inside the function's 540s ceiling.
+    const { runAutomationCycleSweep } = await import('../../src/server/mockAutomationCycle');
+    const cycle = await runAutomationCycleSweep({ budgetMs: 240_000 });
+    console.log('[mock-automation]', JSON.stringify({ daily, cycle }));
   },
 );

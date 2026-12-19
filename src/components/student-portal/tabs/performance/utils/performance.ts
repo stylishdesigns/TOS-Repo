@@ -657,3 +657,22 @@ export function calculatePercentChange(results: StudentResult[], windowSize: num
   const prevMean = prev.reduce((a, r) => a + resultPercent(r), 0) / prev.length;
   return Number((curMean - prevMean).toFixed(1));
 }
+
+/**
+ * Batch 227: exam titles carry their programme as a "{Programme} - rest"
+ * prefix, and the card already presents the programme as its own tag.
+ * Strip the prefix for display so the title never repeats the programme,
+ * mirroring the tutor card's batch 226 declutter. Titles without a matching
+ * prefix come back whole.
+ */
+export const displayExamTitle = (
+  rawTitle: string,
+  programmes?: { name?: string }[] | null
+): string => {
+  const title = String(rawTitle || '');
+  for (const p of programmes || []) {
+    const name = String((p as any)?.name || '');
+    if (name && title.startsWith(`${name} - `)) return title.slice(name.length + 3);
+  }
+  return title;
+};

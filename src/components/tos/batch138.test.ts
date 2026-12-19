@@ -1,11 +1,3 @@
-/**
- * Batch 138 checks: payment evidence images have NO size restriction.
- * The user's rule (2 Dec 2026): any image file size is allowed as payment
- * evidence. Every image is downscaled in the browser before it is saved, so
- * a huge camera snap still submits as a light data URL; only non-images
- * (PDFs) keep the 15MB cap because they are stored as-is.
- * Run: npx tsx src/components/tos/batch138.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

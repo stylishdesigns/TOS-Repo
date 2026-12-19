@@ -2,7 +2,16 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { STARTING_CONFIG } from './platformDefaults';
 import { MATH_STARTER_PACK, MATH_STARTER_PACK_SUBJECT, MATH_VIDEO_DURATIONS } from './data/mathStarterPack';
+import { SCIENCE_STARTER_PACKS, SCIENCE_VIDEO_DURATIONS } from './data/scienceStarterPack';
+import { COMMERCIAL_STARTER_PACKS, COMMERCIAL_VIDEO_DURATIONS } from './data/commercialStarterPack';
+import { ART_STARTER_PACKS, ART_VIDEO_DURATIONS } from './data/artStarterPack';
+import { ENGLISH_STARTER_PACKS } from './data/englishStarterPack';
+import { CIVIC_STARTER_PACKS } from './data/civicStarterPack';
+import { canonicalVideoSubjectName, familyLabelOf, subjectKey } from '../lib/subjectFamilies';
 import { adminAuth, adminDb, projectId } from './firebaseAdmin';
+import { MATERIALS_CACHE_TTL_MS, REGISTRY_CACHE_TTL_MS, readCacheDrop, readCacheGet, readCacheGetPayload, readCacheSet, readCacheSetPayload } from './readCache';
+import { applyVideoBeacon, clampWatchPct, computeVideoScore, humanViews, rankCompare, videoRankConfigFrom, videoStatKey, VIDEO_RANK_DEFAULTS, type VideoRankConfig } from './videoRanking';
+import { checkMarkingRate, markEssays, validateMarkingBody } from './essayMarking';
 import { ensureSubjectChannelsForExam } from './chatRoutes';
 import { GoogleAuth } from 'google-auth-library';
 import { runStaffPayReminderSweep } from './staffPayReminders';
@@ -28,6 +37,9 @@ import {
   emailProviderConfigured,
   sendEmail,
   sendOtpEmail,
+  sendPasswordResetOtpEmail,
+  sendStudentPasswordResetOtpEmail,
+  sendAccountPasswordResetOtpEmail,
 } from './email';
 import { validateStudentInvite, buildStudentInviteDoc, studentInviteFirstLoginClaims } from './studentInvite';
 import { normalizeExamSubjects, defaultSubjectsForExam } from '../lib/examSubjects';
@@ -95,6 +107,10 @@ function parseYoutubeId(raw: string): string | null {
 /** Short-lived in-memory cache for the public question-bank pointer. */
 const qbPointerCache = new Map<string, { at: number; value: unknown }>();
 const QB_POINTER_TTL_MS = 60 * 1000;
+
+function cleanStr(v: unknown, max: number): string {
+  return typeof v === 'string' ? v.trim().slice(0, max) : '';
+}
 
 function getCaller(req: express.Request): Caller {
   const caller = (req as any).caller as Caller | undefined;
@@ -787,6 +803,63 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   // never read another centre's materials. The subject filter is applied
   // before the page is cut, so a filtered page is still a full page.
   // ==========================================================================
+  // Batch 931: the subject cards the study-materials section opens on. One
+  // grouped read over the same cached snapshot the list route serves, so the
+  // browser learns every subject that holds materials, how many sit in it,
+  // and when the newest landed, without paging through the library first.
+  // requireMembership runs the same way, so one centre never reads another's
+  // subject list.
+  app.get('/api/student/study-materials/subjects', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.query.centreId || '').trim().slice(0, 120);
+      if (!centreId) throw httpError(400, 'centreId is required.');
+      await requireMembership(caller, centreId);
+      const materialsCacheKey = `studyMaterials:${centreId}`;
+      let all = readCacheGet(materialsCacheKey, MATERIALS_CACHE_TTL_MS);
+      if (!all) {
+        const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
+        all = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+          .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+        readCacheSet(materialsCacheKey, all);
+      }
+      // Batch 931: the handout cards preview the subject, so each group
+      // also carries who shared the newest material and the two most recent
+      // titles. all is already newest first, so the first rows per key are
+      // the newest.
+      const groups = new Map<string, { subject: string; count: number; latestAt: string; tutor: string; recent: Array<{ title: string; topic: string; type?: string }> }>();
+      const previewRow = (m: Record<string, any>) => ({
+        title: String(m.title || '').trim().slice(0, 120),
+        topic: String(m.topic || '').trim().slice(0, 120),
+        type: String(m.type || '').trim().slice(0, 20) || undefined,
+      });
+      for (const m of all) {
+        const key = subjectKey(m.subject);
+        if (!key) continue;
+        const cur = groups.get(key);
+        if (cur) {
+          cur.count += 1;
+          if (cur.recent.length < 2) cur.recent.push(previewRow(m));
+          continue;
+        }
+        groups.set(key, {
+          subject: String(m.subject || '').trim(),
+          count: 1,
+          latestAt: String(m.uploadedAt || ''),
+          tutor: String(m.tutorName || '').trim().slice(0, 80),
+          recent: [previewRow(m)],
+        });
+      }
+      const subjects = Array.from(groups.values()).sort((a, b) => b.count - a.count
+        || String(b.latestAt || '').localeCompare(String(a.latestAt || '')));
+      res.json({ ok: true, subjects });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Study-material subjects failed.' });
+    }
+  });
+
   app.get('/api/student/study-materials', async (req, res) => {
     try {
       const caller = getCaller(req);
@@ -795,20 +868,88 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       await requireMembership(caller, centreId);
       const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
       const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit || '10'), 10) || 10));
-      const subjectQ = String(req.query.subject || '').trim().toLowerCase();
-      const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
-      const all = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+      const subjectQ = subjectKey(String(req.query.subject || ''));
+      // Batch 931: an optional search query. When one is present the route
+      // hands back every matching row (capped at 50) instead of a page, so
+      // the browser's search results never hide a match behind pagination.
+      const searchQ = String(req.query.q || '').trim().toLowerCase().slice(0, 80);
+      // Batch 297: the centre's material snapshot is served from the server
+      // read cache for MATERIALS_CACHE_TTL_MS, so the opens a centre's
+      // students and staff make in that window share ONE Firestore read.
+      // Every material write below drops this key, so an upload or edit is
+      // live on the next open.
+      const materialsCacheKey = `studyMaterials:${centreId}`;
+      let all = readCacheGet(materialsCacheKey, MATERIALS_CACHE_TTL_MS);
+      if (!all) {
+        const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
+        all = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+          .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+        readCacheSet(materialsCacheKey, all);
+      }
       const rows = subjectQ && subjectQ !== 'all'
-        ? all.filter((m) => String(m.subject || '').trim().toLowerCase() === subjectQ)
+        ? all.filter((m) => subjectKey(m.subject) === subjectQ)
         : all;
+      if (searchQ) {
+        const hits = rows.filter((m) => [m.title, m.topic, m.tutorName, m.description, m.subject]
+          .some((v) => String(v || '').toLowerCase().includes(searchQ)));
+        return res.json({ ok: true, materials: hits.slice(0, 50), page: 1, limit: 50, hasMore: false, total: hits.length });
+      }
       const total = rows.length;
       const paged = rows.slice((page - 1) * limit, page * limit);
       res.json({ ok: true, materials: paged, page, limit, hasMore: page * limit < total, total });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Study-material list failed.' });
+    }
+  });
+
+  // Batch 290: a student's own favourites. Two arrays ride the student's
+  // own record (favouriteMaterials, favouriteVideos), so the same list
+  // follows the student on any device they sign in on; the toggle route is
+  // students-only and writes through the Admin SDK, so no rules publish is
+  // needed.
+  app.get('/api/student/favourites', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const snap = await adminDb.collection('students').where('uid', '==', caller.uid).limit(20).get();
+      const materials = new Set<string>();
+      const videos = new Set<string>();
+      for (const d of snap.docs) {
+        const row = d.data() as Record<string, any>;
+        for (const id of Array.isArray(row.favouriteMaterials) ? row.favouriteMaterials : []) materials.add(String(id));
+        for (const id of Array.isArray(row.favouriteVideos) ? row.favouriteVideos : []) videos.add(String(id));
+      }
+      res.json({ ok: true, materials: Array.from(materials), videos: Array.from(videos) });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Favourites read failed.' });
+    }
+  });
+
+  app.post('/api/student/favourites', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const kind = String(req.body?.kind || '').trim();
+      const id = String(req.body?.id || '').trim().slice(0, 128);
+      const saved = !!req.body?.saved;
+      if (kind !== 'material' && kind !== 'video') throw httpError(400, 'kind must be material or video.');
+      if (!id || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw httpError(400, 'A valid id is required.');
+      const snap = await adminDb.collection('students').where('uid', '==', caller.uid).limit(20).get();
+      if (snap.empty) throw httpError(403, 'No student record is linked to this sign-in.');
+      const field = kind === 'material' ? 'favouriteMaterials' : 'favouriteVideos';
+      const batch = adminDb.batch();
+      for (const d of snap.docs) {
+        const row = d.data() as Record<string, any>;
+        const current = new Set<string>(Array.isArray(row[field]) ? row[field].map(String) : []);
+        if (saved) current.add(id); else current.delete(id);
+        batch.update(d.ref, { [field]: Array.from(current) });
+      }
+      await batch.commit();
+      res.json({ ok: true });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Favourites update failed.' });
     }
   });
 
@@ -822,10 +963,17 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const centreId = String(req.query.centreId || '').trim().slice(0, 120);
       if (!centreId) throw httpError(400, 'centreId is required.');
       const membership = await requireMembership(caller, centreId, ['owner', 'admin', 'tutor']);
-      const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
-      const materials = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+      // Batch 297: same cached snapshot the student route uses - the staff
+      // list shares the centre's one Firestore read per TTL window.
+      const materialsCacheKey = `studyMaterials:${centreId}`;
+      let materials = readCacheGet(materialsCacheKey, MATERIALS_CACHE_TTL_MS);
+      if (!materials) {
+        const snap = await adminDb.collection('studyMaterials').where('centreId', '==', centreId).limit(400).get();
+        materials = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+          .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+        readCacheSet(materialsCacheKey, materials);
+      }
       // Batch 181: study-material privacy. A tutor sees only the materials
       // they uploaded themselves; admins and owners see everything, and
       // students keep seeing everything through the student route. Older
@@ -872,6 +1020,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (membership.role === 'tutor') payload.tutorId = caller.uid;
       delete payload.ownedBy;
       await adminDb.collection('studyMaterials').doc(id).set(JSON.parse(JSON.stringify(payload)));
+      readCacheDrop('studyMaterials:');
       res.json({ ok: true, id });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -905,6 +1054,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       delete patch.uploadedAt;
       if (membership.role === 'tutor') patch.tutorId = caller.uid;
       await ref.set(patch, { merge: true });
+      readCacheDrop('studyMaterials:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -929,12 +1079,69 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         throw httpError(403, 'You can only delete materials you uploaded.');
       }
       await ref.delete();
+      readCacheDrop('studyMaterials:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Material delete failed.' });
     }
   });
+
+  // Batch 297: one cached read of the whole video registry, shared by the
+  // TOS console list and the student library. The first caller inside the
+  // TTL window pays the Firestore read; every other caller in the window,
+  // worldwide, is served from memory. Video write routes drop this key.
+  async function videoRowsCached(): Promise<Record<string, any>[]> {
+    const cached = readCacheGet('videoResources:all', REGISTRY_CACHE_TTL_MS);
+    if (cached) return cached;
+    const snap = await adminDb.collection('videoResources').get();
+    const rows = snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+      .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+    readCacheSet('videoResources:all', rows);
+    return rows;
+  }
+
+  // Batch 940: the engagement stats behind the best-performers-first video
+  // list. One stats document per video (id = the video's YouTube id) holding
+  // views, watch sessions and completions; written only by the beacon route
+  // below with the Admin SDK behind the verified-caller gate, so no Firestore
+  // rules release is involved. Reads sit behind the same short shared cache
+  // the material lists use, and the beacon route drops it, so scores move
+  // within a minute of a student watching.
+  async function videoStatsCached(): Promise<Record<string, Record<string, any>>> {
+    const cached = readCacheGetPayload('videoStats:all', MATERIALS_CACHE_TTL_MS);
+    if (cached) return cached as Record<string, Record<string, any>>;
+    const snap = await adminDb.collection('videoStats').get();
+    const map: Record<string, Record<string, any>> = {};
+    for (const d of snap.docs) map[d.id] = d.data() as Record<string, any>;
+    readCacheSetPayload('videoStats:all', map);
+    return map;
+  }
+
+  // Batch 940: the ranking weights live as platform settings data
+  // (platformConfig.videoRank), sanitised per field; when nothing is set the
+  // defaults in videoRanking.ts carry the whole system.
+  async function videoRankCfg(): Promise<VideoRankConfig> {
+    try {
+      const cfg: any = await getPlatformConfig();
+      return videoRankConfigFrom(cfg?.videoRank);
+    } catch {
+      return VIDEO_RANK_DEFAULTS;
+    }
+  }
+
+  // Batch 297: the same shared-cache shape for the shorts registry.
+  async function shortRowsCached(): Promise<Record<string, any>[]> {
+    const cached = readCacheGet('shortResources:all', REGISTRY_CACHE_TTL_MS);
+    if (cached) return cached;
+    const snap = await adminDb.collection('shortResources').get();
+    const rows = snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
+      .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+    readCacheSet('shortResources:all', rows);
+    return rows;
+  }
 
   // VIDEO RESOURCES (batch 41): platform-level YouTube lesson videos. The
   // videoResources collection is written ONLY here, by TOS staff routes, and
@@ -945,10 +1152,8 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   app.get('/api/tos/video-resources', async (req, res) => {
     try {
       requireTos(req);
-      const snap = await adminDb.collection('videoResources').get();
-      const videos = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      // Batch 297: served from the shared registry cache.
+      const videos = await videoRowsCached();
       res.json({ ok: true, videos });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -986,6 +1191,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         updatedAt: now,
       };
       await adminDb.collection('videoResources').doc(id).set(JSON.parse(JSON.stringify(payload)));
+      readCacheDrop('videoResources:');
       res.json({ ok: true, id, video: payload });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -993,25 +1199,42 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
-  // MATH STARTER PACK (batch 166): one-tap import of the curated mathematics
-  // lesson library (video-harvest, every link validated live) into
-  // videoResources. Dry-run writes NOTHING: it reads the existing videoIds and
-  // reports what a confirm would add, skip as duplicates, and the topics the
-  // students will see. Only a call with { dryRun: false } writes, and the TOS
-  // console drives both steps, so nothing lands without the admin's confirm.
+  // STARTER PACKS (batch 166 for Mathematics, batch 240 for every science
+  // subject): one-tap import of the curated YouTube lesson libraries (video
+  // harvest, every link validated live) into videoResources. The console
+  // picks the subject (Mathematics default, plus the eight science subjects
+  // from SCIENCE_STARTER_PACKS). Dry-run writes NOTHING: it reads the existing
+  // videoIds and reports what a confirm would add, skip as duplicates, and the
+  // topics the students will see. Only a call with { dryRun: false } writes,
+  // and the TOS console drives both steps, so nothing lands without the
+  // admin's confirm.
   app.post('/api/tos/video-resources/bulk-import', async (req, res) => {
     try {
-      const caller = requireTos(req);
+            const caller = requireTos(req);
       const dryRun = req.body?.dryRun !== false;
-      const subject = MATH_STARTER_PACK_SUBJECT;
+      // Batch 240: the console picks the subject; Mathematics stays the default.
+      const requested = String(req.body?.subject || '').trim();
+      const sciencePack = Object.prototype.hasOwnProperty.call(SCIENCE_STARTER_PACKS, requested) ? SCIENCE_STARTER_PACKS[requested] : null;
+      const commercialPack = Object.prototype.hasOwnProperty.call(COMMERCIAL_STARTER_PACKS, requested) ? COMMERCIAL_STARTER_PACKS[requested] : null;
+      const artPack = Object.prototype.hasOwnProperty.call(ART_STARTER_PACKS, requested) ? ART_STARTER_PACKS[requested] : null;
+      // Batch 258: the English Language / Use of English family pack and the
+      // Civic Education pack join the same one-tap dry-run import flow.
+      const englishPack = Object.prototype.hasOwnProperty.call(ENGLISH_STARTER_PACKS, requested) ? ENGLISH_STARTER_PACKS[requested] : null;
+      const civicPack = Object.prototype.hasOwnProperty.call(CIVIC_STARTER_PACKS, requested) ? CIVIC_STARTER_PACKS[requested] : null;
+      if (requested && !sciencePack && !commercialPack && !artPack && !englishPack && !civicPack && requested !== MATH_STARTER_PACK_SUBJECT) {
+        return res.status(400).json({ error: 'Unknown starter pack subject.' });
+      }
+      const subject = sciencePack || commercialPack || artPack || englishPack || civicPack ? requested : MATH_STARTER_PACK_SUBJECT;
+      const pack = sciencePack || commercialPack || artPack || englishPack || civicPack || MATH_STARTER_PACK;
+      const durations: Record<string, number> = { ...MATH_VIDEO_DURATIONS, ...SCIENCE_VIDEO_DURATIONS, ...COMMERCIAL_VIDEO_DURATIONS, ...ART_VIDEO_DURATIONS };
       const snap = await adminDb.collection('videoResources').get();
       const existing = new Set<string>(snap.docs.map((d) => String((d.data() as any)?.videoId || '')));
-      const fresh = MATH_STARTER_PACK.filter((v) => !existing.has(v.videoId));
-      const skipped = MATH_STARTER_PACK.length - fresh.length;
+      const fresh = pack.filter((v) => !existing.has(v.videoId));
+      const skipped = pack.length - fresh.length;
       if (dryRun) {
         const topics: Record<string, number> = {};
         for (const v of fresh) topics[v.topic] = (topics[v.topic] || 0) + 1;
-        return res.json({ ok: true, dryRun: true, total: MATH_STARTER_PACK.length, toAdd: fresh.length, skipped, topics });
+        return res.json({ ok: true, dryRun: true, subject, total: pack.length, toAdd: fresh.length, skipped, topics });
       }
       const now = new Date().toISOString();
       let written = 0;
@@ -1023,14 +1246,15 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           batch.set(adminDb.collection('videoResources').doc(id), JSON.parse(JSON.stringify({
             id, subject, topic: v.topic, description: v.description, examTypes: v.examTypes,
             videoId: v.videoId, youtubeUrl: `https://www.youtube.com/watch?v=${v.videoId}`,
-            ...(typeof MATH_VIDEO_DURATIONS[v.videoId] === 'number' && MATH_VIDEO_DURATIONS[v.videoId] > 0 ? { durationSeconds: MATH_VIDEO_DURATIONS[v.videoId] } : {}),
+            ...(typeof durations[v.videoId] === 'number' && durations[v.videoId] > 0 ? { durationSeconds: durations[v.videoId] } : {}),
             addedAt: now, addedBy: String(caller.email || caller.uid || ''), updatedAt: now,
           })));
         }
         await batch.commit();
+        readCacheDrop('videoResources:');
         written += slice.length;
       }
-      res.json({ ok: true, written, skipped, total: MATH_STARTER_PACK.length });
+      res.json({ ok: true, subject, written, skipped, total: pack.length });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Import failed.' });
@@ -1053,7 +1277,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       let noneAvailable = 0;
       for (const d of snap.docs) {
         const v = d.data() as Record<string, any>;
-        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')];
+        const sec = MATH_VIDEO_DURATIONS[String(v.videoId || '')] ?? SCIENCE_VIDEO_DURATIONS[String(v.videoId || '')] ?? COMMERCIAL_VIDEO_DURATIONS[String(v.videoId || '')] ?? ART_VIDEO_DURATIONS[String(v.videoId || '')];
         if (typeof v.durationSeconds === 'number' && v.durationSeconds > 0) { already += 1; continue; }
         if (typeof sec === 'number' && sec > 0) planned.push({ id: d.id, videoId: String(v.videoId), durationSeconds: sec });
         else noneAvailable += 1;
@@ -1070,6 +1294,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           batch.update(adminDb.collection('videoResources').doc(p.id), JSON.parse(JSON.stringify({ durationSeconds: p.durationSeconds, updatedAt: now })));
         }
         await batch.commit();
+        readCacheDrop('videoResources:');
         written += slice.length;
       }
       res.json({ ok: true, written, noneAvailable });
@@ -1114,6 +1339,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (req.body?.description !== undefined) patch.description = String(req.body.description).trim().slice(0, 280);
       patch.updatedAt = new Date().toISOString();
       await ref.set(patch, { merge: true });
+      readCacheDrop('videoResources:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1127,6 +1353,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const id = String(req.params?.id || '').trim();
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw httpError(400, 'A valid video id is required.');
       await adminDb.collection('videoResources').doc(id).delete();
+      readCacheDrop('videoResources:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1134,15 +1361,18 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // Batch 249: subject families — exam bodies that list the SAME subject
+  // under two names (JAMB's PRINCIPLES OF ACCOUNTS vs WAEC and NECO's
+  // FINANCIAL ACCOUNTING; JAMB's USE OF ENGLISH vs WAEC and NECO's ENGLISH
+  // LANGUAGE). The library files the lessons under the family's primary
+  // name, and every match below compares the family key, so either name on
+  // a student's profile serves the same lessons.
   // Student-side read: any verified caller (student, tutor or centre admin)
   // gets the same platform library, newest first, capped at 300.
   app.get('/api/student/video-resources', async (req, res) => {
     try {
       const caller = getCaller(req);
-      const snap = await adminDb.collection('videoResources').get();
-      const all = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      const all = await videoRowsCached();
       // Batch 42 exam filter: a student sees the videos tagged with the exam
       // THEY are registered for. Their exam comes from the student record's
       // programme (examToRegister / programmeName, e.g. "JAMB UTME 2026"), so
@@ -1151,6 +1381,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // exam tags (added before batch 42) and callers without an exam on
       // their profile (tutors, admins) see the whole library.
       let examStrings: string[] = [];
+      // Batch 241: the subjects the student registered for scope the video
+      // library too: a student registered for four subjects sees only those
+      // four subjects' videos, whatever else the library holds.
+      let subjectStrings: string[] = [];
       let callerCentreId = '';
       try {
         const stu = await adminDb.collection('students').where('uid', '==', caller.uid).limit(20).get();
@@ -1162,14 +1396,28 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
             if (v && !examStrings.includes(v)) examStrings.push(v);
           }
           // Batch 115: a multi-programme student carries every exam they sit.
+          // Batch 241: the flat registered-subjects list and every
+          // programme's own subject picks both feed the scope.
+          if (Array.isArray(row.subjects)) {
+            for (const sub of row.subjects) {
+              const v = subjectKey(sub);
+              if (v && !subjectStrings.includes(v)) subjectStrings.push(v);
+            }
+          }
           if (Array.isArray(row.programmes)) {
             for (const p of row.programmes) {
               const v = String(p?.programmeName || '').trim().toUpperCase();
               if (v && !examStrings.includes(v)) examStrings.push(v);
+              if (Array.isArray(p?.subjects)) {
+                for (const sub of p.subjects) {
+                  const sv = subjectKey(sub);
+                  if (sv && !subjectStrings.includes(sv)) subjectStrings.push(sv);
+                }
+              }
             }
           }
         }
-      } catch { examStrings = []; }
+      } catch { examStrings = []; subjectStrings = []; }
       // Batch 44: every facility decides whether its students ever see the
       // TOS video class library. The switch is read on this very request
       // from the centre's document, so it lands the moment the admin flips
@@ -1183,7 +1431,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         } catch { videoClassesOff = false; }
       }
       let hidden = 0;
-      const videos = videoClassesOff ? [] : all.filter((v) => {
+      const examScoped = videoClassesOff ? [] : all.filter((v) => {
         const tags: string[] = Array.isArray(v.examTypes)
           ? (v.examTypes as any[]).map((x) => String(x).trim().toUpperCase()).filter(Boolean)
           : [];
@@ -1192,7 +1440,32 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         const hit = examStrings.some((s) => tags.some((t) => s.includes(t) || t.includes(s)));
         if (!hit) hidden += 1;
         return hit;
-      }).slice(0, 300);
+      });
+      // Batch 241: subject scoping sits after the exam filter. A student
+      // with registered subjects sees only videos whose subject is one of
+      // theirs (videos without a subject stay out too); a caller with no
+      // registered subjects on their profile keeps the whole library, the
+      // same convention the batch 42 exam filter set.
+      // Batch 276: the old 300-video cap is gone. It sat between the
+      // subject scope and the subject query filter, so when a student's
+      // scoped library outgrew it (the English/accounting packs pushed this
+      // centre's past 300), every video beyond the newest 300 fell off the
+      // list before the subject filter ever ran - the oldest subjects
+      // (Mathematics here) returned zero rows while their videos sat in the
+      // registry. The cap was never load-bearing: pagination is enforced
+      // below on 10-per-page rows, so the payload never grows with the
+      // library, and the route already reads the whole collection either
+      // way, so Firestore reads are unchanged. Unbounded now: no subject
+      // can be silently cut again.
+      const videos = (subjectStrings.length
+        ? examScoped.filter((v) => {
+            const sv = subjectKey(v.subject);
+            const hit = !!sv && subjectStrings.includes(sv);
+            if (!hit) hidden += 1;
+            return hit;
+          })
+        : examScoped
+      );
       // Batch 45: pagination is enforced HERE, on the server, never by
       // slicing in the browser. 10 lessons per page by default; the student
       // app asks for the next page when it needs it. The subject filter is
@@ -1200,9 +1473,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // page of that subject.
       const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
       const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit || '10'), 10) || 10));
-      const subjectQ = String(req.query.subject || '').trim().toLowerCase();
+      const subjectQ = subjectKey(String(req.query.subject || ''));
       const rows = subjectQ && subjectQ !== 'all'
-        ? videos.filter((v) => String(v.subject || '').trim().toLowerCase() === subjectQ)
+        ? videos.filter((v) => subjectKey(v.subject) === subjectQ)
         : videos;
       // Batch 165: the topic dropdown the student sees is built from the
       // topics actually present on the videos THEY can watch (same subject,
@@ -1223,12 +1496,112 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           return Number.isFinite(sec) && sec > 0 && sec <= maxDur * 60;
         });
       }
-      const total = finalRows.length;
-      const paged = finalRows.slice((page - 1) * limit, page * limit);
+      // Batch 940: best performers first. The rows are scored against the
+      // engagement stats (watch-through weighted above raw opens, a small
+      // capped views term, a freshness floor so a brand-new video is never
+      // buried before it has numbers) and sorted best-first; ties keep the
+      // registry's newest-first order because the sort is stable. The
+      // filters and pagination above are untouched: ranking orders the rows
+      // a student can already see, never widens or shrinks the set. Every
+      // row carries its view count so the card can show it.
+      let statsMap: Record<string, Record<string, any>> = {};
+      try { statsMap = await videoStatsCached(); } catch { statsMap = {}; }
+      const rankCfg = await videoRankCfg();
+      const ranked = finalRows
+        .map((v) => {
+          const stat = statsMap[videoStatKey(v as Record<string, any>)] || {};
+          return { ...(v as Record<string, any>), rankScore: computeVideoScore(stat, rankCfg), views: Math.max(0, Number(stat.views) || 0) };
+        })
+        .sort(rankCompare);
+      const total = ranked.length;
+      // Batch 249: the paged rows carry their slashed family label
+      // ("Financial Accounting / Principles of Accounts") when the subject
+      // is one exam bodies name two ways, so the student screens show the
+      // merged name without any Firestore rewrite.
+      const paged = ranked
+        .slice((page - 1) * limit, page * limit)
+        .map((v) => {
+          const { rankScore: _rankScore, ...rest } = v;
+          void _rankScore;
+          return { ...rest, subjectLabel: familyLabelOf((rest as Record<string, any>).subject) };
+        });
       res.json({ ok: true, videos: paged, hidden, page, limit, hasMore: page * limit < total, total, topics });
     } catch (error: any) {
       const status = Number(error?.status || 500);
       res.status(status).json({ error: error?.message || 'Video list failed.' });
+    }
+  });
+
+  // Batch 940: the student-side engagement beacon. The player reports one
+  // open per pop-up session and, when the session closes (or the lesson
+  // finishes), the furthest watch-through percent it reached. Both are
+  // folded into the video's stats document inside a transaction, so two
+  // students beaconing the same video at once cannot lose a count. TikTok
+  // embeds carry no progress events, so they report opens only. The caller
+  // must be a verified portal user (student, tutor or centre admin), the
+  // same gate the video list itself sits behind.
+  app.post('/api/student/video-stats', async (req, res) => {
+    try {
+      getCaller(req);
+      const videoId = cleanStr(req.body?.videoId, 64);
+      if (!videoId) throw httpError(400, 'videoId is required.');
+      const open = req.body?.open === true;
+      const pct = req.body?.pct === undefined || req.body?.pct === null || req.body?.pct === ''
+        ? null
+        : clampWatchPct(req.body?.pct);
+      if (!open && (pct === null || pct <= 0)) throw httpError(400, 'Nothing to record.');
+      const ref = adminDb.collection('videoStats').doc(videoId);
+      const now = new Date().toISOString();
+      await adminDb.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const stat = snap.exists ? (snap.data() as Record<string, any>) : {};
+        const next = applyVideoBeacon(stat, { open, pct }, now);
+        tx.set(ref, next, { merge: true });
+      });
+      readCacheDrop('videoStats');
+      res.json({ ok: true });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Video stats failed.' });
+    }
+  });
+
+  // Batch 940: the console's read-only performance table. Every registry
+  // video with its views, average watch-through, completion share and rank
+  // score, best first, so the platform owner can see which lessons hold
+  // students and which never do. Reads only; nothing here writes.
+  app.get('/api/tos/video-performance', async (req, res) => {
+    try {
+      requireTos(req);
+      const videos = await videoRowsCached();
+      let statsMap: Record<string, Record<string, any>> = {};
+      try { statsMap = await videoStatsCached(); } catch { statsMap = {}; }
+      const rankCfg = await videoRankCfg();
+      const rows = videos
+        .map((v) => {
+          const stat = statsMap[videoStatKey(v)] || {};
+          const views = Math.max(0, Number(stat.views) || 0);
+          const watchCount = Math.max(0, Number(stat.watchCount) || 0);
+          const watchSum = Math.max(0, Number(stat.watchSum) || 0);
+          const completions = Math.max(0, Number(stat.completions) || 0);
+          const avgWatchPct = watchCount > 0 ? Math.round((watchSum / watchCount) * 10) / 10 : 0;
+          const completionPct = views > 0 ? Math.round((completions / views) * 1000) / 10 : 0;
+          return {
+            id: String(v.id || ''),
+            topic: String(v.topic || ''),
+            subject: familyLabelOf(v.subject),
+            views,
+            avgWatchPct,
+            completionPct,
+            score: computeVideoScore(stat, rankCfg),
+            addedAt: String(v.addedAt || ''),
+          };
+        })
+        .sort((a, b) => b.score - a.score || String(b.addedAt).localeCompare(String(a.addedAt)));
+      res.json({ ok: true, videos: rows, config: rankCfg });
+    } catch (error: any) {
+      const status = Number(error?.status || 500);
+      res.status(status).json({ error: error?.message || 'Video performance failed.' });
     }
   });
 
@@ -1242,10 +1615,8 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   app.get('/api/tos/short-resources', async (req, res) => {
     try {
       requireTos(req);
-      const snap = await adminDb.collection('shortResources').get();
-      const shorts = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      // Batch 297: served from the shared registry cache.
+      const shorts = await shortRowsCached();
       res.json({ ok: true, shorts });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1283,6 +1654,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         updatedAt: now,
       };
       await adminDb.collection('shortResources').doc(id).set(JSON.parse(JSON.stringify(payload)));
+      readCacheDrop('shortResources:');
       res.json({ ok: true, id, short: payload });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1325,6 +1697,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (req.body?.description !== undefined) patch.description = String(req.body.description).trim().slice(0, 280);
       patch.updatedAt = new Date().toISOString();
       await ref.set(patch, { merge: true });
+      readCacheDrop('shortResources:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1338,6 +1711,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const id = String(req.params?.id || '').trim();
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw httpError(400, 'A valid short id is required.');
       await adminDb.collection('shortResources').doc(id).delete();
+      readCacheDrop('shortResources:');
       res.json({ ok: true });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -1356,10 +1730,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   app.get('/api/student/short-resources', async (req, res) => {
     try {
       const caller = getCaller(req);
-      const snap = await adminDb.collection('shortResources').get();
-      const all = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as Record<string, any>))
-        .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+      const all = await shortRowsCached();
       let examStrings: string[] = [];
       let subjects: string[] = [];
       let callerCentreId = '';
@@ -1409,7 +1780,12 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         // A real subject: only students who registered it see the short.
         if (!foundStudent || !subjects.length) return false;
         return subjects.some((s) => s.toLowerCase() === subj.toLowerCase());
-      }).slice(0, 300);
+      });
+      // Batch 276: the shorts cap is gone with the lessons cap (same
+      // between-scope-and-filter shape). The feed shuffles client-side and
+      // carries no page slice, so the whole scoped feed rides one response;
+      // that stays small (shorts are few and slim) but re-check if the
+      // shorts library ever grows into the thousands.
       res.json({ ok: true, shorts });
     } catch (error: any) {
       const status = Number(error?.status || 500);
@@ -2092,6 +2468,374 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
+  // Batch 327: branch activation runs on the server. The old client path
+  // read centres/{id} directly, which the catch-all Firestore rule denies
+  // every facility client, so the Activate button died on its first read and
+  // never responded. The server can read the centre record, turn the
+  // facility's current setup into branch one (the facility's own name, logo
+  // and accent, on the free plan, per the 14 Dec ruling) and tag every
+  // existing student and tutor with the branch id in one place.
+  app.post('/api/centre/activate-branches', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '');
+      if (!/^[a-zA-Z0-9_-]{3,160}$/.test(centreId)) return res.status(400).json({ error: 'A valid facility id is required.' });
+      await requireMembership(caller, centreId, ['owner', 'admin']);
+      const cSnap = await adminDb.collection('centres').doc(centreId).get();
+      if (!cSnap.exists) return res.status(404).json({ error: 'Facility not found.' });
+      const cd: any = cSnap.data() || {};
+      if (cd.branchCreation !== true) return res.status(403).json({ error: 'Branch creation is not enabled for your facility yet. Please ask TOS to enable it first.' });
+      const existing = await adminDb.collection('branches').where('centreId', '==', centreId).get();
+      if (!existing.empty) {
+        let main: any = null;
+        let mainT = Number.POSITIVE_INFINITY;
+        existing.forEach((d) => {
+          const t = Number(d.get('createdAt') || 0) || Number.POSITIVE_INFINITY;
+          if (t < mainT) { mainT = t; main = { id: d.id, ...(d.data() as any) }; }
+        });
+        if (main && !String(main.branchCentreId || '')) {
+          try { await adminDb.collection('branches').doc(String(main.id)).set({ branchCentreId: centreId }, { merge: true }); } catch { /* the switch route also backfills */ }
+        }
+        return res.json({ success: true, already: true, branch: main, tagged: 0 });
+      }
+      const id = `branch-${Date.now()}`;
+      const accent = /^#[0-9a-fA-F]{6}$/.test(String(cd.accentColor || '')) ? String(cd.accentColor) : '';
+      const branch: any = {
+        id,
+        centreId,
+        branchCentreId: centreId, // batch 330: branch one IS the facility itself
+        name: String(cd.name || cd.centreName || 'Branch one'),
+        address: String(cd.address || ''),
+        state: String(cd.state || ''),
+        plan: 'free',
+        createdAt: Date.now(),
+      };
+      if (cd.logoUrl) branch.logoUrl = String(cd.logoUrl);
+      if (accent) branch.accent = accent;
+      await adminDb.collection('branches').doc(id).set(branch);
+      let tagged = 0;
+      for (const coll of ['students', 'tutors']) {
+        try {
+          const snap = await adminDb.collection(coll).where('centreId', '==', centreId).get();
+          const docs = snap.docs;
+          for (let i = 0; i < docs.length; i += 400) {
+            const w = adminDb.batch();
+            for (const d of docs.slice(i, i + 400)) { w.update(d.ref, { branchId: id }); tagged += 1; }
+            await w.commit();
+          }
+        } catch (err: any) {
+          console.warn(`[branches] ${coll} backfill failed:`, err?.message || err);
+        }
+      }
+      await audit({ actorUid: caller.uid, centreId, action: 'BRANCHES_ACTIVATED', before: null, after: { branchId: id, name: branch.name, tagged } });
+      return res.json({ success: true, branch, tagged });
+    } catch (e: any) {
+      return res.status(e?.status || 500).json({ error: e?.message || 'Branches could not be activated. Please try again.' });
+    }
+  });
+
+  // ==========================================================================
+  // BRANCH SWITCHER (batch 328)
+  // ==========================================================================
+
+  // Batch 328: the switcher reads each caller's branch roster from the
+  // server, filtered by membership, so a member can only ever see the
+  // branches they belong to and a student can never see a switcher at all.
+  // Which branches are open follows the batch 327 rule: with branch creation
+  // on, every branch of the facility is open; with it off, only the main
+  // branch (the oldest) is, and the other branches stay inactive.
+  const branchRoster = async (centreId: string, role: string, uid: string) => {
+    const cSnap = await adminDb.collection('centres').doc(centreId).get();
+    const cd: any = cSnap.data() || {};
+    const grant = cd.branchCreation === true;
+    const snap = await adminDb.collection('branches').where('centreId', '==', centreId).get();
+    const all: any[] = [];
+    snap.forEach((d) => all.push({ id: d.id, ...(d.data() as any) }));
+    all.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+    const mainId = all.length ? String(all[0].id) : '';
+    const openIds: string[] = grant ? all.map((b) => String(b.id)) : (mainId ? [mainId] : []);
+    let mine: string[];
+    if (role === 'tutor') {
+      // A tutor only ever switches inside the branches their own record
+      // tags them to; a failed read shows no switcher, never a wrong one.
+      const ids: string[] = [];
+      try {
+        const tSnap = await adminDb.collection('tutors').doc(uid).get();
+        const td: any = tSnap.data() || {};
+        if (Array.isArray(td.branchIds)) {
+          for (const x of td.branchIds) ids.push(String(x));
+        } else if (td.branchId) {
+          ids.push(String(td.branchId));
+        }
+      } catch { /* lookup failure is never an access ruling */ }
+      mine = ids.filter((id) => openIds.includes(id));
+    } else {
+      // The owner and the facility admins carry every open branch.
+      mine = openIds;
+    }
+    return { all, mainId, openIds, mine, grant, cd };
+  };
+
+  // Batch 330: every branch is its own facility behind the curtain. Its own
+  // centre document, its own lists, its own plan and its own branding, all
+  // sharing the facility's single subdomain. The first time a branch is
+  // entered, this helper provisions that centre document and returns its id.
+  // Idempotent: a branch that already has its centre never gets a second one.
+  const ensureBranchCentre = async (parentCentreId: string, target: any): Promise<string> => {
+    const existing = String(target.branchCentreId || '');
+    if (existing === parentCentreId) return existing;
+    if (existing) {
+      try {
+        const ex = await adminDb.collection('centres').doc(existing).get();
+        if (ex.exists) return existing;
+      } catch { /* provisioning continues below */ }
+    }
+    const parent = ((await adminDb.collection('centres').doc(parentCentreId).get()).data() as any) || {};
+    const slug = String(target.name || 'branch').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'branch';
+    let centreId = '';
+    for (let i = 0; i < 5 && !centreId; i++) {
+      const candidate = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
+      try {
+        if (!(await adminDb.collection('centres').doc(candidate).get()).exists) centreId = candidate;
+      } catch { /* try the next candidate */ }
+    }
+    if (!centreId) throw httpError(500, 'That branch could not be set up. Please try again.');
+    const now = new Date().toISOString();
+    const centre: any = {
+      name: String(target.name || ''),
+      status: 'active',
+      ownerUid: String(parent.ownerUid || ''),
+      ownerEmail: String(parent.ownerEmail || ''),
+      ownerPhone: String(parent.ownerPhone || ''),
+      ownerName: String(parent.ownerName || ''),
+      contact: { state: String(target.state || ''), city: '' },
+      address: String(target.address || ''),
+      logoUrl: String(target.logoUrl || ''),
+      accentColor: String(target.accent || ''),
+      autoApproveStudents: true,
+      createdAt: now,
+      credentialsNotDelivered: false,
+      isBranch: true,
+      parentCentreId,
+      subdomain: String(parent.subdomain || ''),
+    };
+    await adminDb.collection('centres').doc(centreId).set(centre);
+    // Branches start on the free plan: payment for one branch never covers
+    // another, so each branch carries its own billing record.
+    try {
+      const plan = await getPlatformPlan('centre_free');
+      await adminDb.collection('centreBilling').doc(centreId).set({
+        centreId,
+        planId: 'centre_free',
+        seatCap: (plan as any).seatCap,
+        billedSeatsMinimum: (plan as any).billedSeatsMinimum ?? 10,
+        tier: 'lead',
+        paidThrough: null,
+        notes: 'Free branch: running on the platform free seats.',
+      });
+    } catch (err: any) {
+      console.warn('[branches] branch billing record failed:', err?.message || err);
+    }
+    await adminDb.collection('centreSettings').doc(`${centreId}__attendance`).set({
+      resumptionTime: '08:00 AM',
+      closingTime: '03:30 PM',
+      lateArrivalTime: '08:30 AM',
+    });
+    await adminDb.collection('branches').doc(String(target.id)).set({ branchCentreId: centreId }, { merge: true });
+    return centreId;
+  };
+
+  app.get('/api/centre/branches', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.query.centreId || '');
+      if (!/^[a-zA-Z0-9_-]{3,160}$/.test(centreId)) return res.status(400).json({ error: 'A valid facility id is required.' });
+      const membership = await requireMembership(caller, centreId);
+      if (membership.role === 'student') return res.status(403).json({ error: 'Students stay in their own branch.' });
+      if (membership.role !== 'owner' && membership.role !== 'admin' && membership.role !== 'tutor') {
+        return res.status(403).json({ error: 'Only the facility owner, facility admins and tutors can switch branches.' });
+      }
+      // Batch 330: a branch centre borrows its facility's roster. Whichever
+      // centre the app is standing in, the switcher always lists the same
+      // sibling branches of the one facility.
+      let facilityId = centreId;
+      try {
+        const cSnap = await adminDb.collection('centres').doc(centreId).get();
+        const cd: any = cSnap.data() || {};
+        if (cd.isBranch && cd.parentCentreId) facilityId = String(cd.parentCentreId);
+      } catch { /* fall back to the queried id */ }
+      const roster = await branchRoster(facilityId, membership.role, caller.uid);
+      const branches = roster.all
+        .filter((b) => roster.mine.includes(String(b.id)))
+        .map((b) => ({
+          id: String(b.id),
+          name: String(b.name || ''),
+          logoUrl: b.logoUrl || '',
+          accent: b.accent || '',
+          plan: b.plan || '',
+          createdAt: Number(b.createdAt) || 0,
+          branchCentreId: String(b.branchCentreId || ''),
+        }));
+      // The branch whose own centre the app is standing in is the current
+      // one; inside the facility itself that is branch one.
+      let current = (branches.find((b: any) => b.branchCentreId && b.branchCentreId === centreId) || ({} as any)).id || '';
+      if (!current && centreId === facilityId && branches.length) current = String(branches[0].id);
+      return res.json({
+        success: true,
+        branches,
+        current,
+        facilityId,
+        canAdd: roster.grant && (membership.role === 'owner' || membership.role === 'admin'),
+        role: membership.role,
+      });
+    } catch (e: any) {
+      return res.status(e?.status || 500).json({ error: e?.message || 'The branch list could not be loaded. Please try again.' });
+    }
+  });
+
+  app.post('/api/centre/switch-branch', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '');
+      const branchId = String(req.body?.branchId || '');
+      if (!/^[a-zA-Z0-9_-]{3,160}$/.test(centreId) || !branchId) {
+        return res.status(400).json({ error: 'A facility and a branch are required.' });
+      }
+      const membership = await requireMembership(caller, centreId);
+      if (membership.role === 'student') return res.status(403).json({ error: 'Students stay in their own branch.' });
+      if (membership.role !== 'owner' && membership.role !== 'admin' && membership.role !== 'tutor') {
+        return res.status(403).json({ error: 'Only the facility owner, facility admins and tutors can switch branches.' });
+      }
+      // Batch 330: the roster lives with the facility, so a switch out of a
+      // branch centre still sees every sibling branch.
+      let facilityId = centreId;
+      try {
+        const cSnap = await adminDb.collection('centres').doc(centreId).get();
+        const cd: any = cSnap.data() || {};
+        if (cd.isBranch && cd.parentCentreId) facilityId = String(cd.parentCentreId);
+      } catch { /* fall back to the queried id */ }
+      const roster = await branchRoster(facilityId, membership.role, caller.uid);
+      const target: any = roster.all.find((b) => String(b.id) === branchId);
+      if (!target) return res.status(404).json({ error: 'That branch is not part of this facility.' });
+      if (!roster.mine.includes(branchId)) return res.status(403).json({ error: 'You do not belong to that branch.' });
+      // Batch 330: the switch is a real facility hand-over. The app re-enters
+      // through the branch's own centre id, so every list, cache and screen
+      // rebuilds inside the branch. A front-end-only swap never does that.
+      let branchCentreId = String(target.branchCentreId || '');
+      if (!branchCentreId) {
+        if (branchId === String(roster.mainId)) {
+          branchCentreId = facilityId; // branch one is the facility itself
+          try { await adminDb.collection('branches').doc(branchId).set({ branchCentreId: facilityId }, { merge: true }); } catch { /* the roster route falls back */ }
+        } else {
+          branchCentreId = await ensureBranchCentre(facilityId, target);
+        }
+      }
+      // The caller gets an active membership on the branch centre, mirroring
+      // their facility role, so the re-entry validates like any facility.
+      try {
+        const mRef = adminDb.collection('memberships').doc(`${caller.uid}__${branchCentreId}`);
+        if (!(await mRef.get()).exists) {
+          await mRef.set({
+            uid: caller.uid,
+            centreId: branchCentreId,
+            role: membership.role,
+            status: 'active',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      } catch (err: any) {
+        console.warn('[branches] branch membership sync failed:', err?.message || err);
+      }
+      const recColl = membership.role === 'tutor' ? 'tutors' : 'admins';
+      try {
+        await adminDb.collection(recColl).doc(caller.uid).set({ activeBranchId: branchId }, { merge: true });
+      } catch (err: any) {
+        console.warn('[branches] switch persistence failed:', err?.message || err);
+      }
+      await audit({ actorUid: caller.uid, centreId: facilityId, action: 'BRANCH_SWITCHED', before: null, after: { branchId, name: String(target.name || ''), branchCentreId } });
+      return res.json({
+        success: true,
+        branch: { id: branchId, name: String(target.name || ''), logoUrl: target.logoUrl || '', accent: target.accent || '' },
+        branchCentreId,
+        facilityId,
+      });
+    } catch (e: any) {
+      return res.status(e?.status || 500).json({ error: e?.message || 'The branch could not be switched. Please try again.' });
+    }
+  });
+
+  // Batch 330: adding a branch is a server job. The roster doc and the
+  // branch's own centre document are created together, so the new branch is
+  // a fully independent facility from its first switch: own name, own
+  // branding, own plan, own lists, sharing the facility's single subdomain.
+  app.post('/api/centre/add-branch', async (req, res) => {
+    try {
+      const caller = getCaller(req);
+      const centreId = String(req.body?.centreId || '');
+      const name = String(req.body?.name || '').trim();
+      if (!/^[a-zA-Z0-9_-]{3,160}$/.test(centreId)) return res.status(400).json({ error: 'A valid facility id is required.' });
+      if (!name) return res.status(400).json({ error: 'Give the branch a name.' });
+      const membership = await requireMembership(caller, centreId, ['owner', 'admin']);
+      const cSnap = await adminDb.collection('centres').doc(centreId).get();
+      if (!cSnap.exists) return res.status(404).json({ error: 'Facility not found.' });
+      const cd: any = cSnap.data() || {};
+      if (cd.branchCreation !== true) return res.status(403).json({ error: 'Branch creation is not enabled for your facility yet. Please ask TOS to enable it first.' });
+      const branch: any = {
+        id: `branch-${Date.now()}`,
+        centreId,
+        name,
+        address: String(req.body?.address || '').trim(),
+        state: String(req.body?.state || '').trim(),
+        plan: 'free',
+        createdAt: Date.now(),
+      };
+      if (/^#[0-9a-fA-F]{6}$/.test(String(req.body?.accent || ''))) branch.accent = String(req.body.accent);
+      const logoUrl = String(req.body?.logoUrl || '').trim();
+      if (logoUrl) branch.logoUrl = logoUrl;
+      await adminDb.collection('branches').doc(branch.id).set(branch);
+      const branchCentreId = await ensureBranchCentre(centreId, branch);
+      // The facility owner holds absolute power over every branch: their
+      // membership on the new branch centre is created here, not on switch.
+      try {
+        if (cd.ownerUid && String(cd.ownerUid) !== String(caller.uid)) {
+          const oRef = adminDb.collection('memberships').doc(`${String(cd.ownerUid)}__${branchCentreId}`);
+          if (!(await oRef.get()).exists) {
+            await oRef.set({
+              uid: String(cd.ownerUid),
+              centreId: branchCentreId,
+              role: 'owner',
+              status: 'active',
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            });
+          }
+        }
+      } catch (err: any) {
+        console.warn('[branches] owner membership sync failed:', err?.message || err);
+      }
+      try {
+        const mRef = adminDb.collection('memberships').doc(`${caller.uid}__${branchCentreId}`);
+        if (!(await mRef.get()).exists) {
+          await mRef.set({
+            uid: caller.uid,
+            centreId: branchCentreId,
+            role: membership.role,
+            status: 'active',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      } catch (err: any) {
+        console.warn('[branches] creator membership sync failed:', err?.message || err);
+      }
+      await audit({ actorUid: caller.uid, centreId, action: 'BRANCH_ADDED', before: null, after: { branchId: branch.id, name, branchCentreId } });
+      return res.json({ success: true, branch: { ...branch, branchCentreId } });
+    } catch (e: any) {
+      return res.status(e?.status || 500).json({ error: e?.message || 'The branch could not be added. Please try again.' });
+    }
+  });
+
   app.post('/api/centre/profile-image', async (req, res) => {
     try {
       const caller = getCaller(req);
@@ -2465,6 +3209,53 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   });
 
   // ==========================================================================
+  // PUBLIC: centre lookup by facility NAME, for facilities that switched
+  // their access code off. Such a facility's staff and students have never
+  // held a code, so the access-code gate must not demand one from them:
+  // typing the facility's own name identifies it instead. A facility name is
+  // public (it is the facility's own page address), so this lookup hands
+  // back only the same public identity the access-code lookup returns, and
+  // only for a facility whose access code is switched off; a facility that
+  // still requires its code answers requiresCode so the gate sends the
+  // visitor back to the code box.
+  // ==========================================================================
+  app.get('/api/public/centre-by-name', async (req, res) => {
+    try {
+      const raw = String(req.query.name || '').trim().slice(0, 120);
+      if (raw.length < 2) {
+        return res.status(400).json({ error: "Enter your facility's name." });
+      }
+      const ip = clientIp(req);
+      if (!(await countRateLimit(`code-lookup-${ip.replace(/\W/g, '')}`, 60, 15 * 60 * 1000))) {
+        return res.status(429).json({ error: 'Too many lookups. Please try again shortly.' });
+      }
+      const slug = slugifyName(raw);
+      if (!slug) return res.status(400).json({ error: "Enter your facility's name." });
+      const snap = await adminDb.collection('centres').limit(200).get();
+      const doc = snap.docs.find((d) => slugifyName(String((d.data() as any)?.name || '')) === slug);
+      if (!doc) {
+        return res.status(404).json({ error: 'No facility found with that name. Check the spelling and try again.' });
+      }
+      const c = doc.data() as any;
+      if (c.accessCodeRequired === true) {
+        return res.status(403).json({ requiresCode: true, error: 'This facility uses an access code. Enter the 6-digit code your facility gave you.' });
+      }
+      res.json({
+        centreId: doc.id,
+        centreName: c.name || 'Education facility',
+        logoUrl: typeof c.logoUrl === 'string' ? c.logoUrl : '',
+        accentColor: typeof c.accentColor === 'string' ? c.accentColor : '',
+        suspended: c.status === 'suspended' || c.status === 'closed',
+        welcomeImageUrl: typeof c.welcomeImageUrl === 'string' ? c.welcomeImageUrl : '',
+        accessCodeRequired: false,
+      });
+    } catch (error: any) {
+      console.error('[facility-by-name] lookup failed:', error?.message || error);
+      res.status(500).json({ error: 'Could not look up that facility. Please try again.' });
+    }
+  });
+
+  // ==========================================================================
   // PUBLIC: current published question-bank pointer for the student practice
   // screen. Returns only where the public Cloudinary file lives; the bank
   // file itself is fetched straight from the CDN, so student practice costs
@@ -2654,6 +3445,21 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     res.json({ available: !snap || !snap.exists });
   });
 
+  // Batch 906: does this email already hold an account? The student signup
+  // asks before it ever tries to create a second one, so an existing student
+  // lands on a sign-in page instead of an error wall.
+  app.get('/api/public/email-registered', async (req, res) => {
+    const email = String(req.query.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.json({ registered: false, invalid: true });
+    try {
+      await adminAuth.getUserByEmail(email);
+      res.json({ registered: true });
+    } catch (e: any) {
+      if (String(e?.code || e?.errorInfo?.code || '').includes('user-not-found')) return res.json({ registered: false });
+      res.json({ registered: false, error: 'check-failed' });
+    }
+  });
+
   // Reserve a username once the account exists: first writer wins.
   app.post('/api/public/reserve-username', async (req, res) => {
     const u = String(req.body?.username || '').trim().toLowerCase();
@@ -2740,6 +3546,389 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         console.error('[verify-otp] stamp failed:', stampError?.message || stampError);
       }
     }
+    res.json({ success: true });
+  });
+
+  // Batch 302: the platform admin forgot-password flow. The same OTP plumbing
+  // the facility email confirmation uses (one six-digit code, ten minutes,
+  // five attempts, one send every 45 seconds), but the account must carry the
+  // `tos` custom claim, so the flow can never reach a facility or student
+  // account. The code lives in its own doc slot so it never collides with a
+  // pending registration code for the same address.
+  app.post('/api/public/tos-forgot-password/send-otp', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'A valid email address is required.' });
+    }
+    let user;
+    try {
+      user = await adminAuth.getUserByEmail(email);
+    } catch {
+      // Batch 312: an unknown email answers the same success shape with no
+      // code written and nothing mailed, so this endpoint never reveals
+      // whether an account exists. Only a malformed email is refused.
+      return res.json({ success: true, delivered: false });
+    }
+    const claims = (user.customClaims || {}) as Record<string, any>;
+    if (claims.tos !== true) {
+      // Batch 312: same uniform answer for a non-admin account.
+      return res.json({ success: true, delivered: false });
+    }
+    const ref = adminDb.collection('otpCodes').doc(`tosreset-${email}`);
+    const existing = await ref.get().catch(() => null);
+    const prev: any = existing && existing.exists ? existing.data() : null;
+    // The same light resend brake: no more than one send every 45 seconds.
+    if (prev?.lastSentAt && Date.now() - new Date(prev.lastSentAt).getTime() < 45000) {
+      return res.status(429).json({ error: 'A code was just sent. Wait a moment and try again.' });
+    }
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const now = new Date();
+    await ref.set({
+      email,
+      code,
+      kind: 'tos-password-reset',
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      attempts: 0,
+      createdAt: prev?.createdAt || now.toISOString(),
+      lastSentAt: now.toISOString(),
+    });
+    const mail = await sendPasswordResetOtpEmail({ to: email, code, expiryMinutes: 10 });
+    res.json({ success: true, delivered: mail.delivered });
+  });
+
+  app.post('/api/public/tos-forgot-password/verify', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+    if (!email || !code) return res.status(400).json({ error: 'Email and code are required.' });
+    const strong = newPassword.length >= 8 && /[A-Z]/.test(newPassword) && /[a-z]/.test(newPassword) && /\d/.test(newPassword) && /[^A-Za-z0-9]/.test(newPassword);
+    if (!strong) {
+      return res.status(400).json({ error: 'That password is too weak. Use 8+ characters with upper and lower case letters, a number and a symbol.' });
+    }
+    const ref = adminDb.collection('otpCodes').doc(`tosreset-${email}`);
+    const snap = await ref.get().catch(() => null);
+    if (!snap || !snap.exists) {
+      return res.status(400).json({ error: 'No code was sent to this email. Request a new one.' });
+    }
+    const data: any = snap.data();
+    if (data.kind !== 'tos-password-reset') {
+      return res.status(400).json({ error: 'No code was sent to this email. Request a new one.' });
+    }
+    if ((data.expiresAt || 0) < Date.now()) {
+      await ref.delete().catch(() => {});
+      return res.status(400).json({ error: 'That code has expired. Request a new one.' });
+    }
+    if ((data.attempts || 0) >= 5) {
+      await ref.delete().catch(() => {});
+      return res.status(429).json({ error: 'Too many wrong attempts. Request a new code.' });
+    }
+    if (String(data.code) !== code) {
+      await ref.set({ attempts: (data.attempts || 0) + 1 }, { merge: true });
+      return res.status(400).json({ error: 'That code is not correct. Check the email and try again.' });
+    }
+    let user;
+    try {
+      user = await adminAuth.getUserByEmail(email);
+    } catch {
+      return res.status(404).json({ error: 'No platform admin account uses that email.' });
+    }
+    try {
+      await adminAuth.updateUser(user.uid, { password: newPassword });
+    } catch (resetError: any) {
+      console.error('[tos-forgot-password] reset failed:', resetError?.message || resetError);
+      return res.status(500).json({ error: 'Could not set the new password. Try again in a moment.' });
+    }
+    // The first-login claims stop mattering once the owner sets a real
+    // password themselves; clear them so the next sign-in lands on the
+    // dashboard instead of the first-password screen.
+    const claims = { ...((user.customClaims || {}) as Record<string, any>) };
+    delete claims.mustChangePassword;
+    delete claims.tempPasswordExpiresAt;
+    try {
+      await adminAuth.setCustomUserClaims(user.uid, claims);
+    } catch (claimError: any) {
+      console.error('[tos-forgot-password] claim clear failed:', claimError?.message || claimError);
+    }
+    await ref.delete().catch(() => {});
+    await adminDb.collection('auditLogs').add({
+      actorUid: user.uid,
+      action: 'TOS_PASSWORD_RESET',
+      at: new Date().toISOString(),
+      after: { email },
+    });
+    res.json({ success: true });
+  });
+
+
+  // Batch 310: the student portal's forgot-password flow runs the same OTP
+  // path the platform-admin card has run since batch 302. The email must
+  // belong to a student account (a students doc carries the auth uid), and
+  // the mail speaks in the facility's name: the student's centre leads the
+  // header, the body and the From display name.
+  app.post('/api/public/student-forgot-password/send-otp', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'A valid email address is required.' });
+    }
+    let user;
+    try {
+      user = await adminAuth.getUserByEmail(email);
+    } catch {
+      // Batch 312: an unknown email answers the same success shape with no
+      // code written and nothing mailed, so this endpoint never reveals
+      // whether an account exists. Only a malformed email is refused.
+      return res.json({ success: true, delivered: false });
+    }
+    const claims = (user.customClaims || {}) as Record<string, any>;
+    if (claims.tos === true) {
+      // Batch 312: same uniform answer for a platform-admin email.
+      return res.json({ success: true, delivered: false });
+    }
+    // Batch 311: students docs are keyed by uid, so try the direct read
+    // first and fall back to the uid-field query.
+    const stuDirect = await adminDb.collection('students').doc(user.uid).get().catch(() => null);
+    const stuSnap = stuDirect && stuDirect.exists ? stuDirect : await adminDb.collection('students').where('uid', '==', user.uid).limit(1).get().catch(() => null);
+    if (!stuSnap || stuSnap.empty) {
+      // Batch 312: same uniform answer for an email with no student doc.
+      return res.json({ success: true, delivered: false });
+    }
+    const stu = stuSnap.docs[0].data() as any;
+    let centreName = 'Tutorial OS';
+    const centreId = String(stu.centreId || '');
+    if (centreId) {
+      const centreDoc = await adminDb.collection('centres').doc(centreId).get().catch(() => null);
+      if (centreDoc && centreDoc.exists) {
+        centreName = String((centreDoc.data() as any)?.name || '') || centreName;
+      }
+    }
+    const ref = adminDb.collection('otpCodes').doc(`studentreset-${email}`);
+    const existing = await ref.get().catch(() => null);
+    const prev: any = existing && existing.exists ? existing.data() : null;
+    // The same light resend brake: no more than one send every 45 seconds.
+    if (prev?.lastSentAt && Date.now() - new Date(prev.lastSentAt).getTime() < 45000) {
+      return res.status(429).json({ error: 'A code was just sent. Wait a moment and try again.' });
+    }
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const now = new Date();
+    await ref.set({
+      email,
+      code,
+      kind: 'student-password-reset',
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      attempts: 0,
+      createdAt: prev?.createdAt || now.toISOString(),
+      lastSentAt: now.toISOString(),
+    });
+    const mail = await sendStudentPasswordResetOtpEmail({ to: email, code, centreName, expiryMinutes: 10 });
+    res.json({ success: true, delivered: mail.delivered });
+  });
+
+  app.post('/api/public/student-forgot-password/verify', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+    if (!email || !code) return res.status(400).json({ error: 'Email and code are required.' });
+    const strong = newPassword.length >= 8 && /[A-Z]/.test(newPassword) && /[a-z]/.test(newPassword) && /\d/.test(newPassword) && /[^A-Za-z0-9]/.test(newPassword);
+    if (!strong) {
+      return res.status(400).json({ error: 'That password is too weak. Use 8+ characters with upper and lower case letters, a number and a symbol.' });
+    }
+    const ref = adminDb.collection('otpCodes').doc(`studentreset-${email}`);
+    const snap = await ref.get().catch(() => null);
+    if (!snap || !snap.exists) {
+      return res.status(400).json({ error: 'No code was sent to this email. Request a new one.' });
+    }
+    const data: any = snap.data();
+    if (data.kind !== 'student-password-reset') {
+      return res.status(400).json({ error: 'No code was sent to this email. Request a new one.' });
+    }
+    if ((data.expiresAt || 0) < Date.now()) {
+      await ref.delete().catch(() => {});
+      return res.status(400).json({ error: 'That code has expired. Request a new one.' });
+    }
+    if ((data.attempts || 0) >= 5) {
+      await ref.delete().catch(() => {});
+      return res.status(429).json({ error: 'Too many wrong attempts. Request a new code.' });
+    }
+    if (String(data.code) !== code) {
+      await ref.set({ attempts: (data.attempts || 0) + 1 }, { merge: true });
+      return res.status(400).json({ error: 'That code is not correct. Check the email and try again.' });
+    }
+    let user;
+    try {
+      user = await adminAuth.getUserByEmail(email);
+    } catch {
+      return res.status(404).json({ error: 'No student account uses that email.' });
+    }
+    // Batch 311: students docs are keyed by uid, so try the direct read
+    // first and fall back to the uid-field query.
+    const stuDirect = await adminDb.collection('students').doc(user.uid).get().catch(() => null);
+    const stuSnap = stuDirect && stuDirect.exists ? stuDirect : await adminDb.collection('students').where('uid', '==', user.uid).limit(1).get().catch(() => null);
+    if (!stuSnap || stuSnap.empty) {
+      return res.status(404).json({ error: 'No student account uses that email.' });
+    }
+    try {
+      await adminAuth.updateUser(user.uid, { password: newPassword });
+    } catch (resetError: any) {
+      console.error('[student-forgot-password] reset failed:', resetError?.message || resetError);
+      return res.status(500).json({ error: 'Could not set the new password. Try again in a moment.' });
+    }
+    // The first-login claims stop mattering once the student sets a real
+    // password themselves; clear them so the next sign-in goes straight to
+    // the portal instead of the first-password screen.
+    const claims = { ...((user.customClaims || {}) as Record<string, any>) };
+    delete claims.mustChangePassword;
+    delete claims.tempPasswordExpiresAt;
+    try {
+      await adminAuth.setCustomUserClaims(user.uid, claims);
+    } catch (claimError: any) {
+      console.error('[student-forgot-password] claim clear failed:', claimError?.message || claimError);
+    }
+    await ref.delete().catch(() => {});
+    await adminDb.collection('auditLogs').add({
+      actorUid: user.uid,
+      action: 'STUDENT_PASSWORD_RESET',
+      at: new Date().toISOString(),
+      after: { email },
+    });
+    res.json({ success: true });
+  });
+
+
+  // Batch 311: the portal card's forgot-password flow runs the same OTP
+  // path the platform-admin card has run since batch 302 and the student
+  // card since batch 310. One portal card serves students, tutors and
+  // facility admins, so the email may belong to any of the three; platform
+  // admins are refused here because their own card already has this flow.
+  // Students and staff docs are keyed by uid, so the lookup tries the
+  // direct read first and falls back to the uid-field query.
+  const resolvePortalAccount = async (uid: string) => {
+    for (const coll of ['students', 'tutors', 'admins']) {
+      const direct = await adminDb.collection(coll).doc(uid).get().catch(() => null);
+      if (direct && direct.exists) return { coll, data: direct.data() as any };
+      const snap = await adminDb.collection(coll).where('uid', '==', uid).limit(1).get().catch(() => null);
+      if (snap && !snap.empty) return { coll, data: snap.docs[0].data() as any };
+    }
+    return null;
+  };
+
+  app.post('/api/public/portal-forgot-password/send-otp', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'A valid email address is required.' });
+    }
+    let user;
+    try {
+      user = await adminAuth.getUserByEmail(email);
+    } catch {
+      // Batch 312: an unknown email answers the same success shape with no
+      // code written and nothing mailed, so this endpoint never reveals
+      // whether an account exists. Only a malformed email is refused.
+      return res.json({ success: true, delivered: false });
+    }
+    const claims = (user.customClaims || {}) as Record<string, any>;
+    if (claims.tos === true) {
+      // Batch 312: same uniform answer for a platform-admin email.
+      return res.json({ success: true, delivered: false });
+    }
+    const holder = await resolvePortalAccount(user.uid);
+    if (!holder) {
+      // Batch 312: same uniform answer for an email with no portal doc.
+      return res.json({ success: true, delivered: false });
+    }
+    let centreName = 'Tutorial OS';
+    const centreId = String(holder.data?.centreId || '');
+    if (centreId) {
+      const centreDoc = await adminDb.collection('centres').doc(centreId).get().catch(() => null);
+      if (centreDoc && centreDoc.exists) {
+        centreName = String((centreDoc.data() as any)?.name || '') || centreName;
+      }
+    }
+    const ref = adminDb.collection('otpCodes').doc(`portalreset-${email}`);
+    const existing = await ref.get().catch(() => null);
+    const prev: any = existing && existing.exists ? existing.data() : null;
+    // The same light resend brake: no more than one send every 45 seconds.
+    if (prev?.lastSentAt && Date.now() - new Date(prev.lastSentAt).getTime() < 45000) {
+      return res.status(429).json({ error: 'A code was just sent. Wait a moment and try again.' });
+    }
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const now = new Date();
+    await ref.set({
+      email,
+      code,
+      kind: 'portal-password-reset',
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      attempts: 0,
+      createdAt: prev?.createdAt || now.toISOString(),
+      lastSentAt: now.toISOString(),
+    });
+    const mail = await sendAccountPasswordResetOtpEmail({ to: email, code, centreName, expiryMinutes: 10 });
+    res.json({ success: true, delivered: mail.delivered });
+  });
+
+  app.post('/api/public/portal-forgot-password/verify', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+    if (!email || !code) return res.status(400).json({ error: 'Email and code are required.' });
+    const strong = newPassword.length >= 8 && /[A-Z]/.test(newPassword) && /[a-z]/.test(newPassword) && /\d/.test(newPassword) && /[^A-Za-z0-9]/.test(newPassword);
+    if (!strong) {
+      return res.status(400).json({ error: 'That password is too weak. Use 8+ characters with upper and lower case letters, a number and a symbol.' });
+    }
+    const ref = adminDb.collection('otpCodes').doc(`portalreset-${email}`);
+    const snap = await ref.get().catch(() => null);
+    if (!snap || !snap.exists) {
+      return res.status(400).json({ error: 'No code was sent to this email. Request a new one.' });
+    }
+    const data: any = snap.data();
+    if (data.kind !== 'portal-password-reset') {
+      return res.status(400).json({ error: 'No code was sent to this email. Request a new one.' });
+    }
+    if ((data.expiresAt || 0) < Date.now()) {
+      await ref.delete().catch(() => {});
+      return res.status(400).json({ error: 'That code has expired. Request a new one.' });
+    }
+    if ((data.attempts || 0) >= 5) {
+      await ref.delete().catch(() => {});
+      return res.status(429).json({ error: 'Too many wrong attempts. Request a new code.' });
+    }
+    if (String(data.code) !== code) {
+      await ref.set({ attempts: (data.attempts || 0) + 1 }, { merge: true });
+      return res.status(400).json({ error: 'That code is not correct. Check the email and try again.' });
+    }
+    let user;
+    try {
+      user = await adminAuth.getUserByEmail(email);
+    } catch {
+      return res.status(404).json({ error: 'No account uses that email.' });
+    }
+    const holder = await resolvePortalAccount(user.uid);
+    if (!holder) {
+      return res.status(404).json({ error: 'No account uses that email.' });
+    }
+    try {
+      await adminAuth.updateUser(user.uid, { password: newPassword });
+    } catch (resetError: any) {
+      console.error('[portal-forgot-password] reset failed:', resetError?.message || resetError);
+      return res.status(500).json({ error: 'Could not set the new password. Try again in a moment.' });
+    }
+    // The first-login claims stop mattering once the account holder sets a
+    // real password themselves; clear them so the next sign-in goes
+    // straight to the portal instead of the first-password screen.
+    const claims = { ...((user.customClaims || {}) as Record<string, any>) };
+    delete claims.mustChangePassword;
+    delete claims.tempPasswordExpiresAt;
+    try {
+      await adminAuth.setCustomUserClaims(user.uid, claims);
+    } catch (claimError: any) {
+      console.error('[portal-forgot-password] claim clear failed:', claimError?.message || claimError);
+    }
+    await ref.delete().catch(() => {});
+    await adminDb.collection('auditLogs').add({
+      actorUid: user.uid,
+      action: 'PORTAL_PASSWORD_RESET',
+      at: new Date().toISOString(),
+      after: { email, accountKind: holder.coll },
+    });
     res.json({ success: true });
   });
 
@@ -3957,6 +5146,27 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         await auditChange('FREE_SEATS_OVERRIDE', { freeSeatsCustom: value });
         return res.json({ success: true, freeSeatsCustom: value });
       }
+      // Batch 325: branch creation is granted per facility by the TOS admin
+      // only, on the facility's request. The flag lives on the centre record
+      // and is enforced server-side: the facility's dashboard reads it live,
+      // so the Branches section appears the moment it is granted and
+      // disappears the moment it is removed. No facility client can set it.
+      // Batch 326: the catch-all Firestore rule denies every client a direct
+      // read of centres/{id}, so the facility dashboard could never hear the
+      // grant (the same wall the brand-accent listener has always hit). The
+      // grant now also mirrors onto settings/{centreId}__branchCreation: the
+      // settings collection is publicly readable and client-unwritable, so the
+      // mirror is a live read channel the facility cannot forge, and a missing
+      // doc still reads as not granted.
+      if (type === 'set-branch-creation') {
+        const branchCreation = !!req.body?.branchCreation;
+        await cRef.update({ branchCreation });
+        const flagRef = adminDb.collection('settings').doc(`${req.params.id}__branchCreation`);
+        if (branchCreation) await flagRef.set({ granted: true });
+        else await flagRef.delete();
+        await auditChange(branchCreation ? 'BRANCH_CREATION_GRANTED' : 'BRANCH_CREATION_REVOKED', { branchCreation });
+        return res.json({ success: true, branchCreation });
+      }
       if (type === 'regenerate-access-code') {
         const result = await regenerateAccessCode(req.params.id, caller.uid, 'tos');
         return res.json({ success: true, accessCode: result.accessCode });
@@ -4133,7 +5343,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       let applied: any = null;
       if (config) {
         const update: Record<string, any> = {};
-        ['trialDays', 'skipTrialDiscountPct', 'trialGraceDays', 'aiRouteRateLimitPerHour', 'billedSeatsMinimum', 'trialMaxSeats', 'paidMaxSeats', 'freeSeatsGeneral', 'paidSeatMinimum'].forEach((k) => {
+        ['trialDays', 'skipTrialDiscountPct', 'trialGraceDays', 'aiRouteRateLimitPerHour', 'billedSeatsMinimum', 'trialMaxSeats', 'paidMaxSeats', 'freeSeatsGeneral', 'paidSeatMinimum', 'paidSeatDays'].forEach((k) => {
           if (config[k] !== undefined) {
             const n = Number(config[k]);
             if (!Number.isFinite(n) || n < 0) throw httpError(400, `${k} must be zero or more.`);
@@ -4271,6 +5481,27 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
 
   registerTosRoutes2(app);
   registerChatRoutes(app);
+
+  // Batch 286: the AI essay marker. gradeAllEssays has POSTed
+  // /api/grade-essay since the essay flow landed; the route now exists and
+  // marks every essay attempt, assessment and practice alike, through the one
+  // Vertex AI client. Any failure answers 502 and the client falls back to its
+  // own local grader, so marking never blocks a submit.
+  app.post('/api/grade-essay', async (req, res) => {
+    const caller = (req as any).caller as Caller | undefined;
+    if (!caller) return res.status(401).json({ error: 'Unauthorized' });
+    try {
+      const { items } = validateMarkingBody(req.body);
+      if (!checkMarkingRate(caller.uid)) {
+        return res.status(429).json({ error: 'Too many marking requests. Try again shortly.' });
+      }
+      const grades = await markEssays(items);
+      res.json({ grades });
+    } catch (error: any) {
+      console.error('[grade-essay] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'Essay marking failed.' });
+    }
+  });
 
   // Platform question bank: authoring + the versioned Cloudinary publish
   // pipeline. Same /api/tos guard; nothing here writes without confirm.

@@ -34,8 +34,10 @@ ok('accepting wakes the assigned tutor to review the class again',
   tm.includes("notifySchedule('reinstated', sess.id, { reason: 'Please review this class again.' })"));
 
 // 4. Stall guard wired into every timetable action.
+// Realigned in batch 290: the save now carries the None-tutor branch
+// (tutor picked keeps consent, None goes active) inside the same guard.
 ok('saving and reinstating run under the stall guard',
-  tm.includes("withStepTimeout(updateTimetableSlot(editingSession.id, slotBase), 'Saving the class')")
+  tm.includes("withStepTimeout(\n          updateTimetableSlot(editingSession.id, formData.tutorName ? slotBase : { ...slotBase, status: 'active' }),\n          'Saving the class'\n        )")
   && tm.includes("'Saving the postponement'")
   && tm.includes("'Putting the class back on'"));
 ok('approve and decline in the View dialog run under the stall guard',

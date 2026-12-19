@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { api, Card, Field, inputCls, btnPrimary, btnGhost } from '../tos/tosShared';
 import { LandingContent, LandingCard, LandingTestimonial, normalizeTemplateId } from '../../landing/landingContent';
+import { ModernSelect } from '../ui/ModernSelect';
 import { LandingBody, LandingFormApi } from '../../landing/LandingBody';
 
 /**
@@ -241,10 +242,12 @@ export const LandingEditor: React.FC<{ apiPath: string; refreshKey?: number; sho
                   {content.hero.buttons.map((b, i) => (
                     <div key={i} className="space-y-2">
                       <input className={inputClsUse} maxLength={40} value={b.label} onChange={(e) => { const buttons = [...content.hero.buttons]; buttons[i] = { ...b, label: e.target.value }; setHero({ buttons }); }} placeholder={`Button ${i + 1} label`} />
-                      <select className={inputClsUse} value={b.kind} onChange={(e) => { const buttons = [...content.hero.buttons]; buttons[i] = { ...b, kind: e.target.value === 'ghost' ? 'ghost' : 'primary' }; setHero({ buttons }); }} aria-label={`Button ${i + 1} style`}>
-                        <option value="primary">Filled</option>
-                        <option value="ghost">Outline</option>
-                      </select>
+                      <ModernSelect
+                        className="w-full"
+                        value={b.kind === 'ghost' ? 'ghost' : 'primary'}
+                        onChange={(val) => { const buttons = [...content.hero.buttons]; buttons[i] = { ...b, kind: String(val) === 'ghost' ? 'ghost' : 'primary' }; setHero({ buttons }); }}
+                        options={[{ value: 'primary', label: 'Filled' }, { value: 'ghost', label: 'Outline' }]}
+                      />
                     </div>
                   ))}
                 </div>
@@ -389,9 +392,12 @@ const CardEditor: React.FC<{ card: LandingCard; index: number; onChange: (c: Lan
   return (
   <div className={`rounded-xl border ${light ? 'border-slate-200' : 'border-white/10'} p-3 space-y-2`}>
     <div className="grid grid-cols-[150px_1fr_auto] gap-2">
-      <select className={cls} value={card.icon || 'star'} onChange={(e) => onChange({ ...card, icon: e.target.value })} aria-label={`Icon for card ${index + 1}`}>
-        {ICON_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
+      <ModernSelect
+        className="w-full"
+        value={card.icon || 'star'}
+        onChange={(val) => onChange({ ...card, icon: String(val) })}
+        options={ICON_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+      />
       <input className={cls} maxLength={60} value={card.title} onChange={(e) => onChange({ ...card, title: e.target.value })} placeholder="Card title" aria-label={`Title for card ${index + 1}`} />
       <button onClick={onRemove} className={`${light ? 'text-rose-600 hover:text-rose-500' : 'text-rose-300 hover:text-rose-200'} p-2 min-h-[44px] min-w-[44px] flex items-center justify-center`} aria-label={`Remove card ${index + 1}`}><Trash2 className="w-4 h-4" /></button>
     </div>

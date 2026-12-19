@@ -35,7 +35,7 @@ const examKeyOf = (raw: unknown): string =>
   String(raw ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
 const qTypeLabel = (t: string): string =>
-  t === 'mcq' ? 'MCQ only' : t === 'theory' ? 'Theory only' : 'MCQ + theory';
+  t === 'mcq' ? 'MCQ only' : t === 'theory' ? 'Essay only' : 'MCQ + essay';
 
 interface RegistryExam { id: string; name: string; questionType: string; }
 
@@ -342,12 +342,12 @@ export const QuestionBankTab: React.FC<{ refreshKey: number; view?: 'edit' | 'pu
     <div className="space-y-5">
       {/* BATCH 127: the exam programme chooser is the gate. Nothing in the
           question bank opens until a programme is picked; the whole tab then
-          scopes to it, and its MCQ / theory / both setting sits on the bank
+          scopes to it, and its MCQ / essay / both setting sits on the bank
           screen itself (same registry field the import pipeline enforces). */}
       {examPick === '' ? (
         <Card title="Choose an exam programme">
           <p className="text-sm text-slate-400 mb-4">
-            Question banks are split by exam programme. Pick one below to open and edit its bank; each programme's question-type setting (MCQ only, theory only, or both) sits on its bank screen.
+            Question banks are split by exam programme. Pick one below to open and edit its bank; each programme's question-type setting (MCQ only, essay only, or both) sits on its bank screen.
           </p>
           <div className="flex flex-wrap gap-2.5">
             {exams.map((e) => (
@@ -487,7 +487,7 @@ export const QuestionBankTab: React.FC<{ refreshKey: number; view?: 'edit' | 'pu
                 </select>
               )}
               {importDefaults.examType && examQType(importDefaults.examType) === 'theory' && (
-                <p className="text-[11px] text-amber-300 mt-1.5">{examLabel(importDefaults.examType)} takes theory questions only. The theory pipeline is still being built, so nothing can import here yet; switch it to MCQ or Both in Question types.</p>
+                <p className="text-[11px] text-amber-300 mt-1.5">{examLabel(importDefaults.examType)} takes essay questions only. The essay pipeline is still being built, so nothing can import here yet; switch it to MCQ or Both in Question types.</p>
               )}
             </Field>
             <Field label="Subject">
@@ -703,7 +703,7 @@ export const QuestionBankTab: React.FC<{ refreshKey: number; view?: 'edit' | 'pu
               <div className="flex items-start justify-between mb-4">
                 <div>
                   <h3 className="text-white font-bold text-lg">Question types</h3>
-                  <p className="text-slate-400 text-xs mt-0.5">What each exam's question bank takes. JAMB style bodies run MCQ only; essay bodies take both once the theory pipeline ships.</p>
+                  <p className="text-slate-400 text-xs mt-0.5">What each exam's question bank takes. JAMB style bodies run MCQ only; essay bodies take both once the essay pipeline ships.</p>
                 </div>
                 <button onClick={() => setShowQTypes(false)} className="text-slate-500 hover:text-slate-300"><X className="w-5 h-5" /></button>
               </div>

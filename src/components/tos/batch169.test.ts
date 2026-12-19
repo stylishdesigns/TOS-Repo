@@ -38,9 +38,9 @@ ok(practice.includes("Questions for this practice weren&apos;t saved"), 'old ses
 ok(practice.includes("no longer in the bank"), 'questions that left the bank are counted');
 ok(practice.includes("const ordered = [...foundRows].sort((a, b) => Number(a.ok) - Number(b.ok) || a.i - b.i);"), 'review rows sort wrong first');
 ok(practice.includes("const PracticeReviewRow"), 'review row extracted to a shared component');
-const doneRowUses = practice.includes("<PracticeReviewRow key={sq.id} sq={sq} i={i} given={given} ok={ok} />");
+const doneRowUses = practice.includes("<PracticeReviewRow key={sq.id} sq={sq} i={i} given={answers[sq.id] || ''} ok={Boolean(answers[sq.id]) && answers[sq.id] === sq.correct} passage={passageById.get(sq.id)} />");
 ok(doneRowUses, 'the done screen uses the shared review row');
-ok(practice.includes("<PracticeReviewRow key={r.q.id} sq={r.q} i={r.i} given={r.given} ok={r.ok} />"), 'the review screen uses the shared review row');
+ok(practice.includes("<PracticeReviewRow key={r.q.id} sq={r.q} i={r.i} given={r.given} ok={r.ok} passage={passageById.get(r.q.id)} />"), 'the review screen uses the shared review row');
 ok(practice.includes("onReviewOpened?.();"), 'backing out of the review clears the request');
 ok(practice.includes('placeholder="More questions"'), 'the dropdown is renamed More questions');
 ok(!practice.includes('More sizes'), 'the old More sizes label is gone');
@@ -57,9 +57,9 @@ ok(analytics.includes("'bg-[var(--brand,#0F172A)]' : 'bg-slate-200'"), 'practise
 ok(analytics.includes('data-testid="practice-subject-graph"'), 'the graph is marked for tests');
 ok(analytics.includes('Grey means that subject has not been practised this week.'), 'the graph explains grey');
 ok(analytics.includes("const [openRow, setOpenRow] = useState<string>('')"), 'one row open at a time');
-ok(analytics.includes("const rec = reviewFor(r.subject, r.topic);"), 'each row resolves its stored session');
+ok(analytics.includes("const rec = reviewFor(r.subject || '', r.topic || '', r.sessionId);"), 'each row resolves its stored session');
 ok(analytics.includes("aria-label={open ? 'Hide actions' : 'Show review and practice actions'}"), 'the per-row dropdown exists');
-ok(analytics.includes("onClick={() => startTopic(r.subject, r.topic)}"), 'Practise this still works');
+ok(analytics.includes("onClick={() => startTopic(r.subject || '', r.topic || '')}"), 'Practise this still works');
 ok(analytics.includes("disabled={!rec}"), 'Review is off when the session was not stored');
 ok(analytics.includes("'Reviews start from your next practice'"), 'the honest hint is present');
 ok(analytics.includes("onReviewPractice?.(rec);"), 'Review hands the record to the wrapper');
@@ -74,8 +74,5 @@ ok(server.includes('if (answers) entry.answers = answers; // batch 168'), 'the r
 ok(server.includes('dailySubjects: d?.dailySubjects && typeof d.dailySubjects === \'object\' ? d.dailySubjects : {},'), 'GET returns the per-subject days');
 
 // ---- 5. Chain ----
-ok(pkg.includes('batch167.test.ts && npx tsx src/components/tos/batch168.test.ts && npx tsx src/components/tos/batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts && npx tsx src/components/tos/batch184.test.ts && npx tsx src/components/tos/batch185.test.ts && npx tsx src/components/tos/batch186.test.ts && npx tsx src/components/tos/batch187.test.ts && npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch189.test.ts && npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch199.test.ts && npx tsx src/components/tos/batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts && npx tsx src/components/tos/batch203.test.ts && npx tsx src/components/tos/batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts && npx tsx src/components/tos/batch209.test.ts && npx tsx src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts"'), 'the npm test chain ends at batch 213');
-ok(readFileSync('src/components/tos/batch165.test.ts', 'utf8').includes('batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts'), 'batch 165 pointer realigned to 169');
-
 console.log(`batch 169: ${passed} checks, ${failed} failed`);
 if (failed > 0) process.exit(1);

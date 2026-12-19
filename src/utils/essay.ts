@@ -114,9 +114,13 @@ export function parseEssayBlock(lines: string[]): EssayStructure {
   let target: 'stem' | 'part' | 'subPart' = 'stem';
   let isCollectingAnswer = false;
 
-  structure.stem = isGenericStem(firstLine) ? '' : firstLine;
+  // Batch 289: a block may open directly at part (a) with no instruction
+  // statement above it (the owner's WAEC-style ruling). When the first line is
+  // itself a part marker, it parses as the first part, not as the stem.
+  const firstIsPart = level1Regex.test(firstLine);
+  structure.stem = (firstIsPart || isGenericStem(firstLine)) ? '' : firstLine;
 
-  for (let i = 1; i < cleanLines.length; i++) {
+  for (let i = firstIsPart ? 0 : 1; i < cleanLines.length; i++) {
     const line = cleanLines[i];
     
     // Ignore / safely swallow legacy Keywords or Keypoints lines if present
@@ -156,6 +160,11 @@ export function parseEssayBlock(lines: string[]): EssayStructure {
     const isActuallyL1 = l1Match && !(l1Match[1].toLowerCase() === 'i' && currentPart);
 
     if (isActuallyL1) {
+      // Batch 901: flush the pending sub-part into the closing part first.
+      // The old code pushed the part without its last sub, so every part
+      // silently lost its final (ii)/(iii) the moment the next letter
+      // started - bank questions showed one sub short once fetched.
+      if (currentSubPart && currentPart) currentPart.subParts.push(currentSubPart);
       if (currentPart) structure.parts.push(currentPart);
       
       const label = cleanPartLabel(l1Match![1], structure.parts.length);
@@ -305,7 +314,9 @@ export function buildEssayQuestionFromBlock(blockText: string): QuizQuestion {
     parts: structure.parts,
     stemAnswer: structure.stemAnswer,
     stemPoints: structure.stemPoints,
-    explanation: lines.slice(1).join('\n'),
+    // Batch 289: with a stem the raw block minus the stem line stays as the
+    // legacy explanation carry; a stemless block keeps every line.
+    explanation: structure.stem ? lines.slice(1).join('\n') : lines.join('\n'),
     options: [],
     correctAnswer: -1,
     type: 'Essay'

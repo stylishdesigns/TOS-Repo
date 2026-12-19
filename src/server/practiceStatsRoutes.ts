@@ -150,6 +150,36 @@ export function registerPracticeStatsRoutes(app: express.Express): void {
         if (Object.keys(cleaned).length > 0) answers = cleaned;
       }
 
+      // Batch 288: essays written in this session. Their answers come back as
+      // JSON per question id and the AI marks once marking lands; both are
+      // capped like every other field so one runaway essay cannot bloat the
+      // stored session.
+      const essayAnswersRaw = body.essayAnswers && typeof body.essayAnswers === 'object' && !Array.isArray(body.essayAnswers) ? body.essayAnswers : null;
+      let essayAnswers: Record<string, string> | undefined;
+      if (essayAnswersRaw) {
+        const cleaned: Record<string, string> = {};
+        Object.keys(essayAnswersRaw).slice(0, 60).forEach((k: string) => {
+          const id = cleanStr(k, 120);
+          const v = cleanStr(essayAnswersRaw[k], 8000);
+          if (id && v) cleaned[id] = v;
+        });
+        if (Object.keys(cleaned).length > 0) essayAnswers = cleaned;
+      }
+      const essayMarksRaw = body.essayMarks && typeof body.essayMarks === 'object' && !Array.isArray(body.essayMarks) ? body.essayMarks : null;
+      let essayMarks: Record<string, number> | undefined;
+      if (essayMarksRaw) {
+        const cleaned: Record<string, number> = {};
+        Object.keys(essayMarksRaw).slice(0, 60).forEach((k: string) => {
+          const id = cleanStr(k, 120);
+          const n = Number(essayMarksRaw[k]);
+          if (id && Number.isFinite(n) && n >= 0) cleaned[id] = Math.round(n * 2) / 2;
+        });
+        if (Object.keys(cleaned).length > 0) essayMarks = cleaned;
+      }
+      const essayMaxRaw = Number(body.essayMaxMarks);
+      const essayMaxMarks = Number.isFinite(essayMaxRaw) && essayMaxRaw > 0 && essayMaxRaw <= 100 ? essayMaxRaw : undefined;
+      const essaysCount = toCount(body.essays);
+
       try {
         await consumeSummaryRateLimit(`${caller.uid}__${centreId}`);
       } catch (err: any) {
@@ -254,6 +284,11 @@ export function registerPracticeStatsRoutes(app: express.Express): void {
 
         const entry: Record<string, unknown> = { at, sessionId, subject, topic, examType, mode, answered, correct };
         if (answers) entry.answers = answers; // batch 168
+        // Batch 288: essays and their marks ride the stored session too.
+        if (essaysCount > 0) entry.essays = essaysCount;
+        if (essayAnswers) entry.essayAnswers = essayAnswers;
+        if (essayMarks) entry.essayMarks = essayMarks;
+        if (essayMaxMarks) entry.essayMaxMarks = essayMaxMarks;
         recent.unshift(entry);
         while (recent.length > MAX_RECENT) recent.pop();
 

@@ -3,6 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+    <!-- Batch 216: hide the collaboration drawer Netlify injects into deploy-preview URLs
+         (the same rule the old site carried as a dashboard snippet; the migration did not copy it). -->
+    <style>[data-netlify-deploy-id]{display:none !important;}</style>
     <title>Tutorial OS</title>
     
     <!-- PWA & Mobile Web App Meta Tags -->

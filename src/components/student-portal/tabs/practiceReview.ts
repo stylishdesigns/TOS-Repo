@@ -12,4 +12,10 @@ export interface PracticeReviewRequest {
   /** question id -> the option letter the student chose. Sessions stored
    * before batch 168 carry none and cannot be reviewed. */
   answers?: Record<string, string>;
+  /** Batch 288: essays written in this session, as JSON per question id,
+   * with the AI marks per essay and the flat marks each essay is graded
+   * out of. Sessions without essays carry none. */
+  essayAnswers?: Record<string, string>;
+  essayMarks?: Record<string, number>;
+  essayMaxMarks?: number;
 }

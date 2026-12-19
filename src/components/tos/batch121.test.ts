@@ -1,14 +1,3 @@
-/**
- * Batch 121 checks: admin-side programme registration visibility and the
- * deleted-programme ghost. The per-programme count and roster on the admin
- * Programmes screen match however the registration was recorded (multi-
- * programme array picks included), admin surfaces show every programme the
- * student belongs to that still exists (a deleted programme's name never
- * keeps showing in a student's name), and the programme-delete cleanup now
- * catches students registered only by name so the deleted programme's fee
- * drops off their record too.
- * Run: npx tsx src/components/tos/batch121.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

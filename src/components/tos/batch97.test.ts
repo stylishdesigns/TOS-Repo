@@ -44,7 +44,11 @@ ok('email: the platform eyebrow is gone (batch 99)', !email.includes('TUTORIAL O
 ok('email: footer names the facility, not the platform',
   email.includes('This message is from '));
 ok('email: no on-Tutorial-OS phrase left in any template', !email.includes('on Tutorial OS'));
-ok('email: no platform-name subject left', !email.includes('Tutorial OS'));
+// Batch 302: the platform admin password-reset mail speaks as Tutorial OS on
+// purpose (it is a platform surface), so the no-platform-name check below
+// reads only the facility builders, the part before that mail's block.
+const facilityEmail = email.split('// Batch 302:')[0];
+ok('email: no platform-name subject left', !facilityEmail.includes('Tutorial OS'));
 ok('email: no platform-verification subject left', !email.includes('Tutorial OS verification'));
 ok('email: staff invite subject is facility-led', email.includes('You have been added to ${params.centreName}`'));
 ok('email: student invite subject is facility-led', email.includes('You have been enrolled at ${params.centreName}`'));

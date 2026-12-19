@@ -1,17 +1,3 @@
-/**
- * Batch 139 checks: six Fees & Payments fixes from the user's 2 Dec 2026 evening message.
- * 1. Exam program fee button: rides the same header row as Record Payment; on desktop it
- *    pushes to the right-hand edge of the screen, and its text is darker (was faded).
- * 2. Transaction Details: bigger text (especially the payment date "when to when"), and the
- *    evidence icon is replaced by a small thumbnail of the actual image (tap to open full).
- * 3. Record Tuition Payment amount field: explicit dark text so dark admin mode cannot
- *    make the typed amount invisible on the white field.
- * 4. "Covers which exam program?" dropdown removed: every balance is the COMBINED balance
- *    across the student's programmes, so a payment covers the whole balance.
- * 5. Cash payment info guide: empty by default, no placeholder, and nothing saves while empty.
- * 6. Automatic reminders toggle is ON by default for every facility (saved OFF still wins).
- * Run: npx tsx src/components/tos/batch139.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

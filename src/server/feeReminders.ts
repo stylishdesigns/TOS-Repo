@@ -21,10 +21,19 @@
 // (pushQueue + runPushSweep). The in-chat message is posted into the
 // personal chat between the facility's owner account and the student,
 // voiced as the facility itself.
+//
+// BATCH 933: the same sweep also pauses access. A student still owing a day
+// after their due date has their access switched off through the same
+// transaction as the admin Access switch (seat banked, counter exact,
+// portal banner), stamped overdueLock on the membership so a confirmed
+// payment window can bring them back on by itself. The lock runs on its own
+// toggle (settings.autoLock), so a facility that silences the reminders
+// still enforces its due dates.
 // ============================================================================
 import { adminDb, adminRtdb } from './firebaseAdmin';
 import { sendEmail } from './email';
 import { nextPaymentDue, todayISO } from '../lib/paymentDates';
+import { lockStudentAccessForOverdue } from './tenantService';
 import {
   FeeReminderSettings,
   normalizeFeeReminderSettings,
@@ -36,6 +45,16 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Today in Lagos (UTC+1 all year, no daylight saving). */
 const lagosISO = (): string => new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
 
+/** BATCH 956: the Lagos calendar day a moment falls on, for the student's
+ *  joining day. Accepts an ISO string or a Firestore timestamp; an unreadable
+ *  value reads as today so a bad field can never lock anyone early. */
+const lagosDayOf = (v: unknown): string => {
+  const raw = v as any;
+  const d = raw && typeof raw.toDate === 'function' ? raw.toDate() : new Date(String(raw ?? ''));
+  const t = typeof d?.getTime === 'function' ? d.getTime() : NaN;
+  return Number.isFinite(t) ? new Date(t + 60 * 60 * 1000).toISOString().slice(0, 10) : lagosISO();
+};
+
 export interface FeeReminderRunResult {
   centresChecked: number;
   centresRan: number;
@@ -44,6 +63,8 @@ export interface FeeReminderRunResult {
   emailed: number;
   pushed: number;
   chatted: number;
+  /** BATCH 933: students whose access was paused for an overdue balance. */
+  locked: number;
   reasons: string[];
 }
 
@@ -141,7 +162,9 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise
   const settings: FeeReminderSettings = normalizeFeeReminderSettings(
     (settingsSnap.data() as Record<string, any> | undefined)?.paymentReminders,
   );
-  if (!settings.enabled) return;
+  // BATCH 933: the overdue seat pause runs on its own toggle, so a facility
+  // that silences the reminders still enforces its due dates.
+  if (!settings.enabled && !settings.autoLock) return;
   out.centresRan += 1;
 
   const today = lagosISO();
@@ -180,8 +203,63 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise
 
     const history = byStudent.get(stu.id) || [];
     const due = nextPaymentDue(history);
+
+    // BATCH 933: a day after the due date an unpaid seat pauses itself. The
+    // lock runs even when reminders are off; a later confirmed payment
+    // window releases it automatically (releaseOverdueLock).
+    if (settings.autoLock && due && Date.parse(`${due}T12:00:00Z`) < Date.parse(`${today}T12:00:00Z`)) {
+      const lockRes = await lockStudentAccessForOverdue({ studentUid, centreId, ownerUid, due, studentName });
+      if (lockRes.locked) {
+        out.locked += 1;
+        const lockKey = `${centreId}__${studentUid}__lock-${due}__push`;
+        if (await markOnce(lockKey)) {
+          await adminDb.collection('pushQueue').doc(`fee-${lockKey}`).set({
+            kind: 'fee_lock',
+            uid: studentUid,
+            centreId,
+            pushTitle: `${centreName}: access paused`,
+            pushBody: 'Your tuition payment is past due, so your access is paused. Settle your balance and ask the centre to confirm it; access comes back on by itself once it is confirmed.',
+            sendAt: Date.now(),
+            sent: false,
+            attempts: 0,
+          });
+        }
+      } else if (lockRes.reason && lockRes.reason !== 'already off') {
+        out.reasons.push(`access lock for ${studentName} skipped: ${lockRes.reason}`);
+      }
+    }
+
+    // BATCH 956: a student with NO confirmed payment window at all is paused
+    // from the day after they were added: their onboarding day itself stays
+    // free. A submitted-but-unconfirmed payment does not hold this off, only
+    // a confirmed window gives them a due date, and only an unpassed due date
+    // keeps them in. Rides settings.autoLock like the overdue pause.
+    const joinedDay = lagosDayOf((s as any).createdAt);
+    if (settings.autoLock && !due && joinedDay < today) {
+      const lockRes = await lockStudentAccessForOverdue({ studentUid, centreId, ownerUid, studentName });
+      if (lockRes.locked) {
+        out.locked += 1;
+        const lockKey = `${centreId}__${studentUid}__lock-norecord__push`;
+        if (await markOnce(lockKey)) {
+          await adminDb.collection('pushQueue').doc(`fee-${lockKey}`).set({
+            kind: 'fee_lock',
+            uid: studentUid,
+            centreId,
+            pushTitle: `${centreName}: access paused`,
+            pushBody: 'Your tuition payment has not been recorded yet, so your access is paused. Please see the facility admin to record it; access comes back on by itself once it is confirmed.',
+            sendAt: Date.now(),
+            sent: false,
+            attempts: 0,
+          });
+        }
+      } else if (lockRes.reason && lockRes.reason !== 'already off') {
+        out.reasons.push(`no-record lock for ${studentName} skipped: ${lockRes.reason}`);
+      }
+    }
+
     const dueWithinWindow = !!due && Date.parse(`${due}T12:00:00Z`) <= cutoffMs;
     if (!dueWithinWindow && !(settings.weeklyMonday && isMonday)) continue;
+    if (!settings.enabled) continue;
     out.reminded += 1;
 
     const dueText = due
@@ -261,6 +339,7 @@ export async function runFeeReminderSweep(opts: { centreId?: string } = {}): Pro
     emailed: 0,
     pushed: 0,
     chatted: 0,
+    locked: 0,
     reasons: [],
   };
   try {

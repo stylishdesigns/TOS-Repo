@@ -120,6 +120,23 @@ export default defineConfig(({mode}) => {
                 },
               },
             },
+            {
+              // Batch 214: study materials (PDFs and images) live on
+              // Cloudinary. Once a student opens a material it stays on the
+              // device, so they can keep reading it with no data connection.
+              urlPattern: /^https:\/\/res\.cloudinary\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'study-materials-cache',
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                  purgeOnQuotaError: true,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+                rangeRequests: true,
+              },
+            },
           ],
         },
         devOptions: {

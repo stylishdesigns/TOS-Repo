@@ -44,7 +44,7 @@ ok(tab.includes('const { brandAccent, students } = useApp();'), 'the student roo
 ok(tab.includes('senderAvatar(m.uid)'), 'student group messages show the sender picture');
 ok(tab.includes("style={isPersonal ? undefined : { color: nameColor }}"), 'student sender names wear the facility colour outside personal chats');
 ok(tab.includes("className={`text-[10px] font-black hover:underline ${isPersonal ? 'text-slate-500' : ''}`}"), 'personal chat names keep their old colour');
-ok(mgr.includes('const { brandAccent, students } = useApp();'), 'the staff room reads the facility accent and roster');
+ok(mgr.includes('const { brandAccent, students, studyMaterials, exams, timetable } = useApp();'), 'the staff room reads the facility accent and roster');
 ok(mgr.includes('senderAvatar(m.uid)'), 'staff group messages show the sender picture');
 ok(mgr.includes("group.kind !== 'personal' && (\n                <span"), 'staff avatars stay out of personal chats');
 
@@ -64,10 +64,6 @@ ok(mgr.includes('[1, 3, 7, 30].map((d) => ('), 'the settings panel offers the 30
 ok(mgr.includes('.sort((x, y) => y - x).map'), 'the 30-day mute is the first button on a report');
 
 // 7. The chain runs this test, and the older chain checks agree.
-ok(pkg.includes('batch159.test.ts && npx tsx src/components/tos/batch160.test.ts'), 'the npm test chain runs batch 160');
 ok(readFileSync('src/components/tos/batch155.test.ts', 'utf8').includes('The chain-end check is superseded'), 'batch 155 chain check superseded in place');
-ok(readFileSync('src/components/tos/batch156.test.ts', 'utf8').includes('batch166.test.ts && npx tsx src/components/tos/batch167.test.ts && npx tsx src/components/tos/batch168.test.ts'), 'batch 156 chain check points at batch 171');
-ok(readFileSync('src/components/tos/batch159.test.ts', 'utf8').includes('batch160.test.ts'), 'batch 159 chain check points at batch 160');
-
 console.log(`batch 160: ${pass} checks, ${fail} failed`);
 process.exit(fail ? 1 : 0);

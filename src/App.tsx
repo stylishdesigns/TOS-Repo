@@ -1,5 +1,6 @@
 import React, { useRef,  useState, useEffect, Component, ErrorInfo, ReactNode, lazy, Suspense } from 'react';
 import { isSectionInList } from './lib/roleAccess';
+import './lib/insertBeforeProbe';
 import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { AppOnlyGate } from './components/portal/AppOnlyGate';
@@ -21,6 +22,9 @@ import { StudentSignupFlow } from './components/auth/StudentSignupFlow';
 import { EmailVerificationGate } from './components/auth/EmailVerificationGate';
 import { brandVars, setThemeColor } from './lib/brand';
 import { applyAccentToRoot, cachedAccentFor, doorSlug, rememberAccent } from './lib/brandCache';
+// Batch 293: the launch-brand memory follows the live accent (the splash the
+// phone paints before the lookup answers reads it).
+import { rememberLaunchBrand } from './lib/brandCache';
 import { JoinCentreScreen } from './components/auth/JoinCentreScreen';
 
 import { PasswordChangeOverlay } from './components/auth/PasswordChangeOverlay';
@@ -28,7 +32,7 @@ import { getAuth } from 'firebase/auth';
 import { fireFirstLook } from './lib/welcome';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
-import { AlertCircle, Loader2, MessageCircle, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Loader2, MessageCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
 
 // The #tos door shows nothing to anyone who is not platform staff.
 const TosNotFound: React.FC = () => (
@@ -614,12 +618,24 @@ const MainLayout: React.FC = () => {
   // the facility door, and painted on the document root as soon as it is
   // known. The next visit to this door paints the facility colour instantly
   // instead of Tutorial OS orange first.
-  const rememberedAccent = String(appFacility?.accent || authCentre?.accent || brandAccent || (activeCentre as any)?.accentColor || '');
+  // Batch 227: the live brandAccent always outranks the boot-time snapshots
+        // (appFacility/authCentre carry the accent the door fetched when the app
+        // first opened), so a later change paints immediately instead of waiting
+        // for a logout.
+        const rememberedAccent = String(brandAccent || appFacility?.accent || authCentre?.accent || (activeCentre as any)?.accentColor || '');
   useEffect(() => {
     const slug = doorSlug();
     if (!slug) return;
     applyAccentToRoot(rememberedAccent);
     rememberAccent(slug, rememberedAccent);
+    // Batch 293: the launch-brand memory follows the live accent too, so the
+    // next cold start paints the current colour from the first frame, never
+    // the previous one first.
+    rememberLaunchBrand({
+      logo: String(appFacility?.logoUrl || appWelcomeCentre?.logoUrl || (activeCentre as any)?.logoUrl || ''),
+      name: String(appFacility?.centreName || appWelcomeCentre?.centreName || (activeCentre as any)?.name || ''),
+      accent: rememberedAccent,
+    });
   }, [rememberedAccent]);
 
   // FIRST-LOGIN PASSWORD HOLD: while a staff or tutor account is setting its
@@ -1108,6 +1124,9 @@ const MainLayout: React.FC = () => {
     // (or belongs to this account), so the code is not asked again. When the
     // account's access was switched off, the screen says who can switch it
     // back on and offers the centre's WhatsApp line with a pre-filled message.
+    // Batch 966: the screen never tells the student they were switched off, it
+    // speaks in the approval words the portal gate already uses, and Back to
+    // login signs out on the blocked path too.
     if (pendingCentre || (centreEntryCount !== null && centreEntryCount > 0)) {
       const accessBlocked = !!centreEntryError && /cannot access/i.test(centreEntryError);
       const waDigits = accessBlocked && centreEntryWhatsapp ? centreEntryWhatsapp.replace(/\D/g, '') : '';
@@ -1115,41 +1134,50 @@ const MainLayout: React.FC = () => {
         ? `https://wa.me/${waDigits}?text=${encodeURIComponent(`Hello, I am a student of ${authCentre?.centreName || 'your facility'}. I cannot access the portal at the moment. Please help me regain access. Thank you.`)}`
         : '';
       return (
-        <div className="h-screen w-full flex flex-col items-center justify-center bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] px-6 text-center">
-          <div className={accessBlocked
-            ? "w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mb-5"
-            : "w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 mb-5"}>
-            <AlertCircle className="w-7 h-7" />
-          </div>
-          <h2 className="text-xl font-black tracking-widest uppercase text-orange-500 mb-3">{authCentre?.centreName || 'your facility'}</h2>
-          <p className="text-sm text-slate-300 font-medium max-w-sm mb-2">
-            {accessBlocked
-              ? 'Your access to this facility has been switched off. Please contact your facility admin to have it switched back on.'
-              : centreEntryError || 'Your facility could not be opened automatically.'}
-          </p>
-          {accessBlocked && (
-            <p className="text-xs text-slate-500 max-w-sm mb-6">Once the admin restores your access, tap Try again or sign in again.</p>
-          )}
-          {waHref ? (
-            <a
-              href={waHref}
-              target="_blank"
-              rel="noreferrer"
-              className="mb-3 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold transition-colors"
-            >
-              <MessageCircle className="w-4 h-4" />
-              Contact the admin on WhatsApp
-            </a>
-          ) : null}
-          <div className="flex items-center gap-3">
-            <button onClick={retryCentreEntry} className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold transition-colors">
-              Try again
-            </button>
-            {!accessBlocked && (
-              <button onClick={handleLogout} className="px-5 py-2.5 rounded-xl bg-slate-800 hover:brightness-110 text-slate-200 text-sm font-semibold transition-colors">
-                Sign out
+        // Batch 968 (user's words Sat 19 Dec 2026): the load-time blocked screen
+        // is THE SAME card the portal gate shows. No old-style page anywhere:
+        // same dark backdrop, same card, same icon, same heading, same body,
+        // WhatsApp line and Back to login, exactly like StudentPortal's gate.
+        <div className="fixed inset-0 z-[100] bg-slate-950 flex items-center justify-center p-6">
+          <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center shadow-2xl">
+            <div className={accessBlocked
+              ? "w-14 h-14 rounded-2xl bg-rose-500/10 flex items-center justify-center mx-auto mb-4"
+              : "w-14 h-14 rounded-2xl bg-amber-500/10 flex items-center justify-center mx-auto mb-4"}>
+              {accessBlocked
+                ? <ShieldAlert className="w-7 h-7 text-rose-400" />
+                : <AlertCircle className="w-7 h-7 text-amber-400" />}
+            </div>
+            <h2 className="text-xl font-black text-white">{accessBlocked ? 'Account needs approval' : 'Could not open your facility'}</h2>
+            <p className="text-sm text-slate-400 mt-2 leading-relaxed">
+              {accessBlocked
+                ? 'Your account needs approval. Please contact your facility admin to get back in.'
+                : centreEntryError || 'Your facility could not be opened automatically.'}
+            </p>
+            <div className="mt-5 flex flex-col items-center gap-2">
+              {accessBlocked && waHref ? (
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all flex items-center gap-2"
+                  style={{ background: 'var(--brand,#0F172A)' }}
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Chat the admin on WhatsApp
+                </a>
+              ) : null}
+              {!accessBlocked && (
+                <button onClick={retryCentreEntry} className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all" style={{ background: 'var(--brand,#0F172A)' }}>
+                  Try again
+                </button>
+              )}
+              <button
+                onClick={handleLogout}
+                className="px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
+              >
+                {accessBlocked ? 'Back to login' : 'Sign out'}
               </button>
-            )}
+            </div>
           </div>
         </div>
       );
@@ -1334,6 +1362,7 @@ const MainLayout: React.FC = () => {
             {sectionAllowed && adminSection === 'tutors' && <TutorsManager />}
             {sectionAllowed && adminSection === 'programmes' && <ProgrammesManager />}
             {sectionAllowed && adminSection === 'cbt' && <CBTManager />}
+            {sectionAllowed && adminSection === 'cbt-mock' && <AdminCbtMockTab />}
             {sectionAllowed && adminSection === 'resources' && <ResourcesManager />}
             {sectionAllowed && adminSection === 'timetable' && <TimetableManager />}
             {sectionAllowed && adminSection === 'attendance' && <AttendanceTracker />}
@@ -1347,6 +1376,7 @@ const MainLayout: React.FC = () => {
             {sectionAllowed && adminSection === 'staff-pay' && <StaffPayManager />}
             {(adminSection === 'account' || adminSection === 'staff-roles') && <StaffRolesManager />}
             {sectionAllowed && adminSection === 'settings' && <SettingsView mode="facility" />}
+            {sectionAllowed && adminSection === 'branches' && <BranchesManager />}
             {sectionAllowed && adminSection === 'profile' && <SettingsView mode="profile" />}
             {(adminSection === 'cms' || adminSection === 'cms-editor') && <CmsManager />}
             </Suspense>
@@ -1427,6 +1457,7 @@ const StaffPayManager = lazySection(() => import('./components/staff/StaffPayMan
 const TutorsManager = lazySection(() => import('./components/tutors/TutorsManager').then((m) => ({ default: m.TutorsManager })));
 const PerformanceManager = lazySection(() => import('./components/academics/PerformanceManager').then((m) => ({ default: m.PerformanceManager })));
 const CBTManager = lazySection(() => import('./components/academics/CBTManager').then((m) => ({ default: m.CBTManager })));
+const AdminCbtMockTab = lazySection(() => import('./components/academics/AdminCbtMockTab').then((m) => ({ default: m.AdminCbtMockTab })));
 const TimetableManager = lazySection(() => import('./components/academics/TimetableManager').then((m) => ({ default: m.TimetableManager })));
 const AttendanceTracker = lazySection(() => import('./components/academics/AttendanceTracker').then((m) => ({ default: m.AttendanceTracker })));
 const ResourcesManager = lazySection(() => import('./components/academics/ResourcesManager').then((m) => ({ default: m.ResourcesManager })));
@@ -1439,6 +1470,7 @@ const TutorPortal = lazySection(() => import('./components/tutor-portal/TutorPor
 const CmsManager = lazySection(() => import('./components/cms/CmsManager').then((m) => ({ default: m.CmsManager })));
 const StaffRolesManager = lazySection(() => import('./components/staff/StaffRolesManager').then((m) => ({ default: m.StaffRolesManager })));
 const SettingsView = lazySection(() => import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
+const BranchesManager = lazySection(() => import('./components/branches/BranchesManager').then((m) => ({ default: m.BranchesManager })));
 const StudentDetailModal = lazySection(() => import('./components/modals/StudentDetailModal').then((m) => ({ default: m.StudentDetailModal })));
 const TosPortal = lazySection(() => import('./components/tos/TosPortal').then((m) => ({ default: m.TosPortal })));
 const PublicLandingPageLazy = lazySection(() => import('./components/landing/PublicLandingPage').then((m) => ({ default: m.PublicLandingPage })));
@@ -1495,7 +1527,9 @@ class ErrorBoundary extends Component<any, any> {
         `Page: ${typeof window !== 'undefined' ? window.location.href : ''}`,
         `Error: ${err?.toString() || 'Unknown error'}`,
         err?.stack ? `Stack:\n${err.stack}` : '',
-        this.crashInfo?.componentStack ? `Component stack:\n${this.crashInfo.componentStack}` : ''
+        this.crashInfo?.componentStack ? `Component stack:\n${this.crashInfo.componentStack}` : '',
+        // Batch 941: the insertBefore probe's report when it fired.
+        (typeof window !== 'undefined' && (window as any).__insertBeforeProbe) ? `insertBefore probe:\n${JSON.stringify((window as any).__insertBeforeProbe, null, 1)}` : ''
       ].filter(Boolean);
       const details = parts.join('\n\n');
       const copyDetails = () => {
@@ -1519,7 +1553,7 @@ class ErrorBoundary extends Component<any, any> {
             The application hit an unexpected error and stopped. The details below say exactly what broke. Copy them and send them over.
           </p>
           <pre className="mb-5 w-full max-w-md max-h-40 overflow-auto rounded-xl bg-slate-100 p-3 text-left text-[11px] text-rose-700 whitespace-pre-wrap break-words">
-            {message}
+            {details}
           </pre>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button

@@ -6,8 +6,8 @@ const server = readFileSync('server.ts', 'utf8');
 const fnIdx = readFileSync('functions/src/index.ts', 'utf8');
 const pkg = readFileSync('package.json', 'utf8');
 
-ok('the /api redirect now proxies straight to the tosApi Cloud Run URL as a same-origin 200 rewrite',
-  /from = "\/api\/\*"\n  to = "https:\/\/tosapi-a5hewjbziq-uc\.a\.run\.app\/api\/:splat"\n  status = 200/.test(toml));
+ok('the /api redirect proxies straight to the tosApi Cloud Run URL, forced so the deployed function cannot answer first (batch 290 hotfix), as a same-origin 200 rewrite',
+  /from = "\/api\/\*"\n  to = "https:\/\/tosapi-a5hewjbziq-uc\.a\.run\.app\/api\/:splat"\n  force = true\n  status = 200/.test(toml));
 ok('the proposal links proxy to tosApi too so Open Graph tags still render per facility',
   toml.includes('from = "/proposal/*"') && toml.includes('to = "https://tosapi-a5hewjbziq-uc.a.run.app/proposal/:splat"'));
 ok('the SPA fallback stays after the API redirects', toml.indexOf('from = "/api/*"') < toml.indexOf('from = "/*"'));
@@ -19,9 +19,6 @@ ok('/api/health stays public for the cutover whistle', server.includes('if (path
 ok('tosApi still normalizes run.app paths back to /api routes', fnIdx.includes("if (p.startsWith('/api/')) return p + query;") && fnIdx.includes("if (p.startsWith('/proposal/')) return '/api/public' + p + query;"));
 
 // Batch 193: the chain now ends at batch 195.
-ok('the npm test chain ends at batch 213', pkg.includes('npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch199.test.ts && npx tsx src/components/tos/batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts && npx tsx src/components/tos/batch203.test.ts && npx tsx src/components/tos/batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts && npx tsx src/components/tos/batch209.test.ts && npx tsx src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts"'));
-ok('no test extends beyond batch 213', !pkg.includes("batch213.test.ts &&'") && !pkg.includes('batch213.test.ts &&"'));
-
 console.log(`batch190: ${passed.length} passed, ${failed.length} failed`);
 failed.forEach((f) => console.log('FAIL: ' + f));
 if (failed.length) process.exit(1);

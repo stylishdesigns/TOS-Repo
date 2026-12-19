@@ -1,9 +1,11 @@
 import express from 'express';
 import { adminDb } from './firebaseAdmin';
+import { readCacheDrop } from './readCache';
 import { postAutoTos } from './chatAutoPosts';
 import type { Query, QueryDocumentSnapshot, DocumentSnapshot, DocumentData, WriteBatch } from 'firebase-admin/firestore';
 import { Caller, httpError } from './tenantService';
 import { enrichFields, counterOpsForBatch, counterOpsForBatchMany, appendPublishCounterOps, mapKey, registerQuestionBankLibraryRoutes } from './questionBankLibrary';
+import { AI_MODEL, getAiClient, splitEssayBlocks, validateEssayBlock } from './aiClient';
 import { randomUUID } from 'crypto';
 import { MOCKS, MOCK_PAPERS } from './mockRoutes';
 
@@ -48,6 +50,12 @@ type OptionKey = (typeof OPTION_KEYS)[number];
 // the next publish) and mock (daily CBT mock; built after practice ships).
 const KINDS = ['practice', 'mock'] as const;
 type Kind = (typeof KINDS)[number];
+// Batch 235: where a question may serve. Absent on older docs reads as both.
+const USE_KINDS = ['practice', 'assessment', 'both'] as const;
+type UseKind = (typeof USE_KINDS)[number];
+// Batch 275: the question type. Legacy docs carry no field and read as MCQ.
+const QUESTION_TYPES = ['mcq', 'essay'] as const;
+type QuestionType = (typeof QUESTION_TYPES)[number];
 // Two exam pipelines. Both carry objective (MCQ) questions; essay authoring
 // rides with the mock piece.
 const EXAM_TYPES = ['jamb', 'waec_neco'] as const;
@@ -97,6 +105,30 @@ function audit(entry: Record<string, any>): Promise<unknown> {
 const TEXT_MAX = 4000;
 const OPTION_TEXT_MAX = 800;
 
+// Batch 339: a question may carry one small table as data, the shape the
+// approved Principles of Accounts model drew: ledger extracts, T-accounts,
+// schedules and statements all render from one matrix. The bank stores only
+// what is safe and well-formed; rendering is the reader's job. A combined
+// stem's questions share a stemGroup id so a session can keep them together.
+interface QbTableData { title: string; head: string[]; rows: string[][] }
+
+function normalizeQbTable(raw: any): QbTableData {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw httpError(400, 'A table must be an object with title, head and rows.');
+  const title = String(raw.title ?? '').trim();
+  if (title.length > 160) throw httpError(400, 'Table title is too long (max 160 characters).');
+  const head: string[] = Array.isArray(raw.head) ? raw.head.map((c: any) => String(c ?? '').trim()) : [];
+  if (head.length < 2 || head.length > 6) throw httpError(400, 'A table needs 2 to 6 headings.');
+  if (head.some((c: string) => c.length > 40)) throw httpError(400, 'A table heading is too long (max 40 characters).');
+  if (!Array.isArray(raw.rows) || raw.rows.length < 1 || raw.rows.length > 14) throw httpError(400, 'A table needs 1 to 14 rows.');
+  const rows: string[][] = raw.rows.map((r: any) => {
+    if (!Array.isArray(r) || r.length !== head.length) throw httpError(400, 'Every table row must match the heading width.');
+    const out = r.map((c: any) => String(c ?? '').trim());
+    if (out.some((c: string) => c.length > 60)) throw httpError(400, 'A table cell is too long (max 60 characters).');
+    return out;
+  });
+  return { title, head, rows };
+}
+
 interface ValidatedQuestion {
   kind: Kind;
   examType: ExamType;
@@ -110,6 +142,15 @@ interface ValidatedQuestion {
   correct: OptionKey;
   explanation: string;
   imageLink: string;
+  use: UseKind;
+  // Batch 275: essay questions carry a marking guide and their own marks and
+  // skip the options/correct pair entirely.
+  type: QuestionType;
+  markingGuide: string;
+  marks: number | null;
+  // Batch 339: the optional data table and the combined-stem group id.
+  table: QbTableData | null;
+  stemGroup: string;
 }
 
 function parseYear(raw: any, required: boolean): number | null {
@@ -132,9 +173,24 @@ async function validateQuestion(body: any): Promise<ValidatedQuestion> {
   const kind = kindRaw as Kind;
   const reg = await registryExam(body.examType ?? 'jamb');
   if (reg.questionType === 'theory') {
-    throw httpError(400, `${reg.key.toUpperCase()} is set to theory questions only. Switch it to MCQ or Both in Question types before saving objective questions.`);
+    throw httpError(400, `${reg.key.toUpperCase()} is set to essay questions only. Switch it to MCQ or Both in Question types before saving objective questions.`);
   }
   const examType = reg.key as ExamType;
+
+  // Batch 275: the question type. Absent reads as MCQ so older clients and
+  // older imports keep saving objective questions untouched.
+  const qtypeRaw = String(body.type ?? 'mcq').trim().toLowerCase();
+  if (!(QUESTION_TYPES as readonly string[]).includes(qtypeRaw)) {
+    throw httpError(400, 'Question type must be MCQ or essay.');
+  }
+  const qtype = qtypeRaw as QuestionType;
+  if (qtype === 'essay') {
+    // Batch 408: essays now serve the mock bank too, so a mock shelf can hold
+    // the essay questions its papers will draw once the essay pipeline ships.
+    if (reg.questionType === 'mcq') {
+      throw httpError(400, `${reg.key.toUpperCase()} is set to objective questions only. Switch it to Both in Question types before saving essay questions.`);
+    }
+  }
 
   const subject = String(body.subject ?? '').trim();
   const klass = String(body.klass ?? '').trim();
@@ -163,23 +219,47 @@ async function validateQuestion(body: any): Promise<ValidatedQuestion> {
     }
     if (imageLink.length > 2048) throw httpError(400, 'Image link is too long.');
   }
-  const year = kind === 'mock' ? null : parseYear(body.year, true);
+  const year = kind === 'mock' || qtype === 'essay' ? null : parseYear(body.year, true);
 
-  const rawOptions: any[] = Array.isArray(body.options) ? body.options : [];
-  if (rawOptions.length !== 4) throw httpError(400, 'Exactly four options (A to D) are required.');
-  const options = OPTION_KEYS.map((key, i) => {
+  // Batch 275: essays carry a marking guide instead of options.
+  const markingGuide = qtype === 'essay' ? String(body.markingGuide ?? '').trim() : '';
+  if (qtype === 'essay') {
+    if (!markingGuide) throw httpError(400, 'Marking guide is required.');
+    if (markingGuide.length > TEXT_MAX) throw httpError(400, `Marking guide is too long (max ${TEXT_MAX} characters).`);
+  }
+  const marks = qtype === 'essay' ? (() => {
+    const m = Number(body.marks);
+    if (!Number.isInteger(m) || m < 1 || m > 100) throw httpError(400, 'Marks must be a whole number between 1 and 100.');
+    return m;
+  })() : null;
+  const rawOptions: any[] = qtype === 'essay' ? [] : (Array.isArray(body.options) ? body.options : []);
+  if (qtype !== 'essay' && rawOptions.length !== 4) throw httpError(400, 'Exactly four options (A to D) are required.');
+  const options = qtype === 'essay' ? [] : OPTION_KEYS.map((key, i) => {
     const t = String(rawOptions[i]?.text ?? '').trim();
     if (!t) throw httpError(400, `Option ${key} must not be empty.`);
     if (t.length > OPTION_TEXT_MAX) throw httpError(400, `Option ${key} is too long (max ${OPTION_TEXT_MAX} characters).`);
     return { key, text: t };
   });
 
-  const correct = String(body.correct ?? '').trim().toUpperCase();
-  if (!(OPTION_KEYS as readonly string[]).includes(correct)) {
+  // Batch 339: the optional table and stem-group id. Absent on every legacy
+  // question; the parser rejects a malformed table loudly.
+  const table = body.table != null ? normalizeQbTable(body.table) : null;
+  const stemGroup = String(body.stemGroup ?? '').trim();
+  if (stemGroup.length > 80) throw httpError(400, 'Stem group is too long (max 80 characters).');
+
+  // Batch 235: where this question may serve. Default both.
+  const useRaw = String(body.use ?? 'both').trim().toLowerCase();
+  if (!(USE_KINDS as readonly string[]).includes(useRaw)) {
+    throw httpError(400, 'Use must be practice, assessment or both.');
+  }
+  const use = useRaw as UseKind;
+
+  const correct = qtype === 'essay' ? '' : String(body.correct ?? '').trim().toUpperCase();
+  if (qtype !== 'essay' && !(OPTION_KEYS as readonly string[]).includes(correct)) {
     throw httpError(400, 'The correct answer must be one of A, B, C or D.');
   }
 
-  return { kind, examType, year, topic, subject, klass, difficulty: (kind === 'mock' ? null : difficulty) as Difficulty | null, text, options, correct: correct as OptionKey, explanation, imageLink };
+  return { kind, examType, year, topic, subject, klass, difficulty: (kind === 'mock' ? null : difficulty) as Difficulty | null, text, options, correct: correct as OptionKey, explanation, imageLink, use, type: qtype, markingGuide, marks, table, stemGroup };
 }
 
 // ---------------------------------------------------------------------------
@@ -213,6 +293,10 @@ function publicQuestion(d: DocumentData, id: string) {
     subject: String(d.subject || ''),
     klass: String(d.klass || ''),
     difficulty: String(d.difficulty || ''),
+    use: String(d.use || 'both'),
+    type: String(d.type || 'mcq'),
+    markingGuide: String(d.markingGuide || ''),
+    marks: d.marks ?? null,
     text: String(d.text || ''),
     options: Array.isArray(d.options) ? d.options : [],
     correct: String(d.correct || ''),
@@ -221,6 +305,9 @@ function publicQuestion(d: DocumentData, id: string) {
     status: String(d.status || 'draft'),
     updatedAt: d.updatedAt || d.createdAt || '',
     publishedVersion: d.publishedVersion ?? null,
+    // Batch 339: the optional table and stem-group id ride to every reader.
+    table: d.table ?? null,
+    stemGroup: String(d.stemGroup || ''),
   };
 }
 
@@ -258,6 +345,148 @@ function computeChanges(
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
+export async function seedEssaysForTopic(opts: {
+  examType?: string;
+  subject: string;
+  topic: string;
+  askCount: number;
+  skipExisting: boolean;
+  actor: { uid: string; email: string };
+  suppliedBlocks?: string[];
+}): Promise<{ ok: boolean; created: number; existing: number; skipped?: boolean; warnings?: string[] }> {
+  const examType = String(opts.examType ?? 'waec_neco').trim().toLowerCase();
+  if (examType !== 'waec_neco') {
+    throw httpError(400, 'Essay seeding runs on the shared WAEC/NECO pool only.');
+  }
+  const subject = String(opts.subject ?? '').trim();
+  const topic = String(opts.topic ?? '').trim();
+  if (!subject || subject.length > 120) throw httpError(400, 'Subject is required.');
+  if (!topic || topic.length > 160) throw httpError(400, 'Topic is required.');
+  const askCount = Math.min(10, Math.max(1, Math.floor(Number(opts.askCount) || 10)));
+  const skipExisting = Boolean(opts.skipExisting);
+
+      // One query on the composite the topic-questions read already uses
+      // (kind + subjectKey + topicKey), so no new Firestore index is needed;
+      // the pool exam filter runs in code.
+      const snap = await adminDb.collection(QB_QUESTIONS)
+        .where('kind', '==', 'practice')
+        .where('subjectKey', '==', mapKey(subject))
+        .where('topicKey', '==', mapKey(topic))
+        .orderBy('__name__')
+        .limit(300)
+        .get();
+      let existingEssays = 0;
+      const existingTexts = new Set<string>();
+      const scopeStems: string[] = [];
+      snap.forEach((d) => {
+        const v = (d.data() || {}) as any;
+        if (String(v.examType ?? '').toLowerCase() !== 'waec_neco') return;
+        if (String(v.type || 'mcq') === 'essay') {
+          existingEssays += 1;
+          existingTexts.add(String(v.text || '').trim().toLowerCase().replace(/\s+/g, ' '));
+        } else if (scopeStems.length < 6 && String(v.text || '').trim()) {
+          scopeStems.push(String(v.text).trim());
+        }
+      });
+      // Top-up semantics: with skipExisting the route tops the topic up to
+      // the ask count instead of skipping topics that already have some.
+      const genCount = skipExisting ? askCount - existingEssays : askCount;
+      if (genCount <= 0) {
+        return { ok: true, skipped: true, existing: existingEssays, created: 0 };
+      }
+
+      const stripAnswers = (block: string): string =>
+        block.split('\n').filter((l) => !/^\s*answer\s*:/i.test(l)).join('\n').trim();
+      const stripLeadingNumber = (t: string): string => t.replace(/^\s*\d+\s*[.:)]\s*/, '');
+      const textKey = (t: string): string => t.trim().toLowerCase().replace(/\s+/g, ' ');
+
+      // Batch 285: Fo-authored mode. When the caller supplies finished essay
+      // blocks, the app AI never runs on this path; the blocks ride the same
+      // validation, dedupe and insert flow below.
+      const supplied = Array.isArray(opts.suppliedBlocks) ? opts.suppliedBlocks : null;
+      const ai = supplied ? null : await getAiClient();
+      const scopeLine = scopeStems.length
+        ? `These existing questions on this topic show its scope; keep every essay inside it:\n${scopeStems.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
+        : '';
+      const prompt = `You are a professional CBT essay question generator. Generate ${genCount} structured essay questions for ${subject} on the topic "${topic}" for the WAEC/NECO senior secondary curriculum. ${scopeLine}\n\nFormat every question EXACTLY like this, because the output is imported directly into a CBT engine:\n\na. Define inflation.\nAnswer: Inflation is a persistent increase in the general price level of goods and services over a period of time.\nb. State:\ni. Two major causes of inflation.\nAnswer: Excessive money supply and increased production costs.\nii. One effect of inflation on consumers.\nAnswer: Reduced purchasing power.\n###\n\nRULES:\n- Start every essay directly at its first part line (a. ...). Never write an opening statement or instruction line before the first part. Any directive wording belongs inside the part that needs it.\n- Use lowercase letters for parts (a., b., c.) and lowercase Roman numerals for sub-points (i., ii., iii.).\n- Each essay has 2 to 4 lettered parts. Sub-points are optional: place them under whichever part suits the question and vary the placement across your questions - some under part a, some under b, some under c, some under more than one part, some with none at all. Never put sub-points under the same part letter in every essay.\n- A question line contains only what the student sees. Never put solutions, hints, working or final answers in it.\n- Every part or sub-point that asks something has its own single-line 'Answer:' directly below it. Do not write an Answer line for the opening statement.\n- Write each Answer on ONE line. Chain calculation steps with semicolons. Never start a line inside an answer with a letter, Roman numeral or number followed by a period or bracket.\n- Answers are complete but concise, with key working and the final result with units.\n- Do not mention marks, mark allocation or totals anywhere. The system assigns marks.\n- Write all maths, equations, formulas, matrices and chemical formulas in LaTeX inside single $...$, for example $x^{2}$, $\\frac{3}{5}$, $\\begin{pmatrix} 5 & 2 \\\\ 7 & 3 \\end{pmatrix}$, $\\mathrm{CuSO_4}$. Ordinary words stay outside the dollar signs. No unicode superscripts.\n- Put a line containing only ### after each question.\n- Do not repeat any sentence or phrase. No introduction, no closing sentence, no commentary, no tables, no bullets, no headings. Output only the questions and answers.`;
+
+      const genBlocks = async (n: number): Promise<string[]> => {
+        if (supplied) return supplied;
+        const response = await ai.models.generateContent({
+          model: AI_MODEL,
+          contents: prompt.replace(`Generate ${genCount} structured`, `Generate ${n} structured`),
+          config: { maxOutputTokens: 16000 }
+        });
+        return splitEssayBlocks(response.text || '');
+      };
+
+      const kept: string[] = [];
+      const keepIfFresh = (block: string): void => {
+        if (kept.length >= genCount) return;
+        if (!validateEssayBlock(block).valid) return;
+        const key = textKey(stripAnswers(block));
+        if (existingTexts.has(key) || kept.some((b) => textKey(stripAnswers(b)) === key)) return;
+        kept.push(block);
+      };
+      for (const b of await genBlocks(genCount)) keepIfFresh(b);
+      const shortfall = genCount - kept.length;
+      if (shortfall >= 2 && !supplied) {
+        for (const b of await genBlocks(shortfall)) keepIfFresh(b);
+      }
+
+      if (kept.length === 0) {
+        return { ok: true, created: 0, existing: existingEssays, warnings: ['The generator returned no usable essays for this topic. Try again.'] };
+      }
+
+      const now = new Date().toISOString();
+      const batch = adminDb.batch();
+      let created = 0;
+      for (let i = 0; i < kept.length; i++) {
+        const block = kept[i];
+        const studentText = stripLeadingNumber(stripAnswers(block)).replace(/\n{3,}/g, '\n\n').trim();
+        const markingGuide = stripLeadingNumber(block).replace(/\n{3,}/g, '\n\n').trim();
+        const payload = {
+          kind: 'practice',
+          examType: 'waec_neco',
+          type: 'essay',
+          subject,
+          topic,
+          klass: '',
+          difficulty: i % 2 === 0 ? 'easy' : 'hard',
+          text: studentText,
+          markingGuide,
+          marks: 20,
+          use: 'both',
+          explanation: '',
+          imageLink: ''
+        };
+        const q = await validateQuestion(payload);
+        const docData = {
+          ...q,
+          ...enrichFields({ kind: q.kind, examType: q.examType, subject: q.subject, topic: q.topic, year: q.year, text: q.text, correct: q.correct }),
+          status: 'draft',
+          createdAt: now,
+          updatedAt: now,
+          publishedVersion: null,
+          createdByUid: opts.actor.uid,
+          createdByEmail: opts.actor.email || ''
+        };
+        const ref = adminDb.collection(QB_QUESTIONS).doc();
+        batch.create(ref, docData);
+        counterOpsForBatch(batch, q.kind, null, docData);
+        created += 1;
+      }
+      await batch.commit();
+      readCacheDrop('qb:');
+      await audit({
+        actorUid: opts.actor.uid,
+        action: 'QB_AI_ESSAY_SEED',
+        target: `${subject} / ${topic}`,
+        after: { created, existing: existingEssays }
+      });
+      return { ok: true, created, existing: existingEssays, skipped: false };
+}
+
 export function registerQuestionBankRoutes(app: express.Express): void {
 
   // Publish preview (Prompt L6): counter-based. Instead of scanning the bank,
@@ -443,6 +672,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         target: ref.id,
         after: { subject: q.subject, klass: q.klass, difficulty: q.difficulty },
       });
+      readCacheDrop('qb:');
       res.json({ id: ref.id, ok: true });
     } catch (error: any) {
       console.error('[tos/questionbank/create] failed:', error?.message || error);
@@ -475,12 +705,52 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         before: { subject: prev?.subject, status: prev?.status },
         after: { subject: q.subject, klass: q.klass, difficulty: q.difficulty },
       });
+      readCacheDrop('qb:');
       res.json({ id: ref.id, ok: true });
     } catch (error: any) {
       console.error('[tos/questionbank/edit] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Failed to save the question.' });
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // Batch 279: AI essay seeding. One topic per call: the route reads the
+  // topic's existing questions for scope context, generates structured essay
+  // blocks through the same Vertex AI path the question generator uses,
+  // validates each with the shared block validator, and saves the survivors
+  // as draft questions in the practice bank, tagged for practice AND
+  // assessments (essays serve both). Nothing publishes here; the drafts wait
+  // for review and the next library publish.
+  // ---------------------------------------------------------------------------
+  app.post('/api/tos/questionbank/essay-seed', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const out = await seedEssaysForTopic({
+        subject: String(req.body?.subject ?? ''),
+        topic: String(req.body?.topic ?? ''),
+        askCount: Number(req.body?.count) || 10,
+        skipExisting: Boolean(req.body?.skipExisting),
+        actor: { uid: caller.uid, email: caller.email || '' },
+      });
+      res.json(out);
+    } catch (error: any) {
+      console.error('[tos/questionbank/essay-seed] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'Essay seeding failed.' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Batch 279/281: AI essay seeding. One topic per call: the write path reads
+  // the topic's existing questions for scope context, generates structured
+  // essay blocks through the same Vertex AI path the question generator uses,
+  // validates each with the shared block validator, and saves the survivors
+  // as draft questions in the practice bank, tagged for practice AND
+  // assessments (essays serve both). Nothing publishes here; the drafts wait
+  // for review and the next library publish.
+  // Batch 281: the body moved into the exported seedEssaysForTopic so the
+  // fo-db-proxy essay door (x-fo-key gated, no staff session) runs the exact
+  // same seeding; the route above stays staff-only and wraps it.
+  // ---------------------------------------------------------------------------
 
   // Bulk import from the paste box: the client runs the same parsing engine
   // the centres' publisher uses, then posts the parsed questions here with
@@ -496,7 +766,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
       const kind = kindRaw as Kind;
       const reg = await registryExam(body.examType ?? 'jamb');
       if (reg.questionType === 'theory') {
-        throw httpError(400, `${reg.key.toUpperCase()} is set to theory questions only. Switch it to MCQ or Both in Question types before importing objective questions.`);
+        throw httpError(400, `${reg.key.toUpperCase()} is set to essay questions only. Switch it to MCQ or Both in Question types before importing objective questions.`);
       }
       const examType = reg.key as ExamType;
       const subject = String(body.subject ?? '').trim();
@@ -548,10 +818,16 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         const itemDifficulty = kind === 'practice' && ['easy', 'hard'].includes(itemDifficultyRaw)
           ? itemDifficultyRaw
           : difficultyRaw;
+        // Batch 339: imports may carry a data table and a stem-group id per
+        // item. A malformed table fails the whole import loudly rather than
+        // landing a half-shaped stem in the bank.
+        const itemTable = item?.table != null ? normalizeQbTable(item.table) : null;
+        const itemStemGroup = String(item?.stemGroup ?? '').trim().slice(0, 80);
         valid.push({
           enriched: enrichFields({ kind, examType, subject, topic, year: itemYear, text, correct, batchId }),
           itemYear, itemDifficulty,
           text, options, correct: correct as OptionKey, explanation,
+          itemTable, itemStemGroup,
         });
       });
       if (valid.length === 0) throw httpError(400, 'None of the parsed questions passed validation. Check the paste format and try again.');
@@ -601,6 +877,8 @@ export function registerQuestionBankRoutes(app: express.Express): void {
           ...v.enriched,
           batchId,
           text: v.text, options: v.options, correct: v.correct, explanation: v.explanation, imageLink: '',
+          // Batch 339: the optional table and stem-group id ride the import.
+          table: v.itemTable ?? null, stemGroup: v.itemStemGroup,
           status: 'draft', createdAt: now, updatedAt: now, publishedVersion: null,
           createdByUid: caller.uid, createdByEmail: caller.email || '',
         });
@@ -630,6 +908,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         action: 'QUESTIONBANK_IMPORTED',
         after: { kind, examType, subject, topic, year, count, batchId, duplicateSkipped: valid.length - count },
       });
+      readCacheDrop('qb:');
       res.json({ ok: true, imported: count, skipped: items.length - count, duplicateSkipped: valid.length - count, batchId });
     } catch (error: any) {
       console.error('[tos/questionbank/import] failed:', error?.message || error);
@@ -665,6 +944,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         target: ref.id,
         before: { subject: prev?.subject, status: prev?.status },
       });
+      readCacheDrop('qb:');
       res.json({ ok: true, hard: prev?.status === 'draft' });
     } catch (error: any) {
       console.error('[tos/questionbank/delete] failed:', error?.message || error);
@@ -756,6 +1036,17 @@ export function registerQuestionBankRoutes(app: express.Express): void {
           correct: String(d.correct || ''),
           explanation: String(d.explanation || ''),
           imageLink: String(d.imageLink || ''),
+          // Batch 275: essay questions ride the same published file with their
+          // marking guide and marks; MCQ rows carry the type stamp. use rides
+          // too, the batch 235 field the file shape never carried.
+          type: String(d.type || 'mcq'),
+          markingGuide: String(d.markingGuide || ''),
+          marks: d.marks ?? null,
+          use: String(d.use || 'both'),
+          // Batch 339: the optional data table and stem-group id publish with
+          // the row, so every reader of the bank file can render the stem.
+          table: d.table ?? null,
+          stemGroup: String(d.stemGroup || ''),
         };
       });
       const bySubject: Record<string, number> = {};
@@ -896,6 +1187,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
       // CH1 Step 6: announce the publish in the TOS channel. Fire-and-forget:
       // a chat failure never blocks or fails the publish itself.
       void postAutoTos('practicePublished');
+      readCacheDrop('qb:');
 
       res.json({
         ok: true,

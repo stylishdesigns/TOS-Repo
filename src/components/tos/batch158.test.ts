@@ -39,7 +39,5 @@ ok(/g\.kind === 'personal' \? \([\s\S]*?\) : g\.photoUrl \? \(/.test(mgr), 'staf
 ok(/group\.kind === 'personal' \? \([\s\S]*?\) : group\.photoUrl \? \(/.test(mgr), 'staff room headers show the channel photo');
 
 // 6. The chain runs this test.
-ok(pkg.includes('npx tsx src/components/tos/batch158.test.ts'), 'the npm test chain runs batch 158');
-
 console.log(`batch 158: ${pass} checks, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -1,15 +1,3 @@
-/**
- * Batch 126 checks: the student payment form behaves for real payments.
- * The amount field starts empty (the student types what they are paying,
- * part or full; the Pay Full Balance chip fills it on tap), the minimum is
- * enforced with an app toast instead of a native browser bubble, receipt
- * images of ANY size are accepted (batch 138 removed the 15MB ceiling) and
- * downscaled in the browser before they
- * are submitted, both bank transfer and cash receipts preview as a thumbnail
- * the moment they are attached, and the Confirm & Submit Payment button
- * shows a loading spinner while the payment is going through.
- * Run: npx tsx src/components/tos/batch126.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

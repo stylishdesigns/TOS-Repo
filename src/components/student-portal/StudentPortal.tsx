@@ -9,13 +9,15 @@ import { db, auth } from '../../firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { signOut } from 'firebase/auth';
 import { StudentLogin } from './StudentLogin';
-import { StudentOnboarding } from './StudentOnboarding';
+import { StudentSignupFlow } from '../auth/StudentSignupFlow';
+import { brandVars } from '../../lib/brand';
 import { HomeTab } from './tabs/HomeTab';
 import { ClassesTabWrapper } from './tabs/ClassesTabWrapper';
 import { ChatTab } from './tabs/ChatTab';
 import { StatusScreen } from './tabs/StatusTab';
 import TutorAiChat from '../tutor-ai/TutorAiChat';
 import { CbtTabWrapper } from './tabs/CbtTabWrapper';
+import { ExamCountdownSplash } from './ExamCountdownSplash';
 import { MoreTab } from './tabs/MoreTab';
 import { ActionSheetModal, ActionSheetItem } from './tabs/ActionSheetModal';
 import { StudentResult } from '../../types';
@@ -42,7 +44,8 @@ import {
 } from 'lucide-react';
 import { evaluateAccessGate } from '../../lib/access';
 
-import { orbBadgeLabel, totalUnread } from './tabs/chatNav';
+import { api } from '../tos/tosShared';
+import { orbBadgeLabel, personalUnread } from './tabs/chatNav';
 
 // Phase 1 chat orb icon: bubble with a plus and a small sparkle (design spec).
 const ChatOrbIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -66,6 +69,14 @@ export type TabType = 'home' | 'classes' | 'chat' | 'cbt' | 'results' | 'more';
 
 export const StudentPortal: React.FC = () => {
   const { students, settings, isAdmin, attendanceSettings, attendanceLogs, entitlements, centreName, bgTheme, activeCentre, brandAccent } = useApp();
+  // BATCH 956: the facility's WhatsApp number for the blocked screens'
+  // contact button, digits only for the wa.me link.
+  const adminWhatsApp = String(
+    (settings as any)?.whatsapp ||
+      (activeCentre as any)?.whatsappNumber ||
+      (activeCentre as any)?.whatsapp ||
+      ''
+  ).replace(/\D/g, '');
 
   // The facility's own accent drives the orb and fan menu; orange only where
   // the facility has saved no brand color of its own.
@@ -83,11 +94,18 @@ export const StudentPortal: React.FC = () => {
   }, [user?.uid, authLoading]);
   const [profileLoading, setProfileLoading] = useState(true);
   const [hasProfile, setHasProfile] = useState(false);
+  // Batch 906: why the profile gate is closed. 'skeleton' is a half-finished
+  // registration that now completes inside the three-step flow; 'missing' is
+  // an account with no student record here, which signs out to the welcome
+  // screen; 'error' keeps the session and offers a retry.
+  const [profileGate, setProfileGate] = useState<'loading' | 'ok' | 'skeleton' | 'missing' | 'error'>('loading');
+  const [profileSeed, setProfileSeed] = useState<Record<string, any> | null>(null);
+  const [signedOutForMissing, setSignedOutForMissing] = useState(false);
+  const [profileRetry, setProfileRetry] = useState(0);
   const [accessOff, setAccessOff] = useState(false);
   // Batch 96: a student without a seat (new or existing) sees the
   // ask-your-facility screen instead of the dashboard.
   const [needSeat, setNeedSeat] = useState(false);
-  const [, setOnboardingComplete] = useState(false);
   const [portalMode, setPortalMode] = useState<'student' | 'parent'>('student');
   const [desktopViewMode] = useState<'mobile_frame' | 'expanded'>('mobile_frame');
   const [hideBottomNav, setHideBottomNav] = useState(false);
@@ -145,7 +163,12 @@ export const StudentPortal: React.FC = () => {
         unsubscribe = onSnapshot(
           docRef,
           (docSnap) => {
-            const profiled = docSnap.exists() && (docSnap.data() as any)?.skeleton !== true;
+            const exists = docSnap.exists();
+            const data: any = exists ? docSnap.data() : null;
+            const skeleton = exists && data?.skeleton === true;
+            const profiled = exists && !skeleton;
+            setProfileGate(exists ? (skeleton ? 'skeleton' : 'ok') : 'missing');
+            setProfileSeed(skeleton ? data : null);
             saveLastGoodFlag(`hasProfile:${user.uid}`, profiled);
             setHasProfile(profiled);
             // Live access gate: the server stamps this field when the facility
@@ -158,6 +181,7 @@ export const StudentPortal: React.FC = () => {
           },
           (error) => {
             console.error('Profile check error:', error);
+            setProfileGate('error');
             setProfileLoading(false);
           }
         );
@@ -173,7 +197,16 @@ export const StudentPortal: React.FC = () => {
     return () => {
       if (unsubscribe) unsubscribe();
     };
-  }, [user, authLoading]);
+  }, [user, authLoading, profileRetry]);
+
+  // Batch 906: an account with no student record here is not a student of
+  // this facility. Sign the session out and let the facility's welcome
+  // screen take over, where they can log in again or get started.
+  useEffect(() => {
+    if (isAdmin || profileGate !== 'missing' || signedOutForMissing || !user) return;
+    setSignedOutForMissing(true);
+    signOut(auth).catch(() => undefined);
+  }, [isAdmin, profileGate, signedOutForMissing, user]);
 
   // Session-remembered sub-pages
   const [classesSubPage, setClassesSubPage] = useState<'timetable' | 'assessment'>(() => {
@@ -377,6 +410,14 @@ export const StudentPortal: React.FC = () => {
   const [chatFanOpen, setChatFanOpen] = useState(false);
   const [chatView, setChatView] = useState<'chats' | 'channels'>('chats');
   const [statusScreenOpen, setStatusScreenOpen] = useState(false);
+  // Batch 278: a status-reply quote in the chat hands over the status it
+  // answers; the status page opens it straight away in the viewer.
+  const [statusDeepLink, setStatusDeepLink] = useState<{ ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; nonce: number; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string } | null>(null);
+  // Batch 280: true while the status screen was opened straight from a chat
+  // reply quote; it then shows over the open thread even though the thread
+  // keeps the bottom nav hidden, and it hands the user back to the thread
+  // when the status closes.
+  const [statusOverChat, setStatusOverChat] = useState(false);
   const [titoOpen, setTitoOpen] = useState(false);
   const fanOpenedAtRef = React.useRef(0);
   const fanWing = (open: () => void) => () => {
@@ -460,7 +501,7 @@ export const StudentPortal: React.FC = () => {
     {
       id: 'timetable',
       title: 'Timetable and resources',
-      subtitle: 'Your classes, videos and study materials',
+      subtitle: 'Classes, videos and materials',
       icon: <Calendar className="w-5 h-5 text-orange-700" />,
       iconBg: 'bg-orange-50 border border-orange-100',
       onClick: () => {
@@ -474,8 +515,7 @@ export const StudentPortal: React.FC = () => {
     {
       id: 'assessment',
       title: 'Assessment',
-      subtitle: 'Tests set by your tutors & performance',
-      badge: 'Tests & Scores',
+      subtitle: 'Test and performance',
       icon: <FileText className="w-5 h-5 text-orange-700" />,
       iconBg: 'bg-orange-50 border border-orange-100',
       onClick: () => {
@@ -495,7 +535,6 @@ export const StudentPortal: React.FC = () => {
       id: 'practice',
       title: 'CBT Practice',
       subtitle: 'Untimed practice, no pressure',
-      badge: 'Self-Paced',
       icon: <Monitor className="w-5 h-5 text-orange-700" />,
       iconBg: 'bg-orange-50 border border-orange-100',
       onClick: () => {
@@ -509,8 +548,7 @@ export const StudentPortal: React.FC = () => {
     {
       id: 'mock',
       title: 'CBT Mock',
-      subtitle: 'Timed mock exams under real conditions',
-      badge: 'Timed Exam',
+      subtitle: 'Timed mock exams',
       icon: <Laptop className="w-5 h-5 text-orange-700" />,
       iconBg: 'bg-orange-50 border border-orange-100',
       onClick: () => {
@@ -567,10 +605,41 @@ export const StudentPortal: React.FC = () => {
   // Seed the orb badge from this student's last good chat overview.
   useEffect(() => {
     if (!activeStudent) return;
-    const cached = loadLastGood<{ groups?: { unread?: number; locked?: boolean }[] }>(
+    const cached = loadLastGood<{ groups?: { unread?: number; kind?: string; locked?: boolean }[] }>(
       `chat:overview:${activeStudent.id}`,
     );
-    if (cached?.groups) setOrbUnread(totalUnread(cached.groups));
+    if (cached?.groups) setOrbUnread(personalUnread(cached.groups));
+  }, [activeStudent?.id]);
+
+  // Batch 934: the orb badge lives on its own now. A light poll keeps the
+  // personal-chat count current whether or not the chat screen is open:
+  // every 12 seconds while the app is visible (the chat tab drives the badge
+  // itself while it is open), and at once whenever the app comes back into
+  // focus. Only the badge endpoint is polled, so this never doubles the
+  // chat screen's own overview reads.
+  const activeTabRef = React.useRef(activeTab);
+  React.useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
+  useEffect(() => {
+    if (!activeStudent) return;
+    let alive = true;
+    const pull = async () => {
+      try {
+        const d: any = await api('/api/student/chat/unread-badge');
+        if (alive && typeof d?.unread === 'number') setOrbUnread(d.unread);
+      } catch { /* the badge keeps its last good number */ }
+    };
+    pull();
+    const tick = () => { if (document.visibilityState === 'visible' && activeTabRef.current !== 'chat') pull(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') pull(); };
+    const t = setInterval(tick, 12000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [activeStudent?.id]);
 
   // The shell pins to the stable small viewport (100svh), so the bottom nav
@@ -609,8 +678,60 @@ export const StudentPortal: React.FC = () => {
     return <StudentLogin onSuccess={() => {}} />;
   }
 
-  if (!isAdmin && !hasProfile) {
-    return <StudentOnboarding onComplete={() => setOnboardingComplete(true)} />;
+  if (!isAdmin && profileGate === 'missing') {
+    // Batch 906: the sign-out effect above clears the session; the splash
+    // holds the screen while the facility's welcome page takes over.
+    return <LaunchSplash />;
+  }
+
+  if (!isAdmin && profileGate === 'error') {
+    return (
+      <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-6">
+        <div className="max-w-sm w-full bg-white rounded-3xl shadow-xl border border-slate-100 p-8 text-center">
+          <h2 className="text-xl font-black text-slate-900">We could not load your profile</h2>
+          <p className="text-sm text-slate-500 mt-2 leading-relaxed">
+            Check your connection and try again. Your account is still signed in.
+          </p>
+          <div className="mt-5 flex flex-col items-center gap-2">
+            <button
+              onClick={() => { setProfileGate('loading'); setProfileLoading(true); setProfileRetry((n) => n + 1); }}
+              disabled={profileLoading}
+              className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all disabled:opacity-60"
+              style={{ background: 'var(--brand,#0F172A)' }}
+            >
+              {profileLoading ? 'Checking...' : 'Try again'}
+            </button>
+            <button
+              onClick={async () => { await signOut(auth).catch(() => undefined); }}
+              className="px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin && profileGate === 'skeleton' && profileSeed) {
+    // Batch 906: a half-registered student finishes inside the three-step
+    // flow instead of the old one-page form. Back and sign-in both lead to
+    // the welcome screen; nothing new is created, the record is completed.
+    return (
+      <div style={brandVars(brandAccent)}>
+        <StudentSignupFlow
+          completeMode
+          seed={profileSeed}
+          centreName={centreName || 'your facility'}
+          centreId={String(profileSeed.centreId || '')}
+          accent={brandAccent}
+          logoUrl={String((activeCentre as any)?.logoUrl || '')}
+          onGoToDashboard={() => setProfileGate('ok')}
+          onBack={async () => { await signOut(auth).catch(() => undefined); }}
+          onSwitchToLogin={async () => { await signOut(auth).catch(() => undefined); }}
+        />
+      </div>
+    );
   }
 
 
@@ -618,6 +739,15 @@ export const StudentPortal: React.FC = () => {
 
   return (
     <div className={`h-[100dvh] overflow-hidden ${bgTheme === 'dark' ? 'tos-canvas-dark bg-[#0B1220]' : 'bg-slate-50'} flex flex-col justify-between selection:bg-orange-500 selection:text-white sm:h-auto sm:min-h-screen sm:overflow-visible`}>
+      {/* Batch 918: the once-a-day exam countdown splash. Students only: it
+          never covers an assessment (hideBottomNav), the seat gate or a
+          parent's view, and it shows itself once a day from 8:00 AM. */}
+      {!isAdmin && profileGate === 'ok' && !needSeat && portalMode === 'student' && (
+        <ExamCountdownSplash
+          enabled={!hideBottomNav}
+          programmes={(activeStudent as any)?.programmes}
+        />
+      )}
       {/* Access gate: server-stamped live banner replaces the app while the
           facility admin has this student switched off */}
       {/* Seat gate: sign-in works but no seat has been granted yet (batch 96) */}
@@ -627,25 +757,24 @@ export const StudentPortal: React.FC = () => {
             <div className="w-14 h-14 rounded-2xl bg-amber-500/10 flex items-center justify-center mx-auto mb-4">
               <Armchair className="w-7 h-7 text-amber-400" />
             </div>
-            <h2 className="text-xl font-black text-white">You need a seat</h2>
+            <h2 className="text-xl font-black text-white">Account needs approval</h2>
             <p className="text-sm text-slate-400 mt-2 leading-relaxed">
-              Your sign-in details are correct, but {centreName || 'your facility'} hasn't added you to a seat yet.
-              Seats are what open the student dashboard. Please ask your facility admin to grant you a seat.
+              Your account needs approval. Please contact your facility admin to get back in.
             </p>
             <div className="mt-5 flex flex-col items-center gap-2">
-              <button
-                onClick={() => checkSeatGate()}
-                disabled={seatChecking}
-                className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all disabled:opacity-60"
-                style={{ background: 'var(--brand,#0F172A)' }}
-              >
-                {seatChecking ? (
-                  <span className="flex items-center justify-center gap-2">
-                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Checking...
-                  </span>
-                ) : 'Check again'}
-              </button>
+              {adminWhatsApp && (
+                <a
+                  href={`https://wa.me/${adminWhatsApp}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all flex items-center gap-2"
+                  style={{ background: 'var(--brand,#0F172A)' }}
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Chat the admin on WhatsApp
+                </a>
+              )}
+
               <button
                 onClick={async () => { await signOut(auth).catch(() => undefined); }}
                 className="px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
@@ -662,17 +791,30 @@ export const StudentPortal: React.FC = () => {
             <div className="w-14 h-14 rounded-2xl bg-rose-500/10 flex items-center justify-center mx-auto mb-4">
               <ShieldAlert className="w-7 h-7 text-rose-400" />
             </div>
-            <h2 className="text-xl font-black text-white">Access switched off</h2>
+            <h2 className="text-xl font-black text-white">Account needs approval</h2>
             <p className="text-sm text-slate-400 mt-2 leading-relaxed">
-              Your access to {centreName || 'your facility'} is currently switched off. Please
-              contact your facility admin to restore it.
+              Your account needs approval. Please contact your facility admin to get back in.
             </p>
-            <button
-              onClick={async () => { await signOut(auth).catch(() => undefined); }}
-              className="mt-5 px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
-            >
-              Back to login
-            </button>
+            <div className="mt-5 flex flex-col items-center gap-2">
+              {adminWhatsApp && (
+                <a
+                  href={`https://wa.me/${adminWhatsApp}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all flex items-center gap-2"
+                  style={{ background: 'var(--brand,#0F172A)' }}
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Chat the admin on WhatsApp
+                </a>
+              )}
+              <button
+                onClick={async () => { await signOut(auth).catch(() => undefined); }}
+                className="px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
+              >
+                Back to login
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -770,6 +912,15 @@ export const StudentPortal: React.FC = () => {
                       sessionStorage.setItem('EXCELLENCE_student_classes_subpage', 'assessment');
                     } catch {}
                     setActiveTab('classes');
+                  } else if (tab === 'classes') {
+                    // Batch 323: the Today's Lectures card is a door to the
+                    // timetable, so it never reopens whatever subpage the
+                    // Classes tab last sat on (an assessment view included).
+                    setClassesSubPage('timetable');
+                    try {
+                      sessionStorage.setItem('EXCELLENCE_student_classes_subpage', 'timetable');
+                    } catch {}
+                    setActiveTab('classes');
                   } else {
                     setActiveTab(tab as TabType);
                   }
@@ -826,6 +977,7 @@ export const StudentPortal: React.FC = () => {
                 onHideBottomNav={setHideBottomNav}
                 onUnreadTotal={setOrbUnread}
                 view={chatView}
+                onOpenStatusReply={(link) => { setStatusDeepLink({ ...link, nonce: Date.now() }); setStatusScreenOpen(true); setStatusOverChat(true); }}
                               />
             )}
 
@@ -902,10 +1054,10 @@ export const StudentPortal: React.FC = () => {
           {/* Phase 2 S1: the read-only Status screen, wired to the stored
               allow-status flag and status limits. No back control: the chat
               orb is the way back to the fan. */}
-          {statusScreenOpen && !hideBottomNav && (
+          {statusScreenOpen && (!hideBottomNav || statusOverChat) && (
             <div className={`fixed inset-0 z-40 ${bgTheme === 'dark' ? 'bg-[#0B1220]' : 'bg-slate-50'} overflow-y-auto animate-in fade-in duration-200`}>
               <div className="p-4 sm:p-5 max-w-lg mx-auto pt-6 pb-24">
-                <StatusScreen student={activeStudent} />
+                <StatusScreen student={activeStudent} deepLink={statusDeepLink} onDeepLinkConsumed={() => setStatusDeepLink(null)} onDeepLinkExit={() => { setStatusScreenOpen(false); setStatusOverChat(false); }} />
               </div>
             </div>
           )}

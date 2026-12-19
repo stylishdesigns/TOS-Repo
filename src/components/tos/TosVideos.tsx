@@ -10,8 +10,9 @@ import { tiktokPlayerUrl } from '../../lib/videoLinks';
 // the server matching keep that value) but it reads to people as "General",
 // so every place a subject name is SHOWN maps it. Nothing stored changes.
 const subjectLabel = (s: string) => (s.trim().toLowerCase() === 'generic' ? 'General' : s);
-import type { VideoResource, TosExamType } from '../../types';
+import type { VideoResource, TosExamType, StudyMaterial } from '../../types';
 import { uploadTosMaterialFile } from '../../lib/studyMaterialUpload';
+import { MaterialViewer } from '../common/MaterialViewer';
 
 /** Batch 210: a platform study material in the console. Students alone read
  *  these through their server route, and the only label on them is TOS:
@@ -41,7 +42,6 @@ const emptyMatForm = {
 const matTypeLabel = (m: TosMaterial): string =>
   (m.materialType || m.type) === 'video' ? 'Video link'
   : (m.materialType || m.type) === 'image' ? 'Image' : 'PDF';
-
 
 /**
  * Resources (batch 42): the TOS console where platform staff build
@@ -112,12 +112,32 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const [formErr, setFormErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmId, setConfirmId] = useState('');
+  // Starter packs (batch 166 for Mathematics, batch 240 for the science
+// subjects): one-tap import of the curated libraries. Dry-run first; nothing
+// writes until the admin taps the confirm button. This list must stay in
+// step with SCIENCE_STARTER_PACK_SUBJECTS in src/server/data/scienceStarterPack.ts.
+const SCIENCE_SUBJECTS = ['Physics', 'Chemistry', 'Biology', 'Agricultural Science', 'Further Mathematics', 'Geography', 'Technical Drawing', 'Food and Nutrition'];
+  // Commercial starter packs (batch 247): same one-tap dry-run import flow.
+  // This list must stay in step with COMMERCIAL_STARTER_PACK_SUBJECTS in
+  // src/server/data/commercialStarterPack.ts.
+  const COMMERCIAL_SUBJECTS = ['Economics', 'Commerce', 'Financial Accounting', 'Book Keeping', 'Marketing', 'Office Practice', 'Business Studies'];
+  // Art starter packs (batch 248): same one-tap dry-run import flow.
+  // This list must stay in step with ART_STARTER_PACK_SUBJECTS in
+  // src/server/data/artStarterPack.ts.
+  const ART_SUBJECTS = ['Government', 'Literature in English', 'Christian Religious Studies', 'Islamic Religious Studies', 'History', 'Visual Arts', 'Music', 'Sociology', 'Cultural and Creative Arts'];
+  // English and Civic Education starter packs (batch 258): same one-tap
+  // dry-run import flow. These lists must stay in step with
+  // ENGLISH_STARTER_PACK_SUBJECTS / CIVIC_STARTER_PACK_SUBJECTS in
+  // src/server/data/englishStarterPack.ts and civicStarterPack.ts.
+  const ENGLISH_SUBJECTS = ['English Language'];
+  const CIVIC_SUBJECTS = ['Civic Education'];
   // Math starter pack (batch 163): one-tap import of the curated library.
   // Dry-run first; nothing writes until the admin taps the confirm button.
   const [importPlan, setImportPlan] = useState<{ total: number; toAdd: number; skipped: number; topics: Record<string, number> } | null>(null);
   const [importBusy, setImportBusy] = useState(false);
   const [importErr, setImportErr] = useState('');
   const [importNote, setImportNote] = useState('');
+  const [importSubject, setImportSubject] = useState('Mathematics');
 
   // Board-teaching cleanup (batch 167): the duration backfill and the
   // non-board removal, both dry-run first; nothing writes until the admin
@@ -148,6 +168,13 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const [matExamFilter, setMatExamFilter] = useState('All');
   const [matFormOpen, setMatFormOpen] = useState(false);
   const [matEditing, setMatEditing] = useState<TosMaterial | null>(null);
+  // Batch 293: every material card opens its full record for review.
+  const [matDetails, setMatDetails] = useState<TosMaterial | null>(null);
+  // Batch 294: the material the console is READING, not editing. One
+  // click opens the shared inline viewer (the portals' system), and
+  // viewStart remembers which file the details sheet asked for.
+  const [viewing, setViewing] = useState<TosMaterial | null>(null);
+  const [viewStart, setViewStart] = useState(0);
   const [matForm, setMatForm] = useState(emptyMatForm);
   const [matFormErr, setMatFormErr] = useState('');
   const [matBusy, setMatBusy] = useState(false);
@@ -206,6 +233,27 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   useEffect(() => {
     if (view === 'materials' && !materialsLoaded) loadMaterials();
   }, [view, materialsLoaded, loadMaterials]);
+
+  // Batch 940: the video performance table (best performers first). Fetched
+  // only when the videos segment is first opened, like the shorts and
+  // materials lists, and read-only: it shows which lessons hold students
+  // (views, average watch-through, completions) and the score the student
+  // list ranks them by, so weak videos can be found and removed by hand.
+  const [perfRows, setPerfRows] = useState<Array<any>>([]);
+  const [perfLoaded, setPerfLoaded] = useState(false);
+  const [perfErr, setPerfErr] = useState('');
+  const loadPerf = useCallback(() => {
+    setPerfErr('');
+    api('/api/tos/video-performance')
+      .then((d: any) => {
+        setPerfRows(Array.isArray(d?.videos) ? d.videos : []);
+        setPerfLoaded(true);
+      })
+      .catch((e: any) => setPerfErr(e?.message || 'Loading video performance failed.'));
+  }, []);
+  useEffect(() => {
+    if (view === 'videos' && !perfLoaded) loadPerf();
+  }, [view, perfLoaded, loadPerf]);
 
   const matSubjects = useMemo(
     () => Array.from(new Set<string>(materials.map((m) => String(m.subject || '')).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
@@ -329,7 +377,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const runImportDry = async () => {
     setImportErr(''); setImportNote(''); setImportBusy(true);
     try {
-      const d: any = await api('/api/tos/video-resources/bulk-import', { method: 'POST', body: { dryRun: true } });
+      const d: any = await api('/api/tos/video-resources/bulk-import', { method: 'POST', body: { dryRun: true, subject: importSubject } });
       setImportPlan({ total: Number(d.total || 0), toAdd: Number(d.toAdd || 0), skipped: Number(d.skipped || 0), topics: d.topics || {} });
     } catch (e: any) {
       setImportErr(e?.message || 'The dry-run failed.');
@@ -339,7 +387,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const confirmImport = async () => {
     setImportErr(''); setImportBusy(true);
     try {
-      const d: any = await api('/api/tos/video-resources/bulk-import', { method: 'POST', body: { dryRun: false } });
+      const d: any = await api('/api/tos/video-resources/bulk-import', { method: 'POST', body: { dryRun: false, subject: importSubject } });
       setImportPlan(null);
       setImportNote(`Imported ${d.written} video${d.written === 1 ? '' : 's'}${d.skipped ? `, ${d.skipped} already in the library` : ''}.`);
       load();
@@ -484,14 +532,41 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
         >
           <Plus className="w-4 h-4" /> {view === 'materials' ? 'Add material' : view === 'shorts' ? 'Add short' : 'Add video'}
         </button>
-        {view === 'videos' && (
-          <>
+        {/* Batch 937: these three no longer unmount on a tab switch; they hide
+            with CSS instead. React's deletion pass crashed with NotFoundError
+            whenever the switch removed them one by one from the toolbar
+            (leaving Resources unmounts the whole toolbar in one piece and was
+            always clean), so a view switch must not take them out of the DOM. */}
+        <div className={view === 'videos' ? 'contents' : 'hidden'}>
+        <select
+          value={importSubject}
+          onChange={(e) => setImportSubject(e.target.value)}
+          className="h-10 rounded-xl border border-white/15 bg-slate-900 px-3 text-sm font-bold text-slate-200 outline-none focus:border-orange-500/60"
+          aria-label="Starter pack subject"
+        >
+          <option value="Mathematics">Mathematics</option>
+          {SCIENCE_SUBJECTS.map((subj) => (
+            <option key={subj} value={subj}>{subj}</option>
+          ))}
+          {COMMERCIAL_SUBJECTS.map((subj) => (
+            <option key={subj} value={subj}>{subj}</option>
+          ))}
+          {ENGLISH_SUBJECTS.map((subj) => (
+            <option key={subj} value={subj}>{subj}</option>
+          ))}
+          {CIVIC_SUBJECTS.map((subj) => (
+            <option key={subj} value={subj}>{subj}</option>
+          ))}
+          {ART_SUBJECTS.map((subj) => (
+            <option key={subj} value={subj}>{subj}</option>
+          ))}
+        </select>
         <button
           onClick={runImportDry}
           disabled={importBusy}
           className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-orange-500/60 text-sm font-extrabold text-orange-300 hover:bg-orange-500/10 transition-colors disabled:opacity-50"
         >
-          <Download className="w-4 h-4" /> Import math starter pack
+          <Download className="w-4 h-4" /> {importSubject === 'Mathematics' ? 'Import math starter pack' : `Import ${importSubject} videos`}
         </button>
         <button
           onClick={runDurationsDry}
@@ -500,8 +575,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
         >
           <Clock className="w-4 h-4" /> Add video durations
         </button>
-          </>
-        )}
+        </div>
         <p className="text-xs text-slate-500 ml-auto">
           {loading
             ? 'Loading…'
@@ -520,7 +594,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
       {importPlan && (
         <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 p-4 space-y-3">
           <div>
-            <p className="text-sm font-extrabold text-white">Dry-run: {importPlan.toAdd} video{importPlan.toAdd === 1 ? '' : 's'} would be added</p>
+            <p className="text-sm font-extrabold text-white">Dry-run for {importSubject}: {importPlan.toAdd} video{importPlan.toAdd === 1 ? '' : 's'} would be added</p>
             <p className="text-xs text-slate-400 mt-1">
               {importPlan.total} in the pack · {importPlan.skipped} already in the library and skipped. Nothing has been written yet.
             </p>
@@ -687,15 +761,25 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
           {!loading && matShown.length > 0 && (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {matShown.map((m) => (
-                <div key={m.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 flex flex-col gap-2 hover:border-white/20 transition-colors">
+                <div key={m.id} onClick={() => { setViewing(m); setViewStart(0); }} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 flex flex-col gap-2 hover:border-white/20 transition-colors cursor-pointer">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center h-6 px-2 rounded-full bg-orange-500/10 border border-orange-500/25 text-[10px] font-extrabold text-orange-300">
                       <BookOpen className="w-3 h-3 mr-1" /> {subjectLabel(m.subject)}
                     </span>
-                    <span className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold text-slate-300">
-                      {matTypeLabel(m) === 'Video link' ? <Play className="w-3 h-3" /> : matTypeLabel(m) === 'Image' ? <ImageIcon className="w-3 h-3" /> : <FileText className="w-3 h-3" />}
-                      {matTypeLabel(m)}
-                      {m.files && m.files.length > 1 ? ` · ${m.files.length}` : ''}
+                    <span className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold text-slate-300">
+                        {matTypeLabel(m) === 'Video link' ? <Play className="w-3 h-3" /> : matTypeLabel(m) === 'Image' ? <ImageIcon className="w-3 h-3" /> : <FileText className="w-3 h-3" />}
+                        {matTypeLabel(m)}
+                        {m.files && m.files.length > 1 ? ` · ${m.files.length}` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setMatDetails(m); }}
+                        aria-label="Material details and edit"
+                        className="w-6 h-6 rounded-full grid place-items-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
                     </span>
                   </div>
                   <h3 className="text-sm font-bold text-white leading-snug line-clamp-2">{m.topic || m.title}</h3>
@@ -714,7 +798,7 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
                   <p className="text-[11px] text-slate-500 truncate">
                     {m.files && m.files.length ? m.files.map((f) => f.name).join(', ') : ''}Added {fmtDate(m.uploadedAt)}
                   </p>
-                  <div className="mt-auto flex items-center gap-2 pt-2">
+                  <div className="mt-auto flex items-center gap-2 pt-2" onClick={(e) => e.stopPropagation()}>
                     {m.materialType === 'video' && m.videoUrl ? (
                       <a
                         href={m.videoUrl}
@@ -946,6 +1030,50 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
               <p className="text-xs text-slate-400 mt-1">Try another subject or clear the search.</p>
             </div>
           )}
+        <div className={view === 'videos' ? 'contents' : 'hidden'}>
+<div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Play className="w-4 h-4 text-orange-400" /> Video performance
+            </h3>
+            <button
+              onClick={loadPerf}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-white/10 bg-white/5 text-xs font-semibold text-slate-300 hover:bg-white/10 transition-colors"
+            >
+              Refresh
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-500 mb-3">
+            Best performers first, the order students see. Watch-through counts most, completions next, views least; brand-new videos stay visible while they gather their first viewers.
+          </p>
+          {perfErr ? (
+            <p className="text-xs text-rose-300">{perfErr}</p>
+          ) : !perfLoaded ? (
+            <p className="text-xs text-slate-500">Loading…</p>
+          ) : perfRows.length === 0 ? (
+            <p className="text-xs text-slate-500">No videos on the registry yet.</p>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-[1.4rem_1fr_5.5rem_4rem_5rem_5rem] gap-2 px-2 text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+                <span>#</span><span>Lesson</span><span>Subject</span><span className="text-right">Views</span><span className="text-right">Watch</span><span className="text-right">Done</span>
+              </div>
+              {perfRows.slice(0, 40).map((r: any, i: number) => (
+                <div key={r.id || i} className="grid grid-cols-[1.4rem_1fr_5.5rem_4rem_5rem_5rem] gap-2 px-2 py-2 rounded-lg bg-white/[0.02] border border-white/5 items-center">
+                  <span className="text-xs font-extrabold text-slate-500">{i + 1}</span>
+                  <span className="text-xs font-bold text-white truncate" title={r.topic}>{r.topic || 'Untitled'}</span>
+                  <span className="text-[11px] text-slate-400 truncate">{subjectLabel(String(r.subject || ''))}</span>
+                  <span className="text-[11px] text-slate-300 text-right">{Number(r.views) || 0}</span>
+                  <span className={`text-[11px] text-right ${Number(r.avgWatchPct) >= 60 ? 'text-emerald-300' : Number(r.avgWatchPct) >= 30 ? 'text-amber-300' : 'text-rose-300'}`}>{Number(r.avgWatchPct) || 0}%</span>
+                  <span className={`text-[11px] text-right ${Number(r.completionPct) >= 30 ? 'text-emerald-300' : Number(r.completionPct) >= 10 ? 'text-amber-300' : 'text-rose-300'}`}>{Number(r.completionPct) || 0}%</span>
+                </div>
+              ))}
+              {perfRows.length > 40 && (
+                <p className="text-[11px] text-slate-500 px-2 pt-1">Showing the top 40 of {perfRows.length} videos.</p>
+              )}
+            </div>
+          )}
+        </div>
+        </div>
         </>
       )}
 
@@ -985,6 +1113,97 @@ export const TosVideos: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
             )}
           </div>
         </div>
+      )}
+
+      {/* Material details (batch 293): the whole record in one sheet — subject,
+          type, exam reach, the full description and every file with its own
+          open link — so the console can review exactly what students receive.
+          The row's buttons keep their own handlers. */}
+      {matDetails && (
+        <div className="fixed inset-0 z-[70] flex justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto overscroll-contain" onClick={() => setMatDetails(null)}>
+          <div className="m-auto w-full max-w-lg rounded-2xl border border-white/10 bg-slate-900 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/5">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2 min-w-0">
+                <BookOpen className="w-4 h-4 text-orange-400 shrink-0" />
+                <span className="truncate">{matDetails.topic || matDetails.title}</span>
+              </h3>
+              <button onClick={() => setMatDetails(null)} className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 shrink-0" aria-label="Close details">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="flex flex-wrap gap-1.5">
+                <span className="inline-flex items-center h-6 px-2 rounded-full bg-orange-500/10 border border-orange-500/25 text-[10px] font-extrabold text-orange-300">
+                  <BookOpen className="w-3 h-3 mr-1" /> {subjectLabel(matDetails.subject)}
+                </span>
+                <span className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold text-slate-300">
+                  {matTypeLabel(matDetails) === 'Video link' ? <Play className="w-3 h-3" /> : matTypeLabel(matDetails) === 'Image' ? <ImageIcon className="w-3 h-3" /> : <FileText className="w-3 h-3" />}
+                  {matTypeLabel(matDetails)}
+                </span>
+                {matDetails.isGeneral ? (
+                  <span className="inline-flex items-center h-6 px-2 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-extrabold text-emerald-300">General · every student</span>
+                ) : (matDetails.examTypes || []).map((t) => (
+                  <span key={t} className="inline-flex items-center h-6 px-2 rounded-full bg-orange-500/10 border border-orange-500/25 text-[10px] font-extrabold text-orange-300">
+                    <GraduationCap className="w-3 h-3 mr-1" /> {t}
+                  </span>
+                ))}
+              </div>
+              {matDetails.description && (
+                <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">{matDetails.description}</p>
+              )}
+              {matDetails.materialType === 'video' && matDetails.videoUrl ? (
+                <div>
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">Video link</p>
+                  <button
+                    onClick={() => { const m = matDetails; setMatDetails(null); setViewing(m); setViewStart(0); }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-orange-500/15 border border-orange-500/30 text-xs font-bold text-orange-300 hover:bg-orange-500/25 transition-colors cursor-pointer"
+                  >
+                    <Play className="w-3.5 h-3.5" /> Play in the viewer
+                  </button>
+                </div>
+              ) : null}
+              {matDetails.files && matDetails.files.length > 0 ? (
+                <div>
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">Files · {matDetails.files.length}</p>
+                  <div className="space-y-1.5">
+                    {matDetails.files.map((f, i) => (
+                      <div key={i} className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                        <span className="text-xs text-slate-200 truncate">{f.name}</span>
+                        <button
+                          onClick={() => { const m = matDetails; setMatDetails(null); setViewing(m); setViewStart(i); }}
+                          aria-label={`Open ${f.name} in the viewer`}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-orange-300 hover:text-orange-200 shrink-0 cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" /> View
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              <p className="text-[11px] text-slate-500">Added {fmtDate(matDetails.uploadedAt)}</p>
+            </div>
+            <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-white/5">
+              <button
+                onClick={() => { const m = matDetails; setMatDetails(null); openMatEdit(m); }}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-white/10 bg-white/5 text-xs font-semibold text-slate-300 hover:bg-white/10 transition-colors"
+              >
+                <Pencil className="w-3.5 h-3.5" /> Edit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch 294: the inline viewer, the same system the portals read
+          materials with. PDFs render on canvas, images fill the screen and
+          videos play under the shield; nothing leaves the app. */}
+      {viewing && (
+        <MaterialViewer
+          material={{ ...viewing, type: viewing.materialType || viewing.type } as unknown as StudyMaterial}
+          startFileIndex={viewStart}
+          onClose={() => { setViewing(null); setViewStart(0); }}
+        />
       )}
 
       {/* Study-material form (batch 210): material kind, visibility (General

@@ -402,7 +402,8 @@ export const AnnouncementsManager: React.FC = () => {
                     onChange={(val) => setFormData({ ...formData, audience: val })}
                     options={[
                       { value: 'All Programs', label: 'All Programs' },
-                      ...programmes.map(p => ({ value: p.name, label: p.name }))
+                      // Batch 936: removed (archived) programmes never appear again.
+                      ...programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || ''))).map((p: any) => ({ value: p.name, label: p.name }))
                     ]}
                   />
                 </div>

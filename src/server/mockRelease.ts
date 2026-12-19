@@ -1,9 +1,11 @@
 /**
  * Mock release (piece M5a).
  *
- * The overnight job: every mock whose day has ended (its date is before
- * today in Africa/Lagos) moves scheduled | live | closed -> released at
- * 6:00 a.m. Lagos, provided no attempt is still inside its deadline window.
+ * The sweep: a mock moves scheduled | live | closed -> released once its
+ * programme's own results time has passed (Batch 401; the default stays
+ * 06:00 a.m. Lagos the morning after), provided no attempt is still inside
+ * its deadline window. The sweep runs hourly so same-day results times
+ * land during the day.
  *
  * Release never re-reads attempts one by one for scoring: the tally was
  * built with atomic increments as students submitted, so release reads only
@@ -20,10 +22,21 @@
  */
 import { adminDb } from './firebaseAdmin';
 import { httpError } from './tenantService';
-import { MOCKS, MOCK_ATTEMPTS, MOCK_TALLY, MOCK_LEADERBOARDS, MOCK_KEYS, KeyItem, audit, lagosToday, bumpMockTally } from './mockRoutes';
-import { markWithKey } from './studentMockRoutes';
+import { MOCKS, MOCK_ATTEMPTS, MOCK_TALLY, MOCK_LEADERBOARDS, MOCK_KEYS, KeyItem, audit, lagosToday, bumpMockTally, readSettings, scheduleFromStored, scheduleOf, formatLagosClock, mockReleaseDueMs, MockSchedule } from './mockRoutes';
+import { markWithKey, accumulateCycleRows, buildCycleStandings, rankFromCounts, normSubject, essayAttemptFields, markPendingMockEssays } from './studentMockRoutes';
 import { postAutoTos } from './chatAutoPosts';
 import { pushNotification } from './notificationRoutes';
+
+// Batch 401: each programme releases results at its own time. A mock's
+// frozen schedule answers first; the current settings back mocks frozen
+// before per-programme schedules existed.
+async function scheduleForMock(mock: any): Promise<MockSchedule> {
+  if (mock && mock.schedule && typeof mock.schedule === 'object') {
+    return scheduleFromStored(mock.schedule, 6, 0);
+  }
+  const { settings } = await readSettings();
+  return scheduleOf(settings, String(mock?.examType || 'jamb'));
+}
 
 const TOP_ENTRIES = 100;
 const OPEN_ATTEMPT_CAP = 25;
@@ -54,8 +67,43 @@ async function releaseOne(mockId: string, mock: any, source: string, by?: string
       const a = d.data() as any;
       const deadline = Date.parse(String(a.deadline || ''));
       const started = Date.parse(String(a.startedAt || '')) || deadline;
-      const mark = markWithKey(a.savedAnswers || {}, keyItems, Number(a.scoreScale || 100));
+      // Batch 911 applies here too: only the subjects this attempt picked
+      // are marked, so a subject the student never took never counts.
+      const picked = Array.isArray(a.selectedSubjects) && a.selectedSubjects.length > 0
+        ? (a.selectedSubjects as unknown[]).map((s: unknown) => normSubject(s))
+        : null;
+      const scopedKey = picked ? keyItems.filter((k: KeyItem) => picked.includes(normSubject(k.subject))) : keyItems;
+      const mark = markWithKey(a.savedAnswers || {}, scopedKey, Number(a.scoreScale || 100));
+      // Batch 319: the essay part rides the auto-submit the same way it
+      // rides a hand submit - MCQ marks over the full marks total until the
+      // AI marker returns, then its marks fold in.
+      const essay = essayAttemptFields(scopedKey, a.savedAnswers || {});
+      const mcqCount = scopedKey.length - essay.essayRows.length;
+      const hasEssays = essay.essayRows.length > 0;
+      const scale = Number(a.scoreScale || 100);
+      const marksTotal = mcqCount + essay.essayTotal;
       const submittedAt = new Date().toISOString();
+      const essayUpdate: Record<string, any> = {};
+      if (hasEssays) {
+        essayUpdate.mcqCount = mcqCount;
+        essayUpdate.mcqScore = mark.correct;
+        essayUpdate.weightMarks = marksTotal;
+        essayUpdate.essayTotal = essay.essayTotal;
+        essayUpdate.essayAnswered = essay.essayAnswered;
+        essayUpdate.essayPending = essay.anyText;
+        if (essay.anyText) {
+          essayUpdate.essayMarking = 'pending';
+          essayUpdate.essayMarked = false;
+          essayUpdate.essayScore = 0;
+          essayUpdate.essayGrades = [];
+        } else {
+          essayUpdate.essayMarking = 'done';
+          essayUpdate.essayMarked = true;
+          essayUpdate.essayMarkedAt = submittedAt;
+          essayUpdate.essayScore = 0;
+          essayUpdate.essayGrades = essay.zeroGrades;
+        }
+      }
       await d.ref.update({
         status: 'submitted',
         submittedAt,
@@ -63,10 +111,11 @@ async function releaseOne(mockId: string, mock: any, source: string, by?: string
         autoSubmitted: true,
         score: { answered: mark.answered, correct: mark.correct },
         scoreCorrect: mark.correct,
-        scoreScaled: mark.scoreScaled,
+        scoreScaled: hasEssays ? Math.round((mark.correct / Math.max(1, marksTotal)) * scale) : mark.scoreScaled,
         perSubject: mark.perSubject,
         perTopic: mark.perTopic,
         sortMs: Math.max(0, deadline - started),
+        ...essayUpdate,
       });
       await bumpMockTally(mockId, mark.correct, Number(a.tallyShards || 1));
     }
@@ -78,6 +127,88 @@ async function releaseOne(mockId: string, mock: any, source: string, by?: string
     return Number.isFinite(deadline) && deadline > now;
   });
   if (stillLive) return 'deferred';
+
+  // Batch 319: essays mark with the AI marker after submit. Before any board
+  // is written, every attempt still waiting on its essay marks gets its
+  // marking retried (a bounded batch per pass); anything left outstanding
+  // defers this release to the next hourly pass, so a released board always
+  // carries final scores.
+  const groupId = mock && mock.groupId ? String(mock.groupId) : '';
+  const isCycle = Boolean(groupId && Array.isArray(mock.dates) && mock.dates.length > 1);
+  const essaySweep = isCycle ? await markPendingMockEssays({ groupId, cap: 6 }) : await markPendingMockEssays({ mockId, cap: 6 });
+  if (essaySweep.remaining > 0) return 'deferred';
+
+  // Batch 912: a multi-day mock (every day's frozen child shares the draft's
+  // id as groupId) releases per day, and every day's release rebuilds the
+  // cycle's ACCUMULATED leaderboard: each student's total across the days
+  // they have sat, so the running result updates with every new day and
+  // stops updating once the cycle completes. Single-day mocks keep the old
+  // tally-driven path below, untouched.
+  if (isCycle) {
+    const sibSnap = await adminDb.collection(MOCK_ATTEMPTS)
+      .where('groupId', '==', groupId)
+      .get();
+    const rows = accumulateCycleRows(sibSnap.docs.map((d) => d.data()));
+    const { entries, scoreCounts, totalAttempts } = buildCycleStandings(rows, TOP_ENTRIES);
+    const releasedAt = new Date().toISOString();
+    const cycleBatch = adminDb.batch();
+    cycleBatch.set(adminDb.collection(MOCK_LEADERBOARDS).doc(mockId), {
+      id: mockId,
+      mockId,
+      groupId,
+      examType: mock.examType || null,
+      mockDate: mock.date,
+      mockTitle: String(mock.title || '').replace(/^\s*automated\s+/i, ''),
+      releasedAt,
+      totalAttempts,
+      entries,
+      scoreCounts,
+      lastEntryScore: entries.length ? entries[entries.length - 1].score : null,
+      cycle: true,
+    });
+    cycleBatch.update(adminDb.collection(MOCKS).doc(mockId), {
+      status: 'released' as const,
+      releasedAt,
+      releasedTotalAttempts: totalAttempts,
+      releasedEntries: entries.length,
+    });
+    await cycleBatch.commit();
+    // Rank every submitted attempt in the cycle with the student's
+    // accumulated standing (ties share a rank, matching the board), batched
+    // in chunks of 400 like the single-day rank write below.
+    try {
+      let rankBatch = adminDb.batch();
+      let rankN = 0;
+      for (const d of sibSnap.docs) {
+        const a = d.data() as any;
+        if (String(a.status || '') !== 'submitted') continue;
+        rankBatch.update(d.ref, { rankCorrect: rankFromCounts(scoreCounts, Number(a.scoreCorrect || 0)) });
+        rankN += 1;
+        if (rankN % 400 === 0) { await rankBatch.commit(); rankBatch = adminDb.batch(); }
+      }
+      if (rankN % 400 !== 0) await rankBatch.commit();
+    } catch (e: any) {
+      console.error(`[mockRelease] cycle rank write failed for ${mockId}:`, e?.message || e);
+    }
+    try {
+      const boardCentreId = String(mock.centreId || '').trim();
+      if (boardCentreId) {
+        await pushNotification({
+          centreId: boardCentreId,
+          type: 'leaderboard',
+          title: 'Leaderboard updated',
+          body: totalAttempts > 0
+            ? `Your mock results now stand at ${totalAttempts} student${totalAttempts === 1 ? '' : 's'} on the board. See where you rank.`
+            : 'The mock leaderboard is out. See where you rank.',
+        });
+      }
+    } catch (e: any) {
+      console.error(`[mockRelease] notification failed for ${mockId}:`, e?.message || e);
+    }
+    void audit({ area: 'mocks', action: 'release.cycle', mockId, source, by: by || null, totalAttempts, entries: entries.length });
+    void postAutoTos('resultsOut');
+    return 'released';
+  }
 
   // 2. Sum the tally shards: one equality query over tiny docs.
   const tallySnap = await adminDb.collection(MOCK_TALLY).where('mockId', '==', mockId).get();
@@ -124,7 +255,7 @@ async function releaseOne(mockId: string, mock: any, source: string, by?: string
     mockId,
     examType: mock.examType || null,
     mockDate: mock.date,
-    mockTitle: mock.title || '',
+    mockTitle: String(mock.title || '').replace(/^\s*automated\s+/i, ''),
     releasedAt,
     totalAttempts,
     entries,
@@ -200,8 +331,19 @@ export async function releaseMock(mockId: string, opts: { source: string; by?: s
   if (!snap.exists) throw httpError(404, 'Mock not found.');
   const mock = snap.data() as any;
   if (String(mock.status) === 'released') return { outcome: 'already', mockId: id };
-  if (!(String(mock.date) < lagosToday())) {
-    throw httpError(400, 'Results release the morning after the mock, not earlier.');
+  const today = lagosToday();
+  if (String(mock.date) > today) {
+    throw httpError(400, 'Results release after the mock has run, not before it.');
+  }
+  const sched = await scheduleForMock(mock);
+  const dueAt = mockReleaseDueMs(String(mock.date), sched);
+  if (Date.now() < dueAt) {
+    const when = sched.resultsMode === 'unfixed'
+      ? `when the attempt window closes, at ${formatLagosClock(sched.windowEndHourLagos, sched.windowEndMinuteLagos)} today`
+      : sched.resultsNextDay
+        ? `the morning after, at ${formatLagosClock(sched.resultsHourLagos, sched.resultsMinuteLagos)}`
+        : `today at ${formatLagosClock(sched.resultsHourLagos, sched.resultsMinuteLagos)}`;
+    throw httpError(400, `Results release ${when}. Nothing to release yet.`);
   }
   if (!['scheduled', 'live', 'closed'].includes(String(mock.status))) {
     throw httpError(400, `A ${mock.status} mock cannot be released.`);
@@ -229,14 +371,14 @@ export async function runReleaseSweep(opts: { budgetMs?: number } = {}): Promise
   let past: Array<{ id: string; mock: any }>;
   try {
     const snap = await adminDb.collection(MOCKS)
-      .where('date', '<', today)
+      .where('date', '<=', today)
       .where('status', 'in', ['scheduled', 'live', 'closed'])
       .get();
     past = snap.docs.map((d) => ({ id: d.id, mock: d.data() as any }));
   } catch (e: any) {
     const msg = String(e?.message || '');
     if (!/index/i.test(msg)) throw e;
-    const snap = await adminDb.collection(MOCKS).where('date', '<', today).get();
+    const snap = await adminDb.collection(MOCKS).where('date', '<=', today).get();
     past = snap.docs
       .map((d) => ({ id: d.id, mock: d.data() as any }))
       .filter((r) => ['scheduled', 'live', 'closed'].includes(String(r.mock.status)));
@@ -244,10 +386,23 @@ export async function runReleaseSweep(opts: { budgetMs?: number } = {}): Promise
   past = past
     .filter((r) => ['scheduled', 'live', 'closed'].includes(String(r.mock.status)))
     .sort((a, b) => String(a.mock.date).localeCompare(String(b.mock.date)));
+  // Batch 401: a candidate releases only when its programme's own results
+  // time has passed. Next-day defaults behave exactly as before; a same-day
+  // results time releases during the day, on the hourly sweep.
+  const due: Array<{ id: string; mock: any }> = [];
+  for (const r of past) {
+    try {
+      const sched = await scheduleForMock(r.mock);
+      const dueAt = mockReleaseDueMs(String(r.mock.date), sched);
+      if (Date.now() >= dueAt) due.push(r);
+    } catch {
+      if (String(r.mock.date) < today) due.push(r);
+    }
+  }
   const released: Array<{ mockId: string; title?: string; date?: string }> = [];
   const deferred: string[] = [];
   const errors: Array<{ mockId: string; error: string }> = [];
-  for (const r of past) {
+  for (const r of due) {
     if (Date.now() - t0 > budget) { deferred.push(r.id); continue; }
     try {
       const outcome = await releaseOne(r.id, r.mock, 'scheduled-job');

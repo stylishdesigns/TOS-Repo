@@ -11,6 +11,11 @@ export const SENIOR_SUBJECTS: Record<string, string[]> = {
     'Summary Writing', 'Vocabulary Development', 'Idioms and Phrasal Verbs', 'Synonyms and Antonyms',
     'Stress and Intonation', 'Concord', 'Punctuation and Capitalization',
   ],
+  'Use of English': [
+    'Comprehension', 'Cloze Passage', 'Reading Text',
+    'Sentence Interpretation', 'Antonyms', 'Synonyms', 'Sentence Completion',
+    'Oral English',
+  ],
   'Mathematics': [
     'Number and Numeration', 'Fractions and Decimals', 'Indices and Logarithms', 'Surds', 'Sets',
     'Algebraic Expressions', 'Linear Equations', 'Quadratic Equations', 'Simultaneous Equations',

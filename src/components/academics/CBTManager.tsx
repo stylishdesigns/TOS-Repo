@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { api } from '../tos/tosShared';
 import { ModernSelect } from '../ui/ModernSelect';
 import { useApp } from '../../context/AppContext';
+import { useExamResults } from '../../lib/centrePages';
 import {
   Laptop,
   Clock,
@@ -22,6 +23,7 @@ import {
   FileText,
   Import,
   Cpu,
+  Library,
   Users,
   Filter,
   Loader2,
@@ -34,6 +36,11 @@ import {
   Check,
   Wand2,
 } from 'lucide-react';
+// Batch 235: the assessment question bank.
+import { BankQuestionFetcher } from '../common/BankQuestionPicker';
+import { bankTopicCounts, bankQuestionsForMode, type BankSourceQuestion } from '../../utils/bankPick';
+import { loadBankForSubject } from '../../lib/bankLoader';
+import { loadExamRegistry, registrySubjectsForExam, bankQuestionMatchesExam, examKeysForProgramme, programmeRegistryExamName, programmeSupportsEssay } from '../../lib/examRegistryClient';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, query, where, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { CBTExam, QuizQuestion, EssayPart, EssaySubPart } from '../../types';
@@ -43,6 +50,10 @@ import { gradeAllEssays, allocateEssayMarks } from '../../utils/essayGrading';
 import { MathText, cleanOptionText } from '../common/MathText';
 import { buildAssessmentAIPrompt } from '../../utils/aiPromptBuilder';
 import { normalizeQuestionPaste } from '../../utils/questionParsing';
+
+// Batch 238: exam programmes whose exam has no theory/essay section
+// (JAMB is MCQ-only) are not offered as a target while Assessment Mode is
+// Essay. Unknown categories stay listed.
 
 // -------------------------------------------------------------------------
 // FIRESTORE ERROR HANDLING
@@ -110,6 +121,10 @@ const AppDateTimePicker: React.FC<{
     const d = now.getFullYear() === year && now.getMonth() === month ? now.getDate() : 1;
     return `${year}-${pad2(month + 1)}-${pad2(d)}`;
   };
+  // Batch 914: past days grey out and cannot be picked - an assessment
+  // window can only start today or later, so the day grid floors at today.
+  const dayPast = (d: number) =>
+    new Date(year, month, d) < new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
   const pickDay = (d: number) => onChange(`${year}-${pad2(month + 1)}-${pad2(d)}T${pad2(selHour ?? 8)}:${pad2(selMin ?? 0)}`);
   const pickTime = (h: number, m: number) => onChange(`${dayForTime()}T${pad2(h)}:${pad2(m)}`);
   const shown = valid
@@ -147,12 +162,14 @@ const AppDateTimePicker: React.FC<{
             {Array.from({ length: totalDays }).map((_, i) => {
               const d = i + 1;
               const isSel = selDay === d && selMonth === month && selYear === year;
+              const past = dayPast(d);
               return (
                 <button
                   key={d}
                   type="button"
+                  disabled={past}
                   onClick={() => pickDay(d)}
-                  className={`h-7 rounded-lg text-[10px] font-bold transition-colors ${isSel ? 'bg-orange-600 text-white' : 'text-slate-700 hover:bg-orange-50'}`}
+                  className={`h-7 rounded-lg text-[10px] font-bold transition-colors ${isSel ? 'bg-orange-600 text-white' : past ? 'text-slate-300 cursor-not-allowed' : 'text-slate-700 hover:bg-orange-50'}`}
                 >
                   {d}
                 </button>
@@ -188,16 +205,32 @@ const AppDateTimePicker: React.FC<{
   );
 };
 
-export const CBTManager: React.FC = () => {
-  const { programmes, subjects: allSubjects, tutors, settings, addToast, exams, results, students, activeCentreId } = useApp();
+// Batch 222: the archive date picker defaults to the CURRENT week instead of
+// "All Calendar Dates". Same Monday-start week and en-GB label shape the
+// generateWeeks dropdown uses, so the default always matches one of its
+// entries.
+function currentWeekRange(): string {
+  const now = new Date();
+  const start = new Date(now);
+  start.setDate(now.getDate() - (now.getDay() === 0 ? 6 : now.getDay() - 1));
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return `${start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} - ${end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+}
 
-  const [activeFrequency, setActiveFrequency] = useState<'General' | 'Mock'>('General');
+export const CBTManager: React.FC = () => {
+  const { programmes, subjects: allSubjects, tutors, settings, addToast, exams, students, activeCentreId, currentUser: user } = useApp();
+
+  // Batch 913: facilities cannot create mocks, so the Mock side of the
+  // composer is gone; assessments only. TOS sets the mocks and they surface
+  // read-only in the CBT mock section.
+  const activeFrequency = 'General' as const;
   const [activeTimeFilter, setActiveTimeFilter] = useState<'Current' | 'Upcoming'>('Current');
   const [showArchive, setShowArchive] = useState(false);
   const [programmeTypeFilter, setProgrammeTypeFilter] = useState('All');
   const [subjectFilter, setSubjectFilter] = useState('All');
   const [tutorFilter, setTutorFilter] = useState('All');
-  const [selectedWeek, setSelectedWeek] = useState<string>('all');
+  const [selectedWeek, setSelectedWeek] = useState<string>(currentWeekRange());
   const [showAnalyticsModal, setShowAnalyticsModal] = useState<CBTExam | null>(null);
   const [showGlobalGradingModal, setShowGlobalGradingModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -283,17 +316,85 @@ export const CBTManager: React.FC = () => {
     duration: 60,
     startTime: '',
     endTime: '',
-    questionInputMode: 'Paste' as 'Paste' | 'AI',
+    // Batch 243: the bank is the default way in, so a fresh page opens on Question Bank.
+    questionInputMode: 'Bank' as 'Paste' | 'AI' | 'Bank',
     scorePerQuestion: 1,
     essayMarksPerQuestion: 20,
     questionCount: 10,
   });
 
   const [pastedText, setPastedText] = useState('');
-  const [parsedQuestions, setParsedQuestions] = useState<QuizQuestion[]>([]);
+  // Batch 255: each acquisition mode keeps its own questions. Paste, AI and
+  // Bank never leak into one another: the preview shows only the active
+  // mode's list, and a save gathers everything added across the modes.
+  const [pasteQ, setPasteQ] = useState<QuizQuestion[]>([]);
+  const [bankQ, setBankQ] = useState<QuizQuestion[]>([]);
+  const parsedQuestions = useMemo<QuizQuestion[]>(() => [...pasteQ, ...bankQ], [pasteQ, bankQ]);
+  const activeModeQ = setupData.questionInputMode === 'Bank' ? bankQ : setupData.questionInputMode === 'AI' ? generatedQuestions : pasteQ;
+const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.length > 0;
+  const pastePreviewWaiting = setupData.questionInputMode === 'Paste' && pasteQ.length > 0;
+  const aiPreviewWaiting = setupData.questionInputMode === 'AI' && generatedQuestions.length > 0;
+  // Batch 235: the TOS question bank for the selected subject. Only
+  // assessment-or-both questions surface here; practice-only ones never do.
+  const [bankQuestions, setBankQuestions] = useState<BankSourceQuestion[]>([]);
+  const [bankLoading, setBankLoading] = useState(false);
+  const [bankError, setBankError] = useState('');
+  const [bankFetchedSubject, setBankFetchedSubject] = useState('');
+  const bankSubjectName = allSubjects.find((s) => s.id === setupData.subjectIds[0])?.name || '';
+  // Batch 249: the exam registry drives the subject list per programme and the
+  // programme's own bank pool (WAEC and NECO share one pool).
+  const [registryExams, setRegistryExams] = useState<any[]>([]);
+  useEffect(() => {
+    let alive = true;
+    loadExamRegistry().then((list) => { if (alive) setRegistryExams(list); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  // Batch 263: resolve the registry exam by the programme's NAME first, then
+  // its category. A programme named NECO that still carries category JAMB used
+  // to draw the JAMB subject list (Use of English, no English Language).
+  const programmeName = programmeRegistryExamName(registryExams, programmes.find((x) => x.id === setupData.programmeId));
+  const registrySubjectNames = useMemo(() => registrySubjectsForExam(registryExams, programmeName), [registryExams, programmeName]);
+  // Batch 255: the subject list follows the exam registry exactly. With no
+  // programme picked, or an exam the registry does not list, the select
+  // offers nothing instead of falling back to the facility's whole list.
+  const seenSubjectNames = new Set<string>();
+  const subjectChoices = setupData.programmeId && registrySubjectNames.length > 0
+    ? allSubjects.filter((s) => {
+        const up = String(s.name).toUpperCase();
+        // Batch 263: dedupe by name — the facility list can carry two docs
+        // with the same subject (a stray second Use of English), which
+        // printed the subject twice in the dropdown.
+        if (!registrySubjectNames.includes(up) || seenSubjectNames.has(up)) return false;
+        seenSubjectNames.add(up);
+        return true;
+      })
+    : [];
+  const bankTopics = useMemo(() => bankTopicCounts(bankQuestionsForMode(bankQuestions, setupData.mode)), [bankQuestions, setupData.mode]);
+  const bankUsedTexts = useMemo(
+    () => exams.flatMap((e: any) => (Array.isArray(e.questions) ? e.questions.map((q: any) => String(q.question || '')) : [])),
+    [exams]
+  );
+  const bankTopicValue = bankTopics.some((t) => t.topic === setupData.topic) ? (setupData.topic || '') : '';
+  const loadBank = () => {
+    if (!bankSubjectName) return;
+    setBankFetchedSubject(bankSubjectName);
+    setBankLoading(true);
+    setBankError('');
+    loadBankForSubject(bankSubjectName)
+      .then((list) => setBankQuestions(list
+        .filter((q) => (q.use || 'both') !== 'practice')
+        .filter((q) => !programmeName || bankQuestionMatchesExam(q.examType, examKeysForProgramme(programmeName)))))
+      .catch((e: any) => { setBankError(e?.message || 'Could not load the question bank.'); setBankQuestions([]); })
+      .finally(() => setBankLoading(false));
+  };
+  useEffect(() => {
+    if (setupData.questionInputMode !== 'Bank') return;
+    if (!bankSubjectName || bankFetchedSubject === bankSubjectName) return;
+    loadBank();
+  }, [setupData.questionInputMode, bankSubjectName, bankFetchedSubject]);
   
   // State for Mock Exam multi-subject setup
-  const [mockSubjectData, setMockSubjectData] = useState<Record<string, { pastedText: string; questions: QuizQuestion[] }>>({});
+  const [mockSubjectData, setMockSubjectData] = useState<Record<string, { pastedText: string; questions: QuizQuestion[]; ai?: boolean }>>({});
   const [activeMockSubjectId, setActiveMockSubjectId] = useState<string>('');
 
   const [showFormatGuide, setShowFormatGuide] = useState(false);
@@ -399,10 +500,10 @@ export const CBTManager: React.FC = () => {
     if (subjectId) {
       setMockSubjectData(prev => ({
         ...prev,
-        [subjectId]: { ...prev[subjectId], questions }
+        [subjectId]: { ...prev[subjectId], questions, ai: false }
       }));
     } else {
-      setParsedQuestions(questions);
+      setPasteQ(questions);
     }
 
     if (questions.length > 0) {
@@ -438,6 +539,10 @@ export const CBTManager: React.FC = () => {
     // Terminology map - ensure old data maps correctly
     const mappedFreq = (ex.frequency as string === 'Daily' || ex.frequency as string === 'Weekly' || ex.frequency === 'General') ? 'General' : 'Mock';
 
+    // Batch 913: mocks never show in a facility list (current or archive);
+    // TOS sets them and the CBT mock section shows them read-only.
+    if (mappedFreq === 'Mock') return false;
+
     // Logic: Move to archive ONLY when the day has actually passed across all portals
     const isPastDay = new Date(currentTime.toDateString()).getTime() > new Date(examStart.toDateString()).getTime();
 
@@ -457,7 +562,7 @@ export const CBTManager: React.FC = () => {
     }
 
     // Weekly Filter (Consolidated)
-    if (selectedWeek && selectedWeek.includes(' - ')) {
+    if (showArchive && selectedWeek && selectedWeek.includes(' - ')) {
       const [startStr, endStr] = selectedWeek.split(' - ');
       const now = new Date();
       const currentYear = now.getFullYear();
@@ -505,6 +610,14 @@ export const CBTManager: React.FC = () => {
     // Main View: show today's AND future assessments
     return !isPastDay && matchesFreq && matchesProg && matchesSub && matchesTutor;
   });
+
+  // Batch 224: results arrive per exam from the server; the view asks for
+  // the exams it shows plus the analytics modal's exam, in one batch.
+  const resultsExamIds = [
+    ...filteredExams.map((e) => e.id),
+    ...(showAnalyticsModal ? [showAnalyticsModal.id] : []),
+  ].filter((id, i, arr) => arr.indexOf(id) === i);
+  const { byExam: resultsByExam, loading: resultsLoading } = useExamResults(activeCentreId, resultsExamIds, user);
 
   const handleStartExam = (exam: CBTExam) => {
     setActiveQuizModal(exam);
@@ -562,7 +675,7 @@ export const CBTManager: React.FC = () => {
     }
 
     let score = 0;
-    const gradingWeight = activeQuizModal.scorePerQuestion || 1;
+    const gradingWeight = Number(activeQuizModal.scorePerQuestion) || 1;
 
     if (activeQuizModal.mode === 'MCQ' || activeQuizModal.mode === 'Both') {
       let correct = 0;
@@ -617,7 +730,7 @@ export const CBTManager: React.FC = () => {
       mode: setupData.mode,
       questionCount: setupData.questionCount || 10,
       totalEssayMarks: setupData.essayMarksPerQuestion || 20,
-      scorePerQuestion: setupData.scorePerQuestion || 1,
+      scorePerQuestion: Number(setupData.scorePerQuestion) || 1,
     });
 
     setAiPrompt(promptText);
@@ -771,11 +884,11 @@ export const CBTManager: React.FC = () => {
       if (subjectId) {
         setMockSubjectData(prev => ({
           ...prev,
-          [subjectId]: { ...prev[subjectId], questions: formattedQuestions }
+          [subjectId]: { ...prev[subjectId], questions: formattedQuestions, ai: true }
         }));
-      } else {
-        setParsedQuestions(formattedQuestions);
       }
+      // Batch 255: AI questions live only in generatedQuestions, so they never
+      // leak into the paste or bank lists.
       setGeneratedQuestions(formattedQuestions);
       addToast({ type: 'success', title: 'Questions Ready', description: `Successfully generated ${formattedQuestions.length} questions.` });
     } catch (error: any) {
@@ -810,7 +923,7 @@ export const CBTManager: React.FC = () => {
           }
         });
       } else {
-        finalQuestions = parsedQuestions.length > 0 ? parsedQuestions : generatedQuestions;
+        finalQuestions = [...parsedQuestions, ...generatedQuestions];
       }
       
       if (finalQuestions.length === 0) {
@@ -854,14 +967,14 @@ export const CBTManager: React.FC = () => {
         frequency: setupData.frequency,
         isClasswork: setupData.isClasswork,
         isAssignment: setupData.isAssignment,
-        department: setupData.department,
+        department: 'All',
         mode: setupData.mode,
         startTime: setupData.startTime,
         endTime: setupData.endTime,
         createdAt: editingExamId ? (exams.find(e => e.id === editingExamId)?.createdAt || new Date().toISOString()) : new Date().toISOString(),
         tutorId: setupData.frequency === 'Mock' ? '' : setupData.tutorId,
         tutorName: setupData.frequency === 'Mock' ? '' : tutors.find(t => t.id === setupData.tutorId)?.name || '',
-        scorePerQuestion: setupData.scorePerQuestion,
+        scorePerQuestion: Number(setupData.scorePerQuestion) || 1,
         essayMarksPerQuestion: setupData.essayMarksPerQuestion,
         essayTotalMarks: (setupData.mode === 'Essay' || setupData.mode === 'Both') ? totalEssayMarks : 0,
       };
@@ -877,6 +990,10 @@ export const CBTManager: React.FC = () => {
           title: 'New CBT exam',
           body: `${(examData.subjects || []).length ? examData.subjects.join(', ') + ' - ' : ''}${examData.title} - ${examData.questionCount} questions, ${examData.durationMinutes} minutes`,
           subjects: examData.subjects || [],
+          // Batch 266: the assessment notification belongs to the tutor the
+          // exam is attached to; the staff feed shows it to that tutor only.
+          tutorUid: (tutors.find((t) => t.id === setupData.tutorId) as any)?.uid || '',
+          tutorId: examData.tutorId || '',
         } }).catch(() => {});
       }
       addToast({ 
@@ -910,13 +1027,14 @@ export const CBTManager: React.FC = () => {
       duration: 60,
       startTime: '',
       endTime: '',
-      questionInputMode: 'Paste',
+      questionInputMode: 'Bank',
       scorePerQuestion: 1,
       essayMarksPerQuestion: 20,
       questionCount: 10,
     });
     setPastedText('');
-    setParsedQuestions([]);
+    setPasteQ([]);
+    setBankQ([]);
     setGeneratedQuestions([]);
     setMockSubjectData({});
     setActiveMockSubjectId('');
@@ -936,14 +1054,14 @@ export const CBTManager: React.FC = () => {
       isClasswork: !!exam.isClasswork,
       isAssignment: !!exam.isAssignment,
       mode: exam.mode,
-      department: exam.department as any,
+      department: 'All',
       tutorId: exam.tutorId || '',
       hasDuration: exam.durationMinutes > 0,
       duration: exam.durationMinutes || 60,
       startTime: exam.startTime || '',
       endTime: exam.endTime || '',
       questionInputMode: 'Paste',
-      scorePerQuestion: exam.scorePerQuestion || 1,
+      scorePerQuestion: Number(exam.scorePerQuestion) || 1,
       essayMarksPerQuestion: exam.essayMarksPerQuestion || 20,
       essayTotalMarks: exam.essayTotalMarks || (exam.questions.filter(q => !q.options || q.options.length === 0).length * (exam.scorePerQuestion || 1)),
       questionCount: exam.questions?.length || exam.questionCount || 10,
@@ -970,7 +1088,7 @@ export const CBTManager: React.FC = () => {
           }
         }).join('\n\n');
         setPastedText(text);
-        setParsedQuestions(exam.questions);
+        setPasteQ(exam.questions);
       }
     }
     
@@ -986,7 +1104,6 @@ export const CBTManager: React.FC = () => {
             <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
               Tutors Assessment
             </h2>
-            <p className="text-sm sm:text-[15px] font-bold text-slate-900 mt-1">Configure automated assessments & simulations</p>
           </div>
         </div>
 
@@ -1111,28 +1228,13 @@ export const CBTManager: React.FC = () => {
         </div>
       </div>
 
-      {/* Frequency Toggle Switch - Moved below the main filter card */}
+      {/* Batch 913: the General/Mock toggle is gone - facilities compose
+          assessments only, and the CBT mock section holds the mock side. */}
       <div className="flex flex-col gap-4">
-        <div className="flex items-center space-x-1 bg-slate-100 p-1.5 rounded-2xl w-fit mx-auto shadow-inner border border-slate-200">
-          {(['General', 'Mock'] as const).map((freq) => (
-            <button
-              key={freq}
-              onClick={() => setActiveFrequency(freq)}
-              className={`px-8 py-3 text-sm font-black rounded-xl transition-all ${
-                activeFrequency === freq
-                  ? 'bg-white text-orange-600 shadow-md scale-105 ring-1 ring-slate-200'
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              {freq === 'General' ? 'Tutors Assessment' : 'Tutors Mock'}
-            </button>
-          ))}
-        </div>
-
         {showArchive && (
           <div className="px-6 py-2.5 bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] flex items-center justify-center gap-3 w-fit mx-auto shadow-xl ring-4 ring-slate-100">
              <BookOpen className="w-4 h-4 text-orange-400" />
-             Archive View: Past {activeFrequency === 'General' ? 'Tutors' : 'Tutors Mock'} Assessments
+             Archive View: Past Tutors Assessments
           </div>
         )}
       </div>
@@ -1306,7 +1408,7 @@ export const CBTManager: React.FC = () => {
                       <div className="flex flex-col">
                         <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">Attempts</span>
                         <span className="text-sm font-black text-slate-700">
-                           {results.filter(r => r.examId === exam.id).length}
+                           {(resultsByExam[exam.id] || []).length}
                         </span>
                       </div>
                     </div>
@@ -1411,14 +1513,14 @@ export const CBTManager: React.FC = () => {
                 <div className="bg-slate-50 p-5 rounded-3xl border border-slate-100 shadow-inner">
                   <span className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] block mb-1">Attempt Count</span>
                   <span className="text-3xl font-black text-slate-900 tracking-tighter">
-                    {results.filter(r => r.examId === showAnalyticsModal.id).length}
+                    {(resultsByExam[showAnalyticsModal.id] || []).length}
                   </span>
                 </div>
                 <div className="bg-slate-50 p-5 rounded-3xl border border-slate-100 shadow-inner">
                   <span className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] block mb-1">Average Acc.</span>
                   <span className="text-3xl font-black text-emerald-600 tracking-tighter">
                     {(() => {
-                      const examResults = results.filter(r => r.examId === showAnalyticsModal.id);
+                      const examResults = resultsByExam[showAnalyticsModal.id] || [];
                       return examResults.length > 0 
                         ? Math.round(examResults.reduce((acc, curr) => acc + curr.averagePercent, 0) / examResults.length) 
                         : 0;
@@ -1434,7 +1536,7 @@ export const CBTManager: React.FC = () => {
                 </h4>
                 <div className="space-y-4">
                   {(() => {
-                    const examResults = results.filter(r => r.examId === showAnalyticsModal.id).sort((a, b) => b.totalScore - a.totalScore);
+                    const examResults = (resultsByExam[showAnalyticsModal.id] || []).slice().sort((a, b) => b.totalScore - a.totalScore);
                     const avgAccuracy = examResults.length > 0 
                       ? Math.round(examResults.reduce((acc, curr) => acc + curr.averagePercent, 0) / examResults.length) 
                       : 0;
@@ -1551,8 +1653,7 @@ export const CBTManager: React.FC = () => {
               <div className="flex items-center space-x-3">
                 <div>
                   <h3 className="font-black text-lg md:text-xl tracking-tight leading-tight">{editingExamId ? 'Edit Assessment' : 'Assessment Setup'}</h3>
-                  <p className="text-white/80 text-[10px] md:text-xs font-medium">Configure real-time academic assessments</p>
-                </div>
+                                  </div>
               </div>
               <button
                 onClick={() => setShowSetupModal(false)}
@@ -1565,83 +1666,8 @@ export const CBTManager: React.FC = () => {
             <div className="flex-1 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200 scroll-smooth">
               <form id="assessmentSetupForm" onSubmit={handleSetupAssessment} className="p-5 md:p-8 space-y-6 md:space-y-8 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 md:gap-6">
-                    <ModernSelect
-                      label="Assessment Type"
-                      value={setupData.frequency}
-                      onChange={(val) => setSetupData({...setupData, frequency: val})}
-                      options={[
-                        { value: 'General', label: 'Tutors Assessment' },
-                        { value: 'Mock', label: 'Tutors Mock' }
-                      ]}
-                    />
 
-                    <ModernSelect
-                      label="Exam Programme"
-                      value={setupData.programmeId}
-                      onChange={(val) => setSetupData({...setupData, programmeId: val})}
-                      options={[
-                        { value: '', label: 'Select Programme...' },
-                        ...programmes.map(p => ({ value: p.id, label: p.name }))
-                      ]}
-                    />
-
-                    <ModernSelect
-                      label="Department"
-                      value={setupData.department}
-                      onChange={(val) => setSetupData({...setupData, department: val})}
-                      options={[
-                        { value: 'All', label: 'All Departments' },
-                        { value: 'Science', label: 'Science' },
-                        { value: 'Commercial', label: 'Commercial' },
-                        { value: 'Arts', label: 'Arts' }
-                      ]}
-                    />
-
-                    <div>
-                      <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5">Subject(s)</label>
-                      {setupData.frequency === 'Mock' ? (
-                        <div className="space-y-2 max-h-32 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl">
-                          {allSubjects.map(s => (
-                            <label key={s.id} className="flex items-center space-x-2 cursor-pointer p-1 hover:bg-white rounded transition-colors">
-                              <input
-                                type="checkbox"
-                                checked={setupData.subjectIds.includes(s.id)}
-                                onChange={(e) => {
-                                  const ids = e.target.checked 
-                                    ? [...setupData.subjectIds, s.id]
-                                    : setupData.subjectIds.filter(id => id !== s.id);
-                                  setSetupData({...setupData, subjectIds: ids});
-                                }}
-                                className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                              />
-                              <span className="font-bold text-slate-700">{s.name}</span>
-                            </label>
-                          ))}
-                        </div>
-                      ) : (
-                        <ModernSelect
-                          value={setupData.subjectIds[0] || ''}
-                          onChange={(val) => setSetupData({...setupData, subjectIds: [val]})}
-                          options={[
-                            { value: '', label: 'Select Subject...' },
-                            ...allSubjects.map(s => ({ value: s.id, label: s.name }))
-                          ]}
-                        />
-                      )}
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5">Topic / Focus Area</label>
-                      <input
-                        type="text"
-                        value={setupData.topic || ''}
-                        onChange={(e) => setSetupData({...setupData, topic: e.target.value})}
-                        placeholder="e.g. Calculus, Atomic Structure, etc."
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium outline-none focus:bg-white focus:border-orange-500 transition-all"
-                      />
-                    </div>
-
-                    <div className="flex flex-row items-center gap-4 sm:gap-6 py-2">
+<div className="flex flex-row items-center gap-4 sm:gap-6 py-2">
                        <label className={`flex items-center space-x-2.5 cursor-pointer group transition-all ${setupData.isAssignment ? 'opacity-40 grayscale' : 'opacity-100'}`}>
                           <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${setupData.isClasswork ? 'bg-orange-500 border-orange-500 shadow-md scale-110' : 'border-slate-300 group-hover:border-orange-400'}`}>
                              {setupData.isClasswork && <CheckCircle2 className="w-3.5 h-3.5 text-white" />}
@@ -1713,13 +1739,15 @@ export const CBTManager: React.FC = () => {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                           {setupData.mode !== 'Essay' && (setupData.frequency === 'General' || (setupData as any).frequency === 'Daily' || (setupData as any).frequency === 'Weekly') && (
                             <ModernSelect
-                              label={setupData.mode === 'Both' ? "Points / MCQ Question" : "Score Grading"}
+                              label={setupData.mode === 'Both' ? "Marks / MCQ Question" : "Marks Grading"}
                               value={setupData.scorePerQuestion}
                               onChange={(val) => setSetupData({...setupData, scorePerQuestion: val})}
                               options={[
-                                { value: 1, label: '1 Point per Question' },
-                                { value: 2, label: '2 Points per Question' },
-                                { value: 3, label: '3 Points per Question' }
+                                { value: 1, label: '1 Mark per Question' },
+                                { value: 2, label: '2 Marks per Question' },
+                                { value: 3, label: '3 Marks per Question' },
+                                { value: 4, label: '4 Marks per Question' },
+                                { value: 5, label: '5 Marks per Question' }
                               ]}
                             />
                           )}
@@ -1753,30 +1781,22 @@ export const CBTManager: React.FC = () => {
                   <div className="space-y-6">
                     <div className="space-y-3">
                       <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5 text-[10px]">Assessment Mode</label>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          disabled={parsedQuestions.length > 0}
+                          disabled={parsedQuestions.length + generatedQuestions.length > 0}
                           onClick={() => setSetupData({...setupData, mode: 'MCQ'})}
-                          className={`py-3 rounded-xl font-black transition-all border text-[10px] uppercase tracking-widest ${setupData.mode === 'MCQ' ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          className={`py-3 rounded-xl font-black transition-all border text-[10px] uppercase tracking-widest ${setupData.mode === 'MCQ' ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length + generatedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           MCQ
                         </button>
                         <button
                           type="button"
-                          disabled={parsedQuestions.length > 0}
+                          disabled={parsedQuestions.length + generatedQuestions.length > 0}
                           onClick={() => setSetupData({...setupData, mode: 'Essay'})}
-                          className={`py-3 rounded-xl font-black transition-all border text-[10px] uppercase tracking-widest ${setupData.mode === 'Essay' ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          className={`py-3 rounded-xl font-black transition-all border text-[10px] uppercase tracking-widest ${setupData.mode === 'Essay' ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length + generatedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           ESSAY
-                        </button>
-                        <button
-                          type="button"
-                          disabled={parsedQuestions.length > 0}
-                          onClick={() => setSetupData({...setupData, mode: 'Both'})}
-                          className={`py-3 rounded-xl font-black transition-all border text-[10px] uppercase tracking-widest ${setupData.mode === 'Both' ? 'bg-orange-50 border-orange-200 text-orange-600' : 'bg-slate-50 border-slate-200 text-slate-400'} ${parsedQuestions.length > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
-                        >
-                          BOTH
                         </button>
                       </div>
                       {parsedQuestions.length > 0 && (
@@ -1784,24 +1804,116 @@ export const CBTManager: React.FC = () => {
                       )}
                     </div>
 
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5">Exam Programme</label>
+                      <ModernSelect
+                        value={setupData.programmeId}
+                        onChange={(val) => {
+                          const np = programmes.find((x) => x.id === val);
+                          const allowed = registrySubjectsForExam(registryExams, programmeRegistryExamName(registryExams, np));
+                          const cur = allSubjects.find((s) => s.id === setupData.subjectIds[0]);
+                          const keep = Boolean(cur && allowed.includes(String(cur.name).toUpperCase()));
+                          setSetupData({...setupData, programmeId: val, subjectIds: keep ? setupData.subjectIds : []});
+                        }}
+                        options={[
+                          { value: '', label: 'Select Programme...' },
+                          // Batch 936: removed (archived) programmes never appear again.
+                          ...(setupData.mode === 'Essay'
+                            ? programmes.filter((p: any) => programmeSupportsEssay(registryExams, p) && !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || '')))
+                            : programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || '')))
+                          ).map(p => ({ value: p.id, label: p.name }))
+                        ]}
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5">Subject(s)</label>
+                      {setupData.frequency === 'Mock' ? (
+                        <div className="space-y-2 max-h-32 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                          {allSubjects.map(s => (
+                            <label key={s.id} className="flex items-center space-x-2 cursor-pointer p-1 hover:bg-white rounded transition-colors">
+                              <input
+                                type="checkbox"
+                                checked={setupData.subjectIds.includes(s.id)}
+                                onChange={(e) => {
+                                  const ids = e.target.checked 
+                                    ? [...setupData.subjectIds, s.id]
+                                    : setupData.subjectIds.filter(id => id !== s.id);
+                                  setSetupData({...setupData, subjectIds: ids});
+                                }}
+                                className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                              />
+                              <span className="font-bold text-slate-700">{s.name}</span>
+                            </label>
+                          ))}
+                        </div>
+                      ) : (
+                        <ModernSelect
+                          value={setupData.subjectIds[0] || ''}
+                          onChange={(val) => setSetupData({...setupData, subjectIds: [val]})}
+                          options={[
+                            { value: '', label: !setupData.programmeId ? 'Select a programme first...' : registrySubjectNames.length === 0 ? 'No subjects in the exam registry for this programme' : subjectChoices.length === 0 ? "None of this exam's registry subjects are registered yet" : 'Select Subject...' },
+                            ...subjectChoices.map(s => ({ value: s.id, label: s.name }))
+                          ]}
+                        />
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5">Topic / Focus Area</label>
+                      {setupData.questionInputMode === 'Bank' ? (
+                        <ModernSelect
+                          value={bankTopicValue}
+                          onChange={(val) => setSetupData({...setupData, topic: val})}
+                          options={[
+                            { value: '', label: bankTopics.length === 0 ? 'No topics in the bank yet...' : 'All bank topics' },
+                            ...bankTopics.map((t) => ({ value: t.topic, label: t.topic }))
+                          ]}
+                        />
+                      ) : (
+                        <input
+                        type="text"
+                        value={setupData.topic || ''}
+                        onChange={(e) => setSetupData({...setupData, topic: e.target.value})}
+                        placeholder="e.g. Calculus, Atomic Structure, etc."
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium outline-none focus:bg-white focus:border-orange-500 transition-all"
+                      />
+                      )}
+
+                    </div>
+                    </div>
+
                     <div className="space-y-3">
                       <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5 text-[10px]">Question Acquisition Mode</label>
-                    <div className="flex items-center space-x-3">
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSetupData({...setupData, questionInputMode: 'Bank'})}
+                        disabled={pastePreviewWaiting || aiPreviewWaiting}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Bank' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}${(pastePreviewWaiting || aiPreviewWaiting) ? ' opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        <Library className="w-6 h-6" />
+                        <span className="text-[10px] font-black uppercase tracking-widest">Question Bank</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'Paste'})}
-                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Paste' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
+                        disabled={bankPreviewWaiting || aiPreviewWaiting}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'Paste' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}${(bankPreviewWaiting || aiPreviewWaiting) ? ' opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <FileText className="w-6 h-6" />
-                        <span className="text-[10px] font-black uppercase tracking-widest">Paste Copied Text</span>
+                        <span className="text-[10px] font-black uppercase tracking-widest">Paste copied questions</span>
                       </button>
+
                       <button
                         type="button"
                         onClick={() => setSetupData({...setupData, questionInputMode: 'AI'})}
-                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'AI' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}`}
+                        disabled={bankPreviewWaiting || pastePreviewWaiting}
+                        className={`flex-1 p-4 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all ${setupData.questionInputMode === 'AI' ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-slate-100 bg-slate-50 text-slate-400'}${(bankPreviewWaiting || pastePreviewWaiting) ? ' opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <Cpu className="w-6 h-6" />
-                        <span className="text-[10px] font-black uppercase tracking-widest">AI Generation</span>
+                        <span className="text-[10px] font-black uppercase tracking-widest">AI question generation</span>
                       </button>
                     </div>
                       {setupData.questionInputMode === 'AI' && qgenCredits && (
@@ -1811,7 +1923,28 @@ export const CBTManager: React.FC = () => {
                             : 'AI question generation is not available on the Free plan'}
                         </p>
                       )}
+                      {(bankPreviewWaiting || pastePreviewWaiting || aiPreviewWaiting) && (
+                        <p className="text-[10px] font-bold tracking-wide text-slate-500">Clear the question preview before switching to another acquisition mode.</p>
+                      )}
                   </div>
+                  {setupData.questionInputMode === 'Bank' && (
+                    <BankQuestionFetcher
+                      subjectName={bankSubjectName}
+                      questions={bankQuestions}
+                      loading={bankLoading}
+                      error={bankError}
+                      onRetry={() => setBankFetchedSubject('')}
+                      topicFilter={bankTopicValue}
+                      questionCount={setupData.questionCount ?? 10}
+                      kind={setupData.mode === 'Essay' ? 'essay' : setupData.mode === 'MCQ' ? 'mcq' : 'both'}
+                      usedTexts={bankUsedTexts}
+                      onFetch={(qs) => {
+                        setBankQ(qs);
+                        addToast({ type: 'success', title: 'Questions fetched', description: `${qs.length} question${qs.length === 1 ? '' : 's'} fetched from the bank.` });
+                      }}
+                      onClear={() => setBankQ([])}
+                    />
+                  )}
 
                   {setupData.frequency === 'Mock' && setupData.subjectIds.length > 0 && (
                     <div className="flex flex-wrap gap-2 mb-6 border-b border-slate-100 pb-4">
@@ -1832,7 +1965,7 @@ export const CBTManager: React.FC = () => {
                       })}
                     </div>
                   )}
-
+{setupData.questionInputMode !== 'Bank' && (
                   <div className="p-5 bg-slate-50 border border-slate-100 rounded-2xl">
                     <div className="flex items-center justify-between mb-4">
                        <label className="font-black text-slate-700 uppercase tracking-widest text-[10px]">
@@ -1890,7 +2023,7 @@ Number of Questions: ${setupData.questionCount}`;
                                     navigator.clipboard.writeText(text);
                                     addToast({ type: 'success', title: 'Guide Copied', description: 'Dynamic MCQ Prompt copied to clipboard.' });
                                   }}
-                                  className="absolute top-2 right-2 p-1.5 bg-slate-100 hover:bg-orange-500 hover:text-white rounded-md transition-all group z-10"
+                                  className="absolute top-2 right-2 p-1.5 bg-slate-100 text-slate-600 rounded-md z-10"
                                 >
                                   <Copy className="w-3.5 h-3.5" />
                                 </button>
@@ -1947,7 +2080,7 @@ Number of Questions: ${setupData.questionCount}`;
                                     navigator.clipboard.writeText(text);
                                     addToast({ type: 'success', title: 'Guide Copied', description: 'Dynamic Essay Prompt copied to clipboard.' });
                                   }}
-                                  className="absolute top-2 right-2 p-1.5 bg-slate-100 hover:bg-blue-600 hover:text-white rounded-md transition-all group z-10"
+                                  className="absolute top-2 right-2 p-1.5 bg-slate-100 text-slate-600 rounded-md z-10"
                                 >
                                   <Copy className="w-3.5 h-3.5" />
                                 </button>
@@ -1982,7 +2115,7 @@ Number of Questions: ${setupData.questionCount}`;
                                     if (setupData.frequency === 'Mock' && activeMockSubjectId) {
                                       setMockSubjectData(prev => ({ ...prev, [activeMockSubjectId]: { pastedText: '', questions: [] } }));
                                     } else {
-                                      setPastedText(''); setParsedQuestions([]);
+                                      setPastedText(''); setPasteQ([]);
                                     }
                                   }}
                                   className="text-[10px] font-black text-rose-500 uppercase hover:underline"
@@ -2028,7 +2161,8 @@ Number of Questions: ${setupData.questionCount}`;
                             <button
                               type="button"
                               onClick={() => handleAutoFillPrompt(activeMockSubjectId)}
-                              className="px-3 py-1.5 bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-all shadow-xs active:scale-95"
+                              disabled={!!(qgenCredits && !qgenCredits.available)}
+                              className={`px-3 py-1.5 bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-all shadow-xs active:scale-95 ${qgenCredits && !qgenCredits.available ? 'opacity-40 cursor-not-allowed' : ''}`}
                               title="Auto-fill prompt from current setup settings"
                             >
                               <Wand2 className="w-3.5 h-3.5" />
@@ -2060,9 +2194,15 @@ Number of Questions: ${setupData.questionCount}`;
                             </p>
                           )}
                           {(() => {
-                            const hasGeneratedBefore = setupData.frequency === 'Mock' 
-                              ? Boolean(activeMockSubjectId && (mockSubjectData[activeMockSubjectId]?.questions?.length || 0) > 0) 
-                              : (parsedQuestions.length > 0 || generatedQuestions.length > 0);
+                            // Batch 263: "Regenerate" means an earlier AI run produced
+                            // the questions in hand. Bank picks and pasted text used to
+                            // flip the label even when AI never ran, so the check reads
+                            // AI provenance only (per-subject flag in Mock mode). The
+                            // button also honours the free-plan AI lock like the tutor.
+                            const hasGeneratedBefore = setupData.frequency === 'Mock'
+                              ? Boolean(activeMockSubjectId && mockSubjectData[activeMockSubjectId]?.ai && (mockSubjectData[activeMockSubjectId]?.questions?.length || 0) > 0)
+                              : generatedQuestions.length > 0;
+                            const aiLocked = !!(qgenCredits && !qgenCredits.available);
                             return (
                               <button 
                                 type="button" 
@@ -2073,7 +2213,7 @@ Number of Questions: ${setupData.questionCount}`;
                                     handleGenerateAIQuestions();
                                   }
                                 }}
-                                disabled={generatingAI}
+                                disabled={generatingAI || aiLocked}
                                 className={`w-full py-4 text-white font-black uppercase tracking-widest rounded-xl shadow-md transition-all flex items-center justify-center space-x-2 disabled:opacity-50 ${
                                   hasGeneratedBefore ? 'bg-slate-900 hover:brightness-110' : 'bg-orange-500 hover:bg-orange-600'
                                 }`}
@@ -2096,15 +2236,20 @@ Number of Questions: ${setupData.questionCount}`;
                       </div>
                     )}
 
-                    {(setupData.frequency === 'Mock' ? (mockSubjectData[activeMockSubjectId]?.questions?.length || 0) : parsedQuestions.length) > 0 && (
+                  </div>
+)}
+                  {/* Batch 263: the preview used to sit inside the paste/AI-only
+                  wrapper, so bank fetches had nothing to preview before publishing.
+                  It now renders in every acquisition mode. */}
+                    {(setupData.frequency === 'Mock' ? (mockSubjectData[activeMockSubjectId]?.questions?.length || 0) : activeModeQ.length) > 0 && (
                       <div className="space-y-4 pt-4 border-t border-slate-100">
                         <div className="flex items-center justify-between">
                             <span className="font-black uppercase tracking-widest text-blue-600 text-[10px] bg-blue-50 px-3 py-1 rounded-full animate-pulse">
-                              Ready for Professional Preview ({(setupData.frequency === 'Mock' ? mockSubjectData[activeMockSubjectId]?.questions?.length : parsedQuestions.length)})
+                              {setupData.frequency === 'Mock' ? 'Ready for Professional Preview' : setupData.questionInputMode === 'Bank' ? 'Question Bank Preview' : setupData.questionInputMode === 'AI' ? 'AI-Generated Preview' : 'Pasted Questions Preview'} ({(setupData.frequency === 'Mock' ? mockSubjectData[activeMockSubjectId]?.questions?.length : activeModeQ.length)})
                             </span>
                         </div>
                         <div className="grid grid-cols-1 gap-6 max-h-[500px] overflow-y-auto pr-2 custom-scrollbar">
-                            {(setupData.frequency === 'Mock' ? mockSubjectData[activeMockSubjectId]?.questions : parsedQuestions).map((q, i) => (
+                            {(setupData.frequency === 'Mock' ? mockSubjectData[activeMockSubjectId]?.questions : activeModeQ).map((q, i) => (
                               <div key={i} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm transition-all hover:shadow-md space-y-4">
                                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                                     <span className="font-black text-blue-600 uppercase tracking-widest text-lg">Question {i + 1}</span>
@@ -2119,7 +2264,7 @@ Number of Questions: ${setupData.questionCount}`;
                                         question={q}
                                         mode="preview"
                                         theme="light"
-                                        alloc={allocateEssayMarks(setupData.frequency === 'Mock' ? (mockSubjectData[activeMockSubjectId]?.questions || []) : (parsedQuestions.length > 0 ? parsedQuestions : generatedQuestions), (setupData.essayMarksPerQuestion || 20))[i]}
+                                        alloc={allocateEssayMarks(setupData.frequency === 'Mock' ? (mockSubjectData[activeMockSubjectId]?.questions || []) : activeModeQ, (setupData.essayMarksPerQuestion || 20))[i]}
                                       />
                                     ) : (
                                       <>
@@ -2155,7 +2300,6 @@ Number of Questions: ${setupData.questionCount}`;
                         </div>
                       </div>
                     )}
-                  </div>
                 </div>
               </div>
             </form>
@@ -2491,7 +2635,7 @@ Number of Questions: ${setupData.questionCount}`;
 
             <div className="p-8 space-y-6">
               <div className="space-y-4 max-h-[400px] overflow-y-auto pr-2">
-                {programmes.map((prog) => {
+                {programmes.filter((prog: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((prog as any).status || ''))).map((prog) => {
                   const current = globalMockGrading.find(g => g.programmeId === prog.id) || { programmeId: prog.id, mcqScore: 1, essayScore: 5 };
                   return (
                     <div key={prog.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-4">

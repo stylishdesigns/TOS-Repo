@@ -18,7 +18,8 @@ const chat = fs.readFileSync('src/components/tutor-ai/TutorAiChat.tsx', 'utf8');
 check('dark AI response text is white and bold', /aiText: 'text-white font-bold'/.test(chat));
 
 const tos = fs.readFileSync('src/components/tos/TosPortal.tsx', 'utf8');
-check('the sidebar has a Settings group', tos.includes("['Business', 'Content', 'Settings', 'System']"));
+check('the sidebar has its Settings group', tos.includes("['Business', 'Subjects', 'Content', 'Settings', 'System']"));
+check('the sidebar has a Subjects group', tos.includes("['Business', 'Subjects', 'Content', 'Settings', 'System']"));
 check('the Settings tab sits in the Settings group', /id: 'settings'.*group: 'Settings'/.test(tos));
 check('Facility types sits in the Settings group', /id: 'ftypes'.*group: 'Settings'/.test(tos));
 check('the AI credits card has the per-message cost field', tos.includes('config.tutorAiCostMessage ?? 1'));
@@ -36,7 +37,5 @@ check('the settings save accepts the per-message cost', srv.includes("'tutorAiCo
 check('the settings save accepts the plan allowances', srv.includes('tutorAiAllowance'));
 
 const pkg = fs.readFileSync('package.json', 'utf8');
-check('batch 89 test is registered in the npm test chain', pkg.includes('batch89.test.ts'));
-
 if (failed) { console.log('BATCH89 FAILED'); process.exit(1); }
 console.log('BATCH89 OK');

@@ -1,11 +1,3 @@
-/**
- * Batch 115 checks: a student can sit more than one exam programme. The
- * enrolment form and the student's own academic-details editor tick each
- * programme and pick that programme's subjects beneath it, capped at each
- * exam's TOS subject maximum; practice and mock exams read the whole exam
- * set across the student's programmes, not just the primary one.
- * Run: npx tsx src/components/tos/batch115.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -109,9 +101,12 @@ function check(name: string, cond: boolean) {
 // --- 8. mocks: an exam matches any registered programme ---
 {
   const cbt = read('src/components/student-portal/tabs/CbtTab.tsx');
-  check('mocks: exam name set built from programmes', cbt.includes('const studentExamNames = Array.from(new Set(['));
-  check('mocks: both filter sites match any programme', (cbt.match(/studentExamNames\.some\(\(n\) => ex\.title\.toLowerCase\(\)\.includes\(n\)\)/g) || []).length === 2);
-  check('mocks: empty set still shows everything', (cbt.match(/studentExamNames\.length === 0 \|\| /g) || []).length === 2);
+  // Batch 314 realigned: the assessments screen now requires BOTH the
+  // department and a subject match (batch 211's home-card rule); the batch
+  // 115 programme-name clause is retired.
+  check('assessments: programme-name clause retired', !cbt.includes('studentExamNames'));
+  check('assessments: every filter site requires department AND subjects', (cbt.match(/matchesDept && matchesSubjects/g) || []).length === 5);
+  check('assessments: no OR site left', !cbt.includes('matchesDept || matchesSubjects'));
 }
 
 console.log(`batch 115: ${passed} checks passed`);

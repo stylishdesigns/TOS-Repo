@@ -269,7 +269,6 @@ export function AppInstallPage() {
           onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
           inputMode="numeric"
           autoComplete="one-time-code"
-          placeholder="000000"
           aria-label="Facility access code"
           style={{
             width: '100%', textAlign: 'center', letterSpacing: '0.35em', fontSize: 22, fontWeight: 800,
