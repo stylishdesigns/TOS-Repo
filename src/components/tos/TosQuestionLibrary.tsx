@@ -561,6 +561,11 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   const [seedDone, setSeedDone] = useState(0);
   const [seedCurrent, setSeedCurrent] = useState('');
   const [seedMsg, setSeedMsg] = useState('');
+  // Batch 977: the bulk bar seeds essays or MCQs; the confirm panel and the
+  // loop read the mode.
+  const [seedMode, setSeedMode] = useState<'essay' | 'mcq'>('essay');
+  const [topicMcqSeeding, setTopicMcqSeeding] = useState(false);
+  const [topicMcqSeedMsg, setTopicMcqSeedMsg] = useState('');
   const [seedConfirm, setSeedConfirm] = useState(false);
   const seedCancelRef = useRef(false);
   const [topicSeeding, setTopicSeeding] = useState(false);
@@ -740,6 +745,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   // one topic per call, sequential, stoppable between topics.
   const seedTopicCount = ((tree?.subjects || []) as any[]).reduce((n: number, s: any) => n + ((s.topics || []).length), 0);
   const runSeedAll = async () => {
+    const mode = seedMode;
     if (seedState === 'running') return;
     const topics: { subject: string; topic: string }[] = [];
     for (const s of (tree?.subjects || []) as any[]) {
@@ -760,7 +766,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
       if (seedCancelRef.current) break;
       setSeedCurrent(`${item.subject} · ${item.topic}`);
       try {
-        const r = await api('/api/tos/questionbank/essay-seed', { method: 'POST', body: { examType: 'waec_neco', subject: item.subject, topic: item.topic, skipExisting: true } }) as any;
+        const r = await api(mode === 'mcq' ? '/api/tos/questionbank/mcq-seed' : '/api/tos/questionbank/essay-seed', { method: 'POST', body: { examType: 'waec_neco', subject: item.subject, topic: item.topic, skipExisting: true } }) as any;
         created += Number(r?.created) || 0;
         if (r?.skipped) skipped += 1;
       } catch {
@@ -770,9 +776,25 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
     }
     setSeedState('done');
     setSeedMsg(seedCancelRef.current
-      ? `Stopped. ${created} essay questions created so far, ${skipped} topics already had essays.`
-      : `Seeding finished: ${created} essay questions created, ${skipped} topics already had essays${failed ? `, ${failed} topics failed` : ''}.`);
+      ? `Stopped. ${created} ${mode === 'mcq' ? 'MCQ' : 'essay'} questions created so far, ${skipped} topics already had questions.`
+      : `Seeding finished: ${created} ${mode === 'mcq' ? 'MCQ' : 'essay'} questions created, ${skipped} topics already had questions${failed ? `, ${failed} topics failed` : ''}.`);
     loadTree();
+  };
+
+  const seedTopicMcqWithAI = async () => {
+    if (!topicModal || topicMcqSeeding) return;
+    setTopicMcqSeeding(true);
+    setTopicMcqSeedMsg('');
+    try {
+      const r = await api('/api/tos/questionbank/mcq-seed', { method: 'POST', body: { examType: 'waec_neco', subject: String(topicModal.sLabel || ''), topic: String(topicModal.tLabel || ''), skipExisting: true } }) as any;
+      const n = Number(r?.created) || 0;
+      setTopicMcqSeedMsg(n ? `Added ${n} MCQ${n === 1 ? '' : 's'} to this topic.` : 'The generator returned no usable MCQs. Try again.');
+      if (n) { await fetchTopicQuestions(); loadTree(); }
+    } catch (e: any) {
+      setTopicMcqSeedMsg(String(e?.message || 'MCQ seeding failed.'));
+    } finally {
+      setTopicMcqSeeding(false);
+    }
   };
 
   const seedTopicWithAI = async () => {
@@ -826,7 +848,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
         <div className="mt-3 pt-3 border-t border-slate-700/40">
           {seedState === 'running' ? (
             <div className="space-y-2">
-              <p className="text-xs font-bold text-orange-400">Seeding essay questions…</p>
+              <p className="text-xs font-bold text-orange-400">Seeding {seedMode === 'mcq' ? 'MCQ' : 'essay'} questions…</p>
               <p className="text-xs text-slate-400">{seedCurrent || 'Starting…'} ({seedDone}/{seedTotal})</p>
               <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
                 <div className="h-full bg-orange-500 transition-all" style={{ width: seedTotal ? `${Math.round((seedDone * 100) / seedTotal)}%` : '0%' }} />
@@ -835,8 +857,9 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
             </div>
           ) : (
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <p className="text-xs text-slate-500 flex-1">Every WAEC/NECO topic can get about 10 AI-written essay questions with marking guides.</p>
-              <button onClick={() => setSeedConfirm(true)} className="px-3 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold min-h-[44px]">Seed essay questions with AI</button>
+              <p className="text-xs text-slate-500 flex-1">Every WAEC/NECO topic can get about 10 AI-written essay questions and a 20-question MCQ set (one per year 2007-2026, 10 easy, 10 hard) with marking guides.</p>
+              <button onClick={() => { setSeedMode('essay'); setSeedConfirm(true); }} className="px-3 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold min-h-[44px]">Seed essay questions with AI</button>
+              <button onClick={() => { setSeedMode('mcq'); setSeedConfirm(true); }} className="px-3 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold min-h-[44px]">Seed MCQs with AI</button>
             </div>
           )}
           {seedMsg && <p className="text-xs text-slate-400 mt-2">{seedMsg}</p>}
@@ -1122,9 +1145,9 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
       {seedConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setSeedConfirm(false)}>
           <div className="max-w-sm w-full rounded-2xl border border-slate-700 bg-slate-900 p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
-            <p className="font-bold text-white">Seed essay questions with AI</p>
+            <p className="font-bold text-white">Seed {seedMode === 'mcq' ? 'MCQ' : 'essay'} questions with AI</p>
             <p className="text-sm text-slate-400">
-              The AI writes about 10 essay questions for every WAEC/NECO topic that has none yet ({seedTopicCount} topics). Each topic takes a few seconds. The new questions land as drafts; you review and publish them from this library.
+              The AI writes {seedMode === 'mcq' ? 'a 20-question MCQ set (one question per year 2007-2026, ten easy then ten hard)' : 'about 10 essay questions'} for every WAEC/NECO topic that has none yet ({seedTopicCount} topics). Each topic takes a few seconds. The new questions land as drafts; you review and publish them from this library.
             </p>
             <div className="flex gap-2">
               <button onClick={runSeedAll} className="flex-1 px-3 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold min-h-[44px]">Start seeding</button>
@@ -1157,6 +1180,15 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
               </div>
             )}
             {topicSeedMsg && <p className="text-xs text-slate-400">{topicSeedMsg}</p>}
+            {topicMcqSeedMsg && <p className="text-xs text-slate-400">{topicMcqSeedMsg}</p>}
+            {examPick === 'waec_neco' && kind === 'practice' && activeExamQType !== 'theory' && topicQState === 'ready' && (topicQuestions || []).filter((q: any) => String(q.type || 'mcq') !== 'essay').length < 20 && (
+              <div className="rounded-2xl border border-orange-500/30 bg-orange-500/10 p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+                <p className="text-xs text-orange-200 flex-1">This topic has fewer than 20 MCQs. The AI writes the JAMB-pattern set: one question per year 2007-2026, ten easy then ten hard.</p>
+                <button onClick={seedTopicMcqWithAI} disabled={topicMcqSeeding} className="px-3 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold min-h-[44px] disabled:opacity-60">
+                  {topicMcqSeeding ? 'Generating…' : 'Seed 20 MCQs with AI'}
+                </button>
+              </div>
+            )}
             {essayAllowed && (
               <div className="flex flex-wrap gap-2 items-center">
                 <div className="flex rounded-xl border border-slate-700/60 p-1 gap-1 bg-slate-950/60">

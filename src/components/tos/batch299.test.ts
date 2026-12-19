@@ -41,9 +41,9 @@ ok('the tree caches per kind and exam pick', qbl.includes('`qb:tree:${kind}|${ex
 ok('the empty tree is cached too', qbl.includes('readCacheSetPayload(treeCacheKey, emptyTree);'));
 ok("a topic's questions cache per topic", qbl.includes('`qb:topicq:${kind}|${subjectKey}|${topicKey}`') && qbl.includes('if (cachedTopic) { res.json(cachedTopic); return; }'));
 
-// 4. Every question-bank write drops the cache.
+// 4. Every question-bank write drops the cache. Batch 977's seedMcqsForTopic adds the seventh site in the routes file.
 ok('library writes drop the cache (14 sites)', (qbl.match(/readCacheDrop\('qb:'\)/g) || []).length === 14);
-ok('route writes drop the cache (6 sites)', (qbr.match(/readCacheDrop\('qb:'\)/g) || []).length === 6);
+ok('route writes drop the cache (7 sites)', (qbr.match(/readCacheDrop\('qb:'\)/g) || []).length === 7);
 ok('the trash purge drops only when it deleted something', qbl.includes("if (purged) readCacheDrop('qb:');"));
 ok('the Fo proxy bulk insert drops the cache', (proxy.match(/readCacheDrop\('qb:'\)/g) || []).length === 1);
 

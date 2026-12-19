@@ -52,13 +52,15 @@ ok(routes.includes('return { ok: true, created, existing: existingEssays, skippe
 ok(!/return res\.json\(\{ ok: true, skipped/.test(routes), 'no res.json left inside the shared write path');
 
 // 3. The door: same family as the MCQ bulk insert, full write, no dry run.
-ok(proxy.includes('import { seedEssaysForTopic } from "./questionBankRoutes";'), 'the door reuses the shared write path');
+// Batch 977: the slice stops at the new qb-mcq-seed door, which has its own
+// dry-run preview and its own checks in batch977.
+ok(proxy.includes('import { seedEssaysForTopic, seedMcqsForTopic } from "./questionBankRoutes";'), 'the door reuses the shared write path');
 ok(proxy.includes('import { planEssayTopics } from "../lib/qbEssay";'), 'the door plans topics with the shared planner');
 ok(proxy.includes('app.post("/api/internal/fs/qb-essay-seed"'), 'the qb-essay-seed door exists in the proxy family');
 ok(proxy.includes('body.listTopics === true'), 'the door can list the WAEC/NECO topic pairs');
 ok(proxy.includes('uid: "fo-internal", email: ""'), 'door-seeded drafts audit under the fo actor');
 ok(proxy.includes('skipExisting: body.skipExisting !== false'), 'the door tops topics up by default');
-const doorSlice = proxy.slice(proxy.indexOf('app.post("/api/internal/fs/qb-essay-seed"'), proxy.indexOf('app.post("/api/internal/fs/exam-rename-subject"'));
+const doorSlice = proxy.slice(proxy.indexOf('app.post("/api/internal/fs/qb-essay-seed"'), proxy.indexOf('app.post("/api/internal/fs/qb-mcq-seed"'));
 ok(doorSlice.includes('qb-essay-seed') && !doorSlice.includes('dryRun') && !doorSlice.includes('confirm ==='), 'the door writes straight in: no dry-run step, no confirm token');
 ok(!proxy.includes('window.confirm') && !routes.includes('window.confirm'), 'no window.confirm in the write path');
 ok(server.includes('registerFoDbProxy(app)'), 'the proxy family stays mounted');

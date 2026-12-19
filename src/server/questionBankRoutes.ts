@@ -6,6 +6,7 @@ import type { Query, QueryDocumentSnapshot, DocumentSnapshot, DocumentData, Writ
 import { Caller, httpError } from './tenantService';
 import { enrichFields, counterOpsForBatch, counterOpsForBatchMany, appendPublishCounterOps, mapKey, registerQuestionBankLibraryRoutes } from './questionBankLibrary';
 import { AI_MODEL, getAiClient, splitEssayBlocks, validateEssayBlock } from './aiClient';
+import { assignMcqTags, mcqTextKey, parseMcqBlock, splitMcqBlocks, validateMcq, type ParsedMcq } from '../lib/qbMcq';
 import { randomUUID } from 'crypto';
 import { MOCKS, MOCK_PAPERS } from './mockRoutes';
 
@@ -487,6 +488,162 @@ export async function seedEssaysForTopic(opts: {
       return { ok: true, created, existing: existingEssays, skipped: false };
 }
 
+// ---------------------------------------------------------------------------
+// Batch 977: AI MCQ seeding for the shared WAEC/NECO pool. One topic per
+// call, the essay-seed pattern at objective size: the topic's existing
+// questions set the scope and the dedupe keys, the generator writes easier
+// questions first, and the tags land 2007-2016 easy / 2017-2026 hard exactly
+// like the JAMB sets. dryRun returns the parsed preview without writing
+// anything; drafts wait for review and the next library publish.
+// ---------------------------------------------------------------------------
+export async function seedMcqsForTopic(opts: {
+  examType?: string;
+  subject: string;
+  topic: string;
+  askCount: number;
+  skipExisting: boolean;
+  actor: { uid: string; email: string };
+  dryRun?: boolean;
+}): Promise<{ ok: boolean; created: number; existing: number; skipped?: boolean; warnings?: string[]; dryRun?: boolean; generated?: number; preview?: { text: string; options: string[]; correct: string; explanation: string }[] }> {
+  const examType = String(opts.examType ?? 'waec_neco').trim().toLowerCase();
+  if (examType !== 'waec_neco') {
+    throw httpError(400, 'MCQ seeding runs on the shared WAEC/NECO pool only.');
+  }
+  const subject = String(opts.subject ?? '').trim();
+  const topic = String(opts.topic ?? '').trim();
+  if (!subject || subject.length > 120) throw httpError(400, 'Subject is required.');
+  if (!topic || topic.length > 160) throw httpError(400, 'Topic is required.');
+  const askCount = Math.min(20, Math.max(1, Math.floor(Number(opts.askCount) || 20)));
+  const skipExisting = Boolean(opts.skipExisting);
+  const dryRun = Boolean(opts.dryRun);
+
+  // One query on the composite the topic-questions read already uses
+  // (kind + subjectKey + topicKey), so no new Firestore index is needed;
+  // the pool exam filter runs in code.
+  const snap = await adminDb.collection(QB_QUESTIONS)
+    .where('kind', '==', 'practice')
+    .where('subjectKey', '==', mapKey(subject))
+    .where('topicKey', '==', mapKey(topic))
+    .orderBy('__name__')
+    .limit(300)
+    .get();
+  let existingMcqs = 0;
+  const existingTexts = new Set<string>();
+  const scopeStems: string[] = [];
+  snap.forEach((d) => {
+    const v = (d.data() || {}) as any;
+    if (String(v.examType ?? '').toLowerCase() !== 'waec_neco') return;
+    if (String(v.type || 'mcq') !== 'essay') {
+      existingMcqs += 1;
+      existingTexts.add(mcqTextKey(String(v.text || '')));
+      if (scopeStems.length < 6 && String(v.text || '').trim()) scopeStems.push(String(v.text).trim());
+    }
+  });
+  // Top-up semantics: with skipExisting the route tops the topic up to the
+  // ask count instead of skipping topics that already have some.
+  const genCount = skipExisting ? askCount - existingMcqs : askCount;
+  if (genCount <= 0) {
+    return { ok: true, skipped: true, existing: existingMcqs, created: 0 };
+  }
+
+  // The generator writes easier questions first: assignMcqTags hands the
+  // first half the easy years 2007-2016 and the second half the hard years
+  // 2017-2026, exactly the JAMB pattern the owner approved.
+  const tags = assignMcqTags(genCount);
+  const scopeLine = scopeStems.length
+    ? `These existing questions on this topic show its scope; keep every question inside it:\n${scopeStems.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
+    : '';
+  const prompt = `You are a professional CBT objective question generator. Generate ${genCount} multiple-choice questions for ${subject} on the topic "${topic}" for the WAEC/NECO senior secondary curriculum. ${scopeLine}\n\nFormat every question EXACTLY like this, because the output is imported directly into a CBT engine:\n\n1. Which process best describes photosynthesis?\nA. Conversion of light energy into chemical energy\nB. Breakdown of glucose for energy release\nC. Transport of water through the xylem\nD. Absorption of mineral salts by the roots\nAnswer: A\nExplanation: Photosynthesis converts light energy into chemical energy stored in glucose.\n###\n\nRULES:\n- Exactly four options (A to D) per question and exactly one correct answer.\n- Spread the correct answers across A, B, C and D evenly; never let more than two consecutive questions share the same correct letter.\n- Write the questions EASIER first: the first half must be simple recall and single-step understanding, the second half application, analysis and multi-step problems.\n- Distractors are plausible but clearly wrong. Never use "all of the above", "none of the above" or duplicate options.\n- The Answer line carries the letter only (A, B, C or D).\n- Every question carries a one-line Explanation stating why the correct answer is right.\n- Do not mention marks, years or difficulty anywhere. The system assigns them.\n- Write all maths, equations, formulas and chemical formulas in LaTeX inside single $...$, for example $x^{2}$, $\\frac{3}{5}$, $\\mathrm{CuSO_4}$. Ordinary words stay outside the dollar signs. No unicode superscripts.\n- Put a line containing only ### after each question.\n- Do not repeat any question or option. No introduction, no closing sentence, no commentary, no tables, no headings. Output only the questions.`;
+
+  const ai = await getAiClient();
+  const genBatch = async (n: number): Promise<ParsedMcq[]> => {
+    const response = await ai.models.generateContent({
+      model: AI_MODEL,
+      contents: prompt.replace(`Generate ${genCount} multiple-choice`, `Generate ${n} multiple-choice`),
+      config: { maxOutputTokens: 16000 }
+    });
+    return splitMcqBlocks(response.text || '').map(parseMcqBlock);
+  };
+
+  const kept: ParsedMcq[] = [];
+  const keepIfFresh = (m: ParsedMcq | null): void => {
+    if (kept.length >= genCount) return;
+    if (!m || !validateMcq(m)) return;
+    const key = mcqTextKey(m.text);
+    if (existingTexts.has(key) || kept.some((k) => mcqTextKey(k.text) === key)) return;
+    kept.push(m);
+  };
+  for (const m of await genBatch(genCount)) keepIfFresh(m);
+  const shortfall = genCount - kept.length;
+  if (shortfall >= 2) {
+    for (const m of await genBatch(shortfall)) keepIfFresh(m);
+  }
+
+  if (kept.length === 0) {
+    return { ok: true, created: 0, existing: existingMcqs, warnings: ['The generator returned no usable MCQs for this topic. Try again.'] };
+  }
+
+  if (dryRun) {
+    return {
+      ok: true, dryRun: true, created: 0, existing: existingMcqs,
+      generated: kept.length,
+      preview: kept.slice(0, 3).map((m) => ({
+        text: m.text,
+        options: m.options.map((o) => `${o.key}. ${o.text}`),
+        correct: `${m.correct}. ${m.options.find((o) => o.key === m.correct)?.text ?? ''}`,
+        explanation: m.explanation,
+      })),
+    };
+  }
+
+  const now = new Date().toISOString();
+  const batch = adminDb.batch();
+  let created = 0;
+  for (let i = 0; i < kept.length; i++) {
+    const m = kept[i];
+    const payload = {
+      kind: 'practice',
+      examType: 'waec_neco',
+      type: 'mcq',
+      subject,
+      topic,
+      klass: '',
+      difficulty: tags[i].difficulty,
+      year: tags[i].year,
+      text: m.text,
+      options: m.options,
+      correct: m.correct,
+      explanation: m.explanation,
+      imageLink: '',
+      use: 'both'
+    };
+    const q = await validateQuestion(payload);
+    const docData = {
+      ...q,
+      ...enrichFields({ kind: q.kind, examType: q.examType, subject: q.subject, topic: q.topic, year: q.year, text: q.text, correct: q.correct }),
+      status: 'draft',
+      createdAt: now,
+      updatedAt: now,
+      publishedVersion: null,
+      createdByUid: opts.actor.uid,
+      createdByEmail: opts.actor.email || ''
+    };
+    const ref = adminDb.collection(QB_QUESTIONS).doc();
+    batch.create(ref, docData);
+    counterOpsForBatch(batch, q.kind, null, docData);
+    created += 1;
+  }
+  await batch.commit();
+  readCacheDrop('qb:');
+  await audit({
+    actorUid: opts.actor.uid,
+    action: 'QB_AI_MCQ_SEED',
+    target: `${subject} / ${topic}`,
+    after: { created, existing: existingMcqs }
+  });
+  return { ok: true, created, existing: existingMcqs, skipped: false };
+}
+
 export function registerQuestionBankRoutes(app: express.Express): void {
 
   // Publish preview (Prompt L6): counter-based. Instead of scanning the bank,
@@ -751,6 +908,30 @@ export function registerQuestionBankRoutes(app: express.Express): void {
   // fo-db-proxy essay door (x-fo-key gated, no staff session) runs the exact
   // same seeding; the route above stays staff-only and wraps it.
   // ---------------------------------------------------------------------------
+
+  // ---------------------------------------------------------------------------
+  // Batch 977: AI MCQ seeding. One topic per call: the topic's existing
+  // questions set the scope and the dedupe keys, easier questions first, and
+  // the tags land 2007-2016 easy / 2017-2026 hard exactly like the JAMB
+  // sets. dryRun returns the parsed preview without writing anything.
+  // ---------------------------------------------------------------------------
+  app.post('/api/tos/questionbank/mcq-seed', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const out = await seedMcqsForTopic({
+        subject: String(req.body?.subject ?? ''),
+        topic: String(req.body?.topic ?? ''),
+        askCount: Number(req.body?.count) || 20,
+        skipExisting: req.body?.skipExisting !== false,
+        dryRun: Boolean(req.body?.dryRun),
+        actor: { uid: caller.uid, email: caller.email || '' },
+      });
+      res.json(out);
+    } catch (error: any) {
+      console.error('[tos/questionbank/mcq-seed] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'MCQ seeding failed.' });
+    }
+  });
 
   // Bulk import from the paste box: the client runs the same parsing engine
   // the centres' publisher uses, then posts the parsed questions here with

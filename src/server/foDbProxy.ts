@@ -6,7 +6,7 @@ import { buildCounters, enrichFields, examCandidateKeys, mapKey } from "./questi
 import { readCacheDrop } from "./readCache";
 import { BULK_MAX_ITEMS, bulkPairKey, dedupeBulkItems, planBulkPairs, validateBulkItems } from "../lib/qbBulk";
 import { planEssayTopics } from "../lib/qbEssay";
-import { seedEssaysForTopic } from "./questionBankRoutes";
+import { seedEssaysForTopic, seedMcqsForTopic } from "./questionBankRoutes";
 import { validateEssayBlock } from "./aiClient";
 
 /**
@@ -953,6 +953,44 @@ export function registerFoDbProxy(app: express.Express): void {
     } catch (error: any) {
       console.error("[fo-db-proxy] qb-essay-seed failed:", error?.message || error);
       return reject(res, error?.status || 500, error?.message || "Essay seeding failed.");
+    }
+  });
+
+  // Batch 977: Fo MCQ-seed door. The same pattern as qb-essay-seed for the
+  // objective pool: one topic per call, easier questions first, years
+  // 2007-2016 easy / 2017-2026 hard. The preview door exists so the
+  // assistant can read what the generator wrote before any draft lands.
+  app.post("/api/internal/fs/qb-mcq-seed", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    try {
+      if (body.listTopics === true) {
+        const docs: Record<string, unknown>[] = [];
+        let cursor: any = undefined;
+        for (let page = 0; page < 20; page += 1) {
+          let q: any = adminDb.collection("qbQuestions").where("examType", "==", "waec_neco").orderBy("__name__").limit(500);
+          if (cursor) q = q.startAfter(cursor);
+          const snap = await q.get();
+          cursor = snap.size ? snap.docs[snap.docs.length - 1] : undefined;
+          for (const d of snap.docs) docs.push(d.data() as Record<string, unknown>);
+          if (snap.size < 500) break;
+        }
+        const topicPairs = planEssayTopics(docs);
+        console.log(`[fo-db-proxy] qb-mcq-seed topics: ${topicPairs.length} pair(s), ${topicPairs.reduce((n, p) => n + p.mcqs, 0)} existing MCQ(s)`);
+        return res.json({ ok: true, topics: topicPairs });
+      }
+      const out = await seedMcqsForTopic({
+        subject: String(body.subject ?? ""),
+        topic: String(body.topic ?? ""),
+        askCount: Number(body.count) || 20,
+        skipExisting: body.skipExisting !== false,
+        dryRun: body.dryRun === true,
+        actor: { uid: "fo-internal", email: "" },
+      });
+      console.log(`[fo-db-proxy] qb-mcq-seed ${String(body.subject ?? "")} / ${String(body.topic ?? "")}: created ${out.created}, existing ${out.existing}${out.skipped ? " (skipped)" : ""}${out.dryRun ? " (dry run)" : ""}`);
+      return res.json(out);
+    } catch (error: any) {
+      console.error("[fo-db-proxy] qb-mcq-seed failed:", error?.message || error);
+      return reject(res, error?.status || 500, error?.message || "MCQ seeding failed.");
     }
   });
 
