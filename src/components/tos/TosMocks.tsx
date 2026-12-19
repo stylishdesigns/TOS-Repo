@@ -885,43 +885,59 @@ const LeaderboardPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
   const [meta, setMeta] = useState<Json | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Batch 973: the console board carries the same three filters the student
+  // board does: Daily lands on the newest released day with names, Weekly
+  // covers the last 7 days and Monthly the last 30.
+  const [boardWindow, setBoardWindow] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const load = useCallback(async () => {
     setBusy(true); setError('');
     try {
-      const r = await api(`/api/tos/mocks/leaderboard?exam=${encodeURIComponent(examKey)}`);
+      const r = await api(`/api/tos/mocks/leaderboard?exam=${encodeURIComponent(examKey)}&window=${boardWindow}`);
       setRows(r.entries || []);
       setMeta(r);
     } catch (e: any) { setError(e.message); }
     finally { setBusy(false); }
-  }, [examKey]);
+  }, [examKey, boardWindow]);
   useEffect(() => { load(); }, [load]);
   const medal = (rank: number) => (rank === 1 ? 'text-amber-300' : rank === 2 ? 'text-slate-300' : rank === 3 ? 'text-orange-300' : 'text-slate-500');
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-slate-400 flex-1 min-w-[200px]">
-          Live board for {EXAM_LABELS[examKey] || examKey}, ranked by best score. Only each student's first attempt counts; practice retakes never appear, and results show as they release.
+          Live board for {EXAM_LABELS[examKey] || examKey}. Only each student's first attempt per day counts; practice retakes never appear, and results show as they release.
         </p>
         <button onClick={load} disabled={busy} className={btnGhost}>{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Refresh</button>
       </div>
+      <div className="flex p-1.5 rounded-2xl bg-slate-900/60 border border-white/5">
+        {(['daily', 'weekly', 'monthly'] as const).map((w) => (
+          <button key={w} type="button" onClick={() => setBoardWindow(w)} className={`flex-1 min-w-[96px] py-2 text-xs font-black rounded-xl transition-all cursor-pointer ${boardWindow === w ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}>
+            {w === 'daily' ? 'Daily' : w === 'weekly' ? 'Weekly' : 'Monthly'}
+          </button>
+        ))}
+      </div>
+      {meta && (String(meta.window) === 'daily'
+        ? <p className="text-[11px] text-slate-500">Day board: {String(meta.date || '')}</p>
+        : <p className="text-[11px] text-slate-500">{String(meta.window) === 'weekly' ? 'Last 7 days' : 'Last 30 days'} · {String(meta.start || '')} to {String(meta.end || '')}</p>)}
       {error && <p className="text-rose-300 text-sm">{error}</p>}
       {rows && rows.length === 0 && (
-        <p className="text-xs text-slate-500">No released results yet for this programme. Rows appear the moment a mock's results are released.</p>
+        <p className="text-xs text-slate-500">{(String((meta as any)?.window || boardWindow) === 'daily' ? 'Nothing on this day\'s board yet.' : 'Nothing in this window yet. Rows appear the moment a mock\'s results are released.')}</p>
       )}
       {rows && rows.length > 0 && (
         <div className="divide-y divide-white/5">
           {(rows as any[]).map((r) => (
-            <div key={String(r.username)} className="flex items-center gap-3 py-2.5">
+            <div key={`${String(r.username)}-${Number(r.rank)}`} className="flex items-center gap-3 py-2.5">
               <span className={`w-8 text-sm font-black text-right ${medal(Number(r.rank))}`}>{Number(r.rank)}</span>
               <span className="flex-1 min-w-0 text-sm font-bold text-white truncate">{String(r.username)}</span>
-              <span className="text-sm font-black text-orange-300 whitespace-nowrap">{Number(r.score)}<span className="text-slate-500 font-bold">/{Number(r.scale)}</span></span>
-              <span className="hidden sm:block text-[11px] text-slate-500 whitespace-nowrap truncate max-w-[180px]">{String(r.mockTitle)} · {String(r.mockDate)}</span>
+              <span className="text-sm font-black text-orange-300 whitespace-nowrap">{Number(r.score)}{r.scale ? <span className="text-slate-500 font-bold">/{Number(r.scale)}</span> : null}</span>
+              {String((meta as any)?.window || boardWindow) === 'daily' && (
+                <span className="hidden sm:block text-[11px] text-slate-500 whitespace-nowrap truncate max-w-[180px]">{String(r.mockTitle)} · {String(r.mockDate)}</span>
+              )}
             </div>
           ))}
         </div>
       )}
-      {meta && Number(meta.totalAttempts) > 0 && (
-        <p className="text-[11px] text-slate-500">{Number(meta.boards)} released mock{Number(meta.boards) === 1 ? '' : 's'} · {Number(meta.totalAttempts)} recorded attempt{Number(meta.totalAttempts) === 1 ? '' : 's'} across the programme.</p>
+      {meta && String(meta.window) === 'daily' && Number(meta.totalAttempts) > 0 && (
+        <p className="text-[11px] text-slate-500">{Number(meta.totalAttempts)} recorded attempt{Number(meta.totalAttempts) === 1 ? '' : 's'} on that day.</p>
       )}
     </div>
   );

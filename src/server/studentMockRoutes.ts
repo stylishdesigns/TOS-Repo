@@ -1362,7 +1362,7 @@ function attemptReleased(a: any, nowMs: number): boolean {
   return Number.isFinite(rel) && nowMs >= rel;
 }
 
-interface WindowBoard {
+export interface WindowBoard {
   window: 'weekly' | 'monthly';
   start: string;
   end: string;
@@ -1373,7 +1373,7 @@ interface WindowBoard {
   me: { rank: number; score: number; username: string; avatar?: string; uid?: string } | null;
 }
 
-async function buildWindowBoard(
+export async function buildWindowBoard(
   window: 'weekly' | 'monthly',
   opts: { endDay?: string; programme?: string; centreId?: string; meUid?: string },
 ): Promise<WindowBoard> {
@@ -1452,7 +1452,7 @@ async function buildWindowBoard(
 // Batch 922: window rows keep the same face rules as the daily board: the
 // picture rides the attempt, and older attempts fall back to the students
 // record in one chunked pass. Reads only; nothing writes.
-async function fillWindowFaces(board: WindowBoard): Promise<void> {
+export async function fillWindowFaces(board: WindowBoard): Promise<void> {
   const need = [...new Set(board.entries.filter((e) => e.uid && !e.avatar).map((e) => e.uid as string))];
   if (board.me?.uid && !board.me.avatar) need.push(board.me.uid);
   if (need.length === 0) return;
@@ -1483,7 +1483,7 @@ const boardDayCache = new Map<string, { day: string | null; at: number }>();
 const BOARD_DAY_CACHE_MS = 5 * 60 * 1000;
 const BOARD_DAY_SCAN_LIMIT = 62;
 
-async function latestReleasedBoardDay(programme: string): Promise<string | null> {
+export async function latestReleasedBoardDay(programme: string): Promise<string | null> {
   const cacheKey = programme || '';
   const hit = boardDayCache.get(cacheKey);
   if (hit && Date.now() - hit.at < BOARD_DAY_CACHE_MS) return hit.day;

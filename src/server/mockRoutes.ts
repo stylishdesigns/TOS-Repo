@@ -6,8 +6,8 @@ import * as crypto from 'crypto';
 // Batch 315: the registry's compulsory subject pins gate every mock save.
 import { compulsorySubjectNames } from '../lib/examSubjects';
 // Batch 926: the programme-scoped mock id (the exam key lives here already).
-import { examKeyOf, programmeMockIdFor } from './examProgrammeGate';
-import { AutomationCycleGrid, AutomationSettings, AutomationSubject, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, normName, normalizeAutomationSettings } from '../lib/mockAutomationGrid';
+import { examKeyOf, examMatchesProgramme, programmeMockIdFor } from './examProgrammeGate';
+import { addDaysYmd, AutomationCycleGrid, AutomationSettings, AutomationSubject, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, normName, normalizeAutomationSettings } from '../lib/mockAutomationGrid';
 
 /**
  * TOS Mocks (Prompt M, piece M2): the data model and the TOS-only management
@@ -1507,6 +1507,57 @@ export function registerMockRoutes(app: express.Express): void {
       requireTos(req);
       const exam = String(req.query.exam || '').trim().toLowerCase();
       if (!/^[a-z0-9_]{1,32}$/.test(exam)) throw httpError(400, 'Name the exam programme.');
+      // Batch 973: the console board carries the same three filters the
+      // student board does. Daily lands on the newest released day that
+      // actually has names; Weekly and Monthly rebuild the window from the
+      // first attempts the same way the student board does. No window named
+      // keeps the all-time best-of board below.
+      const window = ['daily', 'weekly', 'monthly'].includes(String(req.query.window || ''))
+        ? (String(req.query.window) as 'daily' | 'weekly' | 'monthly')
+        : '';
+      if (window === 'weekly' || window === 'monthly') {
+        const { buildWindowBoard, fillWindowFaces } = await import('./studentMockRoutes');
+        const win = await buildWindowBoard(window, { programme: exam, meUid: '' });
+        await fillWindowFaces(win);
+        return res.json({ ok: true, window, start: win.start, end: win.end, released: win.released, entries: win.entries, totalAttempts: win.totalAttempts });
+      }
+      if (window === 'daily') {
+        const { latestReleasedBoardDay } = await import('./studentMockRoutes');
+        const qDate = String(req.query.date || '');
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(qDate) ? qDate : ((await latestReleasedBoardDay(exam)) || addDaysYmd(lagosToday(), -1));
+        const candidateIds = [`mock-${date}`];
+        const dayMocks = (await adminDb.collection(MOCKS).where('date', '==', date).get()).docs
+          .map((d) => ({ id: d.id, data: d.data() as any }))
+          .filter((m) => !['cancelled', 'void', 'draft', 'archived'].includes(String(m.data.status)))
+          .sort((a, b) => String(a.data.examType).localeCompare(String(b.data.examType)) || a.id.localeCompare(b.id));
+        for (const m of dayMocks) {
+          if (!candidateIds.includes(m.id)) candidateIds.push(m.id);
+        }
+        const boardSnaps = await adminDb.getAll(...candidateIds.map((id) => adminDb.collection(MOCK_LEADERBOARDS).doc(id)));
+        let boardIdx = -1;
+        for (let bi = 0; bi < boardSnaps.length; bi += 1) {
+          const snap: any = boardSnaps[bi];
+          if (!snap || !snap.exists) continue;
+          const b = snap.data() as any;
+          if (!examMatchesProgramme(String(b.examType || ''), exam) && !examMatchesProgramme(exam, String(b.examType || ''))) continue;
+          // Batch 973: the first matching board answers, but when that board
+          // holds no names the day's next board with names wins instead.
+          if (boardIdx === -1) boardIdx = bi;
+          if (Array.isArray(b.entries) && b.entries.length > 0) { boardIdx = bi; break; }
+        }
+        if (boardIdx < 0) return res.json({ ok: true, window: 'daily', date, released: false, entries: [], totalAttempts: 0 });
+        const board = boardSnaps[boardIdx].data() as any;
+        const mockId = candidateIds[boardIdx];
+        const mockDoc = await adminDb.collection(MOCKS).doc(mockId).get();
+        const mockData = (mockDoc.data() || {}) as any;
+        const scale = Number(mockData.scoreScale) || 100;
+        const entries = ((board.entries || []) as any[]).slice(0, 100).map((e) => ({
+          rank: Number(e.rank), username: String(e.username || ''), score: Number(e.score),
+          sortMs: Number(e.sortMs) || 0, scale,
+          mockTitle: String(mockData.title || ''), mockDate: String(board.mockDate || mockData.date || date),
+        }));
+        return res.json({ ok: true, window: 'daily', date, released: true, entries, totalAttempts: Number(board.totalAttempts) || entries.length });
+      }
       const mockSnap = await adminDb.collection(MOCKS).where('examType', '==', exam).limit(200).get();
       const released = mockSnap.docs
         .map((d) => ({ id: d.id, data: d.data() as any }))

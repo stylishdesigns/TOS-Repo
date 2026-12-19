@@ -1322,14 +1322,25 @@ export const StudentMockTab: React.FC<{
   // Weekly or Monthly (or the programme arriving from status) left the
   // first Daily board on screen and every filter read empty.
   const boardFetchedKey = useRef<string>('');
+  const boardFetchSeq = useRef<number>(0);
   const loadBoard = useCallback(async () => {
-    setBoard(null);
+    // Batch 973: the list no longer vanishes between filters. The board
+    // already on screen stays while the next window loads, and a slow
+    // older answer can never overwrite a newer one.
+    const seq = ++boardFetchSeq.current;
     const q = new URLSearchParams();
     if (boardWindow !== 'daily') q.set('window', boardWindow);
     if (activeProg) q.set('programme', activeProg);
     const fetchedKey = `${boardWindow}|${activeProg}`;
-    try { const r = await api(`/api/student/mock/leaderboard?${q.toString()}`); boardFetchedKey.current = fetchedKey; setBoard(r); }
-    catch { boardFetchedKey.current = fetchedKey; setBoard({ ok: true, window: boardWindow, released: false, entries: [], me: null }); }
+    try {
+      const r = await api(`/api/student/mock/leaderboard?${q.toString()}`);
+      if (seq !== boardFetchSeq.current) return;
+      boardFetchedKey.current = fetchedKey; setBoard(r);
+    } catch {
+      if (seq !== boardFetchSeq.current) return;
+      boardFetchedKey.current = fetchedKey;
+      setBoard((cur) => cur || { ok: true, window: boardWindow, released: false, entries: [], me: null });
+    }
   }, [boardWindow, activeProg]);
 
   // Batch 920: the card behind a tapped leaderboard name. The board hands
