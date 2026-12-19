@@ -50,9 +50,9 @@ ok(chatManager.includes("group('Who can message me'"), 'the staff sheet keeps th
 ok(chatManager.includes('Students at your facility can always reach you while it says Everybody.'), 'the staff messages hint keeps its wording');
 
 // --- 4. the chain horizon ---
-ok(chainState.includes('const NEWEST = 993;'), 'the horizon stands at 993');
-ok(batch309.includes('beyond 993'), 'the chain guard rides the new horizon');
-ok(batch309.includes("existsSync('src/components/tos/batch993.test.ts')"), 'the guard pins the newest chain file');
+ok(chainState.includes('const NEWEST = 994;'), 'the horizon stands at 993');
+ok(batch309.includes('beyond 994'), 'the chain guard rides the new horizon');
+ok(batch309.includes("existsSync('src/components/tos/batch994.test.ts')"), 'the guard pins the newest chain file');
 
 if (fails.length) { console.error(`batch989: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log('batch989: 21 checks passed');
