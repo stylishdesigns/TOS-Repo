@@ -52,7 +52,7 @@ ok('staff settings share the same per-person doc', (chatRoutes.match(/collection
 // --- the student screen ---
 ok('the student screen offers exactly two friend-request choices', !chatTab.includes("value: 'centre'") && !chatTab.includes("value: 'friends'") && !chatTab.includes("value: 'friends_class'"));
 ok('the automatic-acceptance section is gone from the student screen', !chatTab.includes('When I get a friend request') && !chatTab.includes('AUTO_ACCEPT_OPTIONS'));
-ok('the messaging hint names the staff pass', chatTab.includes('Admins and tutors at your facility can always message you.'));
+ok('the staff-pass hint is gone from the student settings', !chatTab.includes('Admins and tutors at your facility can always message you.'));
 
 // --- the locked buttons in the pickers ---
 ok('the directory flags members who closed their messages', chatRoutes.includes('chatNobodySet'));

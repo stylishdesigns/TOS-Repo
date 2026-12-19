@@ -442,7 +442,12 @@ function studentInGroup(studentSubjects: unknown, group: GroupDoc): boolean {
     }
     return true;
   }
-  if (group.subject) return Array.isArray(studentSubjects) && (studentSubjects as string[]).includes(group.subject);
+  // Batch 987: a facility's own groups show to every student of that
+  // facility. The optional subject tag is a label for the staff list, never
+  // a gate: the exact, case-sensitive subject match hid a group from every
+  // student whenever an admin typed anything that was not a subject (the
+  // user hit this with a group tagged "Say Hi To Everyone"). TOS subject
+  // channels keep their own gate above.
   return true;
 }
 

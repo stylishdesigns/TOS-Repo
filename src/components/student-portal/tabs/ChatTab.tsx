@@ -544,7 +544,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         </div>
       )}
 
-      {!error && overview && (view === 'channels' || chatFilter === 'channels') && listForView.length === 0 && (
+      {!error && overview && !loading && (view === 'channels' || chatFilter === 'channels') && listForView.length === 0 && (
         <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm text-center space-y-2">
           <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center mx-auto">
             <Zap className="w-7 h-7" />
@@ -656,7 +656,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
 
       {/* Batch 278: the chat list wears skeleton rows while its first sync
           runs - the page reads as on its way, never as a spinning hole. */}
-      {loading && !overview && !error && (
+      {!error && loading && listForView.length === 0 && (
         <div className="space-y-2" role="status" aria-label="Loading chats">
           {[0, 1, 2, 3, 4, 5].map((i) => (
             <div key={i} className="bg-white rounded-3xl p-3 border border-slate-200/90 shadow-sm flex items-center gap-3 animate-pulse">
@@ -2598,7 +2598,7 @@ const ChatSettingsSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         {values ? (
           <>
             {group('Who can send me a friend request', 'Requests only come from students at other facilities.', 'friendRequests', FRIEND_REQUEST_OPTIONS)}
-            {group('Who can message me', 'Your choice covers new chats from anyone, in your facility and outside. Admins and tutors at your facility can always message you.', 'messages', MESSAGE_OPTIONS)}
+            {group('Who can message me', 'Your choice covers new chats from anyone, in your facility and outside.', 'messages', MESSAGE_OPTIONS)}
             <button
               onClick={save}
               disabled={!dirty || saving}
