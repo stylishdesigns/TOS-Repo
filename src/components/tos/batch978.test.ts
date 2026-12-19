@@ -20,7 +20,7 @@ const chainState = read('src/components/tos/chainState.test.ts');
 // ---- 1. the floating calculator rides the exam screen ----
 ok(tm.includes("import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';"), 'the practice calculator is imported');
 ok(tm.includes('const mockCalc = paper.questions.some((q: any) => isCalculationSubject(q?.subject));'), 'the gate reads the whole subject combination');
-ok(tm.includes('{mockCalc ? <PracticeCalculator /> : null}'), 'the calculator renders on the exam screen');
+ok(tm.includes('{mockCalc ? <PracticeCalculator bottomClass="bottom-24" /> : null}'), 'the calculator renders on the exam screen');
 ok(!tm.includes('mockCalcOnView'), 'the gate never narrows to the subject in view');
 
 // ---- 2. the question sheet lists only the subject on screen ----
@@ -38,9 +38,9 @@ ok(tm.includes('/reading text|the life changer|wounds to wings|approved text/i.t
 ok(tm.includes('else if (/comprehension/i.test(hay)) buckets[0].push(qi);'), 'comprehension is its own bucket');
 
 // ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 980;'), 'the chain horizon records batch 978');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch981.test.ts')), 'no batch number beyond 980 exists yet');
-ok(read('src/components/tos/batch976.test.ts').includes('NEWEST = 980'), 'the previous batch rides the new horizon');
+ok(chainState.includes('const NEWEST = 981;'), 'the chain horizon records batch 978');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch982.test.ts')), 'no batch number beyond 981 exists yet');
+ok(read('src/components/tos/batch976.test.ts').includes('NEWEST = 981'), 'the previous batch rides the new horizon');
 
 console.log(`batch978: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 fails.forEach((m) => console.log(`  FAIL: ${m}`));

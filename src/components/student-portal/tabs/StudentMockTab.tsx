@@ -14,6 +14,7 @@ import { QbTable } from '../../common/QbTable';
 // (same component, same corner) whenever the paper's subject combination
 // carries a calculation subject.
 import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
+import { passageKeyOf, splitPassageGroup, PASSAGE_TOPICS, passageTopicOf, readingTextRunsOf } from '../../../lib/qbPassages';
 import { useApp } from '../../../context/AppContext';
 import type { Student } from '../../../types';
 
@@ -220,6 +221,40 @@ const MockExam: React.FC<{
   // Batch 978: the paper carries a calculator only when its combination
   // includes a calculation subject, the same gate the practice session uses.
   const mockCalc = paper.questions.some((q: any) => isCalculationSubject(q?.subject));
+  // Batch 981: the Use of English block reads like practice: a comprehension
+  // or cloze passage pins above its questions with its name and its question
+  // range, and a reading-text stretch carries its title and its range. The
+  // panels build over the exam's walking order, so the ranges count the way
+  // the student walks them, and a passage's questions sit together in that
+  // order since batch 978 kept the block sectional.
+  const englishPanels = useMemo(() => {
+    const ordered: any[] = order.map((i: number) => paper.questions[i]);
+    const pMap = new Map<string, { topicLabel: string; year: unknown; passage: string; stems: Record<string, string>; first: number; last: number }>();
+    const byKey = new Map<string, number[]>();
+    ordered.forEach((row: any, i: number) => {
+      const key = passageKeyOf(row);
+      if (!key) return;
+      const list = byKey.get(key) || [];
+      list.push(i);
+      byKey.set(key, list);
+    });
+    byKey.forEach((idxs, key) => {
+      if (idxs.length < 2) return;
+      const members = idxs.map((i) => ordered[i]);
+      const split = splitPassageGroup(members);
+      if (!split) return;
+      const head: any = members[0];
+      pMap.set(key, {
+        topicLabel: PASSAGE_TOPICS[passageTopicOf(head?.topic)] || String(head?.topic || ''),
+        year: head?.year,
+        passage: split.passage,
+        stems: split.stems,
+        first: idxs[0] + 1,
+        last: idxs[idxs.length - 1] + 1,
+      });
+    });
+    return { pMap, runs: readingTextRunsOf(ordered) };
+  }, [order, paper.questions]);
   const [saving, setSaving] = useState<'idle' | 'saving' | 'saved' | 'offline'>('idle');
   const [submitting, setSubmitting] = useState(false);
   const [pq, setPq] = useState<PqState | null>(initialPq);
@@ -242,6 +277,10 @@ const MockExam: React.FC<{
   const remaining = deadline - nowMs;
 
   const q = paper.questions[order[idx]];
+  // Batch 981: this question's English panel, when it rides one.
+  const englishKey = passageKeyOf(q);
+  const englishPanel = englishKey ? englishPanels.pMap.get(englishKey) || null : null;
+  const englishReading = englishPanels.runs.get(q.id) || null;
   const answeredCount = Object.values(answers).filter((a: Json) => a && (a.choice || (a as any).text)).length;
   // Batch 316: the per-question countdown and its blink yardstick.
   const pqLeftMs = pq ? Math.max(0, pq.deadlineMs - nowMs) : 0;
@@ -530,8 +569,42 @@ const MockExam: React.FC<{
         <div className="flex items-center justify-between">
           <span className="px-3 py-1.5 rounded-lg bg-orange-100 text-orange-600 text-xs font-black uppercase tracking-wide">{q.subject}</span>
         </div>
+        {/* Batch 981: a Use of English passage reads like practice: its name
+            and its question range pin above the questions and the passage
+            stays on screen while they run; a reading-text stretch carries its
+            title and range the same way. */}
+        {englishPanel ? (
+          <div className="sticky top-2 z-20">
+            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 space-y-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold uppercase tracking-wide">{englishPanel.topicLabel}</span>
+                {englishPanel.year ? <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold">Year {String(englishPanel.year)}</span> : null}
+              </div>
+              <p className="text-[11px] font-semibold text-slate-400 leading-snug">
+                Answer questions {englishPanel.first} to {englishPanel.last} from this passage. It stays on screen while you work through them.
+              </p>
+              <div className="max-h-[38vh] overflow-y-auto rounded-2xl bg-slate-50 border border-slate-100 p-3">
+                <MathText text={englishPanel.passage} className="text-[13px] text-slate-700 leading-relaxed whitespace-pre-wrap" />
+              </div>
+            </div>
+          </div>
+        ) : englishReading ? (
+          <div className="sticky top-2 z-20">
+            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 space-y-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold uppercase tracking-wide">Reading text</span>
+                <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 text-[10px] font-extrabold">{englishReading.title}</span>
+              </div>
+              <p className="text-[11px] font-semibold text-slate-400 leading-snug">
+                {englishReading.first === englishReading.last
+                  ? `Question ${englishReading.first} comes from this text.`
+                  : `Answer questions ${englishReading.first} to ${englishReading.last} from this text. It stays on screen while you work through them.`}
+              </p>
+            </div>
+          </div>
+        ) : null}
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <MathText text={q.text} className="text-[17px] font-black text-slate-900 leading-relaxed" />
+          <MathText text={englishPanel ? (englishPanel.stems[q.id] || q.text) : q.text} className="text-[17px] font-black text-slate-900 leading-relaxed" />
           {/* Batch 339: an accounting stem's table renders with the question,
               a real table never a text paste. */}
           {(q as any).table ? <QbTable table={(q as any).table} /> : null}
@@ -660,7 +733,7 @@ const MockExam: React.FC<{
       )}
       {/* Batch 978: the practice calculator, same corner, for combinations
           that carry a calculation subject. */}
-      {mockCalc ? <PracticeCalculator /> : null}
+      {mockCalc ? <PracticeCalculator bottomClass="bottom-24" /> : null}
     </div>
   );
 };
@@ -1359,7 +1432,11 @@ export const StudentMockTab: React.FC<{
         .map((p: any) => String(p?.name || p || '').trim())
         .filter(Boolean);
       const matched = typeof r?.programmeMatched === 'string' ? r.programmeMatched : '';
-      if (!progName && !matched && progs.length > 1) setProgName(progs[0]);
+      // Batch 981: with two or more programmes the FIRST chip sits on by
+      // default, never the programme today's mock matched. The unscoped
+      // fetch already shows the first programme's day when it matched it,
+      // so that one case skips the refetch.
+      if (!progName && progs.length > 1 && progs[0] !== matched) setProgName(progs[0]);
     } catch (e: any) { setStatusErr(e.message || 'Could not load your mock status.'); }
     finally { setLoading(false); }
   }, [progName]);
