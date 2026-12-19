@@ -46,7 +46,7 @@ async function signInAsFacilityAdmin(page: Page) {
 async function signOut(page: Page) {
   await page.locator('#user-profile-menu-btn').click();
   await page.getByRole('button', { name: 'Log Out' }).first().click();
-  await page.getByRole('button', { name: 'Sign Out', exact: true }).click();
+  await page.getByRole('button', { name: 'Log out', exact: true }).click();
   await expect(page.getByText('You are entering')).toBeVisible({ timeout: 60000 }).catch(() => {});
   // After logout the app lands back on the entry surface; wait for any
   // signed-out evidence before moving on.
