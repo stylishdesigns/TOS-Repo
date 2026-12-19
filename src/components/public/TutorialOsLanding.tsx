@@ -11,10 +11,6 @@ const FAQ_ITEMS: { Icon: React.ElementType; q: string; a: string }[] = [
   { Icon: GraduationCap, q: 'Which exams does it support?', a: 'Practice tests and mock exams are built around JAMB, WAEC and NECO. You can also set up your own custom exams for extra mocks and practice sessions, so your facility is never limited to the three.' },
   { Icon: Rocket, q: 'What happens after I register my centre?', a: 'Your facility is created right away. Your access code, login email and temporary password arrive by email, and you are in.' },
   { Icon: Palette, q: 'Will my students see Tutorial OS branding?', a: "No. Your facility's name, logo and colours appear on your app, your portals and your landing page." },
-  { Icon: BookOpen, q: 'Are the questions real WAEC or NECO past questions?', a: 'No. They are fresh questions written in the WAEC/NECO style and standard, each tagged with the curriculum year it fits, so students practise on questions that feel like the exam.' },
-  { Icon: TrendingUp, q: 'Can my students retake a mock?', a: 'Yes. A retake reshuffles the same set of questions so each attempt feels different, and your closing time and attempt rules still apply.' },
-  { Icon: Brain, q: 'Do mock limits differ per programme?', a: 'Yes. Each programme runs on its own rhythm: JAMB follows a weekly cycle with Sunday off, WAEC and NECO follow their mock weeks, and you set every cap per programme in the TOS console.' },
-  { Icon: Sparkles, q: 'Does every subject get a calculator in a mock?', a: 'No. The floating calculator appears only when the paper includes a calculation subject, and it works exactly as it does in practice, with the number sheet scoped to that subject.' },
 ];
 
 const NIGERIAN_STATES = [
