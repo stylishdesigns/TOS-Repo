@@ -2,7 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
-import { addDaysYmd, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, normalizeAutomationSettings } from '../lib/mockAutomationGrid';
+import { addDaysYmd, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, jambWeekForDate, normalizeAutomationSettings, weekdayOfYmd } from '../lib/mockAutomationGrid';
 import { centreMockGate, examKeyOf, examMatchesProgramme, programmeChipsFor, programmeMockIdFor } from './examProgrammeGate';
 import { postMockOpenOnce } from './chatAutoPosts';
 import { Caller, effectiveStatus, getBillingDoc, getPlatformConfig, httpError, listActiveMembershipsForUser, requireMembership } from './tenantService';
@@ -902,6 +902,26 @@ async function openTodayAttempt(
 // served by the main status route; this covers past and upcoming days: what
 // was scheduled, whether the student took it, and the released result.
 // ---------------------------------------------------------------------------
+// Batch 971: the WAEC/NECO cycle's last day, read from the automation
+// anchor and cached briefly, so the day gates never add a read per tap.
+let cycleAnchorCache: { at: number; anchor: string } | null = null;
+async function activeCycleLastFor(today: string): Promise<string> {
+  if (cycleAnchorCache && Date.now() - cycleAnchorCache.at < 300_000) {
+    const anchor = cycleAnchorCache.anchor;
+    return anchor ? addDaysYmd(anchor, cycleForDate(anchor, today).cycleIndex * 14 + 13) : '';
+  }
+  let anchor = '';
+  try {
+    const snap = await adminDb.collection('mockAutomation').doc('global').get();
+    if (snap.exists) {
+      const wn = ((snap.data() as any)?.waecNeco) || {};
+      if (wn.enabled === true && /^\d{4}-\d{2}-\d{2}$/.test(String(wn.anchorMonday || ''))) anchor = String(wn.anchorMonday);
+    }
+  } catch { anchor = ''; }
+  cycleAnchorCache = { at: Date.now(), anchor };
+  return anchor ? addDaysYmd(anchor, cycleForDate(anchor, today).cycleIndex * 14 + 13) : '';
+}
+
 async function dayStatus(
   res: express.Response,
   ctx: StudentContext,
@@ -928,8 +948,22 @@ async function dayStatus(
     // reading: a past day answers with the mock they actually sat (batch
     // 322), today and upcoming answer the picked programme's own mock
     // (batch 320).
-    const dateMocks = (await mocksForDate(date)).slice()
+    const allMocks = (await mocksForDate(date)).slice()
       .sort((a, b) => String(a.examType).localeCompare(String(b.examType)) || String(a.id).localeCompare(String(b.id)));
+    // Batch 971: today and upcoming answer through the same cycle gates the
+    // calendar keeps. WAEC and NECO show nothing beyond the running
+    // two-week cycle, and JAMB rides a weekly cycle: Monday to Saturday
+    // carry the mock, Sunday rests, the next week appears only when its
+    // Monday begins. Past days keep whatever they carried.
+    const activeCycleLast = past ? '' : await activeCycleLastFor(today);
+    const jambWeekEnd = past ? '' : jambWeekForDate(today).weekEnd;
+    const dateMocks = past ? allMocks : allMocks.filter((mm) => {
+      const t = String(mm.examType || '');
+      if (activeCycleLast && date > activeCycleLast && examMatchesProgramme(t, 'waec_neco')) return false;
+      if (jambWeekEnd && date > jambWeekEnd && examMatchesProgramme(t, 'jamb')) return false;
+      if (weekdayOfYmd(date) === 'Sunday' && examMatchesProgramme(t, 'jamb')) return false;
+      return true;
+    });
     const attemptSnaps = dateMocks.length
       ? await adminDb.getAll(...dateMocks.map((mm) => adminDb.collection(MOCK_ATTEMPTS).doc(`${String(mm.id)}__${ctx.caller.uid}`)))
       : [];
@@ -1781,6 +1815,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
     try {
       const ctx = await requireStudent(req);
       const today = lagosToday();
+      // Batch 971: JAMB's weekly window (Monday to Sunday, Sunday resting)
+      // sets where its dots stop; the gate below uses the week's Sunday.
+      const jambWeek = jambWeekForDate(today);
       const ymd = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
       let from = ymd((req.query as any)?.start) || `${today.slice(0, 7)}-01`;
       let to = ymd((req.query as any)?.end);
@@ -1805,6 +1842,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // Batch 957: the cycle grid also answers a day's subjects, so the
       // calendar never reads "no subjects" on a day the automation owns.
       let autoAnchor = '';
+      // Batch 971: the running cycle's last day, for the gate below.
+      let activeCycleLast = '';
       let gridSubjects: ((cycleIndex: number, dayIndex: number) => string[]) | null = null;
       try {
         const autoSnap = await adminDb.collection('mockAutomation').doc('global').get();
@@ -1827,6 +1866,9 @@ export function registerStudentMockRoutes(app: express.Express): void {
               restDates: [addDaysYmd(startMonday, 6), addDaysYmd(startMonday, 13)],
             });
           }
+          // Batch 971: the day gates below use the running cycle's last
+          // day, so rows beyond it never reach the student's calendar.
+          activeCycleLast = addDaysYmd(anchor, cycleForDate(anchor, today).cycleIndex * 14 + 13);
         }
         // Batch 957: the grid reads the WAEC/NECO arrangement the sweep
         // follows, so a cycle day's subjects answer from the same source the
@@ -1889,6 +1931,14 @@ export function registerStudentMockRoutes(app: express.Express): void {
           // reference used to fire before `row` was declared and 500'd the
           // route on every month that holds a mock).
           const rowExamType = String(m.examType || '');
+          // Batch 971: the student calendar mirrors the console's cycles.
+          // WAEC and NECO show nothing beyond the running two-week cycle,
+          // and JAMB rides a weekly cycle: Monday to Saturday carry the
+          // mock, Sunday rests, and the next week appears only when its
+          // Monday begins. Past days keep whatever they carried.
+          if (activeCycleLast && key > activeCycleLast && examMatchesProgramme(rowExamType, 'waec_neco')) continue;
+          if (key > jambWeek.weekEnd && examMatchesProgramme(rowExamType, 'jamb')) continue;
+          if (key >= today && weekdayOfYmd(key) === 'Sunday' && examMatchesProgramme(rowExamType, 'jamb')) continue;
           if ((days[key] || []).some((r) => r.examType === rowExamType)) continue;
           const sched = scheduleFromStored((m as any).schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
           // Exams have no start time, only a closing time after which that

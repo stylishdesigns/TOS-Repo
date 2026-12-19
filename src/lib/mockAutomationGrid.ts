@@ -394,3 +394,22 @@ export function buildCycleGrid(
   }
   return { cycleIndex, startMonday: start, days };
 }
+
+/**
+ * Batch 971: JAMB rides a weekly cycle. Monday to Saturday carry the daily
+ * mock, Sunday rests. The week containing the date is the whole display
+ * window (weekStart Monday through weekEnd Sunday); the writable window is
+ * Monday through weekLast Saturday, so the next week's mocks are fixed only
+ * when its Monday begins. All arithmetic stays on local dates, matching the
+ * helpers above.
+ */
+export function jambWeekForDate(ymd: string): { weekStart: string; weekLast: string; weekEnd: string; isRestDay: boolean } {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
+  if (!m) return { weekStart: '', weekLast: '', weekEnd: '', isRestDay: false };
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const back = (d.getDay() + 6) % 7; // Monday = 0
+  const weekStart = addDaysYmd(ymd, -back);
+  const weekLast = addDaysYmd(weekStart, 5); // Saturday
+  const weekEnd = addDaysYmd(weekStart, 6); // Sunday, the rest day
+  return { weekStart, weekLast, weekEnd, isRestDay: d.getDay() === 0 };
+}

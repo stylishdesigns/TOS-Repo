@@ -1,6 +1,7 @@
 // The automated mock cycle, piece 2 (batch 334): the daily generator. When
-// the TOS admin switches JAMB automation on, this pass makes sure the next
-// seven days each carry their all-subject mock: every subject on the
+// the TOS admin switches JAMB automation on, this pass makes sure the
+// running week (Monday to Saturday; Sunday rests) carries its daily
+// all-subject mock on each of its days: every subject on the
 // registry, questions drawn hard-only from the shared practice bank, and Use
 // of English keeping its sectional order. The console's "Run the daily
 // generator now" button and the hourly scheduler sweep both call the same
@@ -12,9 +13,9 @@
 // questions.
 import { adminDb } from './firebaseAdmin';
 import { httpError } from './tenantService';
-import { addDaysYmd, DEFAULT_AUTOMATION_SETTINGS, normalizeAutomationSettings } from '../lib/mockAutomationGrid';
+import { addDaysYmd, DEFAULT_AUTOMATION_SETTINGS, jambWeekForDate, normalizeAutomationSettings, weekdayOfYmd } from '../lib/mockAutomationGrid';
 import {
-  assembleEnglishPaper, AUTOMATION_DAYS_AHEAD, buildJambDailySubjects,
+  assembleEnglishPaper, buildJambDailySubjects,
   rotateSlice, type JambDailySubject, type PoolItem,
 } from '../lib/mockAutomationDaily';
 import {
@@ -128,6 +129,9 @@ export interface AutomationDailyResult {
   created: Array<{ date: string; id: string; questionCount: number }>;
   skipped: string[];
   replaced: string[];
+  // Batch 971: dates the weekly rest cleanup cancelled (Sundays and days
+  // beyond the running week), so the console can report them.
+  restCancelled: string[];
   skipReasons: Array<{ date: string; reason: string }>;
   errors: Array<{ date: string; error: string }>;
   note: string;
@@ -157,7 +161,7 @@ export interface AutomationDailyResult {
 
 export async function runAutomationDailySweep(opts: { budgetMs?: number; clearCancelled?: boolean } = {}): Promise<AutomationDailyResult> {
   const started = Date.now();
-  const result: AutomationDailyResult = { enabled: false, created: [], skipped: [], replaced: [], skipReasons: [], errors: [], note: '' };
+  const result: AutomationDailyResult = { enabled: false, created: [], skipped: [], replaced: [], restCancelled: [], skipReasons: [], errors: [], note: '' };
   let settings = DEFAULT_AUTOMATION_SETTINGS;
   try {
     const snap = await adminDb.collection(MOCK_AUTOMATION).doc('global').get();
@@ -189,12 +193,42 @@ export async function runAutomationDailySweep(opts: { budgetMs?: number; clearCa
   const { subjects } = buildJambDailySubjects(mapped, settings.jamb.perSubject, settings.jamb.english);
   const examKeys = examCandidateKeysOf('jamb');
   const today = lagosToday();
-  for (let i = 0; i < AUTOMATION_DAYS_AHEAD; i++) {
-    if (opts.budgetMs && Date.now() - started > opts.budgetMs) {
-      result.note = 'The run reached its time budget; the next sweep continues where it stopped.';
-      break;
+  // Batch 971: JAMB rides a weekly cycle. The week containing today is the
+  // whole writable window: Monday through Saturday, Sunday resting. The
+  // sweep fills only the running week, so the next week's mocks are fixed
+  // only when its Monday begins.
+  const week = jambWeekForDate(today);
+  // Batch 971: days the running week no longer covers must not keep a JAMB
+  // mock the automation fixed earlier. The automation's own draft or
+  // scheduled mock on a coming Sunday or beyond this week's Sunday is
+  // cancelled here, so the calendar reads free; a mock the admin made by
+  // hand stays theirs to keep or cancel.
+  try {
+    const strayEnd = addDaysYmd(today, 30);
+    const stray = await adminDb.collection(MOCKS)
+      .where('date', '>', today)
+      .where('date', '<=', strayEnd)
+      .get();
+    for (const doc of stray.docs) {
+      const md = doc.data() as Record<string, unknown>;
+      if (String(md.examType || '') !== 'jamb') continue;
+      const strayDate = String(md.date || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(strayDate)) continue;
+      const outside = strayDate > week.weekEnd || weekdayOfYmd(strayDate) === 'Sunday';
+      if (!outside) continue;
+      if (!(md.automated === true || String(md.questionSource || '') === 'automation')) continue;
+      if (!['draft', 'scheduled'].includes(String(md.status || ''))) continue;
+      await adminDb.collection(MOCKS).doc(String(doc.id)).set(
+        { status: 'cancelled', updatedAt: new Date().toISOString(), updatedBy: 'automation' },
+        { merge: true },
+      );
+      if (!result.restCancelled.includes(strayDate)) result.restCancelled.push(strayDate);
     }
-    const date = addDaysYmd(today, i);
+  } catch (error: any) {
+    result.errors.push({ date: '', error: `The weekly rest cleanup could not run: ${String(error?.message || error).slice(0, 200)}` });
+  }
+  const weekStart = today > week.weekStart ? today : week.weekStart;
+  for (let date = weekStart; date <= week.weekLast; date = addDaysYmd(date, 1)) {
     const id = programmeMockIdFor(date, 'jamb');
     let replacedReason = '';
     try {

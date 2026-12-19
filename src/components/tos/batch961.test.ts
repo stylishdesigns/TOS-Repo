@@ -32,8 +32,8 @@ ok(admin.includes("The month always shows in full. Only the cycle's days carry m
 ok(admin.includes('past days show what ran'), 'the past-day rule is still explained');
 ok(admin.includes("if (mk) { setPanel({ mode: 'detail', id: mk.id }); return; }"), 'a cycle day still opens its mock');
 ok(admin.includes("if (d < today) { setPanel({ mode: 'pastday', date: d }); return; }"), 'a past day never opens the set-up form');
-ok(admin.includes('cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].lastDay : null}'), 'the upcoming list still rides the cycle');
-ok(chain.includes('const NEWEST = 970;'), 'the horizon stands at 963');
+ok(admin.includes('cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].lastDay : (pickedIsJamb && jambWeek ? jambWeek.weekEnd : null)}'), 'the upcoming list still rides the cycle');
+ok(chain.includes('const NEWEST = 971;'), 'the horizon stands at 963');
 
 console.log(`batch961: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { console.log(fails.join('\n')); process.exit(1); }

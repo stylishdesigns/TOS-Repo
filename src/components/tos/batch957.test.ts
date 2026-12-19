@@ -25,7 +25,7 @@ const tab = readFileSync('src/components/student-portal/tabs/StudentMockTab.tsx'
 const admin = readFileSync('src/components/tos/TosMocks.tsx', 'utf8');
 
 // 1. Server: grid-derived subjects for subject-less automation records.
-ok(routes.includes('import { addDaysYmd, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, normalizeAutomationSettings }'), 'the route builds the cycle grid itself');
+ok(routes.includes('import { addDaysYmd, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, jambWeekForDate, normalizeAutomationSettings, weekdayOfYmd }'), 'the route builds the cycle grid itself');
 ok(routes.includes('loadExamRegistry'), 'the route reads the WAEC registry entry for the grid subjects');
 ok(routes.includes("let gridSubjects: ((cycleIndex: number, dayIndex: number) => string[]) | null = null;"), 'the grid answers per cycle and day');
 ok(routes.includes("buildCycleGrid(waecSubjects, anchor, cycleIndex, gridSalt, gridMajors)"), 'the grid builds from the same salt and majors the sweep writes from');
@@ -68,12 +68,12 @@ ok(admin.includes('if (!gd || gd.rest === true) return [];'), 'a cycle rest day 
 ok(admin.includes('{subs.slice(0, 2).join(\', \')}{subs.length > 2 ? ` +${subs.length - 2}` : \'\'}'), 'the cell shows the first subjects and the count');
 ok(admin.includes("{isRest(date) ? 'Rest day' : 'Free \u00b7 tap to create'}"), 'a cycle rest day reads as a rest day in the list');
 ok(admin.includes('subjectsFor={subjectsForDay}'), 'the upcoming list reads the same day subjects');
-ok(admin.includes('isRest={(d) => { const gd = gridDayFor(d) as any; return Boolean(gd && gd.rest === true); }}'), 'the upcoming list reads the same rest days');
+ok(admin.includes("isRest={(d) => { const gd = gridDayFor(d) as any; if (gd && gd.rest === true) return true; return pickedIsJamb && d >= today && weekdayOfYmd(d) === 'Sunday'; }}"), 'the upcoming list reads the same rest days');
 
 // 5. The horizon moved.
 ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes('Full month \u00b7 your subjects'), 'batch 955 reads the new title');
 ok(readFileSync('src/components/tos/batch936.test.ts', 'utf8').includes('Full month \u00b7 your subjects'), 'batch 936 reads the new title');
-ok(readFileSync('src/components/tos/chainState.test.ts', 'utf8').includes('const NEWEST = 970;'), 'the horizon stands at 963');
+ok(readFileSync('src/components/tos/chainState.test.ts', 'utf8').includes('const NEWEST = 971;'), 'the horizon stands at 963');
 
 console.log(`batch957: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

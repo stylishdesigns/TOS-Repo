@@ -51,13 +51,13 @@ ok(admin.includes('past days show what ran'), 'the calendar footer explains the 
 // 4. The upcoming list rides the cycle too.
 ok(admin.includes('cycleEnd: string | null;'), 'the list takes the cycle\u2019s last day');
 ok(admin.includes('return cycleEnd ? out.filter((d) => d <= cycleEnd) : out;'), 'the list stops at the cycle\u2019s last day');
-ok(admin.includes('cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].lastDay : null}'), 'only cycle programmes clip the list');
-ok(admin.includes("'The rest of this cycle. Tap a mock to open it, or a free day to create its mock.'"), 'the list header names the cycle');
+ok(admin.includes('cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].lastDay : (pickedIsJamb && jambWeek ? jambWeek.weekEnd : null)}'), 'only cycle programmes clip the list');
+ok(admin.includes("`The rest of this ${cycleNoun || 'cycle'}. Tap a mock to open it, or a free day to create its mock.`"), 'the list header names the cycle');
 
 // 5. The horizon moved.
-ok(chain.includes('const NEWEST = 970;'), 'the horizon stands at 963');
-ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes("'NEWEST = 970'"), 'batch 955 rides the new horizon');
-ok(readFileSync('src/components/tos/batch957.test.ts', 'utf8').includes("'const NEWEST = 970;'"), 'batch 957 rides the new horizon');
+ok(chain.includes('const NEWEST = 971;'), 'the horizon stands at 963');
+ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes("'NEWEST = 971'"), 'batch 955 rides the new horizon');
+ok(readFileSync('src/components/tos/batch957.test.ts', 'utf8').includes("'const NEWEST = 971;'"), 'batch 957 rides the new horizon');
 
 console.log(`batch958: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

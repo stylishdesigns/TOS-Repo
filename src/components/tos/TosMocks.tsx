@@ -8,7 +8,7 @@ import { BrandTimePopup } from '../ui/BrandTimePopup';
 import { BrandRangeDatePicker } from '../ui/BrandRangeDatePicker';
 import { BrandDatePicker } from '../ui/BrandDatePicker';
 import { compulsorySubjectNames } from '../../lib/examSubjects';
-import { addDaysYmd } from '../../lib/mockAutomationGrid';
+import { addDaysYmd, jambWeekForDate, weekdayOfYmd } from '../../lib/mockAutomationGrid';
 
 /**
  * TOS Mocks tab (Prompt M, piece M3): the mock calendar plus create and edit
@@ -1314,8 +1314,10 @@ const UpcomingMocks: React.FC<{
   isRest: (date: string) => boolean;
   // Batch 958: the cycle programme's last day. The list stops there: the
   // next cycle's rows appear only when this cycle has run out.
+  // Batch 971: JAMB rides a week, so the caption says week.
   cycleEnd: string | null;
-}> = ({ byDate, onPick, subjectsFor, isRest, cycleEnd }) => {
+  cycleNoun?: string;
+}> = ({ byDate, onPick, subjectsFor, isRest, cycleEnd, cycleNoun }) => {
   const start = todayStr();
   const days: string[] = useMemo(() => {
     const [sy, sm, sd] = start.split('-').map(Number);
@@ -1332,7 +1334,7 @@ const UpcomingMocks: React.FC<{
   }, [start, cycleEnd]);
   return (
     <Card title="Upcoming mocks">
-      <p className="text-xs text-slate-500 mb-3">{cycleEnd ? 'The rest of this cycle. Tap a mock to open it, or a free day to create its mock.' : 'The next 14 days. Tap a mock to open it, or a free day to create its mock.'}</p>
+      <p className="text-xs text-slate-500 mb-3">{cycleEnd ? `The rest of this ${cycleNoun || 'cycle'}. Tap a mock to open it, or a free day to create its mock.` : 'The next 14 days. Tap a mock to open it, or a free day to create its mock.'}</p>
       <div className="space-y-1.5">
         {days.map((date) => {
           const mk = byDate[date] || null;
@@ -1540,7 +1542,7 @@ const AutomationPanel: React.FC = () => {
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-bold text-white">JAMB · every day</p>
-            <p className="text-[11px] text-slate-500">All 25 subjects set up daily; students see only their registered subjects.</p>
+            <p className="text-[11px] text-slate-500">All 25 subjects set up daily; students see only their registered subjects. Batch 971: a weekly cycle, Monday to Saturday, Sunday rests; the coming week's mocks are fixed only when its Monday begins.</p>
           </div>
           <AutomationToggle on={s.jamb?.enabled === true} label="JAMB automation"
             onClick={() => patch({ jamb: { ...s.jamb, enabled: !(s.jamb?.enabled === true) } })} />
@@ -1747,6 +1749,11 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     return () => { dead = true; };
   }, []);
   const ridesCycle = /^(waec|neco)$/i.test(String(examPick || ''));
+  // Batch 971: JAMB rides a weekly cycle (Monday to Saturday; Sunday
+  // rests), so the console's JAMB view speaks in weeks instead of days.
+  const pickedIsJamb = /^jamb$/i.test(String(examPick || ''));
+  const jambWeek = useMemo(() => (pickedIsJamb ? jambWeekForDate(today) : null), [pickedIsJamb, today]);
+
   const cycleWins = useMemo(() => {
     if (!ridesCycle || !auto) return [] as Array<{ startMonday: string; lastDay: string; restDates: string[] }>;
     const wins: Array<{ startMonday: string; lastDay: string; restDates: string[] }> = [];
@@ -1776,11 +1783,12 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
   }, [cycleWins]);
   const cells: Array<{ date: string | null }> = monthCells;
   const cycleSet = useMemo(() => new Set(cycleDays ?? []), [cycleDays]);
+  // Batch 971: hoisted above the cycle memos so the week lines can share it.
+  const dayShort = (ymd: string) => {
+    const dt = new Date(`${ymd}T12:00:00Z`);
+    return `${dt.toLocaleDateString('en-GB', { weekday: 'short' })} ${Number(ymd.slice(8))} ${dt.toLocaleDateString('en-GB', { month: 'short' })}`;
+  };
   const cycleLines = useMemo(() => {
-    const dayShort = (ymd: string) => {
-      const dt = new Date(`${ymd}T12:00:00Z`);
-      return `${dt.toLocaleDateString('en-GB', { weekday: 'short' })} ${Number(ymd.slice(8))} ${dt.toLocaleDateString('en-GB', { month: 'short' })}`;
-    };
     const lines = cycleWins.map((c) => {
       if (c.startMonday <= today && c.lastDay >= today) return `This cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
       if (c.startMonday > today) return `Next cycle · starts ${dayShort(c.startMonday)}`;
@@ -1788,6 +1796,18 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
     });
     return Array.from(new Set(lines));
   }, [cycleWins, today]);
+  const calLines = useMemo(() => {
+    if (ridesCycle) return cycleLines;
+    if (jambWeek && jambWeek.weekStart) {
+      const nextMonday = addDaysYmd(jambWeek.weekLast, 2);
+      const lines = today > jambWeek.weekLast
+        ? [`Next week · starts ${dayShort(nextMonday)}`]
+        : [`This week · ${dayShort(jambWeek.weekStart)} to ${dayShort(jambWeek.weekEnd)}`,
+           `Next week · starts ${dayShort(nextMonday)}`];
+      return Array.from(new Set(lines));
+    }
+    return [];
+  }, [ridesCycle, cycleLines, jambWeek, today]);
   const gridDayFor = useCallback((date: string): Json | null => {
     if (!ridesCycle || !auto) return null;
     for (const g of [auto.grid, auto.nextGrid] as Json[]) {
@@ -1899,7 +1919,7 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
           <Plus className="w-4 h-4" /> New mock
         </button>
       </div>
-      {!scopedByDate[today] && (
+      {!scopedByDate[today] && !(pickedIsJamb && weekdayOfYmd(today) === 'Sunday') && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center gap-3">
           <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
           <p className="text-xs text-amber-100 flex-1 min-w-[200px]">No mock scheduled for today. Students will see &quot;no mock today&quot;.</p>
@@ -1907,6 +1927,13 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
             className="text-xs font-black px-3 py-2 rounded-lg bg-amber-400 text-slate-950 hover:bg-amber-300 min-h-[36px]">
             Create it
           </button>
+        </div>
+      )}
+      {/* Batch 971: JAMB's Sunday is a rest day; the banner reads rest,
+          not an alarm. */}
+      {!scopedByDate[today] && pickedIsJamb && weekdayOfYmd(today) === 'Sunday' && (
+        <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+          <p className="text-xs text-slate-300">Sunday is a rest day for JAMB: no mock is fixed, and students see no mock today.</p>
         </div>
       )}
       <div className="flex gap-1.5 overflow-x-auto pb-0.5">
@@ -1925,9 +1952,9 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
           </div>
           <button onClick={load} disabled={loading} className={btnGhost}>{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Refresh</button>
         </div>
-        {cycleLines.length > 0 && (
+        {calLines.length > 0 && (
           <div className="mb-2.5 space-y-0.5">
-            {cycleLines.map((t) => (
+            {calLines.map((t) => (
               <p key={t} className="text-[11px] font-bold text-slate-400">{t}</p>
             ))}
           </div>
@@ -1942,8 +1969,14 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
               {c.date && (() => {
                 const mk = scopedByDate[c.date];
                 const day = Number(c.date.slice(8));
+                // Batch 971: JAMB rides a weekly cycle. The days beyond
+                // the running week's Sunday stay quiet (no tap, no hover)
+                // until the next Monday begins, the same rule the
+                // WAEC/NECO cycle keeps for its two weeks.
+                const jambCut = pickedIsJamb && jambWeek && jambWeek.weekEnd ? jambWeek.weekEnd : '';
                 const inCycle = !ridesCycle || cycleWins.length < 1 || cycleSet.has(String(c.date)) || Boolean(mk);
-                if (!inCycle) {
+                const visible = ridesCycle ? inCycle : !jambCut || String(c.date) <= jambCut;
+                if (!visible) {
                   return (
                     <div className="w-full h-full min-h-[64px] rounded-xl border border-white/5 bg-white/[0.01] p-1.5">
                       <span className="text-[11px] font-bold text-slate-600">{day}</span>
@@ -1979,6 +2012,11 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
                       if (!mk && gd && gd.rest === true) {
                         return <span className="block text-[9px] font-bold text-slate-500 mt-0.5">Rest</span>;
                       }
+                      // Batch 971: JAMB's Sunday is a rest day; the console
+                      // says so on every coming Sunday without a mock.
+                      if (!mk && pickedIsJamb && String(c.date) >= today && weekdayOfYmd(String(c.date)) === 'Sunday') {
+                        return <span className="block text-[9px] font-bold text-slate-500 mt-0.5">Rest</span>;
+                      }
                       return null;
                     })()}
                   </button>
@@ -1993,8 +2031,9 @@ export const MocksTab: React.FC<{ refreshKey: number; openCreateSignal?: number 
       <UpcomingMocks
         byDate={scopedByDate}
         subjectsFor={subjectsForDay}
-        isRest={(d) => { const gd = gridDayFor(d) as any; return Boolean(gd && gd.rest === true); }}
-        cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].lastDay : null}
+        isRest={(d) => { const gd = gridDayFor(d) as any; if (gd && gd.rest === true) return true; return pickedIsJamb && d >= today && weekdayOfYmd(d) === 'Sunday'; }}
+        cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].lastDay : (pickedIsJamb && jambWeek ? jambWeek.weekEnd : null)}
+        cycleNoun={pickedIsJamb ? 'week' : 'cycle'}
         onPick={(date, mk) => (mk ? setPanel({ mode: 'detail', id: mk.id }) : createOn(date))}
       />
     </div>

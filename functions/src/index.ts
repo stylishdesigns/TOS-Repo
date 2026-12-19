@@ -148,9 +148,11 @@ export const staffPayRemindersSweep = onSchedule(
 );
 
 // Batch 334: the daily generator. Hourly, twenty minutes after the release
-// sweep so the two never stack. Each pass makes sure the next seven days
-// carry their automated JAMB mock; a day the bank cannot yet fill is
-// reported and tried again the next hour.
+// sweep so the two never stack. Each pass makes sure the running week
+// (Monday to Saturday; Sunday rests, batch 971) carries its automated JAMB
+// mock; a day the bank cannot yet fill is reported and tried again the next
+// hour, and mocks the automation fixed beyond the running week are
+// cancelled so the next week's calendar stays free until its Monday.
 export const mockAutomationSweep = onSchedule(
   { schedule: '20 * * * *', memory: '512MiB', timeoutSeconds: 540 },
   async () => {
