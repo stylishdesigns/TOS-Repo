@@ -898,6 +898,13 @@ interface CalDayRow { examType: string; label: string; closes: { hour: number; m
 // last day (start + 13), and the two Sundays inside it that rest.
 export interface CalCycle { cycleIndex: number; startMonday: string; lastDay: string; restDates: string[] }
 
+// Batch 975: both calendar surfaces (the sheet on the date strip and the
+// full timetable) read one shared month cache. A month already read renders
+// from it instantly; a fresh read only revalidates behind what is on screen
+// once the cached copy is older than five minutes.
+type CalMonthCache = Map<string, { days: Record<string, CalDayRow[]>; cycles: CalCycle[]; clock?: { hour: number; minute: number } | null; at?: number }>;
+const CAL_FRESH_MS = 5 * 60 * 1000;
+
 const CAL_DOT_COLOURS = ['var(--brand, #EA580C)', '#0D9488', '#4F46E5', '#D97706', '#DB2777', '#0284C7'];
 
 const MockTimetableCalendar: React.FC<{
@@ -949,15 +956,16 @@ const MockTimetableCalendar: React.FC<{
     };
     const monthStart = calKey(month.y, month.m, 1);
     const monthEnd = calKey(month.y, month.m, new Date(Date.UTC(month.y, month.m + 1, 0)).getUTCDate());
-    const wins = (cycles || [])
-      .filter((c) => c.lastDay >= monthStart && c.startMonday <= monthEnd)
-      .sort((a, b) => a.startMonday.localeCompare(b.startMonday));
-    const nextWin = wins.find((c) => c.startMonday > today);
-    return wins.map((c) => {
-      if (c.startMonday <= today && c.lastDay >= today) return `This cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
-      if (c === nextWin) return `Next cycle · starts ${dayShort(c.startMonday)}`;
-      return `Cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
-    });
+    // Batch 975 user ruling: the next cycle's date line is gone. The
+    // calendar speaks only of the cycle in progress (and cycles already
+    // past); nothing announces when the next one begins.
+    return (cycles || [])
+      .filter((c) => c.lastDay >= monthStart && c.startMonday <= monthEnd && c.startMonday <= today)
+      .sort((a, b) => a.startMonday.localeCompare(b.startMonday))
+      .map((c) => {
+        if (c.startMonday <= today && c.lastDay >= today) return `This cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
+        return `Cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
+      });
   }, [cycles, month, today]);
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-end justify-center sm:p-4" onClick={onClose}>
@@ -1078,7 +1086,7 @@ const MockTimetableCalendar: React.FC<{
 // opens straight on today, and every earlier day of the month sits one
 // scroll away, carrying the subjects that wrote that day and, for the days
 // the student sat, the result that day earned.
-const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () => void }> = ({ today, dark, onClose }) => {
+const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () => void; cache?: CalMonthCache | null }> = ({ today, dark, onClose, cache = null }) => {
   const [days, setDays] = useState<Record<string, CalDayRow[]> | null>(null);
   const [cycles, setCycles] = useState<CalCycle[]>([]);
   const [clock, setClock] = useState<{ hour: number; minute: number } | null>(null);
@@ -1092,6 +1100,19 @@ const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () =
   }, [today]);
   useEffect(() => {
     let dead = false;
+    const key = `${monthOf.y}-${monthOf.m}`;
+    // Batch 975: a month the calendar already read paints at once from the
+    // shared cache; the network only revalidates behind the list, and a
+    // fresh cached copy skips the read entirely.
+    const cached = cache?.get(key) || null;
+    if (cached) {
+      setDays(cached.days);
+      setCycles(cached.cycles || []);
+      setClock(cached.clock || null);
+      setErr('');
+    }
+    const stillFresh = Boolean(cached?.at && Date.now() - cached.at < CAL_FRESH_MS);
+    if (stillFresh) return () => { dead = true; };
     const mm = String(monthOf.m + 1).padStart(2, '0');
     const last = new Date(Date.UTC(monthOf.y, monthOf.m + 1, 0)).getUTCDate();
     const start = `${monthOf.y}-${mm}-01`;
@@ -1099,11 +1120,15 @@ const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () =
     api(`/api/student/mock/calendar-days?start=${start}&end=${end}`)
       .then((r: any) => {
         if (dead) return;
-        setDays((r?.days || {}) as Record<string, CalDayRow[]>);
-        setCycles((Array.isArray(r?.cycles) ? r.cycles : []) as CalCycle[]);
-        setClock(r?.releaseClock ? { hour: Number(r.releaseClock.hour), minute: Number(r.releaseClock.minute) } : null);
+        const dayRows = (r?.days || {}) as Record<string, CalDayRow[]>;
+        const cyc = (Array.isArray(r?.cycles) ? r.cycles : []) as CalCycle[];
+        const clk = r?.releaseClock ? { hour: Number(r.releaseClock.hour), minute: Number(r.releaseClock.minute) } : null;
+        if (cache) cache.set(key, { days: dayRows, cycles: cyc, clock: clk, at: Date.now() });
+        setDays(dayRows);
+        setCycles(cyc);
+        setClock(clk);
       })
-      .catch((e: any) => { if (!dead) setErr(e.message || 'Could not load the timetable.'); });
+      .catch((e: any) => { if (!dead && !cached) setErr(e.message || 'Could not load the timetable.'); });
     return () => { dead = true; };
   }, [monthOf]);
   const monthDays: string[] = useMemo(() => {
@@ -1119,12 +1144,13 @@ const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () =
       return `${dt.toLocaleDateString('en-GB', { weekday: 'short' })} ${Number(ymd.slice(8))} ${CAL_MONTHS[Number(ymd.slice(5, 7)) - 1] || ''}`;
     };
     const first = monthDays[0] || today;
+    // Batch 975 user ruling: the next cycle's date line is gone here too;
+    // only the cycle in progress (and cycles already past) are named.
     return (cycles || [])
-      .filter((c) => c.lastDay >= first)
+      .filter((c) => c.lastDay >= first && c.startMonday <= today)
       .sort((a, b) => a.startMonday.localeCompare(b.startMonday))
       .map((c) => {
         if (c.startMonday <= today && c.lastDay >= today) return `This cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
-        if (c.startMonday > today) return `Next cycle · starts ${dayShort(c.startMonday)}`;
         return `Cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`;
       });
   }, [cycles, monthDays, today]);
@@ -1268,7 +1294,10 @@ export const StudentMockTab: React.FC<{
   const [calClock, setCalClock] = useState<{ hour: number; minute: number } | null>(null);
   const [calLoading, setCalLoading] = useState(false);
   const [calMonth, setCalMonth] = useState<{ y: number; m: number } | null>(null);
-  const calCacheRef = useRef<Map<string, { days: Record<string, CalDayRow[]>; cycles: CalCycle[]; clock?: { hour: number; minute: number } | null }>>(new Map());
+  const calCacheRef = useRef<CalMonthCache>(new Map());
+  // Batch 975: one in-flight guard under the cache, so the tab-open prefetch
+  // and the sheet's own load land on a single request per month.
+  const calInflightRef = useRef<Map<string, Promise<{ days: Record<string, CalDayRow[]>; cycles: CalCycle[]; clock: { hour: number; minute: number } | null } | null>>>(new Map());
   // Batch 911: the subjects this student picked for the attempt. The server
   // owns the visible list (the registered combination) and the cap; the
   // card only asks when there is a real choice to make.
@@ -1465,40 +1494,90 @@ export const StudentMockTab: React.FC<{
   // sat below, any re-render that opened the results screen or started an exam
   // skipped two hooks and React threw minified error 300 ("Rendered fewer hooks
   // than expected"), which the error boundary showed as "Something went wrong".
+  // Batch 975: one fetch sits under both calendar surfaces. It fills the
+  // tab's month cache and hands the rows back; the in-flight guard keeps the
+  // same month from being read twice at once.
+  const fetchCalMonth = useCallback((y: number, m: number): Promise<{ days: Record<string, CalDayRow[]>; cycles: CalCycle[]; clock: { hour: number; minute: number } | null } | null> => {
+    const key = `${y}-${m}`;
+    const existing = calInflightRef.current.get(key);
+    if (existing) return existing;
+    const run = (async (): Promise<{ days: Record<string, CalDayRow[]>; cycles: CalCycle[]; clock: { hour: number; minute: number } | null } | null> => {
+      try {
+        const mm = String(m + 1).padStart(2, '0');
+        const start = `${y}-${mm}-01`;
+        const end = `${y}-${mm}-${String(new Date(Date.UTC(y, m + 1, 0)).getUTCDate()).padStart(2, '0')}`;
+        const r = await api(`/api/student/mock/calendar-days?start=${start}&end=${end}`);
+        const days = (r?.days || {}) as Record<string, CalDayRow[]>;
+        // Batch 953: the cycle windows ride the same cached month so the
+        // calendar's cycle lines always match the days it shows.
+        const cycles = (Array.isArray(r?.cycles) ? r.cycles : []) as CalCycle[];
+        // Batch 957: the result clock rides the same cached month, so the
+        // calendar's result lines can say when the score drops.
+        const clock = r?.releaseClock ? { hour: Number(r.releaseClock.hour), minute: Number(r.releaseClock.minute) } : null;
+        calCacheRef.current.set(key, { days, cycles, clock, at: Date.now() });
+        return { days, cycles, clock };
+      } catch {
+        return null;
+      }
+    })();
+    calInflightRef.current.set(key, run);
+    void run.finally(() => { calInflightRef.current.delete(key); });
+    return run;
+  }, []);
+
+  // Batch 975: the months beside the one on screen read silently into the
+  // cache (never further than one month from the day view's own month), so
+  // flipping months never waits on the network either.
+  const prefetchCalMonth = useCallback((y: number, m: number) => {
+    const yy = y + Math.floor(m / 12);
+    const mm = ((m % 12) + 12) % 12;
+    const t = String(status?.today || '').split('-').map(Number);
+    if (t.length !== 3 || !t[0]) return;
+    const tKey = Number(t[0]) * 12 + ((Number(t[1]) || 1) - 1);
+    if (Math.abs(yy * 12 + mm - tKey) > 1) return;
+    if (!calCacheRef.current.has(`${yy}-${mm}`)) void fetchCalMonth(yy, mm);
+  }, [status, fetchCalMonth]);
   const loadCalMonth = useCallback(async (y: number, m: number) => {
     const key = `${y}-${m}`;
     const cached = calCacheRef.current.get(key);
-    if (cached) { setCalDays(cached.days); setCalCycles(cached.cycles || []); setCalClock(cached.clock || null); setCalMonth({ y, m }); return; }
-    setCalLoading(true);
     setCalMonth({ y, m });
-    try {
-      const mm = String(m + 1).padStart(2, '0');
-      const start = `${y}-${mm}-01`;
-      const end = `${y}-${mm}-${String(new Date(Date.UTC(y, m + 1, 0)).getUTCDate()).padStart(2, '0')}`;
-      const r = await api(`/api/student/mock/calendar-days?start=${start}&end=${end}`);
-      const days = (r?.days || {}) as Record<string, CalDayRow[]>;
-      // Batch 953: the cycle windows ride the same cached month so the
-      // calendar's cycle lines always match the days it shows.
-      const cycles = (Array.isArray(r?.cycles) ? r.cycles : []) as CalCycle[];
-      // Batch 957: the result clock rides the same cached month, so the
-      // calendar's result lines can say when the score drops.
-      const clock = r?.releaseClock ? { hour: Number(r.releaseClock.hour), minute: Number(r.releaseClock.minute) } : null;
-      calCacheRef.current.set(key, { days, cycles, clock });
-      setCalDays(days);
-      setCalCycles(cycles);
-      setCalClock(clock);
-    } catch {
-      setCalDays({});
-      setCalCycles([]);
-      setCalClock(null);
+    if (cached) {
+      // Batch 975: a cached month paints at once; the network only
+      // revalidates behind the sheet once the copy is older than five
+      // minutes, so repeat opens never flash a loader or double-read.
+      setCalDays(cached.days);
+      setCalCycles(cached.cycles || []);
+      setCalClock(cached.clock || null);
+      if (!cached.at || Date.now() - cached.at > CAL_FRESH_MS) {
+        const fresh = await fetchCalMonth(y, m);
+        if (fresh) { setCalDays(fresh.days); setCalCycles(fresh.cycles); setCalClock(fresh.clock); }
+      }
+    } else {
+      setCalLoading(true);
+      const fresh = await fetchCalMonth(y, m);
+      if (fresh) { setCalDays(fresh.days); setCalCycles(fresh.cycles); setCalClock(fresh.clock); }
+      else { setCalDays({}); setCalCycles([]); setCalClock(null); }
+      setCalLoading(false);
     }
-    setCalLoading(false);
-  }, []);
+    prefetchCalMonth(y, m - 1);
+    prefetchCalMonth(y, m + 1);
+  }, [fetchCalMonth, prefetchCalMonth]);
   // Opening the strip's calendar loads the month the day view sits in.
   const openCalMonth = useCallback(() => {
     const p = String(selectedDate || '').split('-').map(Number);
     if (p.length === 3 && p[0]) loadCalMonth(p[0], (p[1] || 1) - 1);
   }, [selectedDate, loadCalMonth]);
+  // Batch 975: the day view's own month reads into the calendar cache the
+  // moment the tab opens, so tapping the date renders the board instantly
+  // instead of waiting on the network while the sheet is up.
+  const calPrefetchRef = useRef('');
+  useEffect(() => {
+    const t = String(status?.today || '');
+    if (!t || calPrefetchRef.current === t) return;
+    calPrefetchRef.current = t;
+    const p = t.split('-').map(Number);
+    if (p.length === 3 && p[0]) loadCalMonth(Number(p[0]), (Number(p[1]) || 1) - 1);
+  }, [status, loadCalMonth]);
 
   if (reviewId) return <ReviewScreen mockId={reviewId} onBack={() => { setReviewId(null); loadStatus(); }} />;
   // Batch 317: the exam screen states the programme's real release rule.
@@ -1660,8 +1739,8 @@ export const StudentMockTab: React.FC<{
                           )}
                         </div>
                         <p className="text-sm text-slate-500 mt-1">
-                          {selectables.length ? selectables.map((s: any) => s.subject).join(' · ') : (status.mock?.subjects?.length ? status.mock.subjects.join(' · ') : 'All subjects')}
-                          {' · '}{status.mock?.questionCount || '?'} questions · {status.mock?.durationMinutes || '?'} min
+                          {selectables.length ? selectables.map((s: any) => `${s.subject} · ${s.questions} questions`).join(' · ') : (status.mock?.subjects?.length ? status.mock.subjects.join(' · ') : 'All subjects')}
+                          {' · '}{status.mock?.durationMinutes || '?'} min
                         </p>
                       </div>
                       {status.opensAt && new Date(status.opensAt).getTime() > Date.now() ? (
@@ -1698,7 +1777,6 @@ export const StudentMockTab: React.FC<{
                               </button>
                             );
                           })}
-                          <p className="text-xs text-slate-500">TOS set {pqSeconds} seconds for every question. Classic keeps the single countdown for the whole paper.</p>
                         </div>
                       )}
                       {notice && <p className="text-sm font-bold text-rose-600">{notice}</p>}
@@ -1846,8 +1924,8 @@ export const StudentMockTab: React.FC<{
                     <p className="text-xs font-black uppercase tracking-widest text-orange-600">Scheduled</p>
                     <h3 className="text-lg font-black text-slate-900">{dayInfo.mock.title || 'TOS Mock'}</h3>
                     <p className="text-sm text-slate-500">
-                      {(Array.isArray((dayInfo as any).yours) && (dayInfo as any).yours.length) ? (dayInfo as any).yours.join(' · ') : 'None of your subjects that day'}
-                      {' · '}{dayInfo.mock.questionCount || '?'} questions · {dayInfo.mock.durationMinutes || '?'} min
+                      {(Array.isArray((dayInfo as any).yours) && (dayInfo as any).yours.length) ? (dayInfo as any).yours.map((s: string, i: number) => `${s} · ${(((dayInfo as any).yoursQuestions || [])[i] ?? '?')} questions`).join(' · ') : 'None of your subjects that day'}
+                      {' · '}{dayInfo.mock.durationMinutes || '?'} min
                     </p>
                     <p className="text-sm font-bold text-slate-500">Come back on the day to take it.</p>
                   </div>
@@ -2134,6 +2212,7 @@ export const StudentMockTab: React.FC<{
           <FortnightTimetable
             today={String(status.today || '')}
             dark={dark}
+            cache={calCacheRef.current}
             onClose={() => setTimOpen(false)}
           />
         )}

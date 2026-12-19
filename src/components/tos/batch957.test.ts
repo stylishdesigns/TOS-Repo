@@ -60,7 +60,7 @@ ok(tab.includes("setCalClock(cached.clock || null);"), 'the clock rides the cach
 ok(admin.includes("api('/api/tos/mocks/automation')"), 'the calendar reads the automation the panel reads');
 ok(admin.includes("const ridesCycle = /^(waec|neco)$/i.test(String(examPick || ''));"), 'the cycle lines and grid ride WAEC and NECO only');
 ok(admin.includes('`This cycle \u00b7 ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}`'), 'the window line matches the students\u2019 wording');
-ok(admin.includes('`Next cycle \u00b7 starts ${dayShort(c.startMonday)}`'), 'the next window line matches the students\u2019 wording');
+ok(admin.includes('`Next cycle \u00b7 starts ${dayShort(c.startMonday)}`'), 'the console keeps its next window line (batch 975 lifted it from the student side only)');
 ok(admin.includes('lastDay: addDaysYmd(start, 13)'), 'the window runs the full 14 days');
 ok(admin.includes('if (names.length) return names;'), 'the day\u2019s own record answers first');
 ok(admin.includes("if (mk && !(mk.automated === true || String(mk.questionSource || '') === 'automation')) return [];"), 'a manual record with no subjects stays with no subjects');
@@ -73,7 +73,7 @@ ok(admin.includes("isRest={(d) => { const gd = gridDayFor(d) as any; if (gd && g
 // 5. The horizon moved.
 ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes('Full month \u00b7 your subjects'), 'batch 955 reads the new title');
 ok(readFileSync('src/components/tos/batch936.test.ts', 'utf8').includes('Full month \u00b7 your subjects'), 'batch 936 reads the new title');
-ok(readFileSync('src/components/tos/chainState.test.ts', 'utf8').includes('const NEWEST = 974;'), 'the horizon stands at 963');
+ok(readFileSync('src/components/tos/chainState.test.ts', 'utf8').includes('const NEWEST = 975;'), 'the horizon stands at 963');
 
 console.log(`batch957: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

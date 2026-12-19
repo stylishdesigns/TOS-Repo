@@ -1974,6 +1974,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
             if (!cyc.isRestDay) daySubjects = gridSubjects(Math.max(0, cyc.cycleIndex), cyc.dayIndex);
           }
           const mineSet = registeredMockSubjects(m, ctx.programmes).map((x) => normSubject(x));
+          const mine = daySubjects.filter((x) => mineSet.includes(normSubject(x)));
           const row = {
             examType: rowExamType,
             label: String(hit.programmeName || hit.programmeId || '').trim(),
@@ -1983,7 +1984,11 @@ export function registerStudentMockRoutes(app: express.Express): void {
             // which of them they are registered for. The calendar card uses
             // `yours`, the full timetable shows the whole combination.
             subjects: daySubjects,
-            yours: daySubjects.filter((x) => mineSet.includes(normSubject(x))),
+            yours: mine,
+            // Batch 975: the questions the mock prepared per subject, so the
+            // calendar card counts each subject in front of it instead of
+            // one total for the day.
+            yoursQuestions: mine.map((x) => selectedQuestionCount(m, [x])),
           };
           if (!days[key]) days[key] = [];
           days[key].push(row);

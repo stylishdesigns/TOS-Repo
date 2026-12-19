@@ -20,7 +20,7 @@ ok(srv.includes('days,\n        cycles,'), 'the calendar payload carries the cyc
 
 // 2. the calendar sheet shows the bounded cycle, not an open run of dots
 ok(tab.includes('This cycle · ${dayShort(c.startMonday)} to ${dayShort(c.lastDay)}'), 'the current cycle is dated both ends');
-ok(tab.includes('Next cycle · starts ${dayShort(c.startMonday)}'), 'the next cycle carries its start');
+ok(!tab.includes('Next cycle'), 'batch 975: the next cycle date line is gone from the student calendar');
 ok(tab.includes('cycles={calCycles}'), 'the calendar sheet receives the cycle windows');
 ok(tab.includes('restSet.has(d)'), 'rest Sundays carry their marker on the grid');
 ok(tab.includes('Rest day · no mock scheduled.'), 'a picked rest day says so');
@@ -35,6 +35,6 @@ ok(srv.includes('yours: registeredMockSubjects(todayMock, ctx.programmes)'), 'th
 
 // 4. the chain horizon moved with this batch
 const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('NEWEST = 974'), 'the chain horizon records batch 963');
+ok(chain.includes('NEWEST = 975'), 'the chain horizon records batch 963');
 
 console.log(results.join('\n'));
