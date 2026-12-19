@@ -46,9 +46,9 @@ ok(studentRoutes.includes('export async function latestReleasedBoardDay('), 'the
 ok(studentRoutes.includes('export interface WindowBoard {'), 'the window board shape is shared');
 
 // ---- 5. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 987;'), 'the chain horizon rides batch 975');
-ok(guard309.includes('beyond 987'), 'the chain guard rides the new horizon');
-ok(guard309.includes('batch987 is the newest chain file'), 'the guard pins the newest batch');
+ok(chainState.includes('const NEWEST = 988;'), 'the chain horizon rides batch 975');
+ok(guard309.includes('beyond 988'), 'the chain guard rides the new horizon');
+ok(guard309.includes('batch988 is the newest chain file'), 'the guard pins the newest batch');
 
 console.log(`batch973: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { fails.forEach((f) => console.log(`FAIL ${f}`)); process.exit(1); }
