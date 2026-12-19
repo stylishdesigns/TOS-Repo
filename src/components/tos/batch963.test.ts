@@ -11,7 +11,7 @@
 // analytics review screen keeps its own.
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
-import { drawSessionPick } from '../../lib/qbPassages';
+import { drawSessionPick } from '../../lib/qbPassages.ts';
 
 let pass = 0;
 const fails: string[] = [];
@@ -42,7 +42,7 @@ ok(practice.includes('id="practice-review"'), 'the review header keeps its ancho
 ok(practice.includes('Practise again') && practice.includes('Choose another topic'), 'the finish actions stay');
 
 // Chain horizon.
-ok(read('src/components/tos/chainState.test.ts').includes('const NEWEST = 983;'), 'the chain horizon records batch 963');
+ok(read('src/components/tos/chainState.test.ts').includes('const NEWEST = 984;'), 'the chain horizon records batch 963');
 ok(!existsSync(join(root, 'src/components/tos/batch964.test.ts')), 'no batch 964 yet');
 ok(!practice.includes('batch964'), 'no batch 964 yet in practice');
 

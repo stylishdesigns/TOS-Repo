@@ -7,7 +7,7 @@
 // difficulty always fall back to All years and Any difficulty once a session
 // ends, and they never restore from the last setup.
 import { readFileSync, existsSync } from 'fs';
-import { allTopicsMix, allTopicsServeMax } from '../../lib/qbPassages';
+import { allTopicsMix, allTopicsServeMax } from '../../lib/qbPassages.ts';
 
 const pass: string[] = [];
 const fails: string[] = [];
@@ -72,9 +72,9 @@ ok(!practice.includes('if (last.year) setYear(last.year);'), 'the mount prefill 
 ok(!practice.includes('if (last.difficulty) setDifficulty(last.difficulty);'), 'the mount prefill never restores the difficulty');
 
 const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('const NEWEST = 983;'), 'the horizon stands at 963');
-ok(read('src/components/tos/batch958.test.ts').includes("'NEWEST = 982'"), 'batch 958 rides the new horizon');
-ok(read('src/components/tos/batch959.test.ts').includes("'const NEWEST = 983;'"), 'batch 959 rides the new horizon');
+ok(chain.includes('const NEWEST = 984;'), 'the horizon stands at 963');
+ok(read('src/components/tos/batch958.test.ts').includes("'NEWEST = 984'"), 'batch 958 rides the new horizon');
+ok(read('src/components/tos/batch959.test.ts').includes("'const NEWEST = 984;'"), 'batch 959 rides the new horizon');
 ok(existsSync('src/components/tos/batch960.test.ts') && !existsSync('src/components/tos/batch964.test.ts'), 'batch960 is the newest chain file');
 
 console.log(`batch960: ${pass.length} passed${fails.length ? `, ${fails.length} failed: ${fails.join('; ')}` : ''}`);

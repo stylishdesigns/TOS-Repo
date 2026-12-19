@@ -9,7 +9,7 @@
 // session's length cut. The helpers here are pure and dependency-free so the
 // practice room, the review screens and any later reader of the bank share
 // one definition of the rule instead of growing its own.
-import { isReadingTextTopic, isUseOfEnglishSubject } from './qbReadingDraw';
+import { isReadingTextTopic, isUseOfEnglishSubject } from './qbReadingDraw.ts';
 
 export const PASSAGE_TOPICS: Record<string, string> = {
   comprehension: 'Comprehension',

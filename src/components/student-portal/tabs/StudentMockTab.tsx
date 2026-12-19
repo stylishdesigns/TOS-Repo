@@ -787,7 +787,35 @@ const ReviewScreen: React.FC<{ mockId: string; attemptNo?: number; onBack: () =>
     );
   }
   if (!data) {
-    return <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} p-4`}><div className="h-32 rounded-3xl bg-slate-200/60 animate-pulse" /></div>;
+    // Batch 976: the result loads behind a shaped skeleton, not a blank block:
+    // the orange header, the chip row and three question cards shimmer in place.
+    return (
+      <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} pb-10 animate-pulse`}>
+        <div className="bg-orange-600 text-white px-4 pt-3 pb-6 rounded-b-3xl">
+          <div className="w-11 h-11 rounded-xl bg-white/25 mb-3" />
+          <div className="h-3 w-44 rounded bg-white/30" />
+          <div className="mt-3 h-10 w-24 rounded bg-white/30" />
+          <div className="mt-3 h-3 w-56 rounded bg-white/25" />
+        </div>
+        <div className="px-4 py-4 space-y-4">
+          <div className="flex gap-2">
+            {[0, 1, 2].map((i) => <div key={i} className="h-9 w-24 rounded-full bg-slate-200/70" />)}
+          </div>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
+              <div className="h-4 w-32 rounded bg-slate-200/80" />
+              <div className="h-4 w-20 rounded bg-slate-200/70" />
+              <div className="space-y-2">
+                <div className="h-4 w-full rounded bg-slate-200/70" />
+                <div className="h-4 w-5/6 rounded bg-slate-200/70" />
+                <div className="h-4 w-2/3 rounded bg-slate-200/70" />
+              </div>
+              <div className="h-12 rounded-2xl bg-slate-200/60" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
   }
 
   // Batch 319: an essay sits in the to-learn group only once its marks are in and fall
@@ -805,6 +833,29 @@ const ReviewScreen: React.FC<{ mockId: string; attemptNo?: number; onBack: () =>
   // chips walk the rest.
   const subject = subjectPick && subjectList.includes(subjectPick) ? subjectPick : subjectList.length > 1 ? subjectList[0] : null;
   const rows = data.review.filter((r: Json) => (subject ? String(r.subject || '') === subject : true));
+  // Batch 976: a passage shows once per family. Every comprehension or cloze
+  // stem carries its passage inside the text, so the review shows the passage
+  // only on the family's first question; the rest show their own question and
+  // point back up to the passage.
+  const passageStems: Map<string, { firstN: number; stems: Record<string, string> }> = (() => {
+    const groups = new Map<string, Json[]>();
+    for (const r of data.review as Json[]) {
+      const key = passageKeyOf(r as { subject?: unknown; topic?: unknown; year?: unknown });
+      if (!key) continue;
+      const list = groups.get(key) || [];
+      list.push(r);
+      groups.set(key, list);
+    }
+    const out = new Map<string, { firstN: number; stems: Record<string, string> }>();
+    for (const [key, members] of groups) {
+      if (members.length < 2) continue;
+      const sorted = members.slice().sort((a, b) => Number(a.n) - Number(b.n));
+      const split = splitPassageGroup(sorted as { id?: unknown; text?: unknown }[]);
+      if (!split) continue;
+      out.set(key, { firstN: Number(sorted[0].n), stems: split.stems });
+    }
+    return out;
+  })();
   const pct = data.score.scale === 100;
   return (
     <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} pb-10`}>
@@ -894,7 +945,23 @@ const ReviewScreen: React.FC<{ mockId: string; attemptNo?: number; onBack: () =>
               <span className="px-2 py-0.5 rounded-md bg-orange-50 text-orange-600 text-[11px] font-black uppercase">{r.subject}</span>
               {r.topic && <span className="text-[11px] font-bold text-slate-400 uppercase">{r.topic}</span>}
             </div>
-            <MathText text={r.text} className="text-[16px] font-black text-slate-900 leading-relaxed" />
+            {(() => {
+              const pk = passageKeyOf(r as { subject?: unknown; topic?: unknown; year?: unknown });
+              const fam = pk ? passageStems.get(pk) : undefined;
+              const stem = fam && fam.firstN !== Number(r.n) ? (fam.stems[String(r.id)] || null) : null;
+              return (
+                <>
+                  {stem && fam && (
+                    <div className="flex items-center gap-1.5">
+                      <span className={`px-2 py-0.5 rounded-md text-[11px] font-black ${dark ? 'bg-slate-700 text-slate-300' : 'bg-slate-100 text-slate-500'}`}>
+                        Passage on Question {fam.firstN} · scroll up to re-read it
+                      </span>
+                    </div>
+                  )}
+                  <MathText text={stem || r.text} className="text-[16px] font-black text-slate-900 leading-relaxed" />
+                </>
+              );
+            })()}
             {/* Batch 339: the review keeps the stem's table with the question. */}
             {(r as any).table ? <QbTable table={(r as any).table} /> : null}
             {r.type === 'essay' ? (
@@ -1789,7 +1856,20 @@ export const StudentMockTab: React.FC<{
       )}
 
       <div className="px-4 py-4 space-y-4">
-        {loading && <div className="h-40 rounded-3xl bg-slate-200/60 animate-pulse" />}
+        {loading && (
+          // Batch 976: the day view loads behind its own shape, not a blank block.
+          <div className="space-y-4 animate-pulse">
+            <div className="bg-white rounded-3xl border border-slate-200 p-6 space-y-3">
+              <div className="h-4 w-40 rounded bg-slate-200/80" />
+              <div className="h-3 w-56 rounded bg-slate-200/60" />
+              <div className="h-14 w-full rounded-2xl bg-slate-200/70" />
+            </div>
+            <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
+              <div className="h-4 w-32 rounded bg-slate-200/80" />
+              {[0, 1, 2].map((i) => <div key={i} className="h-12 rounded-2xl bg-slate-200/60" />)}
+            </div>
+          </div>
+        )}
 
         {!loading && statusErr && (
           <div className="bg-white rounded-3xl border border-slate-200 p-6 text-center space-y-3">
@@ -2002,7 +2082,17 @@ export const StudentMockTab: React.FC<{
         {/* ------------------------------------------------ ANY OTHER DAY -- */}
         {!loading && !statusErr && tab === 'day' && dayOffset !== 0 && (
           <>
-            {dayInfo === null && !dayErr && <div className="h-40 rounded-3xl bg-slate-200/60 animate-pulse" />}
+            {dayInfo === null && !dayErr && (
+              <div className="space-y-4 animate-pulse">
+                <div className="bg-white rounded-3xl border border-slate-200 p-6 space-y-3">
+                  <div className="h-4 w-40 rounded bg-slate-200/80" />
+                  <div className="h-14 w-full rounded-2xl bg-slate-200/70" />
+                </div>
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
+                  {[0, 1, 2].map((i) => <div key={i} className="h-12 rounded-2xl bg-slate-200/60" />)}
+                </div>
+              </div>
+            )}
             {dayErr && (
               <div className="bg-white rounded-3xl border border-slate-200 p-6 text-center space-y-3">
                 <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
@@ -2153,7 +2243,22 @@ export const StudentMockTab: React.FC<{
                   : `${boardWindow === 'weekly' ? 'Last 7 days' : 'Last 30 days'} · ${fmtDay(String(board.start || ''))} – ${fmtDay(String(board.end || ''))}`}
               </p>
             )}
-            {board === null && <div className="h-60 rounded-3xl bg-slate-200/60 animate-pulse" />}
+            {board === null && (
+              // Batch 976: the board loads behind rows shaped like its entries.
+              <div className="space-y-3 animate-pulse">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={i} className="rounded-2xl border-2 border-slate-200 bg-white px-4 py-3 flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-full bg-slate-200/80" />
+                    <div className="w-10 h-10 rounded-full bg-slate-200/70" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-4 w-1/2 rounded bg-slate-200/80" />
+                      <div className="h-3 w-1/3 rounded bg-slate-200/60" />
+                    </div>
+                    <div className="h-5 w-10 rounded bg-slate-200/80" />
+                  </div>
+                ))}
+              </div>
+            )}
             {board !== null && !board.released && (
               <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center">
                 <Trophy className="w-12 h-12 text-slate-200 mx-auto mb-3" />

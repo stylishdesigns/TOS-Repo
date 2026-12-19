@@ -3538,7 +3538,19 @@ export function registerStudentMockRoutes(app: express.Express): void {
       }
       const paperSnap = await adminDb.collection(MOCK_PAPERS).doc(mockId).get();
       const keySnap = await adminDb.collection(MOCK_KEYS).doc(mockId).get();
-      const questions = ((paperSnap.data() as any)?.questions || []) as any[];
+      // Batch 976: the result reviews the paper the student sat, not the
+      // day's whole combination. selectedSubjects rides the attempt from
+      // batch 911, so the review lists only those subjects' questions;
+      // an older attempt without the list keeps the whole paper.
+      const paperQuestions = ((paperSnap.data() as any)?.questions || []) as any[];
+      const selNorm = new Set(
+        (Array.isArray(attempt.selectedSubjects) ? (attempt.selectedSubjects as unknown[]) : [])
+          .map((s) => normSubject(String(s ?? '')))
+          .filter(Boolean),
+      );
+      const questions = selNorm.size > 0
+        ? paperQuestions.filter((q) => selNorm.has(normSubject(String(q.subject || ''))))
+        : paperQuestions;
       const keyById = new Map<string, any>(
         (((keySnap.data() as any)?.items || []) as any[]).map((k) => [String(k.id), k]),
       );

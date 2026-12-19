@@ -95,7 +95,7 @@ ok(tm.includes("attemptId: String(attempt.id)"), 'exam saves and submits name th
 ok(routes.includes('if (a.retake === true) continue; // Batch 982: a retake is practice, never a record.'), 'the window board skips retakes');
 
 // ---- chain guard: no batch number beyond this one in the ahead-guards ----
-ok(!routes.includes('no batch number beyond 983'), 'the server carries no ahead-guard');
+ok(!routes.includes('no batch number beyond 984'), 'the server carries no ahead-guard');
 
 if (fails.length) {
   console.error(`batch982: ${pass} checks passed, ${fails.length} failed`);

@@ -48,9 +48,9 @@ ok(modal.includes('Record Payment') && !modal.includes('Generate Receipt'), 'the
 ok(fin.includes('Record Payment') && !fin.includes('Post Payment & Issue Receipt'), 'the Fees & Payments submit says Record Payment');
 
 // ---- 4. chain ----
-ok(chainState.includes('const NEWEST = 983;'), 'the chain horizon records batch 966');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 983'), 'the chain guard rides the new horizon');
-ok(read('src/components/tos/batch963.test.ts').includes('NEWEST = 982'), 'batch 963 rides the new horizon');
+ok(chainState.includes('const NEWEST = 984;'), 'the chain horizon records batch 966');
+ok(read('src/components/tos/batch309.test.ts').includes('beyond 984'), 'the chain guard rides the new horizon');
+ok(read('src/components/tos/batch963.test.ts').includes('NEWEST = 984'), 'batch 963 rides the new horizon');
 ok(existsSync('src/components/tos/batch966.test.ts'), 'the batch 966 test file exists');
 
 console.log(`batch966: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
