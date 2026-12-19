@@ -126,7 +126,7 @@ function accessLabel(g: ChatGroup): string {
 // Batch 989: facility groups carry an audience (students, tutors or the
 // whole facility); this is its label on rows and in the pickers.
 function audienceLabel(a: ChatGroup['audience']): string {
-  return a === 'tutors' ? 'For tutors' : a === 'students' ? 'For students' : 'For everyone';
+  return a === 'tutors' ? 'For tutors only' : a === 'students' ? 'For students only' : 'For everyone';
 }
 
 function kindLabel(kind: string): string {
@@ -451,7 +451,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
     setEditingId(g.id);
     setEditName(g.name);
     setEditAudience(g.audience === 'tutors' || g.audience === 'students' ? g.audience : 'all');
-    setEditMode(g.access.mode);
+    setEditMode(g.access.mode === 'none' ? 'centre_default' : g.access.mode);
     setEditThreshold(String(g.access.thresholdPercent ?? 70));
   };
 
@@ -507,23 +507,24 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                   className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-700 focus:outline-none"
                   aria-label="Who the group is for"
                 >
+                  <option value="students">For students only</option>
+                  <option value="tutors">For tutors only</option>
                   <option value="all">For everyone</option>
-                  <option value="students">For students</option>
-                  <option value="tutors">For tutors</option>
                 </select>
               </div>
               {kind === 'announcements' && (
                 <p className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-100 text-[11px] font-bold text-amber-800">Read-only for students</p>
               )}
+              {audience !== 'tutors' && (
+                <>
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={accessMode}
-                  onChange={(e) => setAccessMode(e.target.value as 'centre_default' | 'custom' | 'none')}
+                  onChange={(e) => setAccessMode(e.target.value as 'centre_default' | 'custom')}
                   className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-700 focus:outline-none"
                 >
                   <option value="centre_default">Facility default access</option>
                   <option value="custom">Custom threshold</option>
-                  <option value="none">Open to everyone</option>
                 </select>
                 {accessMode === 'custom' ? (
                   <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
@@ -536,12 +537,15 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                   </div>
                 ) : (
                   <div className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-500 flex items-center">
-                    {accessMode === 'centre_default'
-                      ? `Uses the facility default (${data.settings.assessmentThresholdPercent}% assessment average)`
-                      : 'Every student can read and post'}
+                    Facility default
                   </div>
                 )}
               </div>
+                  {accessMode === 'centre_default' && (
+                    <p className="px-1 text-[11px] font-bold text-slate-500">Facility default: students need {data.settings.assessmentMinSubjects} subject(s) at {data.settings.assessmentThresholdPercent}% average to post. You can change this in Chat settings. Tutors always post.</p>
+                  )}
+                </>
+              )}
               <button
                 onClick={create}
                 disabled={!name.trim() || busy}
@@ -616,19 +620,20 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                 className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-700 focus:outline-none"
                 aria-label="Who the group is for"
               >
+                <option value="students">For students only</option>
+                <option value="tutors">For tutors only</option>
                 <option value="all">For everyone</option>
-                <option value="students">For students</option>
-                <option value="tutors">For tutors</option>
               </select>
+              {editAudience !== 'tutors' && (
+                <>
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={editMode}
-                  onChange={(e) => setEditMode(e.target.value as 'centre_default' | 'custom' | 'none')}
+                  onChange={(e) => setEditMode(e.target.value as 'centre_default' | 'custom')}
                   className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-700 focus:outline-none"
                 >
                   <option value="centre_default">Facility default access</option>
                   <option value="custom">Custom threshold</option>
-                  <option value="none">Open to everyone</option>
                 </select>
                 {editMode === 'custom' && (
                   <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
@@ -641,6 +646,11 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                   </div>
                 )}
               </div>
+                  {editMode === 'centre_default' && (
+                    <p className="px-1 text-[11px] font-bold text-slate-500">Facility default: students need {data.settings.assessmentMinSubjects} subject(s) at {data.settings.assessmentThresholdPercent}% average to post. You can change this in Chat settings. Tutors always post.</p>
+                  )}
+                </>
+              )}
               <div className="flex gap-2">
                 <button onClick={() => setEditingId(null)} className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-xs font-black">
                   Cancel

@@ -53,11 +53,11 @@ check(smoke.includes("'Excellence Tutorial Centre'"), 'smoke binds the door to t
 check(smoke.includes("getByLabel('Facility access code')"), 'the TOS-landing gate test survives untouched');
 
 const chainState = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
-check(chainState.includes('const NEWEST = 993;'), 'chainState horizon moved to 992');
+check(chainState.includes('const NEWEST = 993;'), 'chainState horizon moved to 993');
 const b309 = readFileSync('src/components/tos/batch309.test.ts', 'utf8');
-check(b309.includes("'batch993 is the newest chain file'"), 'the newest-chain guard pins batch 992');
+check(b309.includes("'batch993 is the newest chain file'"), 'the newest-chain guard pins batch 993');
 check(b309.includes('beyond 993'), 'the future-batch guard rides the new horizon');
-check(b309.includes('994 + i'), 'the horizon array rides batch 992');
+check(b309.includes('994 + i'), 'the horizon array rides batch 993');
 const b989 = readFileSync('src/components/tos/batch989.test.ts', 'utf8');
 check(b989.includes('beyond 993'), 'batch 989 rider checks the new horizon');
 check(b989.includes("existsSync('src/components/tos/batch993.test.ts')"), 'batch 989 rider pins the newest chain file');
