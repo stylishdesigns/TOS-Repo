@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   ChevronLeft, ChevronRight, ChevronDown, Clock, Timer, Play, Trophy,
   CheckCircle2, XCircle, LayoutGrid, Check, AlertTriangle, Hourglass,
-  CalendarX2, X, Send, Medal, BookOpen, PencilLine, UserPlus } from 'lucide-react';
+  CalendarX2, X, Send, Medal, BookOpen, PencilLine, UserPlus, Loader2 } from 'lucide-react';
 import { api } from '../../tos/tosShared';
 import { initialsAvatar } from '../../../lib/avatar';
 // Batch 316: the per-question clock's shared math (one definition, two
@@ -180,14 +180,6 @@ const MockExam: React.FC<{
     });
     return list;
   }, [order, paper.questions]);
-  // Batch 978: the question-number sheet lists only the subject on screen,
-  // never the whole paper: the block holding the current question.
-  const gridBlock = blocks.find((b) => idx >= b.start && idx <= b.end);
-  const gridSubject = gridBlock ? String(paper.questions[order[gridBlock.start]]?.subject || 'Questions') : 'Questions';
-  const gridRange: number[] = gridBlock ? Array.from({ length: gridBlock.end - gridBlock.start + 1 }, (_, k) => gridBlock.start + k) : [];
-  // Batch 978: the paper carries a calculator only when its combination
-  // includes a calculation subject, the same gate the practice session uses.
-  const mockCalc = paper.questions.some((q: any) => isCalculationSubject(q?.subject));
   // Batch 316: the per-question clock. TOS may set seconds per question; a
   // mock style (Flexible or One chance) then runs that clock. Its state
   // rides the attempt, so a reload resumes the same pointer, and the
@@ -218,6 +210,16 @@ const MockExam: React.FC<{
   const [nowMs, setNowMs] = useState(() => Date.now() + skew);
   const [grid, setGrid] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // Batch 980: the question-number sheet lists only the subject on screen,
+  // never the whole paper: the block holding the current question. These
+  // read idx, so they sit below the state declarations (the pre-980 spot
+  // crashed every resume with a cannot-access-before-initialization error).
+  const gridBlock = blocks.find((b) => idx >= b.start && idx <= b.end);
+  const gridSubject = gridBlock ? String(paper.questions[order[gridBlock.start]]?.subject || 'Questions') : 'Questions';
+  const gridRange: number[] = gridBlock ? Array.from({ length: gridBlock.end - gridBlock.start + 1 }, (_, k) => gridBlock.start + k) : [];
+  // Batch 978: the paper carries a calculator only when its combination
+  // includes a calculation subject, the same gate the practice session uses.
+  const mockCalc = paper.questions.some((q: any) => isCalculationSubject(q?.subject));
   const [saving, setSaving] = useState<'idle' | 'saving' | 'saved' | 'offline'>('idle');
   const [submitting, setSubmitting] = useState(false);
   const [pq, setPq] = useState<PqState | null>(initialPq);
@@ -1821,7 +1823,7 @@ export const StudentMockTab: React.FC<{
                         disabled={starting || (pqSeconds > 0 && !mockMode)}
                         className={`w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 ${starting ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}`}
                       >
-                        <Play className="w-5 h-5" /> {starting ? 'Opening...' : 'Start the mock'}
+                        {starting ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5" />} {starting ? 'Opening...' : 'Start the mock'}
                       </button>
                     </div>
                     ))}
@@ -1833,8 +1835,8 @@ export const StudentMockTab: React.FC<{
                   <h3 className="text-lg font-black text-slate-900">Your mock is waiting</h3>
                   <p className="text-sm text-slate-500">Time keeps running until {fmtClock(status.attempt?.deadline)}. Go back in and finish.</p>
                   {notice && <p className="text-sm font-bold text-rose-600">{notice}</p>}
-                  <button onClick={() => start()} disabled={starting} className="w-full min-h-[56px] rounded-2xl bg-orange-600 text-white font-black text-base uppercase tracking-widest flex items-center justify-center gap-2">
-                    <Play className="w-5 h-5" /> {starting ? 'Opening...' : 'Resume the mock'}
+                  <button onClick={() => start()} disabled={starting} className={`w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 ${starting ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}`}>
+                    {starting ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5" />} {starting ? 'Opening...' : 'Resume the mock'}
                   </button>
                 </div>
               )}
@@ -2207,7 +2209,7 @@ export const StudentMockTab: React.FC<{
                 disabled={starting || (pqSeconds > 0 && !mockMode)}
                 className={`w-full min-h-[56px] rounded-2xl font-black text-base uppercase tracking-widest flex items-center justify-center gap-2 ${starting ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}`}
               >
-                <Play className="w-5 h-5" /> {starting ? 'Opening...' : "I've read the rules, start"}
+                {starting ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5" />} {starting ? 'Opening...' : "I've read the rules, start"}
               </button>
             </div>
           </div>

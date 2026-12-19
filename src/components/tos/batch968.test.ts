@@ -40,8 +40,8 @@ ok((login.match(/Account needs approval/g) || []).length === 2, 'both login boun
 
 // ---- 4. the chain rides the new horizon ----
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 978;'), 'the chain horizon records batch 968');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 978'), 'the chain guard rides the new horizon');
+ok(chainState.includes('const NEWEST = 980;'), 'the chain horizon records batch 968');
+ok(read('src/components/tos/batch309.test.ts').includes('beyond 980'), 'the chain guard rides the new horizon');
 
 console.log(`batch968: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }
