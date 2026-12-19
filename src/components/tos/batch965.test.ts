@@ -49,7 +49,7 @@ ok(handoff.includes("localStorage.removeItem(PRACTISE_NOW_KEY);"), 'the handoff 
 
 // ---- 3. the chain horizon ----
 ok(chainState.includes('const NEWEST = 984;'), 'the chain horizon records batch 965');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 984'), 'the chain guard rides the new horizon');
+ok(read('src/components/tos/batch309.test.ts').includes('beyond 985'), 'the chain guard rides the new horizon');
 ok(read('src/components/tos/batch963.test.ts').includes('NEWEST = 984'), 'batch 963 rides the new horizon');
 ok(existsSync('src/components/tos/batch965.test.ts'), 'the batch 965 test file exists');
 

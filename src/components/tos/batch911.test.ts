@@ -42,7 +42,7 @@ ok(smr.includes('is not open to you in this mock.'), 'start refuses a subject ou
 ok(smr.includes('Pick at least one subject to start.'), 'start refuses an empty selection');
 ok(smr.includes('in this mock.`)'), 'start enforces the cap in its refusal message');
 ok(smr.includes('selectedSubjects: selected,'), 'the attempt stores what the student picked');
-ok(smr.includes('selected.length === selectables.length ? Number(mock.questionCount || 0) : selectedQuestionCount(mock, selected)'), 'the attempt question count follows the selection');
+ok(smr.includes('questionCount: selectedQuestionCount(mock, selected),'), 'the attempt question count follows the selection');
 
 // 5. the paper and the marking key follow the selection
 ok(smr.includes('picked.includes(normSubject(q?.subject))'), 'the paper serves only the picked subjects');

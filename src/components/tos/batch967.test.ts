@@ -47,7 +47,7 @@ ok(!cbtWrapper.includes('onSeeAnalytics'), 'the CBT wrapper no longer passes onS
 
 // ---- 4. chain ----
 ok(chainState.includes('const NEWEST = 984;'), 'the chain horizon rides batch 970');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 984'), 'the chain guard rides the new horizon');
+ok(read('src/components/tos/batch309.test.ts').includes('beyond 985'), 'the chain guard rides the new horizon');
 ok(existsSync('src/components/tos/batch967.test.ts'), 'the batch 967 test file exists');
 
 console.log(`batch967: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);

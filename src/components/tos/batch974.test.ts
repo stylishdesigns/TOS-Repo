@@ -37,9 +37,9 @@ ok(dailySweep.includes('Batch 972'), 'the sweep carries the batch 972 mark');
 
 // ---- 3. the chain rides the new horizon ----
 ok(chainState.includes('const NEWEST = 984;'), 'the chain horizon rides batch 975');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 984'), 'the chain guard rides the new horizon');
+ok(read('src/components/tos/batch309.test.ts').includes('beyond 985'), 'the chain guard rides the new horizon');
 ok(read('src/components/tos/batch973.test.ts').includes('NEWEST = 984'), 'the previous batch rides the new horizon');
-ok(read('src/components/tos/batch973.test.ts').includes('beyond 984'), 'batch 971 rides the new horizon too');
+ok(read('src/components/tos/batch973.test.ts').includes('beyond 985'), 'batch 971 rides the new horizon too');
 
 console.log(`batch974: ${pass} passed, ${fails.length} failed`);
 if (fails.length > 0) { fails.forEach((f) => console.log('  fail:', f)); process.exit(1); }

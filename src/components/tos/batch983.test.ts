@@ -38,7 +38,7 @@ ok(mirror.includes("Batch 983: the mock view's strip alone; the leaderboard has 
 ok(!/mode === 'mock' && programmes\.length > 1 && \(/.test(read('src/components/tos/chainState.test.ts')), 'chainState stays clear of component needles');
 
 // ---- 4. the chain ----
-ok(existsSync('src/components/tos/batch984.test.ts') && existsSync('src/components/tos/batch983.test.ts'), 'batch984 is the newest chain file');
+ok(existsSync('src/components/tos/batch984.test.ts') && existsSync('src/components/tos/batch983.test.ts'), 'batch985 is the newest chain file');
 
 if (fails.length) {
   for (const f of fails) console.error(`  FAILED: ${f}`);

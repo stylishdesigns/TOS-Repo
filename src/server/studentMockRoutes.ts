@@ -1186,7 +1186,12 @@ async function dayStatus(
           submittedAt: f.attempt.submittedAt ? String(f.attempt.submittedAt) : null,
           result: released ? {
             scoreCorrect: Number(f.attempt.scoreCorrect || 0),
-            questionCount: Number(f.attempt.questionCount || 0),
+            // Batch 985: the result quotes what the student sat, never the
+            // whole paper: the picked subjects' own question total. An
+            // attempt with no recorded selection keeps the stored count.
+            questionCount: (Array.isArray(f.attempt.selectedSubjects) && f.attempt.selectedSubjects.length > 0
+              ? (selectedQuestionCount(md, f.attempt.selectedSubjects) || Number(f.attempt.questionCount || 0))
+              : Number(f.attempt.questionCount || 0)),
             scoreScaled: f.attempt.scoreScaled == null ? null : Number(f.attempt.scoreScaled),
             scoreScale: Number(f.attempt.scoreScale || 0),
             rank: f.attempt.rankCorrect == null ? null : Number(f.attempt.rankCorrect),
@@ -1209,7 +1214,10 @@ async function dayStatus(
       released,
       result: released ? {
         scoreCorrect: Number(a.scoreCorrect || 0),
-        questionCount: Number(a.questionCount || 0),
+        // Batch 985: the picked subjects' own total, never the whole paper.
+        questionCount: (m && Array.isArray(a.selectedSubjects) && a.selectedSubjects.length > 0
+          ? (selectedQuestionCount(m, a.selectedSubjects) || Number(a.questionCount || 0))
+          : Number(a.questionCount || 0)),
         scoreScaled: a.scoreScaled == null ? null : Number(a.scoreScaled),
         scoreScale: Number(a.scoreScale || 0),
         rank: a.rankCorrect == null ? null : Number(a.rankCorrect),
@@ -1807,7 +1815,11 @@ export function registerStudentMockRoutes(app: express.Express): void {
       if (released && attempt) {
         result = {
           scoreCorrect: Number(attempt.scoreCorrect || 0),
-          questionCount: Number(attempt.questionCount || 0),
+          // Batch 985: the today card quotes what the student sat, never the
+          // whole paper: the picked subjects' own question total.
+          questionCount: (todayMock && Array.isArray(attempt.selectedSubjects) && attempt.selectedSubjects.length > 0
+            ? (selectedQuestionCount(todayMock, attempt.selectedSubjects) || Number(attempt.questionCount || 0))
+            : Number(attempt.questionCount || 0)),
           scoreScaled: attempt.scoreScaled == null ? null : Number(attempt.scoreScaled),
           scoreScale: Number(attempt.scoreScale || 0),
           rank: attempt.rankCorrect == null ? null : Number(attempt.rankCorrect),
@@ -2758,7 +2770,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
             mockReleaseDueMs(String(mock.date), sched)
           ).toISOString(),
           keyVersion: 1,
-          questionCount: selected.length === selectables.length ? Number(mock.questionCount || 0) : selectedQuestionCount(mock, selected),
+          questionCount: selectedQuestionCount(mock, selected),
           selectedSubjects: selected,
           tallyShards: Number(mock.tallyShards || 1),
           scoreScale: Number(mock.scoreScale || 100),
@@ -3667,7 +3679,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           // Batch 319: a paper with essays is scored in marks (MCQs one mark
           // each, essays their own totals); the question count stays the
           // paper's question count for the exam screen.
-          questionCount: Number(attempt.weightMarks || attempt.questionCount || review.length),
+          questionCount: review.length > 0 ? review.length : Number(attempt.weightMarks || attempt.questionCount || 0),
           scaled: attempt.scoreScaled == null ? null : Number(attempt.scoreScaled),
           scale: Number(attempt.scoreScale || 0),
         },
