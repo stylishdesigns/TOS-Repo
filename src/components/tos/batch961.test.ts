@@ -33,7 +33,7 @@ ok(admin.includes('past days show what ran'), 'the past-day rule is still explai
 ok(admin.includes("if (mk) { setPanel({ mode: 'detail', id: mk.id }); return; }"), 'a cycle day still opens its mock');
 ok(admin.includes("if (d < today) { setPanel({ mode: 'pastday', date: d }); return; }"), 'a past day never opens the set-up form');
 ok(admin.includes('cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].lastDay : null}'), 'the upcoming list still rides the cycle');
-ok(chain.includes('const NEWEST = 966;'), 'the horizon stands at 963');
+ok(chain.includes('const NEWEST = 968;'), 'the horizon stands at 963');
 
 console.log(`batch961: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { console.log(fails.join('\n')); process.exit(1); }

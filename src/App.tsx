@@ -32,7 +32,7 @@ import { getAuth } from 'firebase/auth';
 import { fireFirstLook } from './lib/welcome';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
-import { AlertCircle, Loader2, MessageCircle, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Loader2, MessageCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
 
 // The #tos door shows nothing to anyone who is not platform staff.
 const TosNotFound: React.FC = () => (
@@ -1124,10 +1124,9 @@ const MainLayout: React.FC = () => {
     // (or belongs to this account), so the code is not asked again. When the
     // account's access was switched off, the screen says who can switch it
     // back on and offers the centre's WhatsApp line with a pre-filled message.
-    // Batch 966 (user's words Sat 19 Dec 2026): the screen never tells the
-    // student they were switched off, it speaks in the approval words the
-    // portal gate already uses, and a Back to login button signs out to the
-    // login page on the blocked path too.
+    // Batch 966: the screen never tells the student they were switched off, it
+    // speaks in the approval words the portal gate already uses, and Back to
+    // login signs out on the blocked path too.
     if (pendingCentre || (centreEntryCount !== null && centreEntryCount > 0)) {
       const accessBlocked = !!centreEntryError && /cannot access/i.test(centreEntryError);
       const waDigits = accessBlocked && centreEntryWhatsapp ? centreEntryWhatsapp.replace(/\D/g, '') : '';
@@ -1135,39 +1134,50 @@ const MainLayout: React.FC = () => {
         ? `https://wa.me/${waDigits}?text=${encodeURIComponent(`Hello, I am a student of ${authCentre?.centreName || 'your facility'}. I cannot access the portal at the moment. Please help me regain access. Thank you.`)}`
         : '';
       return (
-        <div className="h-screen w-full flex flex-col items-center justify-center bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)] px-6 text-center">
-          <div className={accessBlocked
-            ? "w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mb-5"
-            : "w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 mb-5"}>
-            <AlertCircle className="w-7 h-7" />
-          </div>
-          <h2 className="text-xl font-black tracking-widest uppercase text-orange-500 mb-3">{authCentre?.centreName || 'your facility'}</h2>
-          <p className="text-sm text-slate-300 font-medium max-w-sm mb-2">
-            {accessBlocked
-              ? 'Your account needs approval. Please contact your facility admin to get back in.'
-              : centreEntryError || 'Your facility could not be opened automatically.'}
-          </p>
-          {accessBlocked && (
-            <p className="text-xs text-slate-500 max-w-sm mb-6">Once the admin restores your access, tap Try again.</p>
-          )}
-          {waHref ? (
-            <a
-              href={waHref}
-              target="_blank"
-              rel="noreferrer"
-              className="mb-3 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold transition-colors"
-            >
-              <MessageCircle className="w-4 h-4" />
-              Contact the admin on WhatsApp
-            </a>
-          ) : null}
-          <div className="flex items-center gap-3">
-            <button onClick={retryCentreEntry} className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold transition-colors">
-              Try again
-            </button>
-            <button onClick={handleLogout} className="px-5 py-2.5 rounded-xl bg-slate-800 hover:brightness-110 text-slate-200 text-sm font-semibold transition-colors">
-              {accessBlocked ? 'Back to login' : 'Sign out'}
-            </button>
+        // Batch 968 (user's words Sat 19 Dec 2026): the load-time blocked screen
+        // is THE SAME card the portal gate shows. No old-style page anywhere:
+        // same dark backdrop, same card, same icon, same heading, same body,
+        // WhatsApp line and Back to login, exactly like StudentPortal's gate.
+        <div className="fixed inset-0 z-[100] bg-slate-950 flex items-center justify-center p-6">
+          <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center shadow-2xl">
+            <div className={accessBlocked
+              ? "w-14 h-14 rounded-2xl bg-rose-500/10 flex items-center justify-center mx-auto mb-4"
+              : "w-14 h-14 rounded-2xl bg-amber-500/10 flex items-center justify-center mx-auto mb-4"}>
+              {accessBlocked
+                ? <ShieldAlert className="w-7 h-7 text-rose-400" />
+                : <AlertCircle className="w-7 h-7 text-amber-400" />}
+            </div>
+            <h2 className="text-xl font-black text-white">{accessBlocked ? 'Account needs approval' : 'Could not open your facility'}</h2>
+            <p className="text-sm text-slate-400 mt-2 leading-relaxed">
+              {accessBlocked
+                ? 'Your account needs approval. Please contact your facility admin to get back in.'
+                : centreEntryError || 'Your facility could not be opened automatically.'}
+            </p>
+            <div className="mt-5 flex flex-col items-center gap-2">
+              {accessBlocked && waHref ? (
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all flex items-center gap-2"
+                  style={{ background: 'var(--brand,#0F172A)' }}
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Chat the admin on WhatsApp
+                </a>
+              ) : null}
+              {!accessBlocked && (
+                <button onClick={retryCentreEntry} className="px-4 py-2 text-xs font-bold text-white rounded-xl transition-all" style={{ background: 'var(--brand,#0F172A)' }}>
+                  Try again
+                </button>
+              )}
+              <button
+                onClick={handleLogout}
+                className="px-4 py-2 text-xs font-bold text-slate-300 hover:text-white border border-slate-700 rounded-xl transition-all"
+              >
+                {accessBlocked ? 'Back to login' : 'Sign out'}
+              </button>
+            </div>
           </div>
         </div>
       );

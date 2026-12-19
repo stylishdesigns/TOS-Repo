@@ -30,7 +30,7 @@ const chainState = read('src/components/tos/chainState.test.ts');
 ok(!app.includes('has been switched off'), 'the gate screen never tells the student they were switched off');
 ok(app.includes('Your account needs approval. Please contact your facility admin to get back in.'), 'the gate screen speaks in the approval words the portal gate already uses');
 ok(app.includes("accessBlocked ? 'Back to login' : 'Sign out'"), 'the gate screen offers Back to login on the blocked path');
-ok(app.includes('Once the admin restores your access, tap Try again.'), 'the helper line no longer points at a hidden sign-out button');
+ok(!app.includes('Once the admin restores your access, tap Try again.'), 'the helper line retired with the old screen (batch 968 made the gate the portal card)');
 
 // ---- 2. the payment lands on the student directory ----
 const rpIdx = ctx.indexOf('const recordPayment');
@@ -48,9 +48,9 @@ ok(modal.includes('Record Payment') && !modal.includes('Generate Receipt'), 'the
 ok(fin.includes('Record Payment') && !fin.includes('Post Payment & Issue Receipt'), 'the Fees & Payments submit says Record Payment');
 
 // ---- 4. chain ----
-ok(chainState.includes('const NEWEST = 966;'), 'the chain horizon records batch 966');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 967'), 'the chain guard rides the new horizon');
-ok(read('src/components/tos/batch963.test.ts').includes('NEWEST = 966'), 'batch 963 rides the new horizon');
+ok(chainState.includes('const NEWEST = 968;'), 'the chain horizon records batch 966');
+ok(read('src/components/tos/batch309.test.ts').includes('beyond 969'), 'the chain guard rides the new horizon');
+ok(read('src/components/tos/batch963.test.ts').includes('NEWEST = 968'), 'batch 963 rides the new horizon');
 ok(existsSync('src/components/tos/batch966.test.ts'), 'the batch 966 test file exists');
 
 console.log(`batch966: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
