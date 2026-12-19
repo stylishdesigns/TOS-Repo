@@ -1,13 +1,13 @@
 name: CI
 
-# Machine-checked builds: the daily scheduled run exercises the type check,
+# Machine-checked builds: each scheduled run exercises the type check,
 # the unit/batch test chain and the Playwright smoke suite against the live
-# preview deploy. A red run means the code must not ship. Runs once a day to
-# conserve the Netlify credit allowance (each preview hit costs bandwidth and
-# function calls); a manual run is still possible for a risky batch.
+# preview deploy. A red run means the code must not ship. Runs twice a day
+# (morning and evening) so a broken push from either half of the day is
+# caught within hours; a manual run is still possible for a risky batch.
 on:
   schedule:
-    - cron: '0 19 * * *'  # 8:00 PM WAT daily, after the day's batches
+    - cron: '0 7,19 * * *'  # 8:00 AM and 8:00 PM WAT daily
   workflow_dispatch:
 
 jobs:
