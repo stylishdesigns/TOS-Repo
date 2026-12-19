@@ -278,12 +278,20 @@ export const AdminCbtMockTab: React.FC = () => {
   const day = useMemo(() => (section?.days || []).find((d) => d.date === selected) || null, [section, selected]);
   const off = today && selected ? Math.round((Date.parse(`${selected}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000) : 0;
 
-  const loadPaper = useCallback(async (date: string) => {
-    if (!activeCentreId || !date || paperMap[date] || paperBusy) return;
+  // Batch 983: one date can carry a mock per exam programme, so the paper
+  // fetch names the programme (the chip pick, else the day card's own exam
+  // type) and the cache keys on date + programme together. Without it the
+  // server handed back the day's first programme's paper and a JAMB card
+  // opened the NECO paper.
+  const loadPaper = useCallback(async (date: string, prog: string) => {
+    const pKey = `${date}|${prog || ''}`;
+    if (!activeCentreId || !date || paperMap[pKey] || paperBusy) return;
     setPaperBusy(true);
     try {
-      const out: any = await api(`/api/admin/mock/paper?centreId=${encodeURIComponent(activeCentreId)}&date=${encodeURIComponent(date)}`);
-      setPaperMap((m) => ({ ...m, [date]: out?.paper ? (out.paper as AdminPaper) : 'none' }));
+      const pq = new URLSearchParams({ centreId: activeCentreId, date });
+      if (prog) pq.set('programme', prog);
+      const out: any = await api(`/api/admin/mock/paper?${pq.toString()}`);
+      setPaperMap((m) => ({ ...m, [pKey]: out?.paper ? (out.paper as AdminPaper) : 'none' }));
     } catch (e: any) {
       setPaperMap((m) => ({ ...m, [date]: 'none' }));
       addToast({ type: 'error', title: 'CBT mock', description: e?.message || 'Could not load the paper.' });
@@ -320,7 +328,9 @@ export const AdminCbtMockTab: React.FC = () => {
   if (!activeCentreId) return null;
 
   const pill = statusPill(day?.status || '');
-  const paper = selected ? paperMap[selected] : undefined;
+  // Batch 983: the paper state rides the day's programme too.
+  const paperProg = day ? (progName || String(day.examType || '')) : '';
+  const paper = day ? paperMap[`${day.date}|${paperProg}`] : undefined;
   const board = mode === 'leaderboard' ? boardMap[boardKey] : undefined;
   const programmes = section?.programmes || [];
 
@@ -401,8 +411,10 @@ export const AdminCbtMockTab: React.FC = () => {
 
       {/* Batch 322: the exam programmes the facility signed up for, one chip
           each like the student's picker. Tapping the active chip clears the
-          pick so every programme's days show again. */}
-      {programmes.length > 1 && (
+          pick so every programme's days show again.
+          Batch 983: the mock view's strip alone; the leaderboard has its own
+          programme pills and no longer carries this row above them. */}
+      {mode === 'mock' && programmes.length > 1 && (
         <div className="bg-white rounded-3xl border border-slate-200 px-4 py-3">
           <p className="text-xs font-black uppercase tracking-widest text-slate-400">Your exam programmes</p>
           <div className="flex gap-2 flex-wrap mt-2">
@@ -487,7 +499,7 @@ export const AdminCbtMockTab: React.FC = () => {
             paper === undefined ? (
               <button
                 type="button"
-                onClick={() => loadPaper(day.date)}
+                onClick={() => loadPaper(day.date, paperProg)}
                 disabled={paperBusy}
                 className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black text-white disabled:opacity-60 cursor-pointer"
                 style={{ background: 'var(--brand, #0f172a)' }}

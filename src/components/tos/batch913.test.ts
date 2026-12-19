@@ -82,7 +82,8 @@ ok(boardBlock.includes('totalAttempts: Number(board.totalAttempts || 0)'), 'the 
 // 7. the client section exists and asks nothing of the student flow
 ok(existsSync(join(root, 'src/components/academics/AdminCbtMockTab.tsx')), 'AdminCbtMockTab exists');
 ok(tab.includes('api(`/api/admin/mock/section?${q.toString()}`)'), 'the tab loads the section');
-ok(tab.includes("api(`/api/admin/mock/paper?centreId="), 'the tab loads the paper');
+ok(tab.includes('api(`/api/admin/mock/paper?${'), 'the tab loads the paper');
+ok(tab.includes("new URLSearchParams({ centreId: activeCentreId, date })"), 'the paper fetch still carries the centre and the day');
 ok(tab.includes('api(`/api/admin/mock/leaderboard?${q.toString()}`)'), 'the tab loads the leaderboard (batch 922 builds it from the window pick)');
 ok(!tab.includes("/api/student/mock"), 'the tab never touches the student attempt flow');
 ok(tab.includes('CBT mock') && tab.includes('Leaderboard') && tab.includes("setMode('leaderboard')"), 'the two toggles read CBT mock and Leaderboard');
