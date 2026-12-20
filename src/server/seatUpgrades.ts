@@ -339,9 +339,10 @@ export async function attachReceiptToUpgradeRequest(
 }
 
 // Every seat payment a facility has made, newest first: bank-transfer
-// upgrade requests (with their receipt and confirmation times) plus payments a
-// platform admin recorded directly that bought seats. Awaiting rows are
-// confirmed only when Tutorial OS has approved them.
+// upgrade requests (with their receipt and confirmation times) plus every
+// payment a platform admin recorded directly, seat-buying or not: a payment
+// TOS recorded must always show in the facility's history (batch 1001).
+// Awaiting rows are confirmed only when Tutorial OS has approved them.
 export async function listSeatPayments(centreId: string): Promise<any[]> {
   const rows: any[] = [];
   const reqSnap = await adminDb
@@ -371,11 +372,13 @@ export async function listSeatPayments(centreId: string): Promise<any[]> {
   paySnap.forEach((d) => {
     const v = d.data() as any;
     const seats = Math.max(0, Math.floor(Number(v.seats || 0)));
-    if (seats <= 0) return; // only payments that bought seats belong here
+    // Batch 1001: every payment TOS recorded shows here, seat-buying or
+    // not, so the facility's history never drops a payment it was told
+    // about. The plan the payment was for rides on the doc when it has one.
     rows.push({
       id: d.id,
       source: 'recorded',
-      planName: '',
+      planName: String(v.planName || ''),
       seats,
       amount: Number(v.amount || 0),
       paidAt: String(v.at || ''),

@@ -5198,6 +5198,20 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Enter a payment amount.' });
         if (!periodEnd || isNaN(new Date(periodEnd).getTime())) return res.status(400).json({ error: 'Enter the period the payment covers.' });
         if (!bDoc.exists) return res.status(400).json({ error: 'This facility has no billing document yet.' });
+        // Batch 1001: a payment is always recorded against a plan. The TOS
+        // admin picks the plan the payment is for; a facility sitting on the
+        // Free plan cannot have a payment recorded against it at all, because
+        // the Free plan costs nothing. The picked plan becomes the facility's
+        // plan, so the plan field at the top of this facility's settings
+        // moves with the payment.
+        const planId = String(req.body?.planId || '').trim();
+        let paidPlan: any = null;
+        if (planId) {
+          try { paidPlan = await getPlatformPlan(planId); } catch { paidPlan = null; }
+        }
+        if (!paidPlan) return res.status(400).json({ error: 'Choose the plan this payment is for.' });
+        if (planId === 'centre_free') return res.status(400).json({ error: 'A payment cannot be recorded against the Free plan. Choose Standard or Premium.' });
+        const planName = String(paidPlan.name || planId);
         // Batch 60: the console can attach the receipt (same rules as the
         // facility's own upload: PNG/JPG/WebP image or PDF, up to 4 MB), so
         // the facility sees the proof in its seat payment history, exactly
@@ -5231,11 +5245,17 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           method,
           reference,
           note,
+          seats,
+          planId,
+          planName,
           ...(receiptUrl ? { receiptUrl } : {}),
           actorUid: caller.uid,
           at: new Date().toISOString(),
         });
-        await bRef.update({ paidThrough: new Date(periodEnd).toISOString() });
+        // Batch 1001: the plan the payment was for becomes the facility's
+        // plan, so the plan field at the top of the facility settings
+        // reflects it the moment the payment lands.
+        await bRef.update({ paidThrough: new Date(periodEnd).toISOString(), planId, planChosenAt: new Date().toISOString() });
         await cRef.update({ status: 'active', credentialsNotDelivered: false });
         // Seat-days: the payment tops the facility's seat pool. Locked seats
         // reopen with a fresh 30 days first, then new seats are added.
@@ -5263,7 +5283,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
             upgraded = true;
           }
         } catch (e) { console.error('[tos/facilities] tier flip failed:', (e as Error).message); }
-        await auditChange('PAYMENT_RECORDED', { amount, periodCoveredUntil: new Date(periodEnd).toISOString(), method, reference, seats, seatResult });
+        await auditChange('PAYMENT_RECORDED', { amount, periodCoveredUntil: new Date(periodEnd).toISOString(), method, reference, seats, planId, planName, seatResult });
         // Batch 60: the facility hears immediately: in-app + push to the
         // owner and admins, and one email each.
         try {

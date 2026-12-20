@@ -32,7 +32,8 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
   const [deleteReason, setDeleteReason] = useState('');
   const [confirmStatus, setConfirmStatus] = useState<'' | 'suspend' | 'reactivate'>('');
   const [reason, setReason] = useState('');
-  const [payment, setPayment] = useState({ amount: '', periodEnd: '', seats: '', method: '', reference: '', note: '' });
+  // Batch 1001: every recorded payment names the plan it pays for.
+  const [payment, setPayment] = useState({ amount: '', periodEnd: '', seats: '', method: '', reference: '', note: '', planId: '' });
   // Batch 60: the receipt for a payment the console records, so the facility
   // sees the proof in its own payment history like any direct payment.
   const [paymentReceipt, setPaymentReceipt] = useState<{ name: string; data: string } | null>(null);
@@ -300,6 +301,18 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
 
         <Card title="Record a payment">
           <div className="space-y-3">
+            <Field label="Plan this payment is for">
+              <select
+                value={payment.planId || billing?.planId || ''}
+                onChange={(e) => setPayment((p) => ({ ...p, planId: e.target.value }))}
+                className={inputCls}
+              >
+                {(plans || []).map((p: any) => (
+                  <option key={p.id} value={p.id}>{p.name}{Number(p.price) > 0 ? ` · ${money(p.price)} per seat` : ''}</option>
+                ))}
+              </select>
+            </Field>
+            <p className="text-xs text-slate-400">A payment is always recorded against a plan, and the plan you pick here becomes the facility's plan above. A facility on the Free plan cannot have a payment recorded against it: pay it onto Standard or Premium here and it moves off Free.</p>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Amount (₦)">
                 <input type="number" min="0" value={payment.amount} onChange={(e) => setPayment((p) => ({ ...p, amount: e.target.value }))} className={inputCls} placeholder="e.g. 30000" />
@@ -346,12 +359,12 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
             </Field>
             <p className="text-xs text-slate-400">Recording a payment notifies the facility immediately: its dashboard updates and its admins get an in-app, push and email notice. A receipt you attach shows in their seat payment history, the same as payments they make themselves.</p>
             <button
-              onClick={() => doAction('record-payment', { amount: Number(payment.amount), periodEnd: payment.periodEnd, seats: Number(payment.seats) || 0, method: payment.method, reference: payment.reference, note: payment.note, ...(paymentReceipt ? { receiptData: paymentReceipt.data } : {}) }, (r: any) => {
-                setPayment({ amount: '', periodEnd: '', seats: '', method: '', reference: '', note: '' });
+              onClick={() => doAction('record-payment', { amount: Number(payment.amount), periodEnd: payment.periodEnd, seats: Number(payment.seats) || 0, method: payment.method, reference: payment.reference, note: payment.note, planId: payment.planId || billing?.planId || '', ...(paymentReceipt ? { receiptData: paymentReceipt.data } : {}) }, (r: any) => {
+                setPayment({ amount: '', periodEnd: '', seats: '', method: '', reference: '', note: '', planId: '' });
                 setPaymentReceipt(null);
                 if (r?.seats?.capped) setOwnerNote(r.seats.message || 'Only some seats could be added: the facility is at its seat cap.');
               })}
-              disabled={busy !== '' || !payment.amount || !payment.periodEnd}
+              disabled={busy !== '' || !payment.amount || !payment.periodEnd || !(payment.planId || billing?.planId) || (payment.planId || billing?.planId || '') === 'centre_free'}
               className={btnPrimary}
             >
               {busy === 'record-payment' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wallet className="w-4 h-4" />} Record payment
@@ -361,7 +374,7 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
                 {payments.map((p: any) => (
                   <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
                     <span className="text-white font-bold">{money(p.amount)}</span>
-                    <span className="text-slate-400 truncate">covers to {fmtDate(p.periodCoveredUntil)} · {p.method || '—'} · {fmtDateTime(p.at)}{p.receiptUrl ? <> · <a href={p.receiptUrl} target="_blank" rel="noreferrer" className="text-orange-300 underline">receipt</a></> : null}</span>
+                    <span className="text-slate-400 truncate">covers to {fmtDate(p.periodCoveredUntil)} · {p.method || '—'}{p.planName ? ` · ${p.planName}` : ''} · {fmtDateTime(p.at)}{p.receiptUrl ? <> · <a href={p.receiptUrl} target="_blank" rel="noreferrer" className="text-orange-300 underline">receipt</a></> : null}</span>
                   </div>
                 ))}
               </div>
