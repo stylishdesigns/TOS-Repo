@@ -10,6 +10,7 @@ import { AssessmentTab } from './tabs/AssessmentTab';
 import { MoreTab } from './tabs/MoreTab';
 import { ChatManager } from '../communications/ChatManager';
 import { StaffStatusScreen } from '../student-portal/tabs/StatusTab';
+import { ExamCountdownSplash } from '../student-portal/ExamCountdownSplash';
 import { ChatModeToggle, ChatMode } from '../communications/ChatSplash';
 import TutorAiChat from '../tutor-ai/TutorAiChat';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
@@ -35,11 +36,12 @@ import {
 
 import { PasswordChangeOverlay } from '../auth/PasswordChangeOverlay';
 import { useScrollLock } from '../../hooks/useScrollLock';
+import { centreProgrammeList } from '../student-portal/examCountdown';
 
 type TabType = 'home' | 'classes' | 'assessment' | 'chat' | 'more';
 
 export const TutorPortal: React.FC = () => {
-  const { tutors, settings, setViewMode, isAdmin, activeTutor: contextTutor, updateTutor, logout, bgTheme, activeCentre, brandAccent, activeCentreId } = useApp();
+  const { tutors, settings, setViewMode, isAdmin, activeTutor: contextTutor, updateTutor, logout, bgTheme, activeCentre, brandAccent, activeCentreId, programmes } = useApp();
   const centreName = activeCentre?.name || (settings as any)?.centreName || 'Tutor Portal';
   const { updatePassword } = useFirebase();
 
@@ -215,6 +217,20 @@ export const TutorPortal: React.FC = () => {
           per device; a member who grants permission in browser settings
           later is subscribed silently on every return. */}
       <PushPrompt variant="staff" />
+
+      {/* Batch 995: the tutor's once-a-day exam countdown. The same animated
+          splash the students get, but its rows are the exam programmes this
+          facility registered for, not a student's own, and it keeps its own
+          once-a-day marker. It never covers an open chat thread or the
+          notifications panel, never interrupts the invited tutor's password
+          change, and never shows while an admin is previewing the portal. */}
+      {!isAdmin && activeTutor.status !== 'Invited' && (
+        <ExamCountdownSplash
+          audience="staff"
+          enabled={!chatThreadOpen && !bellOpen && !showLogoutConfirm}
+          programmes={centreProgrammeList(programmes)}
+        />
+      )}
 
       {/* 1. Top Desktop Control Bar */}
       {/* Batch 101: while the Tutor AI screen is open the header steps aside, so

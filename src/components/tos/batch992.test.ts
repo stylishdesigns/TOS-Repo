@@ -22,9 +22,9 @@ ok(appContext.includes("kind === 'error' ? 'error' : kind === 'info' ? 'info' : 
 ok(appContext.includes("title: toast.description ?? undefined") === false, 'no phantom description is invented');
 ok(chatManager.includes("addToast('Group created')"), 'chat string callers stay as they are');
 ok(chatManager.includes("addToast(String(e?.message || 'The group could not be created.'), 'error')"), 'the failed-save toast keeps its error kind');
-ok(chainState.includes('const NEWEST = 994;'), 'the horizon stands at 993');
-ok(batch309.includes('beyond 994'), 'the chain guard rides the new horizon');
-ok(batch309.includes("existsSync('src/components/tos/batch994.test.ts')"), 'the guard pins batch 992 as the newest chain file');
+ok(chainState.includes('const NEWEST = 995;'), 'the horizon stands at 993');
+ok(batch309.includes('beyond 995'), 'the chain guard rides the new horizon');
+ok(batch309.includes("existsSync('src/components/tos/batch995.test.ts')"), 'the guard pins batch 992 as the newest chain file');
 
 if (fails.length) { console.error(`batch992: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log('batch992: 11 checks passed');

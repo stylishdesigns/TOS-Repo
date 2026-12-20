@@ -49,10 +49,10 @@ ok(splash.includes("if (now.getHours() < 8) return;"), 'nothing shows before 8:0
 ok(splash.includes("api('/api/public/exam-countdown')"), 'the splash reads the public countdown');
 ok(splash.includes('document.addEventListener(\'visibilitychange\', wake)'), 'a returning to the app re-checks the daily window');
 ok(splash.includes('window.setInterval(wake, 60000)'), 'an app left open overnight pops at 8:00');
-ok(splash.includes('markShownDay(todayKey())'), 'closing marks the day shown');
+ok(splash.includes('markShownDay(todayKey(), markerKey)'), 'closing marks the day shown, per surface');
 ok(splash.includes('if (dy > 110) close();'), 'a real swipe down closes it');
 ok(splash.includes('Your papers start today'), 'the exam\u2019s own day greets, it never counts negative');
-ok(splash.includes('countdownRows(r?.exams, programmes)'), 'only the student\u2019s registered exams ride the splash');
+ok(splash.includes('countdownMoves(r?.exams, programmes)'), 'only the student\u2019s registered exams ride the splash');
 ok(portal.includes('profileGate === \'ok\' && !needSeat && portalMode === \'student\''), 'the splash mounts for students only, after the gates');
 ok(portal.includes('enabled={!hideBottomNav}'), 'an active assessment is never covered');
 

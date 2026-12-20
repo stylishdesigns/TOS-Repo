@@ -1,25 +1,30 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
 import { api } from '../tos/tosShared';
 import { useApp } from '../../context/AppContext';
-import { countdownRows, markShownDay, readShownDay, todayKey, type CountdownRow } from './examCountdown';
+import {
+  countdownMoves, markShownDay, readShownDay, shownKeyFor, todayKey, type CountdownMove,
+} from './examCountdown';
 
-// Batch 919: the exam countdown splash now speaks to the student and only
-// the student. The admin-facing furniture is gone: no daily-rhythm badge,
-// no closing-instruction line, no dismiss button, no header title.
-// What stays is the information itself: the facility's name small at the
-// top, and one centered block per exam the student registered for - the
-// exam name and its start date on top, the days-left number huge in the
-// middle, and "days to go" beneath it. A single exam centers alone on the
-// page; two or three stack and the whole group centers, the digits
-// stepping down a size so everything fits. The once-a-day rhythm (from
-// 8:00 AM on the device clock), the quiet single fetch and the
-// swipe-down-to-put-it-away gesture are unchanged from batch 918.
-// Batch 935: an X button sits at the top-right so the student can put it
-// away with one tap (it stays away until the next morning's window), and
-// the facility's name sits lower and reads bigger.
+// Batch 995: the countdown splash is animated now, so nobody has to guess
+// which number is today's. When it opens it first shows YESTERDAY's countdown
+// exactly as it read yesterday - the number sitting where the student always
+// sees it - then that number shrinks and slides off to the left while today's
+// number slides in from the right and lands in the middle, and an arrow fades
+// in between the two. Yesterday's number is today's days-left plus one, since
+// a day has passed. One push at a time, top row first, so the page reads the
+// same way it counts down. Each registered exam keeps its own card with its
+// name, the moving digits and its start date.
+//
+// Batch 995 also opens the splash to TUTORS and CENTRE ADMINS: same screen,
+// same once-a-day rhythm and the same animation, but their rows are the exam
+// programmes their facility registered for rather than a student's own, and
+// they keep their own once-a-day marker so a portal cannot use up another's
+// morning. Students keep everything batch 918, 919 and 935 gave them: the
+// once-a-day window from 8:00 AM, the facility's name small at the top, the
+// quiet single read, the X button and the swipe down to put it away.
 
-interface Props { programmes: unknown; enabled: boolean; }
+interface Props { programmes: unknown; enabled: boolean; audience?: 'student' | 'staff'; }
 
 const fmtDate = (date: string): string => {
   const p = String(date || '').split('-').map((x) => Number(x));
@@ -29,11 +34,40 @@ const fmtDate = (date: string): string => {
   } catch { return String(date); }
 };
 
-export const ExamCountdownSplash: React.FC<Props> = ({ programmes, enabled }) => {
+// One size per exam count: the digit, the row's height, how far the old number
+// travels left and how far the new one starts out to the right.
+const SIZES: Record<number, { digit: string; stage: number; dx: number; from: number }> = {
+  1: { digit: 'text-8xl', stage: 132, dx: 148, from: 220 },
+  2: { digit: 'text-7xl', stage: 108, dx: 118, from: 180 },
+  3: { digit: 'text-6xl', stage: 96, dx: 100, from: 156 },
+};
+
+// The three sets of keyframes, built from the sizes above. Each element's own
+// style already sits at the settled end of the move, and the animation (with
+// fill both) holds it at the start of the move until its turn comes. A device
+// that asks for less motion gets the settled row and no animation at all.
+const CD_CSS = (() => {
+  const parts: string[] = [];
+  for (const n of [1, 2, 3]) {
+    const { dx, from } = SIZES[n];
+    const mid = Math.round(dx / 2);
+    parts.push(`@keyframes tosCdOld${n}{0%,12%{transform:translateX(0) scale(1);opacity:1}62%,100%{transform:translateX(-${dx}px) scale(.56);opacity:.5}}`);
+    parts.push(`@keyframes tosCdNew${n}{0%,14%{transform:translateX(${from}px) scale(.82);opacity:0}32%{opacity:1}62%,100%{transform:translateX(0) scale(1);opacity:1}}`);
+    parts.push(`@keyframes tosCdArrow${n}{0%,42%{transform:translateX(-${mid}px) scale(.6);opacity:0}62%,100%{transform:translateX(-${mid}px) scale(1);opacity:1}}`);
+    parts.push(`.tos-cd-old${n}{transform:translateX(-${dx}px) scale(.56);opacity:.5;animation:tosCdOld${n} 2.1s cubic-bezier(.22,.9,.24,1) both}`);
+    parts.push(`.tos-cd-new${n}{transform:translateX(0) scale(1);opacity:1;animation:tosCdNew${n} 2.1s cubic-bezier(.22,.9,.24,1) both}`);
+    parts.push(`.tos-cd-arrow${n}{transform:translateX(-${mid}px) scale(1);opacity:1;animation:tosCdArrow${n} 2.1s ease both}`);
+    parts.push(`@media (prefers-reduced-motion: reduce){.tos-cd-old${n},.tos-cd-new${n},.tos-cd-arrow${n}{animation:none}}`);
+  }
+  return parts.join('');
+})();
+
+export const ExamCountdownSplash: React.FC<Props> = ({ programmes, enabled, audience = 'student' }) => {
   const { centreName, brandAccent, bgTheme } = useApp();
   const dark = bgTheme === 'dark';
   const accent = /^#[0-9a-fA-F]{6}$/.test(String(brandAccent || '')) ? String(brandAccent) : '#2563EB';
-  const [rows, setRows] = useState<CountdownRow[] | null>(null);
+  const markerKey = shownKeyFor(audience);
+  const [moves, setMoves] = useState<CountdownMove[] | null>(null);
   const [open, setOpen] = useState(false);
   const [dragY, setDragY] = useState(0);
   const dragStart = useRef<number | null>(null);
@@ -46,21 +80,21 @@ export const ExamCountdownSplash: React.FC<Props> = ({ programmes, enabled }) =>
     fetchedRef.current = true;
     try {
       const r: any = await api('/api/public/exam-countdown');
-      setRows(countdownRows(r?.exams, programmes));
-    } catch { setRows([]); }
+      setMoves(countdownMoves(r?.exams, programmes));
+    } catch { setMoves([]); }
   }, [programmes]);
 
   const evaluate = useCallback(() => {
-    if (!enabled || !rows || rows.length === 0) return;
+    if (!enabled || !moves || moves.length === 0) return;
     const now = new Date();
-    if (readShownDay() === todayKey(now)) return;
+    if (readShownDay(markerKey) === todayKey(now)) return;
     // The daily window opens at 8:00 AM on the device's clock. An open made
     // before 8 waits for the first look after 8, including one later the
     // same session; the minute check below pops it right at 8:00 for a
     // student who left the app open overnight.
     if (now.getHours() < 8) return;
     setOpen(true);
-  }, [enabled, rows]);
+  }, [enabled, moves, markerKey]);
 
   useEffect(() => { if (enabled) void fetchRows(); }, [enabled, fetchRows]);
   useEffect(() => { evaluate(); }, [evaluate]);
@@ -80,8 +114,8 @@ export const ExamCountdownSplash: React.FC<Props> = ({ programmes, enabled }) =>
   const close = useCallback(() => {
     setOpen(false);
     setDragY(0);
-    markShownDay(todayKey());
-  }, []);
+    markShownDay(todayKey(), markerKey);
+  }, [markerKey]);
 
   const onTouchStart = (e: React.TouchEvent) => { dragStart.current = e.touches[0].clientY; };
   const onTouchMove = (e: React.TouchEvent) => {
@@ -96,18 +130,20 @@ export const ExamCountdownSplash: React.FC<Props> = ({ programmes, enabled }) =>
     if (dy > 110) close(); else setDragY(0);
   };
 
-  if (!open || !rows || rows.length === 0) return null;
+  if (!open || !moves || moves.length === 0) return null;
   const shell = dark ? 'bg-slate-900 text-white' : 'bg-white text-slate-900';
   const sub = dark ? 'text-slate-400' : 'text-slate-500';
-  const faint = dark ? 'text-slate-500' : 'text-slate-400';
-  const divider = dark ? 'bg-slate-700' : 'bg-slate-200';
-  const digit = rows.length === 1 ? 'text-8xl' : rows.length === 2 ? 'text-7xl' : 'text-6xl';
+  const card = dark ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-white';
+  const cfg = SIZES[Math.min(moves.length, 3)];
+  const oldNum = dark ? '#64748b' : '#94a3b8';
+  const delayOf = (i: number) => `${i * 0.38}s`;
   return (
     <div
       className="fixed inset-0 z-[90]"
       style={{ background: 'rgba(15,23,42,0.55)' }}
       onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}
     >
+      <style>{CD_CSS}</style>
       <div
         className={`absolute inset-0 ${shell} flex flex-col overflow-hidden`}
         style={{ transform: `translateY(${dragY}px)`, transition: dragStart.current == null ? 'transform .25s ease' : 'none' }}
@@ -125,23 +161,29 @@ export const ExamCountdownSplash: React.FC<Props> = ({ programmes, enabled }) =>
             {centreName || 'Your facility'}
           </p>
         </div>
-        <div className="flex-1 flex flex-col items-center justify-center px-8">
-          {rows.map((r, i) => (
-            <React.Fragment key={r.name}>
-              {i > 0 && <div className={`h-px w-14 ${divider} my-6`} />}
-              <div className="text-center">
-                <p className="text-xl font-black tracking-tight">{r.name}</p>
-                <p className={`text-xs ${sub} mt-1`}>Starts {fmtDate(r.date)}</p>
-                {r.days === 0 ? (
-                  <p className="mt-5 text-lg font-black" style={{ color: accent }}>Your papers start today</p>
-                ) : (
-                  <>
-                    <p className={`${digit} font-black leading-none mt-5`} style={{ color: accent, fontVariantNumeric: 'tabular-nums' }}>{r.days}</p>
-                    <p className={`text-[10px] font-black uppercase tracking-[0.25em] ${faint} mt-3`}>days to go</p>
-                  </>
-                )}
-              </div>
-            </React.Fragment>
+        <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
+          {moves.map((m, i) => (
+            <div key={m.name} className={`w-full max-w-sm rounded-2xl border px-4 pt-3 pb-2 ${card}`}>
+              <p className="text-lg font-black tracking-tight text-center">{m.name}</p>
+              {m.to === 0 ? (
+                <p className="py-4 text-lg font-black text-center" style={{ color: accent }}>Your papers start today</p>
+              ) : (
+                <div className="relative" style={{ height: cfg.stage }}>
+                  <div className={`absolute inset-0 flex flex-col items-center justify-center tos-cd-old${Math.min(moves.length, 3)}`} style={{ animationDelay: delayOf(i) }}>
+                    <span className={`${cfg.digit} font-black leading-none`} style={{ color: oldNum, fontVariantNumeric: 'tabular-nums' }}>{m.from}</span>
+                    <span className={`text-[10px] font-black uppercase tracking-[0.28em] mt-2.5 ${sub}`}>Yesterday</span>
+                  </div>
+                  <div className={`absolute inset-0 flex flex-col items-center justify-center tos-cd-new${Math.min(moves.length, 3)}`} style={{ animationDelay: delayOf(i) }}>
+                    <span className={`${cfg.digit} font-black leading-none`} style={{ color: accent, fontVariantNumeric: 'tabular-nums' }}>{m.to}</span>
+                    <span className="text-[10px] font-black uppercase tracking-[0.28em] mt-2.5" style={{ color: accent }}>Today</span>
+                  </div>
+                  <div className={`absolute inset-0 flex items-center justify-center tos-cd-arrow${Math.min(moves.length, 3)}`} style={{ animationDelay: delayOf(i) }}>
+                    <ArrowLeft className="w-6 h-6" style={{ color: accent }} strokeWidth={3} />
+                  </div>
+                </div>
+              )}
+              <p className={`text-xs text-center ${sub}`}>Starts {fmtDate(m.date)}</p>
+            </div>
           ))}
         </div>
         <div className="h-10 shrink-0" />

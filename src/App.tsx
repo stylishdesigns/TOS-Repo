@@ -2,6 +2,8 @@ import React, { useRef,  useState, useEffect, Component, ErrorInfo, ReactNode, l
 import { isSectionInList } from './lib/roleAccess';
 import './lib/insertBeforeProbe';
 import { AppProvider, useApp } from './context/AppContext';
+// Batch 995: the countdown's facility scoping helper.
+import { centreProgrammeList } from './components/student-portal/examCountdown';
 import { Sidebar } from './components/layout/Sidebar';
 import { AppOnlyGate } from './components/portal/AppOnlyGate';
 import { LaunchSplash } from './components/student-portal/LaunchSplash';
@@ -71,7 +73,8 @@ const MainLayout: React.FC = () => {
     staffFirstLoginPending,
     setStaffFirstLoginPending,
     loginHandoffPending,
-    setLoginHandoffPending
+    setLoginHandoffPending,
+    programmes
   } = useApp();
   // Batch 83: the sections this role may open come from the server; anything
   // else renders the overview instead.
@@ -1346,6 +1349,21 @@ const MainLayout: React.FC = () => {
         {/* Batch 182: this device can join push delivery for schedule alerts. */}
         <PushPrompt variant="staff" />
 
+        {/* Batch 995: the centre admin's once-a-day exam countdown. Same
+            animated splash the students and tutors get, but its rows are the
+            exam programmes this facility registered for. It never covers a
+            preview of the student or tutor portal, the notifications panel or
+            an open student record. */}
+        {sectionAllowed && adminSection !== 'student-portal' && adminSection !== 'tutor-portal' && !notificationsCenterOpen && !selectedStudent && (
+          <Suspense fallback={null}>
+            <ExamCountdownSplash
+              audience="staff"
+              enabled={!passwordChangePending}
+              programmes={centreProgrammeList(programmes)}
+            />
+          </Suspense>
+        )}
+
         {/* Dynamic Admin Section View */}
         <main
           id="app-main-content"
@@ -1466,6 +1484,8 @@ const ChatManager = lazySection(() => import('./components/communications/ChatMa
 const AdminChatEntry = lazySection(() => import('./components/communications/AdminChatEntry').then((m) => ({ default: m.AdminChatEntry })));
 const WebsiteLanding = lazySection(() => import('./components/dashboard/WebsiteLanding').then((m) => ({ default: m.WebsiteLanding })));
 const StudentPortal = lazySection(() => import('./components/student-portal/StudentPortal').then((m) => ({ default: m.StudentPortal })));
+// Batch 995: the once-a-day exam countdown, shared with the centre admin.
+const ExamCountdownSplash = lazySection(() => import('./components/student-portal/ExamCountdownSplash').then((m) => ({ default: m.ExamCountdownSplash })));
 const TutorPortal = lazySection(() => import('./components/tutor-portal/TutorPortal').then((m) => ({ default: m.TutorPortal })));
 const CmsManager = lazySection(() => import('./components/cms/CmsManager').then((m) => ({ default: m.CmsManager })));
 const StaffRolesManager = lazySection(() => import('./components/staff/StaffRolesManager').then((m) => ({ default: m.StaffRolesManager })));
