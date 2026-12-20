@@ -974,7 +974,14 @@ async function writeMessage(group: GroupDoc, sender: { uid: string; username: st
     ...(extras || {}),
   });
   const metaRef = adminRtdb.ref(`chat/groups/${group.id}/meta`);
-  await metaRef.transaction((m: any) => ({ ...(m || {}), msgCount: (Number(m?.msgCount) || 0) + 1 }));
+  const bumped = await metaRef.transaction((m: any) => ({ ...(m || {}), msgCount: (Number(m?.msgCount) || 0) + 1 }));
+  // Batch 998: the sender has read their own message by definition, so their
+  // unread marker moves with it and their badge never counts their own sends.
+  const after: any = bumped?.snapshot && typeof bumped.snapshot.val === 'function' ? bumped.snapshot.val() : null;
+  if (after) {
+    const readable = Math.max(0, (Number(after.msgCount) || 0) - (Number(after.pruned) || 0));
+    await adminRtdb.ref(`chat/groups/${group.id}/counters/${sender.uid}/lastReadCount`).set(readable);
+  }
   return { id: msgRef.key as string, at };
 }
 
@@ -3863,6 +3870,13 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       // The room was open on screen: record the caller's receipts, then
       // read everyone's back so their own messages carry live ticks.
       await markReadState(ctx.group.id, caller.uid, 'seen');
+      // Batch 998: an open room is a read room. The sidebar badge counts only
+      // what this member has not seen, so loading the thread advances their
+      // read marker to everything visible now.
+      try {
+        const metaNow = await readMeta(ctx.group.id);
+        await adminRtdb.ref(`chat/groups/${ctx.group.id}/counters/${caller.uid}/lastReadCount`).set(Math.max(0, metaNow.msgCount - metaNow.pruned));
+      } catch { /* a missed marker waits for the next open */ }
       const readStates = await loadReadStates(ctx.group.id);
       const otherUids = (ctx.group.members || []).filter((u: string) => u !== caller.uid);
       // Batch 278: a member's messages in the loaded window prove the room

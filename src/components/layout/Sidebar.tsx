@@ -56,7 +56,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
   // do. The number is this staff member's unread across PERSONAL chats only
   // (groups and channels never count), kept live by a light poll every 15
   // seconds while the app is visible and at once on focus, against the same
-  // personal-list rule the chat screen itself uses.
+  // personal-list rule the chat screen itself uses. Batch 998: opening a
+  // thread marks it read and a message you sent never counts, so the digit is
+  // only the messages this staff member has not read yet.
   const [chatUnread, setChatUnread] = useState(0);
   useEffect(() => {
     if (!activeCentreId || activeCentreId === 'none') return;
@@ -101,6 +103,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
           icon: BookOpen,
         },
         { id: 'tutors', label: 'Tutors', icon: GraduationCap, badge: tutors.length },
+        // Batch 998: Chat sits with the people it is about, under Tutors.
+        { id: 'chat', label: 'Chat', icon: MessageSquare, badge: chatUnread > 0 ? chatUnread : undefined },
       ],
     },
     {
@@ -121,7 +125,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, setMobileOpen }) =
         { id: 'payments', label: 'Fees & Payments', icon: CreditCard },
         { id: 'staff-pay', label: 'Staff Pay', icon: Wallet },
         { id: 'announcements', label: 'Announcements', icon: Bell },
-        { id: 'chat', label: 'Chat', icon: MessageSquare, badge: chatUnread > 0 ? chatUnread : undefined },
       ],
     },
     {
