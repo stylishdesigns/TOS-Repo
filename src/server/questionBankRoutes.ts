@@ -1204,7 +1204,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         (Array.isArray(d.options) ? d.options : []).forEach((o: any) => {
           if (o && typeof o.key === 'string') opts[o.key.toUpperCase()] = String(o.text ?? '');
         });
-        return {
+        const row: any = {
           id: s.id,
           examType: String(d.examType || 'jamb'),
           subject: String(d.subject || ''),
@@ -1229,6 +1229,15 @@ export function registerQuestionBankRoutes(app: express.Express): void {
           table: d.table ?? null,
           stemGroup: String(d.stemGroup || ''),
         };
+        // Batch 1005: empty filler fields no longer ride the published file,
+        // exactly as in the door publish (foDbProxy qb-publish-practice).
+        for (const k of ['klass', 'explanation', 'imageLink', 'markingGuide', 'stemGroup']) {
+          if (!String(row[k] || '')) delete row[k];
+        }
+        if (row.year == null) delete row.year;
+        if (row.marks == null) delete row.marks;
+        if (row.table == null) delete row.table;
+        return row;
       });
       const bySubject: Record<string, number> = {};
       questionsOut.forEach((q) => { bySubject[q.subject] = (bySubject[q.subject] || 0) + 1; });

@@ -43,8 +43,8 @@ ok(rm.includes('On: your students see the Tutorial OS video lessons in their app
 
 // --- 5. the chain horizon ---
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1003;'), 'the chain horizon stands at 1003');
+ok(chainState.includes('const NEWEST = 1005;'), 'the chain horizon stands at 1004');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1003.test.ts')), 'batch1003.test.ts exists');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1004.test.ts')), 'no batch number beyond 1003 exists yet');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1006.test.ts')), 'no batch number beyond 1005 exists yet');
 
 console.log(`batch1003: ${passed} checks passed`);

@@ -1171,7 +1171,7 @@ export function registerFoDbProxy(app: express.Express): void {
         (Array.isArray(d.options) ? d.options : []).forEach((o: any) => {
           if (o && typeof o.key === "string") opts[o.key.toUpperCase()] = String(o.text ?? "");
         });
-        return {
+        const row: any = {
           id: s.id,
           examType: String(d.examType || "jamb"),
           use: String(d.use || "both"),
@@ -1185,11 +1185,30 @@ export function registerFoDbProxy(app: express.Express): void {
           correct: String(d.correct || ""),
           explanation: String(d.explanation || ""),
           imageLink: String(d.imageLink || ""),
+          // Batch 1005: the door publish now carries the essay fields the
+          // console publish always wrote, so essays keep their type, marking
+          // guide and marks in the student file (parity with the live bank).
+          type: String(d.type || "mcq"),
+          markingGuide: String(d.markingGuide || ""),
+          marks: d.marks ?? null,
           // Batch 340: the published file carries the optional table and the
           // shared stem id so practice and mocks render them.
           table: d.table ?? null,
           stemGroup: String(d.stemGroup || ""),
         };
+        // Batch 1005: empty filler fields no longer ride the published file.
+        // At ~21,000 live questions the pure padding (about 115 bytes per row)
+        // pushed the practice bank past Cloudinary's 10 MB free-plan file cap.
+        // Every reader reads these with truthy checks or String(x || ""), so a
+        // missing key behaves exactly like an empty value; real content is
+        // never stripped.
+        for (const k of ["klass", "explanation", "imageLink", "markingGuide", "stemGroup"]) {
+          if (!String(row[k] || "")) delete row[k];
+        }
+        if (row.year == null) delete row.year;
+        if (row.marks == null) delete row.marks;
+        if (row.table == null) delete row.table;
+        return row;
       });
       const bySubject: Record<string, number> = {};
       questionsOut.forEach((q: any) => { bySubject[q.subject] = (bySubject[q.subject] || 0) + 1; });
