@@ -1585,6 +1585,9 @@ const ThreadPanel: React.FC<{
             </span>
           ) : null}
           <p className={`${group.kind === 'personal' ? 'text-lg' : 'text-base'} font-black text-white truncate`}>{group.name}</p>
+          {isAdmin && group.kind !== 'personal' && group.kind !== 'tos_channel' && (
+            <span className="text-[9px] font-black uppercase tracking-wider text-white/90 bg-white/15 px-1.5 py-0.5 rounded-full shrink-0">{audienceLabel(group.audience)}</span>
+          )}
         </div>
         <button
           onClick={() => setInfoOpen(true)}

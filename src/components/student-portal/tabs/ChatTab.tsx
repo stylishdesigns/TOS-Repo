@@ -1263,7 +1263,10 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   }
 
 
-  const canPost = resp?.canPost !== false;
+  // Batch 995: the composer's open/closed state reads the overview row the
+  // moment the room opens, before the room response lands. Channels and
+  // locked rooms never flash a composer that then locks away.
+  const canPost = resp ? resp.canPost !== false : ((group as any)?.canPost !== false && !(group as any)?.locked);
 
   // Batch 153: the requirement itself, in the student's words. Channels speak
   // of practice; facility groups of the facility's own assessments.
@@ -1731,7 +1734,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-slate-800">
                 <Info className="w-4 h-4 text-orange-600" />
-                <span className="text-sm font-black">{isPersonal ? 'Contact info' : 'About this channel'}</span>
+                <span className="text-sm font-black">{isPersonal ? 'Contact info' : resp?.kind === 'tos_channel' ? 'About this channel' : 'About this group'}</span>
               </div>
               <button onClick={() => setShowInfo(false)} className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close">
                 <X className="w-4 h-4" />
@@ -1761,12 +1764,12 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                   </span>
                   <p className="text-sm font-black text-slate-900">{resp?.groupName || group?.name}</p>
                 </div>
-                <p className="text-[11px] text-slate-500 font-medium">{kindLabel}{group?.subject ? ` · ${group.subject}` : ''}</p>
+                <p className="text-[11px] text-slate-500 font-medium">{kindLabel}{resp?.kind === 'tos_channel' && group?.subject ? ` · ${group.subject}` : ''}</p>
               </div>
             )}
             {!isPersonal && (
             <div className="space-y-1.5 text-[11px] text-slate-600 font-medium">
-              <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? (resp?.canPost ? 'Everyone can post here.' : 'Posting is closed in this channel. Everyone can read.') : 'Everyone in this group can post.'}</p>
+              <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? (resp?.canPost ? 'Everyone can post here.' : ((resp as any)?.commentsEnabled === false ? 'Posting is closed in this channel. Everyone can read.' : 'Posting is closed in this channel. Everyone can comment.')) : 'Everyone in this group can post.'}</p>
               {gateLine && (
                 <p>• {gateLine}</p>
               )}
