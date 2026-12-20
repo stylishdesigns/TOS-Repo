@@ -117,8 +117,8 @@ export const ResourcesManager: React.FC = () => {
         </div>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-3 leading-relaxed">
           {vcEnabled === false
-            ? 'Off: your students never see the Tutorial OS video classes in their app.'
-            : 'On: your students see the Tutorial OS video classes in their app, arranged by subject and topic.'}
+            ? 'Off: video lessons are hidden from your students. The shorts feed stays available in their app.'
+            : 'On: your students see the Tutorial OS video lessons in their app, arranged by subject and topic.'}
           {' '}Your own uploaded resources are always visible either way. The switch works instantly.
         </p>
         <button

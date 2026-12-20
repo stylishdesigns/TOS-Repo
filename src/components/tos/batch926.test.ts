@@ -63,8 +63,8 @@ ok(studentRoutes.includes('unseen = { mockId: String(yMocks[yi].id), date: yeste
 // 5. The exam loop names its mock; the attempt id shape is unchanged.
 ok(studentRoutes.includes('const mockId = String(mock.id);'), 'the start resolves today\'s mock from the date');
 ok(studentRoutes.includes("!String(parsed.mockId || '').startsWith(`mock-${today}`)"), 'the paper link still has to be today\'s mock');
-ok(studentRoutes.includes('const live = await openTodayAttempt(ctx.caller.uid, today, (req.body as any)?.mockId);'), 'save and submit resolve the live attempt');
-ok(studentRoutes.includes('`${live.mockId}__${ctx.caller.uid}`'), 'the attempt id stays mockId plus student');
+ok(studentRoutes.includes('const live = await openTodayAttempt(ctx.caller.uid, today, (req.body as any)?.mockId, (req.body as any)?.attemptId);'), 'save and submit resolve the live attempt');
+ok(studentRoutes.includes('attemptDocId(live.mockId, ctx.caller.uid, live.attemptNo)'), 'the attempt id stays mockId plus student');
 ok(studentRoutes.includes("There is no mock today."), 'the start keeps its no-mock message');
 ok(studentRoutes.includes("There is no mock today for your facility."), 'the start keeps its facility gate message');
 ok(studentRoutes.includes("Pick the day it sits."), 'the start keeps its programme mismatch message');

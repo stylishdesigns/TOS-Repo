@@ -1418,10 +1418,12 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           }
         }
       } catch { examStrings = []; subjectStrings = []; }
-      // Batch 44: every facility decides whether its students ever see the
-      // TOS video class library. The switch is read on this very request
-      // from the centre's document, so it lands the moment the admin flips
-      // it. A facility's own uploaded materials are a separate list and are
+      // Batch 44: every facility decides whether its students see the TOS
+      // video class library. Batch 1003: the switch now removes only the
+      // video LESSONS; the shorts feed stays for every facility whether the
+      // switch is on or off. The switch is read on this very request from
+      // the centre's document, so it lands the moment the admin flips it.
+      // A facility's own uploaded materials are a separate list and are
       // never touched by this switch.
       let videoClassesOff = false;
       if (callerCentreId) {
@@ -1760,14 +1762,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           }
         }
       } catch { examStrings = []; }
-      let shortsOff = false;
-      if (callerCentreId) {
-        try {
-          const cs = await adminDb.collection('centres').doc(callerCentreId).get();
-          shortsOff = cs.exists && (cs.data() as any)?.videoClassesEnabled === false;
-        } catch { shortsOff = false; }
-      }
-      const shorts = shortsOff ? [] : all.filter((v) => {
+      // Batch 1003: shorts no longer follow the facility's video-classes
+      // switch. The switch removes only the lesson videos; the shorts feed
+      // stays for every facility whether the switch is on or off.
+      const shorts = all.filter((v) => {
         const tags: string[] = Array.isArray(v.examTypes)
           ? (v.examTypes as any[]).map((x) => String(x).trim().toUpperCase()).filter(Boolean)
           : [];
@@ -4042,9 +4040,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     }
   });
 
-  // Batch 183: students read the same switch the TOS console sets, so the
-  // Classes tab can drop the Video classes toggle entirely when a facility
-  // turns the library off. Read-only; no writes, no rules changes.
+  // Batch 183: students read the same switch the facility admin sets.
+  // Batch 1003: the answer now means "video lessons allowed"; the shorts
+  // feed never depends on it. Read-only; no writes, no rules changes.
   app.get('/api/student/video-classes-status', async (req, res) => {
     try {
       const caller = getCaller(req);

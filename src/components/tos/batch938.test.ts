@@ -18,7 +18,7 @@ const ok = (cond: boolean, msg: string) => { if (!cond) { console.error(`FAIL: $
 const smr = readFileSync(join(root, 'src/server/studentMockRoutes.ts'), 'utf8');
 
 // 1. the day card title is scrubbed like every other student-read title
-ok(smr.includes('title: studentMockTitle(m.title || \'\'),'), 'the dayStatus card title is scrubbed');
+ok(smr.includes('title: studentMockTitle(a.mockTitle || \'Mock\'),'), 'the dayStatus card title is scrubbed');
 ok(smr.includes('title: studentMockTitle(todayMock.title),'), 'the today card title is still scrubbed');
 ok(smr.includes('title: studentMockTitle(m.title),'), 'the week strip titles are still scrubbed');
 

@@ -25,11 +25,11 @@ ok(math.includes('export function essayAttemptFields') && math.includes('export 
 ok(student.includes('const essay = essayAttemptFields(scopedKey, attempt.savedAnswers || {})'), 'the submit reads the essay shape');
 ok(student.includes('essayUpdate.essayPending = essay.anyText;'), 'answered essays queue for marking');
 ok(student.includes("essayUpdate.essayMarking = 'done';") && math.includes('Nothing was submitted for this essay.'), 'a fully blank essay part scores zero without the AI');
-ok(student.includes('markMockEssayAttempt(mockId, ctx.caller.uid).catch'), 'the marking runs after submit, never blocking it');
+ok(student.includes('markMockEssayAttempt(mockId, ctx.caller.uid, attemptDocId(mockId, ctx.caller.uid, live.attemptNo)).catch'), 'the marking runs after submit, never blocking it');
 ok(student.includes('const interimScaled = hasEssays ? Math.round((mark.correct / Math.max(1, marksTotal)) * scale) : mark.scoreScaled;'), 'the interim score stands on the full marks total');
 
 // 2. The marker claims, marks, folds.
-ok(student.includes('async function markMockEssayAttempt(mockId: string, uid: string)'), 'the marking worker exists');
+ok(student.includes('async function markMockEssayAttempt(mockId: string, uid: string, attemptDocIdIn?: string)'), 'the marking worker exists');
 ok(student.includes("tx.update(attemptRef, { essayMarking: 'running'"), 'a transaction claims the attempt so marking never runs twice');
 ok(student.includes('grades = grades.concat(await markEssays(items.slice(i, i + ESSAY_ITEMS_PER_CALL)))'), 'the AI marker marks in bounded chunks');
 ok(student.includes('essayGrades: gradeRows,'), 'the grades land on the attempt');
@@ -85,7 +85,7 @@ ok(tab.includes('(a.choice || (a as any).text)'), 'essay answers count as answer
 // 6. The result endpoint and the paper carry what both sides need.
 ok(student.includes("type: String(q.type || 'mcq'),") && student.includes("marks: String(q.type || 'mcq') === 'essay'"), 'the paper serves the essay type and marks');
 ok(student.includes('essay: essayTotalStored > 0 ?'), 'the result carries the essay block');
-ok(student.includes('Number(attempt.weightMarks || attempt.questionCount || review.length)'), 'the score denominator is the marks total');
+ok(student.includes('questionCount: review.length > 0 ? review.length : Number(attempt.weightMarks || attempt.questionCount || 0)'), 'the score denominator is the marks total');
 ok(student.includes('isCorrect: g ? Number(g.marksAwarded) >= (Number(q.marks) > 0 ? Number(q.marks) : 20) : null'), 'a marked essay is correct only at full marks');
 
 // 7. The chain moved.

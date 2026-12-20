@@ -45,18 +45,21 @@ const DAYS: ('Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Satur
 // Batch 183: one cached read of the facility's video-classes switch. The
 // Classes tab shows all three toggles until the facility's answer says
 // otherwise, and the cached answer keeps it to one quiet request per visit.
+// Batch 1003: the answer now says whether the video LESSONS side is allowed;
+// the shorts feed never depends on it, so the Video classes pill always shows.
 let videoClassesStatusCache: boolean | null = null;
 
 export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBottomNav }) => {
   const { timetable, classRatings, bgTheme } = useApp();
   const dark = bgTheme === 'dark';
   const [activeSection, setActiveSection] = useState<'timetable' | 'materials' | 'videos'>('timetable');
-  // Batch 183: the facility's video-classes switch decides whether the
-  // Video classes toggle exists at all; the three toggles step aside for
-  // the whole shorts feed, exactly like the bottom navigation.
+  // Batch 1003: the facility's video-classes switch now gates only the video
+  // LESSONS. The Video classes pill always shows; with the switch off the
+  // section opens straight into the shorts feed (the pill steps aside inside
+  // the section), and with it on both sides ride the pill as before.
   const [videoClassesOn, setVideoClassesOn] = useState<boolean>(videoClassesStatusCache ?? true);
   const [togglesHidden, setTogglesHidden] = useState(false);
-  const effectiveSection: 'timetable' | 'materials' | 'videos' = !videoClassesOn && activeSection === 'videos' ? 'timetable' : activeSection;
+  const effectiveSection: 'timetable' | 'materials' | 'videos' = activeSection;
 
   useEffect(() => {
     if (videoClassesStatusCache !== null) return;
@@ -78,11 +81,9 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
     })();
     return () => { live = false; };
   }, []);
-  // A facility turning the library off while a student sits in the videos
-  // section folds them back to the timetable instantly.
-  useEffect(() => {
-    if (!videoClassesOn && activeSection === 'videos') setActiveSection('timetable');
-  }, [videoClassesOn, activeSection]);
+  // A facility switching the lessons off while a student sits in the videos
+  // section no longer folds them back to the timetable: the section itself
+  // drops them straight into the shorts feed (batch 1003).
 
   // Batch 43: one subject dropdown for the whole of Learning Resources.
   // Batch 289: that dropdown is now TWO independent picks. Study materials
@@ -419,7 +420,7 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
           aside for the whole shorts feed, and a facility that turned video
           classes off loses the Video classes toggle entirely. */}
       {!togglesHidden && (
-      <div className={`${dark ? 'bg-slate-800/90 p-1 border border-slate-700 shadow-2xs grid gap-1' : 'bg-white rounded-[14px] p-1 border border-[#E2E8F0] shadow-2xs grid gap-1'} ${videoClassesOn ? 'grid-cols-3' : 'grid-cols-2'}`}>
+      <div className={`${dark ? 'bg-slate-800/90 p-1 border border-slate-700 shadow-2xs grid gap-1' : 'bg-white rounded-[14px] p-1 border border-[#E2E8F0] shadow-2xs grid gap-1'} grid-cols-3`}>
         <button
           type="button"
           onClick={() => setActiveSection('timetable')}
@@ -444,7 +445,6 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
           Study materials
         </button>
 
-        {videoClassesOn && (
         <button
           type="button"
           onClick={() => setActiveSection('videos')}
@@ -456,7 +456,6 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
         >
           Video classes
         </button>
-        )}
       </div>
       )}
 
@@ -469,6 +468,7 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
             registeredSubjects={registeredSubjects}
             onHideBottomNav={onHideBottomNav}
             onHideToggles={setTogglesHidden}
+            lessonsAllowed={videoClassesOn}
           />
         ) : (
           <StudyMaterialsSection

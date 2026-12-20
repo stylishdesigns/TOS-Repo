@@ -34,7 +34,7 @@ ok('a short id carries its own prefix', routes.includes("'sho-' + crypto.randomB
 ok('a repeated short link is refused with 409', routes.includes("409, 'This short is already in the shorts library"));
 ok('Generic is matched case-insensitively on the student route', routes.includes("subj.toLowerCase() === 'generic'"));
 ok('a subject-tagged short only shows to students who registered it', routes.includes("subjects.some((s) => s.toLowerCase() === subj.toLowerCase())"));
-ok('the video-classes switch gates the shorts feed too', routes.includes('shortsOff') && routes.includes("videoClassesEnabled === false"));
+ok('the shorts feed stays whatever the switch says', !routes.includes('shortsOff') && routes.includes('const shorts = all.filter('));
 ok('the programme exam filter governs shorts like it governs videos', /short-resources'[\s\S]{0,3000}examToRegister[\s\S]{0,1500}includes\(t\) \|\| t\.includes\(s\)/.test(routes));
 ok('non-student callers see everything', routes.includes('!foundStudent || !subjects.length'));
 

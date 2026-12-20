@@ -60,7 +60,7 @@ ok(routes.includes('examMatchesProgramme(programme, String(b.examType || \'\'))'
 ok(routes.includes('examMatchesProgramme(opts.programme, String(a.examType || \'\'))'), 'the window skip reads both directions');
 
 // 5. The student end sits the first programme ON by default.
-ok(student.includes('if (!progName && !matched && progs.length > 1) setProgName(progs[0]);'), 'the first programme sits ON when more than one is offered');
+ok(student.includes('if (!progName && progs.length > 1 && progs[0] !== matched) setProgName(progs[0]);'), 'the first programme sits ON when more than one is offered');
 ok(student.includes('const matched = typeof r?.programmeMatched === \'string\' ? r.programmeMatched : \'\';'), 'the programme today matched still wins first');
 ok(student.includes('Batch 923: with more than one exam programme the first one sits on'), 'the default carries its marker');
 // The admin end already sits its first programme ON (batch 921); it stays.

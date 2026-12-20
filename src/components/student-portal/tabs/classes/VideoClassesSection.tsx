@@ -386,9 +386,14 @@ interface VideoClassesSectionProps {
    *  whole shorts feed too, exactly like the bottom navigation; only the
    *  Lessons/Shorts pill stays visible. */
   onHideToggles?: (hide: boolean) => void;
+  /** Batch 1003: whether the facility's video-classes switch allows the
+   *  lesson videos. False opens the section straight into the shorts feed
+   *  and the Lessons/Shorts pill steps aside; shorts never depend on the
+   *  switch. Defaults to allowed. */
+  lessonsAllowed?: boolean;
 }
 
-export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects, onHideBottomNav, onHideToggles }) => {
+export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects, onHideBottomNav, onHideToggles, lessonsAllowed = true }) => {
   const { addToast } = useApp();
   const [query, setQuery] = useState('');
   const [internalSubject, setInternalSubject] = useState('All');
@@ -424,8 +429,10 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   // a long saved list can pull their latest saves up or walk back through them.
   const [favSort, setFavSort] = useState<'newest' | 'oldest'>('newest');
   // Batch 173: Lessons (the lesson videos already here) or Shorts (the
-  // vertical swipe feed of the platform's shorts).
-  const [mode, setMode] = useState<LessonMode>('lessons');
+  // vertical swipe feed of the platform's shorts). Batch 1003: a facility
+  // that switched the lessons off opens straight into the shorts feed, so
+  // the starting mode follows the switch.
+  const [mode, setMode] = useState<LessonMode>(lessonsAllowed ? 'lessons' : 'shorts');
 
   // Batch 175: leaving the shorts feed (toggling back to Lessons or
   // leaving the tab) hands the bottom navigation straight back; while the
@@ -436,6 +443,13 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
     onHideBottomNav?.(mode === 'shorts');
     onHideToggles?.(mode === 'shorts');
   }, [mode, onHideBottomNav, onHideToggles]);
+
+  // Batch 1003: the admin switching the lessons off mid-visit drops a
+  // student sitting in the lesson list straight into the shorts feed, and
+  // the Lessons/Shorts pill stays aside until the lessons come back.
+  useEffect(() => {
+    if (!lessonsAllowed && mode === 'lessons') setMode('shorts');
+  }, [lessonsAllowed, mode]);
 
   const loadFavourites = useCallback(async () => {
     const user = getAuth().currentUser;
@@ -655,7 +669,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
           <Star className="w-4.5 h-4.5" />
         </button>
       </div>
-      <LessonsShortsToggle mode={mode} onChange={setMode} dark={dark} />
+      {lessonsAllowed && <LessonsShortsToggle mode={mode} onChange={setMode} dark={dark} />}
       {mode === 'shorts' ? (
         <ShortsFeed dark={dark} query={query} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} />
       ) : (

@@ -32,7 +32,7 @@ ok('the orb button is rendered outside the dimmed grid', portal.includes('classN
 ok('the room header stops showing the label before the room loads', chatTab.includes("!isPersonal && resp && resp?.kind !== 'tos_channel'"));
 ok('the old label-while-loading condition is gone', !chatTab.includes("!isPersonal && resp?.kind !== 'tos_channel'"));
 ok('the label still exists for loaded non-channel rooms', chatTab.includes('const kindLabel ='));
-ok('the About sheet keeps its loaded-room label', chatTab.includes("{kindLabel}{group?.subject ? ` · ${group.subject}` : ''}"));
+ok('the About sheet keeps its loaded-room label', chatTab.includes("{kindLabel}{resp?.kind === 'tos_channel' && group?.subject ? ` · ${group.subject}` : ''}"));
 
 // the test chain: 201 joins after 200
 console.log('batch201: checks done');

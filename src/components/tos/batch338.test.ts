@@ -19,8 +19,8 @@ const read = (f: string) => readFileSync(join(root, f), 'utf8');
 // 1. The draw matches the canonical key, not the display caps.
 const daily = read('src/server/mockAutomationDaily.ts');
 ok(daily.includes("import { mapKey } from './questionBankLibrary';"), 'the pool maps the registry name to its canonical key');
-ok(daily.includes("hardPoolRows('subjectKey', mapKey(subject), examKeys)"), 'the first match is the canonical subject key');
-ok(daily.includes("keyed.length > 0 ? keyed : await hardPoolRows('subject', subject, examKeys)"), 'the display-name match only answers when no keyed row exists');
+ok(daily.includes("hardPoolRows('subjectKey', mapKey(subject), examKeys, difficulty)"), 'the first match is the canonical subject key');
+ok(daily.includes("keyed.length > 0 ? keyed : await hardPoolRows('subject', subject, examKeys, difficulty)"), 'the display-name match only answers when no keyed row exists');
 
 // 2. The key normaliser is the bank's own: lowercase, spaces kept, trimmed.
 const lib = read('src/server/questionBankLibrary.ts');
@@ -34,7 +34,7 @@ ok(daily.includes(".where('kind', '==', 'practice')"), 'practice only');
 ok(!daily.includes(".where('type', '==', 'mcq')"), 'no type query filter (batch 341)');
 ok(daily.includes("String(v.type || 'mcq') !== 'essay'"), 'a missing type reads as MCQ; only essay rows drop out');
 ok(daily.includes(".where('status', '==', 'published')"), 'published only');
-ok(daily.includes(".where('difficulty', '==', 'hard')"), 'hard only');
+ok(daily.includes(".where('difficulty', '==', difficulty)"), 'the pool filters by difficulty, defaulting to hard');
 ok(daily.includes("!== 'assessment'"), 'assessment-only rows stay out');
 ok(daily.includes('const QB_SCAN_CAP = 2000'), 'the windowed-read ceiling holds');
 

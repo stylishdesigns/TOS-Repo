@@ -46,7 +46,7 @@ ok((practice.match(/Wrong only/g) || []).length === 1, 'the wrong-only filter su
 ok(!cbtWrapper.includes('onSeeAnalytics'), 'the CBT wrapper no longer passes onSeeAnalytics');
 
 // ---- 4. chain ----
-ok(chainState.includes('const NEWEST = 1001;'), 'the chain horizon rides batch 970');
+ok(chainState.includes('const NEWEST = 1003;'), 'the chain horizon rides batch 970');
 ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(existsSync('src/components/tos/batch967.test.ts'), 'the batch 967 test file exists');
 
