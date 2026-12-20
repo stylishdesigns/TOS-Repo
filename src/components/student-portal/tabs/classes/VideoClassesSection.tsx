@@ -391,9 +391,13 @@ interface VideoClassesSectionProps {
    *  and the Lessons/Shorts pill steps aside; shorts never depend on the
    *  switch. Defaults to allowed. */
   lessonsAllowed?: boolean;
+  /** Batch 1004: leaving the shorts feed in a facility with the lessons
+   *  switched off returns the student to the Classes tab's timetable view,
+   *  because there is no lesson list to fall back to. */
+  onExitSection?: () => void;
 }
 
-export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects, onHideBottomNav, onHideToggles, lessonsAllowed = true }) => {
+export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects, onHideBottomNav, onHideToggles, lessonsAllowed = true, onExitSection }) => {
   const { addToast } = useApp();
   const [query, setQuery] = useState('');
   const [internalSubject, setInternalSubject] = useState('All');
@@ -671,7 +675,7 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
       </div>
       {lessonsAllowed && <LessonsShortsToggle mode={mode} onChange={setMode} dark={dark} />}
       {mode === 'shorts' ? (
-        <ShortsFeed dark={dark} query={query} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} />
+        <ShortsFeed dark={dark} query={query} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} onExit={() => { if (lessonsAllowed) setMode('lessons'); else onExitSection?.(); }} />
       ) : (
       <>
       {/* Batch 167: the three filters sit side by side on one row — subjects

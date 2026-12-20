@@ -469,6 +469,7 @@ export const TimetableTab: React.FC<TimetableTabProps> = ({ student, onHideBotto
             onHideBottomNav={onHideBottomNav}
             onHideToggles={setTogglesHidden}
             lessonsAllowed={videoClassesOn}
+            onExitSection={() => setActiveSection('timetable')}
           />
         ) : (
           <StudyMaterialsSection
