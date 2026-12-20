@@ -24,6 +24,7 @@ import { ShieldedVideoPlayer } from '../../common/ShieldedVideoPlayer';
 import { ModernSelect } from '../../ui/ModernSelect';
 import { SubjectDropdown } from '../../student-portal/tabs/classes/SubjectDropdown';
 import { SUBJECT_COLORS, materialTypes } from '../../student-portal/tabs/classes/StudyMaterialsSection';
+import { groupSubjectRows, type SubjectSummary } from '../../../lib/materialGroups';
 
 type MaterialType = 'pdf' | 'image' | 'video';
 
@@ -187,6 +188,22 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [visibleMaterials, searchQuery, subjectFilter],
   );
+
+  // Batch 1002: the admin's side of this section opens grouped the way the
+  // students' study materials section does (batch 931's shared grouping):
+  // one card per subject family, most materials first, the newest uploader
+  // and the two most recent titles riding the card. Tapping a card filters
+  // the list below to that subject, so every admin power on the rows stays
+  // reachable; the subject dropdown at the top of the list returns to All.
+  // The tutor's own list keeps its flat shape.
+  const adminSubjects = useMemo<SubjectSummary[]>(
+    () => (isTutorView ? [] : groupSubjectRows(visibleMaterials as Array<Record<string, any>>)),
+    [isTutorView, visibleMaterials],
+  );
+  const showSubjectCards = !isTutorView
+    && !searchQuery.trim()
+    && !subjectFilter
+    && visibleMaterials.length > 0;
 
   const handleSubmit = async () => {
     setFormError('');
@@ -506,6 +523,41 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
         />
       </div>
 
+      {/* 4. Admin opening: subject cards while nothing is searched or
+          filtered; the flat list returns for a search or a picked subject. */}
+      {showSubjectCards ? (
+        <div className="space-y-3">
+          {adminSubjects.map((s) => {
+            const initial = (s.subject || '?').trim().charAt(0).toUpperCase() || '?';
+            return (
+              <button
+                key={s.subject}
+                type="button"
+                onClick={() => setSubjectFilter(s.subject)}
+                className="w-full text-left bg-white rounded-[18px] p-4 border border-[#E2E8F0] shadow-2xs active:scale-[0.98] hover:border-slate-300 transition-all cursor-pointer flex items-start gap-3.5"
+              >
+                <span className="w-12 h-12 rounded-2xl flex items-center justify-center text-lg font-black shrink-0 bg-[var(--brand-soft,#f1f5f9)] text-[var(--brand,#0F172A)]">{initial}</span>
+                <span className="min-w-0 flex-1 space-y-1.5">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-[15px] font-black text-[#0F172A] tracking-tight truncate">{s.subject}</span>
+                    <span className="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black bg-slate-100 text-slate-600 border border-slate-200/70">
+                      {s.count} material{s.count === 1 ? '' : 's'}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                    <User className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span className="truncate">{s.tutor || 'Course Tutor'}</span>
+                  </span>
+                  {(s.recent || []).filter((r) => r.title).slice(0, 2).map((r) => (
+                    <span key={r.title} className="block text-[11px] font-semibold text-slate-400 truncate">• {r.title}</span>
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <>
       {/* Subject filter, keyed to what uploads carry */}
       {filterSubjects.length > 0 && (
         <SubjectDropdown
@@ -534,6 +586,8 @@ export const TutorMaterialsSection: React.FC<TutorMaterialsSectionProps> = ({
           shownMaterials.map(renderMaterial)
         )}
       </div>
+        </>
+      )}
 
       {/* 5. Add-material sheet */}
       {sheetOpen && (

@@ -445,7 +445,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ tutor, onNavigateTab }) => {
               >
                 <X className="w-4 h-4" />
               </button>
-              <div className="relative bg-[var(--brand,#EA580C)] text-[var(--on-brand,#fff)] px-6 pt-10 pb-9 overflow-hidden shrink-0">
+              <div className="relative bg-[var(--brand,#EA580C)] text-white px-6 pt-10 pb-9 overflow-hidden shrink-0">
                 <div className="absolute top-0 right-0 w-40 h-40 bg-white/10 rounded-full -translate-y-1/2 translate-x-1/2 blur-2xl" />
                 <div className="absolute bottom-0 left-0 w-28 h-28 bg-black/10 rounded-full translate-y-1/2 -translate-x-1/2 blur-xl" />
                 <div className="relative z-10 flex items-center space-x-4">
