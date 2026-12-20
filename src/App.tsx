@@ -23,7 +23,7 @@ import { AppWelcomePage } from './components/auth/AppWelcomePage';
 import { StudentSignupFlow } from './components/auth/StudentSignupFlow';
 import { EmailVerificationGate } from './components/auth/EmailVerificationGate';
 import { brandVars, setThemeColor } from './lib/brand';
-import { applyAccentToRoot, cachedAccentFor, doorSlug, rememberAccent } from './lib/brandCache';
+import { applyAccentToRoot, cachedAccentFor, cachedDoorBrand, doorSlug, rememberAccent, rememberDoorBrand } from './lib/brandCache';
 // Batch 293: the launch-brand memory follows the live accent (the splash the
 // phone paints before the lookup answers reads it).
 import { rememberLaunchBrand } from './lib/brandCache';
@@ -639,6 +639,14 @@ const MainLayout: React.FC = () => {
       name: String(appFacility?.centreName || appWelcomeCentre?.centreName || (activeCentre as any)?.name || ''),
       accent: rememberedAccent,
     });
+    // Batch 998: the door's own brand memory is written here too, so the next
+    // refresh on this door paints the facility's name and colour on the very
+    // first frame instead of a neutral white spinner.
+    rememberDoorBrand(slug, {
+      logo: String(appFacility?.logoUrl || appWelcomeCentre?.logoUrl || (activeCentre as any)?.logoUrl || ''),
+      name: String(appFacility?.centreName || appWelcomeCentre?.centreName || (activeCentre as any)?.name || ''),
+      accent: rememberedAccent,
+    });
   }, [rememberedAccent]);
 
   // FIRST-LOGIN PASSWORD HOLD: while a staff or tutor account is setting its
@@ -710,9 +718,13 @@ const MainLayout: React.FC = () => {
           // the splash stays on the Tutorial OS wordmark until the lookup lands.
           const slug = doorSlug();
           if (!slug) return undefined;
-          const accent = cachedAccentFor(slug);
+          // Batch 998: the door's remembered brand carries the name and logo
+          // too, so the splash between the boot screen and the resolved
+          // facility already reads like the facility.
+          const doorBrand = cachedDoorBrand(slug);
+          const accent = (doorBrand && /^#[0-9a-fA-F]{6}$/.test(doorBrand.accent) && !/^#ea580c$/i.test(doorBrand.accent) ? doorBrand.accent : '') || cachedAccentFor(slug) || '';
           return accent && /^#[0-9a-fA-F]{6}$/.test(accent) && !/^#ea580c$/i.test(accent)
-            ? { centreName: '', accent, logoUrl: '' }
+            ? { centreName: String(doorBrand?.name || ''), accent, logoUrl: String(doorBrand?.logo || '') }
             : undefined;
         })();
     return (

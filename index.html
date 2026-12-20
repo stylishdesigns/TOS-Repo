@@ -155,7 +155,30 @@
               var el = document.getElementById('boot-splash');
               var nm = document.getElementById('boot-name');
               var img = document.getElementById('boot-logo');
-              var hex = wantFacility && brandOk && !pFacility && !qFacility ? String(b.accent) : '';
+              // Batch 998: a facility door paints its own remembered brand at
+              // first paint. The memory is keyed to the door (?centre= value,
+              // /c/<slug> or the facility's own path), never the device-wide
+              // launch brand, so a device that uses two facilities never
+              // paints one facility's splash on the other's address. A door
+              // whose facility is still on Tutorial OS orange paints the name
+              // on white: orange is never a facility's splash background.
+              var db998 = null;
+              var slugKey998 = '';
+              if (qFacility) {
+                var q998 = (window.location.search || '').match(/[?&]centre=([^&]+)/);
+                if (q998) slugKey998 = decodeURIComponent(q998[1]).toLowerCase();
+              } else if (pFacility) {
+                var pm998 = (window.location.pathname || '').match(/^\/c\/([A-Za-z0-9_-]+)\/?$/) || (window.location.pathname || '').match(/^\/([A-Za-z0-9][A-Za-z0-9_-]{2,159})\/?$/);
+                if (pm998) slugKey998 = String(pm998[1]).toLowerCase();
+              }
+              if (slugKey998) { try { db998 = JSON.parse(localStorage.getItem('tos:door-brand:' + slugKey998) || 'null'); } catch (e9) { db998 = null; } }
+              var dbHex998 = db998 && /^#[0-9a-fA-F]{6}$/.test(String(db998.accent || '')) && !/^#ea580c$/i.test(String(db998.accent || '')) ? String(db998.accent) : '';
+              var dbAcc998 = '';
+              if (!dbHex998 && slugKey998) {
+                try { dbAcc998 = localStorage.getItem('tos:accent:' + slugKey998) || ''; } catch (e10) { dbAcc998 = ''; }
+                if (!/^#[0-9a-fA-F]{6}$/.test(dbAcc998) || /^#ea580c$/i.test(dbAcc998)) dbAcc998 = '';
+              }
+              var hex = dbHex998 || dbAcc998 || (wantFacility && brandOk && !pFacility && !qFacility ? String(b.accent) : '');
               if (hex) {
                 var n = parseInt(hex.slice(1), 16);
                 var lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
@@ -164,8 +187,18 @@
                 el.style.color = darkText ? '#0f172a' : '#ffffff';
                 var dots = document.getElementById('boot-dots');
                 if (dots) Array.prototype.forEach.call(dots.children, function (d) { d.style.background = darkText ? '#0f172a' : '#ffffff'; });
-                if (b.name) nm.textContent = String(b.name);
-                if (b.logo) { img.src = String(b.logo); img.style.display = 'block'; }
+                var fromDoor998 = !!(dbHex998 || dbAcc998) || !!(db998 && (db998.name || db998.logo));
+                var name998 = fromDoor998 && db998 ? String(db998.name || '') : String(b.name || '');
+                var logo998 = fromDoor998 && db998 ? String(db998.logo || '') : String(b.logo || '');
+                if (name998) nm.textContent = name998;
+                if (logo998) { img.src = logo998; img.style.display = 'block'; }
+              } else if (db998 && (db998.name || db998.logo)) {
+                // A door whose facility has no distinct colour yet still paints
+                // its name and logo on white at first paint.
+                el.style.background = '#ffffff';
+                el.style.color = '#0f172a';
+                if (db998.name) nm.textContent = String(db998.name);
+                if (db998.logo) { img.src = String(db998.logo); img.style.display = 'block'; }
               } else if (wantFacility) {
                 // A facility door with nothing remembered yet (first launch,
                 // no install-page seed): plain white, no branding at all. A

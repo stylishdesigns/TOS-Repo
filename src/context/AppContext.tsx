@@ -99,7 +99,7 @@ import { setThemeColor } from '../lib/brand';
 import { setLastGoodOwner, clearAllLastGood } from '../lib/lastGood';
 import { signOutAndReset } from '../lib/authReset';
 import { deviceKey } from '../lib/sessions';
-import { applyAccentToRoot, rememberLaunchBrand, rememberAccent, doorSlug } from '../lib/brandCache';
+import { applyAccentToRoot, rememberLaunchBrand, rememberAccent, rememberDoorBrand, doorSlug } from '../lib/brandCache';
 
 // -------------------------------------------------------------------------
 // CONSTANTS
@@ -1111,6 +1111,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // previous one first.
         try { rememberLaunchBrand({ centreId: snap.id, logo: String(d?.logoUrl || ''), name: String(d?.name || d?.centreName || ''), accent: a }); } catch { /* storage blocked */ }
         try { rememberAccent(doorSlug(), a); } catch { /* storage blocked */ }
+        // Batch 998: the door's own brand memory follows the live record too.
+        try { rememberDoorBrand(doorSlug(), { name: String(d?.name || d?.centreName || ''), logo: String(d?.logoUrl || ''), accent: a }); } catch { /* storage blocked */ }
       }
     }, (error: any) => console.warn('[brand] centre accent listener:', error?.message || error));
     return () => unsubAccent();

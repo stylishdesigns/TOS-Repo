@@ -51,6 +51,31 @@ export function rememberLaunchBrand(brand: { centreId?: string; logo?: string; n
   try { localStorage.setItem('tos:launch-brand', JSON.stringify(next)); } catch { /* storage blocked: the live paint still happens */ }
 }
 
+// Batch 996: the door's own name, logo and colour are remembered per door,
+// keyed by the same slug the boot splash reads, so a refresh on a facility
+// door (?centre=, /c/<slug> or the facility's own path) paints the facility's
+// name and colour on the very first frame instead of a neutral white spinner.
+// Keyed per door on purpose: a device that uses two facilities never paints
+// one facility's splash on the other's address, and a browser tab on the
+// landing never writes here, so nothing leaks across surfaces.
+const doorBrandKey = (slug: string) => `tos:door-brand:${String(slug).toLowerCase()}`;
+
+export function rememberDoorBrand(slug: string, brand: { name?: string; logo?: string; accent?: string | null }): void {
+  if (!slug) return;
+  const next = { name: String(brand?.name || ''), logo: String(brand?.logo || ''), accent: String(brand?.accent || '').trim() };
+  if (!next.name && !next.logo && !next.accent) return;
+  try { localStorage.setItem(doorBrandKey(slug), JSON.stringify(next)); } catch { /* storage blocked: the lookup still paints */ }
+}
+
+export function cachedDoorBrand(slug: string): { name: string; logo: string; accent: string } | null {
+  if (!slug) return null;
+  try {
+    const v = JSON.parse(localStorage.getItem(doorBrandKey(slug)) || 'null');
+    if (!v || typeof v !== 'object') return null;
+    return { name: String(v.name || ''), logo: String(v.logo || ''), accent: String(v.accent || '') };
+  } catch { return null; }
+}
+
 // Paint the facility's colour on the document root before React renders. The
 // same values brandVars() computes for a facility wrapper, so when the real
 // centre record lands nothing shifts.
