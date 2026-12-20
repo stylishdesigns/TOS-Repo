@@ -9,7 +9,7 @@ let pass = 0;
 const fails: string[] = [];
 const ok = (cond: boolean, label: string) => { if (cond) pass++; else fails.push(label); };
 
-const NEWEST = 996;
+const NEWEST = 997;
 ok(existsSync(`src/components/tos/batch${NEWEST}.test.ts`), `batch${NEWEST}.test.ts exists`);
 ok(!existsSync(`src/components/tos/batch${NEWEST + 1}.test.ts`), `no batch ${NEWEST + 1} yet. If you just landed batch ${NEWEST + 1}, raise NEWEST in this file to ${NEWEST + 1}`);
 

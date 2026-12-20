@@ -80,7 +80,6 @@ const START_CENTRE_CHAT: CentreChatSettings = {
   // The cap for generic chat attachments (video, PDF, anything a photo is
   // not). Stored, not hard-coded, like every other chat cap.
   filesMaxMb: 25,
-  studentsCanChatStudents: true,
   updatedAt: null,
 };
 
@@ -226,7 +225,6 @@ function mergeCentreChat(raw: any): CentreChatSettings {
   s.tutorsCanRemove = raw.tutorsCanRemove !== false;
   s.paused = raw.paused === true;
   s.filesMaxMb = clampInt(raw.filesMaxMb, 1, 200, s.filesMaxMb);
-  s.studentsCanChatStudents = raw.studentsCanChatStudents !== false;
   if (Array.isArray(raw.muteDayOptions)) {
     const rawList: number[] = raw.muteDayOptions.map((x: unknown) => clampInt(x, 1, 365, 0));
     const opts: number[] = Array.from(new Set<number>(rawList.filter((n: number) => n > 0))).sort((a: number, b: number) => a - b);
@@ -659,13 +657,6 @@ async function openPersonalCore(caller: Caller, opts: { role: 'student' | 'staff
     }
     if (!(await friendshipAccepted(caller.uid, targetUid))) {
       throw httpError(403, 'You can only chat with students from other facilities after you become friends. Send a friend request from the leaderboard.');
-    }
-  }
-
-  if (!staffRole && target.isStudent && sameCentre) {
-    const centreChat = await getCentreChat(opts.centreId);
-    if (centreChat.studentsCanChatStudents === false) {
-      throw httpError(403, 'Your facility has turned student-to-student chats off. Ask your facility admin.');
     }
   }
 
@@ -2307,10 +2298,6 @@ export function registerChatRoutes(app: express.Express): void {
       const caller = getCaller(req);
       const { centreId } = await studentChatBase(caller);
       const dir = await chatDirectoryFor(centreId, caller.uid);
-      // The centre admin's switch: off means the student list collapses and
-      // only tutors and admins stay reachable for new chats.
-      const centreChat = await getCentreChat(centreId);
-      if (centreChat.studentsCanChatStudents === false) (dir as any).students = [];
       res.json(dir);
     } catch (error: any) {
       handleRouteError(res, error, '[chat] student directory failed');

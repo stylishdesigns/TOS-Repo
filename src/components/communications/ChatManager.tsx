@@ -76,7 +76,6 @@ interface ChatSettings {
   tutorsCanRemove: boolean;
   paused: boolean;
   muteDayOptions: number[];
-  studentsCanChatStudents: boolean;
   updatedAt?: string | null;
 }
 
@@ -692,7 +691,12 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                 </>
               ) : (
                   <>
-                    <p className="text-sm font-black text-slate-900 truncate">{g.name}</p>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <p className="text-sm font-black text-slate-900 truncate">{g.name}</p>
+                      {isAdmin && (
+                        <span className="text-[9px] font-black uppercase tracking-wider text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded-full shrink-0">{audienceLabel(g.audience)}</span>
+                      )}
+                    </div>
                     {g.lastMessage && <p className="text-[11px] text-slate-500 font-medium truncate mt-0.5">{lastLineFor(g)}</p>}
                   </>
                 )}
@@ -848,7 +852,6 @@ const SettingsSection: React.FC<SectionProps> = ({ data, isAdmin, reload, addToa
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-1">
         <p className="text-xs font-black text-slate-800 uppercase tracking-wider mb-1">Safety</p>
         <Toggle on={s.videosAllowed} onChange={(v) => setS({ ...s, videosAllowed: v })} label="Students can share videos" />
-        <Toggle on={s.studentsCanChatStudents !== false} onChange={(v) => setS({ ...s, studentsCanChatStudents: v })} label="Students can chat each other privately" />
         <Toggle on={s.tutorsCanRemove} onChange={(v) => setS({ ...s, tutorsCanRemove: v })} label="Tutors can remove reported messages" />
         <Toggle on={s.paused} onChange={(v) => setS({ ...s, paused: v })} label="Pause chat for the whole facility" />
         <div className="pt-2">

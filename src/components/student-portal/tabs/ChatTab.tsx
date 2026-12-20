@@ -360,6 +360,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         groupId={activeGroupId}
         group={activeGroup}
         videosAllowed={overview?.videosAllowed ?? false}
+        chatPaused={!!overview?.paused}
         onBack={() => {
           setActiveGroupId(null);
           refreshOverview();
@@ -723,11 +724,13 @@ interface GroupRoomProps {
   onHideBottomNav?: (hide: boolean) => void;
   onOpenChat: (chatId: string, name: string) => void;
   postableGroups: { id: string; name: string }[];
+  // Batch 997: a paused facility locks the chat box itself.
+  chatPaused: boolean;
   // Batch 278: tapping a status-reply quote opens the status it answers.
   onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
 }
 
-const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, onBack, onGoToPractice, onHideBottomNav, onOpenChat, postableGroups, onOpenStatusReply }) => {
+const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, chatPaused, onBack, onGoToPractice, onHideBottomNav, onOpenChat, postableGroups, onOpenStatusReply }) => {
   // Batch 160: the facility's brand colours for sender names and read ticks,
   // and the roster that resolves a sender's photo for group avatars.
   const { brandAccent, students } = useApp();
@@ -1266,7 +1269,8 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   // Batch 995: the composer's open/closed state reads the overview row the
   // moment the room opens, before the room response lands. Channels and
   // locked rooms never flash a composer that then locks away.
-  const canPost = resp ? resp.canPost !== false : ((group as any)?.canPost !== false && !(group as any)?.locked);
+  // Batch 997: a paused facility locks the box before the room answers.
+  const canPost = !chatPaused && (resp ? resp.canPost !== false : ((group as any)?.canPost !== false && !(group as any)?.locked));
 
   // Batch 153: the requirement itself, in the student's words. Channels speak
   // of practice; facility groups of the facility's own assessments.
@@ -1623,6 +1627,15 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
         ))}
       </div>
 
+      {chatPaused && (
+        <div className="shrink-0 px-3 sm:px-4 pb-1">
+          <div className="bg-amber-50 rounded-2xl p-3 border border-amber-100 flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
+            <p className="text-xs font-bold text-amber-800">Chat is paused for your facility right now.</p>
+          </div>
+        </div>
+      )}
+
       <div className="relative shrink-0 bg-white border-t border-slate-200 px-3 sm:px-4 pt-2 pb-2">
         {canPost && !resp?.locked ? (
           <div className="flex items-end gap-2">
@@ -1668,10 +1681,11 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               <Send className="w-4 h-4" />
             </button>
           </div>
-        ) : !canPost ? null : (
+        ) : chatPaused || (canPost && resp?.locked) ? (
           // Batch 152: a practice-locked student still sees the same composer,
           // blocked with no caption explaining why. Batch 155: a channel whose
-          // switch keeps posting off shows no composer at all.
+          // switch keeps posting off shows no composer at all. Batch 997: a
+          // paused facility locks the box the same way.
           <div className="flex items-end gap-2 opacity-60">
             <button disabled className="w-11 h-11 rounded-2xl bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center shrink-0" aria-label="Attach a file">
               <Plus className="w-5 h-5" />
@@ -1681,7 +1695,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               <Send className="w-4 h-4" />
             </button>
           </div>
-        )}
+        ) : null}
       </div>
 
       {actionMsg && (
