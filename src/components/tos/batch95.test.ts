@@ -48,8 +48,8 @@ const boundedReads = ctx.split('await withTimeout(').length - 1;
 expect(boundedReads >= 5, `AppContext: every identity read is bounded (found ${boundedReads})`);
 expect(ctx.includes("reject(new Error('auth-read-timeout'))"), 'AppContext: a timed-out read falls into the offline path');
 expect(app.includes("if (doorSlug()) return false;"), 'App: a browser tab on a facility door never loads the TOS wordmark splash');
-expect(app.includes('const accent = cachedAccentFor(slug);'), 'App: the door splash carries the door\'s own remembered colour');
-expect(app.includes("import { applyAccentToRoot, cachedAccentFor, doorSlug, rememberAccent } from './lib/brandCache';"), 'App: the door colour helper is imported');
+expect(app.includes('const doorBrand = cachedDoorBrand(slug);'), 'App: the door splash carries the door\'s own remembered colour');
+expect(app.includes("import { applyAccentToRoot, cachedAccentFor, cachedDoorBrand, doorSlug, rememberAccent, rememberDoorBrand } from './lib/brandCache';"), 'App: the door colour helper is imported');
 
 console.log('');
 console.log(`Batch 95: ${pass} passed, ${fail} failed`);

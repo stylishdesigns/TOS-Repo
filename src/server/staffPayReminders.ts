@@ -15,6 +15,7 @@
 import { adminDb, adminRtdb } from './firebaseAdmin';
 import { sendEmail } from './email';
 import { computeNextPayDate, payDueStatus, overdueDays } from '../lib/staffPay';
+import { preSeedUnread } from './chatUnreadSeed';
 
 /** Today in Lagos (UTC+1 all year, no daylight saving). */
 const lagosISO = (): string => new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -73,8 +74,11 @@ async function ensurePersonalChat(centreId: string, ownerUid: string, staffUid: 
   return chatId;
 }
 
-/** Post one facility-voiced message into that chat, mirroring writeMessage. */
-async function postChatMessage(chatId: string, ownerUid: string, facilityName: string, text: string): Promise<void> {
+/** Post one facility-voiced message into that chat, mirroring writeMessage.
+ *  BATCH 999: the staff member is seeded before the post so the pay reminder
+ *  shows as their unread badge even in a chat they have never opened. */
+async function postChatMessage(chatId: string, ownerUid: string, facilityName: string, text: string, staffUid: string): Promise<void> {
+  await preSeedUnread(chatId, [staffUid]);
   const msgRef = adminRtdb.ref(`chat/groups/${chatId}/messages`).push();
   await msgRef.set({
     uid: ownerUid,
@@ -143,7 +147,7 @@ async function sweepCentre(centreId: string, out: StaffPayReminderRunResult): Pr
       if (await markOnce(key)) {
         try {
           const chatId = await ensurePersonalChat(centreId, ownerUid, staffUid);
-          await postChatMessage(chatId, ownerUid, centreName, text);
+          await postChatMessage(chatId, ownerUid, centreName, text, staffUid);
           out.chatted += 1;
         } catch (e: any) {
           out.reasons.push(`chat message to ${staffName} failed: ${e?.message || 'unknown reason'}`);

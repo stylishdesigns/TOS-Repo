@@ -38,9 +38,9 @@ ok(tm.includes('/reading text|the life changer|wounds to wings|approved text/i.t
 ok(tm.includes('else if (/comprehension/i.test(hay)) buckets[0].push(qi);'), 'comprehension is its own bucket');
 
 // ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 995;'), 'the chain horizon records batch 978');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch996.test.ts')), 'no batch number beyond 995 exists yet');
-ok(read('src/components/tos/batch976.test.ts').includes('NEWEST = 995'), 'the previous batch rides the new horizon');
+ok(chainState.includes('const NEWEST = 999;'), 'the chain horizon records batch 978');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch999.test.ts')), 'no batch number beyond 998 exists yet');
+ok(read('src/components/tos/batch976.test.ts').includes('NEWEST = 998'), 'the previous batch rides the new horizon');
 
 console.log(`batch978: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 fails.forEach((m) => console.log(`  FAIL: ${m}`));

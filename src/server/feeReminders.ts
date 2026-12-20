@@ -41,6 +41,7 @@ import { adminDb, adminRtdb } from './firebaseAdmin';
 import { sendEmail } from './email';
 import { nextPaymentDue, todayISO } from '../lib/paymentDates';
 import { lockStudentAccessForOverdue } from './tenantService';
+import { preSeedUnread } from './chatUnreadSeed';
 import {
   FeeReminderSettings,
   normalizeFeeReminderSettings,
@@ -143,8 +144,11 @@ async function ensurePersonalChat(centreId: string, adminUid: string, studentUid
   return chatId;
 }
 
-/** Post one facility-voiced message into that chat, mirroring writeMessage. */
-async function postChatMessage(chatId: string, adminUid: string, facilityName: string, text: string): Promise<void> {
+/** Post one facility-voiced message into that chat, mirroring writeMessage.
+ *  BATCH 999: the student is seeded before the post so the reminder shows as
+ *  their unread badge even in a chat they have never opened. */
+async function postChatMessage(chatId: string, adminUid: string, facilityName: string, text: string, studentUid: string): Promise<void> {
+  await preSeedUnread(chatId, [studentUid]);
   const msgRef = adminRtdb.ref(`chat/groups/${chatId}/messages`).push();
   await msgRef.set({
     uid: adminUid,
@@ -327,7 +331,7 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult, force = 
         if (await markOnce(finalChatKey, force)) {
           try {
             const chatId = await ensurePersonalChat(centreId, ownerUid, studentUid);
-            await postChatMessage(chatId, ownerUid, centreName, finalChat);
+            await postChatMessage(chatId, ownerUid, centreName, finalChat, studentUid);
             out.chatted += 1;
           } catch (e: any) {
             out.reasons.push(`final-notice chat to ${studentName} failed: ${e?.message || 'unknown reason'}`);
@@ -361,7 +365,7 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult, force = 
         if (await markOnce(norecordChatKey, force)) {
           try {
             const chatId = await ensurePersonalChat(centreId, ownerUid, studentUid);
-            await postChatMessage(chatId, ownerUid, centreName, norecordChat);
+            await postChatMessage(chatId, ownerUid, centreName, norecordChat, studentUid);
             out.chatted += 1;
           } catch (e: any) {
             out.reasons.push(`final-notice chat to ${studentName} failed: ${e?.message || 'unknown reason'}`);
@@ -414,7 +418,7 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult, force = 
         if (await markOnce(due24ChatKey, force)) {
           try {
             const chatId = await ensurePersonalChat(centreId, ownerUid, studentUid);
-            await postChatMessage(chatId, ownerUid, centreName, due24Chat);
+            await postChatMessage(chatId, ownerUid, centreName, due24Chat, studentUid);
             out.chatted += 1;
           } catch (e: any) {
             out.reasons.push(`due-tomorrow chat to ${studentName} failed: ${e?.message || 'unknown reason'}`);
@@ -484,7 +488,7 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult, force = 
             next_payment_due: dueText,
           });
           if (text) {
-            await postChatMessage(chatId, ownerUid, centreName, text);
+            await postChatMessage(chatId, ownerUid, centreName, text, studentUid);
             out.chatted += 1;
           }
         } catch (e: any) {

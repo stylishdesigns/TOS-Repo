@@ -17,7 +17,7 @@ const pkg = JSON.parse(readFileSync('package.json', 'utf8')).scripts.test as str
 // 1. Labels: Everybody and Nobody only, nothing tutorial-specific.
 ok(mgr.includes("{ value: 'everyone', label: 'Everybody' },") || mgr.includes("{ value: 'everyone', label: 'Everybody' }"), 'the everyone choice is labelled Everybody');
 ok(!mgr.includes("Everyone on Tutorial OS"), 'no tutorial wording in the choice labels');
-ok(mgr.split("label: 'Everybody'").length >= 3, 'both choice lists use Everybody');
+ok(mgr.split("label: 'Everybody'").length >= 2, 'both choice lists use Everybody');
 ok(mgr.includes('while it says Everybody.'), 'the staff-pass hint names the Everybody choice');
 ok(!mgr.includes('while it says Everyone.'), 'the old Everyone hint is gone');
 

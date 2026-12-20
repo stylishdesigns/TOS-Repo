@@ -3,6 +3,7 @@ import { ServerValue } from 'firebase-admin/database';
 import { DocumentData, FieldPath, FieldValue, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { adminDb, adminRtdb } from './firebaseAdmin';
 import { tickFor } from './chatTicks';
+import { preSeedUnread } from './chatUnreadSeed';
 import {
   Caller,
   getCentreEntitlements,
@@ -738,6 +739,11 @@ export async function postStaffPaymentDM(opts: {
       updatedAt: now,
       active: true,
     }, { merge: true });
+    // BATCH 999: the automated message must count as unread for the person
+    // receiving it. Pre-seed a receiver with no read marker at the count
+    // BEFORE this message, so exactly this message shows as their badge
+    // instead of being absorbed by the first-view seed.
+    await preSeedUnread(chatId, [toUid]);
     await writeMessage({ id: chatId } as unknown as GroupDoc, {
       uid: fromUid,
       username: personDisplayName(sender || target),
@@ -4263,18 +4269,25 @@ async function staffStatusContext(caller: Caller, centreId: string) {
       // Last message previews for the chat list rows, read in one parallel
       // sweep, then delivered receipts for anything recent so senders see
       // the double tick once this member's app has pulled the list.
-      const lastSnaps = await Promise.all(groups.map(async (g: any) => {
+            // BATCH 999: every row also carries its own unread count, so the list
+      // shows WHICH chat holds the unread messages, not just the total on
+      // the sidebar icon. Same rule everywhere: unreadFor seeds a member who
+      // has never seen the chat at the current count (history is not an
+      // unread notification) and counts everything posted after their marker.
+      const lastResults = await Promise.all(groups.map(async (g: any) => {
+        let last: any = null;
         try {
           const s = await adminRtdb.ref(`chat/groups/${g.id}/messages`).limitToLast(1).get();
-          let last: any = null;
           s.forEach((c) => {
             const v = c.val() || {};
             last = { text: cleanStr(v.text, 120), at: Number(v.at) || 0, removed: Boolean(v.removed), role: cleanStr(v.role, 20), fileKind: effectiveFileKind(v.fileKind, v.fileUrl) || (readMaterialRefValue(v.materialRef) ? 'material' : null) || (readAssessmentRefValue(v.assessmentRef) ? 'assessment' : null) || (readTimetableRefValue(v.timetableRef) ? 'timetable' : null) };
           });
-          return last;
-        } catch { return null; }
+        } catch { last = null; }
+        let unread = 0;
+        try { unread = await unreadFor(g.id, caller.uid, { seedIfNew: true }); } catch { unread = 0; }
+        return { last, unread };
       }));
-      groups.forEach((g: any, i: number) => { g.lastMessage = lastSnaps[i]; });
+      groups.forEach((g: any, i: number) => { g.lastMessage = lastResults[i].last; g.unread = lastResults[i].unread; });
       const recentCutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
       const deliverIds = groups.filter((g: any) => g.lastMessage && g.lastMessage.at >= recentCutoff).slice(0, 25).map((g: any) => g.id);
       await Promise.all(deliverIds.map((id: string) => markReadState(id, caller.uid, 'delivered')));

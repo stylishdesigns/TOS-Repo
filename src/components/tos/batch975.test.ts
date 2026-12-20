@@ -39,9 +39,9 @@ ok(tm.includes("{ key: 'flexible', name: 'Flexible'"), 'Flexible stays');
 ok(tm.includes("{ key: 'one_chance', name: 'One chance'"), 'One chance stays');
 
 // ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 995;'), 'the chain horizon records batch 975');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch996.test.ts')), 'no batch number beyond 995 exists yet');
-ok(read('src/components/tos/batch974.test.ts').includes('NEWEST = 995'), 'the previous batch rides the new horizon');
+ok(chainState.includes('const NEWEST = 999;'), 'the chain horizon records batch 975');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch999.test.ts')), 'no batch number beyond 998 exists yet');
+ok(read('src/components/tos/batch974.test.ts').includes('NEWEST = 998'), 'the previous batch rides the new horizon');
 
 console.log(`batch975: ${pass} passed, ${fails.length} failed`);
 fails.forEach((f) => console.log('  FAIL', f));

@@ -30,13 +30,13 @@ const cbt = readFileSync(join(root, 'src/components/academics/CBTManager.tsx'), 
 
 // 1. the automation word never reaches a student
 ok(smr.includes('export function studentMockTitle'), 'the title scrubber exists');
-ok(smr.includes("return String(t || '').replace(/^\\s*automated\\s+/i, '');"), 'it strips the automation word');
-ok(smr.includes('title: studentMockTitle(todayMock.title),'), 'the today card title is scrubbed');
-ok(smr.includes('title: studentMockTitle(m.title),'), 'the week strip titles are scrubbed');
-ok(smr.includes("mockTitle: studentMockTitle(mock.title || 'Mock')"), 'the attempt title is scrubbed at start');
+ok(smr.includes("return String(t || '').replace(/^\\s*automated\\s+/i, 'Live ');"), 'the automation word never reaches a student: it reads Live instead');
+ok(smr.includes('title: liveMockTitle(todayMock),'), 'the today card title is scrubbed');
+ok(smr.includes('title: liveMockTitle(m),'), 'the week strip titles are scrubbed');
+ok(smr.includes('mockTitle: liveMockTitle(mock),'), 'the attempt title is scrubbed at start');
 ok(smr.includes("title: studentMockTitle(attempt.mockTitle || 'Mock')"), 'the review screen title is scrubbed');
-ok(smr.includes("title: studentMockTitle(md.title || f.attempt.mockTitle || '')"), 'the past list titles are scrubbed');
-ok(smr.includes("mockTitle: studentMockTitle(board.mockTitle || mock.title || 'Mock')"), 'the leaderboard board titles are scrubbed');
+ok(smr.includes("title: liveMockTitle(md) || studentMockTitle(f.attempt.mockTitle || ''),"), 'the past list titles are scrubbed');
+ok(smr.includes("mockTitle: liveMockTitle(mock) || studentMockTitle(board.mockTitle) || 'Mock',"), 'the leaderboard board titles are scrubbed');
 ok(release.includes("mockTitle: String(mock.title || '').replace(/^\\s*automated\\s+/i, '')"), 'the leaderboard message title is scrubbed');
 ok(!/title: todayMock\.title,/.test(smr), 'no bare unscrubbed title on the today card');
 

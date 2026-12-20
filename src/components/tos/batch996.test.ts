@@ -30,7 +30,7 @@ ok(tab.includes("(resp as any)?.commentsEnabled === false ? 'Posting is closed i
 ok(tab.includes("'Posting is closed in this channel. Everyone can read.'"), 'the closed-comments copy survives for channels that close them');
 
 // 4. The composer reads the overview row before the room response lands.
-ok(tab.includes('const canPost = resp ? resp.canPost !== false : ((group as any)?.canPost !== false && !(group as any)?.locked);'), 'the composer opens from the overview row the moment the room opens');
+ok(tab.includes('const canPost = !chatPaused && (resp ? resp.canPost !== false : ((group as any)?.canPost !== false && !(group as any)?.locked));'), 'the composer opens from the overview row the moment the room opens, locked while the facility is paused (batch 997)');
 ok(tab.includes("// Batch 995: the composer's open/closed state reads the overview row the"), 'the row-first composer carries its note');
 
 // 5. The console header shows the audience to admins only.
@@ -38,7 +38,7 @@ ok(manager.includes("isAdmin && group.kind !== 'personal' && group.kind !== 'tos
 ok(manager.includes('{audienceLabel(group.audience)}</span>'), 'the header chip carries the audience label');
 ok(manager.includes("return a === 'tutors' ? 'For tutors only' : a === 'students' ? 'For students only' : 'For everyone';"), 'the label keeps its three audiences');
 
-ok(chainState.includes('const NEWEST = 997;'), 'the horizon stands at 997');
+ok(chainState.includes('const NEWEST = 999;'), 'the horizon stands at 997');
 
 if (fails.length) { console.error(`batch996: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch996: ${pass} checks passed`);

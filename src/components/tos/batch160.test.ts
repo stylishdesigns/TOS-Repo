@@ -49,7 +49,7 @@ ok(mgr.includes('senderAvatar(m.uid)'), 'staff group messages show the sender pi
 ok(mgr.includes("group.kind !== 'personal' && (\n                <span"), 'staff avatars stay out of personal chats');
 
 // 4. The personal info sheet speaks only about personal chats.
-ok(tab.includes("{isPersonal ? 'Contact info' : 'About this channel'}"), 'the sheet keeps the batch 152 title copy');
+ok(tab.includes("{isPersonal ? 'Contact info' : resp?.kind === 'tos_channel' ? 'About this channel' : 'About this group'}"), 'the sheet keeps the batch 152 title copy, group rows say About this group (batch 996)');
 ok(!/"Everyone in this group can post\."[\s\S]{0,200}isPersonal/.test(tab) === false || tab.includes("{!isPersonal && (\n            <div className=\"space-y-1.5 text-[11px] text-slate-600 font-medium\">"), 'the group bullets render only outside personal chats');
 
 // 5. Staff messages carry the time under the message, not the date above it.

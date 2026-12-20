@@ -14,7 +14,7 @@ const pkg = JSON.parse(readFileSync('package.json', 'utf8')).scripts.test as str
 
 // 1. The photo the console uploads reaches every server read.
 ok(/photoUrl: typeof d\.photoUrl === 'string' && d\.photoUrl\.startsWith\('https:\/\/'\)/.test(routes), 'loadGroupFromDoc reads photoUrl off the group doc');
-ok(/\.map\(\(g\) => \(\{ id: g\.id, name: g\.name, kind: g\.kind, subject: g\.subject, photoUrl: g\.photoUrl \|\| null, access: g\.access, createdAt: g\.createdAt \} as any\)\)/.test(routes), 'staff bootstrap facility groups carry photoUrl');
+ok(/\.map\(\(g\) => \(\{ id: g\.id, name: g\.name, kind: g\.kind, subject: g\.subject, photoUrl: g\.photoUrl \|\| null, access: g\.access, createdAt: g\.createdAt, audience: groupAudienceOf\(g\.audience\) \} as any\)\)/.test(routes), 'staff bootstrap facility groups carry photoUrl');
 
 // 2. The room header paints whole the instant the room is tapped.
 ok(!tab.includes("{group?.name || 'Chat'}"), 'the loading header no longer shows the bare name beside the back button');

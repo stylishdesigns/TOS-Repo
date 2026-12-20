@@ -57,7 +57,7 @@ ok(calcEvaluate('-5+3') === -2, 'negative numbers work');
 ok(calcEvaluate('5/0') === null, 'dividing by zero is refused, not crashed');
 ok(calcEvaluate('2+') === null, 'a dangling operator is refused');
 ok(calc.includes('data-testid="practice-calculator-button"'), 'a floating calculator button exists');
-ok(calc.includes('fixed right-4 bottom-6 z-40'), 'the button sits at the bottom right of the screen');
+ok(calc.includes('fixed right-4 ${bottomClass} z-40'), 'the button sits at the bottom right of the screen');
 ok(calc.includes('absolute bottom-16 right-0 w-64'), 'the panel opens above the button, clear of the submit button');
 ok(calc.includes('= {preview}'), 'the display previews the result before = is pressed');
 ok(practice.includes("import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';"), 'practice wires in the calculator');

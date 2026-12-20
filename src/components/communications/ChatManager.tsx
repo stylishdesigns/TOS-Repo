@@ -64,6 +64,9 @@ interface ChatGroup {
   access: ChatAccess;
   createdAt: string;
   lastMessage?: { text: string; at: number; removed: boolean; role: string; fileKind?: string | null } | null;
+  // BATCH 999: this row's own unread count from the server, shown as a badge
+  // on the row so the receiver can tell WHICH chat holds the unread messages.
+  unread?: number;
 }
 
 interface ChatSettings {
@@ -380,6 +383,17 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
   const personalChats = (data.groups || []).filter((g) => g.kind === 'personal');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  // BATCH 999: opening a chat drops its unread badge at once; the server
+  // marks the thread read (batch 998) and the next list poll confirms it.
+  const zeroRowUnread = (id: string) => {
+    if (!setData) return;
+    setData((cur) => {
+      if (!cur) return cur;
+      const row = cur.groups.find((g) => g.id === id);
+      if (!row || !row.unread) return cur;
+      return { ...cur, groups: cur.groups.map((g) => (g.id === id ? { ...g, unread: 0 } : g)) };
+    });
+  };
   const openGroup = openId ? (data.groups.find((g) => g.id === openId) || data.personalChats?.find((g) => g.id === openId)) || null : null;
   const [editName, setEditName] = useState('');
   const [editAudience, setEditAudience] = useState<'students' | 'tutors' | 'all'>('all');
@@ -602,7 +616,7 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
       ).map((g) => (
         <div
           key={g.id}
-          onClick={() => { if (editingId !== g.id) setOpenId(g.id); }}
+          onClick={() => { if (editingId !== g.id) { zeroRowUnread(g.id); setOpenId(g.id); } }}
           className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-2 cursor-pointer active:scale-[0.995] transition"
         >
           {editingId === g.id ? (
@@ -702,6 +716,11 @@ const GroupsSection: React.FC<SectionProps & { staffFilter: 'personal' | 'groups
                 )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                {g.unread != null && g.unread > 0 && (
+                  <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-orange-600 text-white text-[10px] font-black flex items-center justify-center">
+                    {g.unread > 99 ? '99+' : g.unread}
+                  </span>
+                )}
                 {g.lastMessage && <span className="text-[10px] text-slate-400 font-bold">{fmtListTime(g.lastMessage.at)}</span>}
                 {isAdmin && g.kind !== 'personal' && (
                   <button
