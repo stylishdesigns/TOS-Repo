@@ -2,12 +2,12 @@ name: CI
 
 # Machine-checked builds: each scheduled run exercises the type check,
 # the unit/batch test chain and the Playwright smoke suite against the live
-# preview deploy. A red run means the code must not ship. Runs twice a day
-# (morning and evening) so a broken push from either half of the day is
-# caught within hours; a manual run is still possible for a risky batch.
+# preview deploy. A red run means the code must not ship. Runs once a day
+# in the morning so a broken push is caught within hours; a manual run is
+# still possible for a risky batch.
 on:
   schedule:
-    - cron: '0 7,19 * * *'  # 8:00 AM and 8:00 PM WAT daily
+    - cron: '0 7 * * *'  # 8:00 AM WAT, once daily
   workflow_dispatch:
 
 jobs:
