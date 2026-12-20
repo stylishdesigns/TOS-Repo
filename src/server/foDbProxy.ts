@@ -1350,6 +1350,100 @@ export function registerFoDbProxy(app: express.Express): void {
     }
   });
 
+  // Repair op (2026-12-21, user-approved): finish the stamp pass of an
+  // interrupted qb-publish-practice run. When the publish route dies between
+  // the file upload and the end of its stamp loop (as v55's run did), the
+  // published file is complete but some of that version's drafts are still
+  // status:"draft" in the database, and because their updatedAt predates the
+  // version's currentPublishedAt the next publish scan never re-detects
+  // them. This op stamps exactly those stragglers (kind-matched drafts whose
+  // last edit is not after the current version's publish time) into the
+  // CURRENT version with the same fields the publish stamp writes, then
+  // recounts qbCounts the same way. Drafts edited after the publish stay
+  // drafts: they are genuinely pending changes, not stragglers. Dry run
+  // first; confirm:"STAMP-REPAIR" writes.
+  app.post("/api/internal/fs/qb-stamp-repair", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const confirmed = body.confirm === "STAMP-REPAIR";
+    try {
+      const kindRaw = String(body.kind ?? "practice").trim().toLowerCase();
+      if (kindRaw !== "practice" && kindRaw !== "mock") {
+        return reject(res, 400, "kind is practice or mock only.");
+      }
+      const metaDoc = await adminDb.collection("qbMeta").doc(kindRaw).get();
+      const md = (metaDoc.exists ? metaDoc.data() : ({} as Record<string, unknown>)) as any;
+      const currentVersion = Number(md?.currentVersion) || 0;
+      const currentPublishedAt = md?.currentPublishedAt ? String(md.currentPublishedAt) : "";
+      if (!currentVersion || !currentPublishedAt) {
+        return reject(res, 400, "No published version to repair against.");
+      }
+      const stragglers: any[] = [];
+      let cursor: any = undefined;
+      for (;;) {
+        let page: any = adminDb.collection("qbQuestions")
+          .where("kind", "==", kindRaw)
+          .where("status", "==", "draft")
+          .orderBy("__name__")
+          .limit(500);
+        if (cursor) page = page.startAfter(cursor);
+        const snap = await page.get();
+        if (!snap.empty) {
+          for (const s of snap.docs) {
+            const d = s.data() as any;
+            if (String(d.updatedAt || "") <= currentPublishedAt) stragglers.push(s);
+          }
+        }
+        if (snap.empty || snap.size < 500) break;
+        cursor = snap.docs[snap.docs.length - 1];
+      }
+      if (!confirmed) {
+        return res.json({
+          ok: true, dryRun: true, kind: kindRaw, currentVersion, currentPublishedAt,
+          stragglers: stragglers.length,
+          note: 'Dry run: nothing written. Call again with confirm:"STAMP-REPAIR" to stamp these drafts into the current version.',
+        });
+      }
+      const stampRefs = stragglers.map((s: any) => s.ref);
+      const CHUNK = 450;
+      for (let i = 0; i < stampRefs.length; i += CHUNK) {
+        const b = adminDb.batch();
+        for (const r of stampRefs.slice(i, i + CHUNK)) {
+          b.update(r, { status: "published", publishedVersion: currentVersion, publishedAt: currentPublishedAt });
+        }
+        await b.commit();
+      }
+      const now = new Date().toISOString();
+      const [computed] = await buildCounters(kindRaw);
+      let batch = adminDb.batch();
+      batch.set(adminDb.collection("qbCounts").doc(kindRaw), {
+        kind: kindRaw, total: computed.total, byStatus: computed.byStatus,
+        changed: computed.changed, byExamType: computed.byExamType,
+        subjects: Object.fromEntries(computed.subjects.map((s: any) => [s.key, { total: s.total, label: s.label }])),
+        setup: { backfilled: true, recounted: true, updatedAt: now },
+        updatedAt: now,
+      });
+      let opsCount = 1;
+      for (const s of computed.subjects) {
+        if (opsCount >= 400) { await batch.commit(); batch = adminDb.batch(); opsCount = 0; }
+        const ref = adminDb.collection("qbCounts").doc(`${kindRaw}__s__${s.key}`);
+        const byTopic: Record<string, any> = {};
+        for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
+        batch.set(ref, {
+          kind: kindRaw, subjectKey: s.key, label: s.label, total: s.total,
+          byStatus: s.byStatus, byExamType: s.byExamType,
+          byTopic, byYear: s.byYear, updatedAt: now,
+        });
+        opsCount += 1;
+      }
+      await batch.commit();
+      console.log(`[fo-db-proxy] qb-stamp-repair: kind ${kindRaw}, stamped ${stampRefs.length} straggler drafts into version ${currentVersion}`);
+      res.json({ ok: true, kind: kindRaw, version: currentVersion, stamped: stampRefs.length });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] qb-stamp-repair failed:", err?.message || err);
+      reject(res, 500, err?.message || "The stamp repair failed on the server.");
+    }
+  });
+
   // Batch 165: rename a student's picked subjects to the bank's registry
   // names (user-requested 2026-12-04: the test student's "English Language"
   // and "Accounting" picks must resolve to the JAMB bank's "Use of English"
