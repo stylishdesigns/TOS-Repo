@@ -77,18 +77,16 @@ export const fmtDateTime = (s: any) => {
   return isNaN(d.getTime()) ? '—' : d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 
+// Batch 1006: Overdue and Awaiting payment are retired. A facility's payment
+// date is evidence only and every seat carries its own expiry, so status is
+// active or suspended, and the plan column says what the facility pays for
+// (Unpaid, Standard or Premium).
 export const STATUS_LABELS: Record<string, string> = {
-  trial: 'Trial',
-  pending_payment: 'Awaiting payment',
   active: 'Active',
-  overdue: 'Overdue',
   suspended: 'Suspended',
 };
 export const STATUS_STYLES: Record<string, string> = {
-  trial: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  pending_payment: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
   active: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  overdue: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
   suspended: 'bg-red-500/15 text-red-300 border-red-500/30',
 };
 export const LEAD_STATUS_LABELS: Record<string, string> = {

@@ -33,7 +33,7 @@ for (const q of [
   'Will my students see Tutorial OS branding?',
 ]) ok(landing.includes(`q: '${q}'`), `original question stays: ${q}`);
 
-ok(chainState.includes('const NEWEST = 1005;'), 'the horizon stands at 994');
+ok(chainState.includes('const NEWEST = 1006;'), 'the horizon stands at 994');
 
 if (fails.length) { console.error(`batch994: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log('batch994: 15 checks passed');

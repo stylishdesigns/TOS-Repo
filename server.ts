@@ -1059,8 +1059,11 @@ async function startServer() {
       // reads and spends the question-generation credits.
       (req as any).aiCentreId = centreId;
       (req as any).aiCallerUid = caller.uid;
+      // Batch 1006: only a suspended facility loses AI question generation;
+      // the paid-through clock no longer refuses anything, and the plan
+      // itself (through the credit allowance) is the paid-plan gate.
       const status = await getCentreSubscriptionStatus(centreId);
-      if (status !== "trial" && status !== "active") {
+      if (status === "suspended") {
         throw httpError(
           403,
           "This feature is unavailable while the centre's subscription is not active."
@@ -1161,9 +1164,17 @@ async function startServer() {
   app.get("/api/ai-question-credits", async (req, res) => {
     try {
       const caller = await getCaller(req);
+      // Batch 1006: the facility on screen wins. The portals send their
+      // centreId with the balance check, so a staff account tagged to more
+      // than one facility always reads the credits of the facility it is
+      // using, never the first facility on the account.
+      const queryCentre = String((req.query.centreId as string) || "").slice(0, 128);
       const headerCentre = String((req.headers["x-centre-id"] as string) || "").slice(0, 128);
       let centreId = "";
-      if (headerCentre) {
+      if (queryCentre) {
+        const m = await requireMembership(caller, queryCentre, ["owner", "admin", "tutor"]);
+        centreId = m.centreId;
+      } else if (headerCentre) {
         const m = await requireMembership(caller, headerCentre, ["owner", "admin", "tutor"]);
         centreId = m.centreId;
       } else {
@@ -1206,8 +1217,9 @@ async function startServer() {
           centreId = snap.docs[0].data().centreId;
         }
       }
+      // Batch 1006: only a suspended facility loses AI essay marking.
       const status = await getCentreSubscriptionStatus(centreId);
-      if (status === "suspended" || status === "pending_payment") {
+      if (status === "suspended") {
         throw httpError(
           403,
           "This feature is unavailable while the centre's subscription is not active."

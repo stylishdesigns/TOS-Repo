@@ -51,8 +51,8 @@ ok(mat.includes('openDetails(m)'), 'the row powers (details, open, edit, delete)
 
 // --- 3. the chain horizon ---
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1005;'), 'the chain horizon stands at 1003');
+ok(chainState.includes('const NEWEST = 1006;'), 'the chain horizon stands at 1003');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1002.test.ts')), 'batch1002.test.ts exists');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1006.test.ts')), 'no batch number beyond 1005 exists yet');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1007.test.ts')), 'no batch number beyond 1006 exists yet');
 
 console.log(`batch1002: ${passed} checks passed`);

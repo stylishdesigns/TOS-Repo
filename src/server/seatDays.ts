@@ -1188,7 +1188,8 @@ export async function migrateToLeadTier(config?: any): Promise<{ done: boolean; 
   let seatsRemoved = 0;
   for (const d of snap.docs) {
     const billing = d.data() as any;
-    const tier = billing.paidThrough ? 'facility' : 'lead';
+    // Batch 1006: an explicit tier wins; paidThrough is only legacy evidence.
+    const tier = billing.tier === 'facility' || billing.paidThrough ? 'facility' : 'lead';
     await d.ref.set({
       tier,
       trialStartsAt: null,

@@ -24,13 +24,16 @@ expect(
   !tenant.includes("billing.trialEndsAt ? new Date(billing.trialEndsAt)"),
   'effectiveStatus no longer reads billing.trialEndsAt'
 );
+// Batch 1006 retired the paid-through clock: effectiveStatus reads neither
+// trial dates nor skippedTrial any more, and a facility is Active or
+// Suspended, so leftover trial data drives no status at all.
 expect(
-  tenant.includes("It must never drive a status again"),
-  'effectiveStatus carries the batch-92 leftover-trial comment'
+  !tenant.includes('skippedTrial') && !tenant.includes('trialEndsAt'),
+  'effectiveStatus reads no trial leftover any more'
 );
 expect(
-  /skippedTrial.*?return 'pending_payment';\n\n  \/\/ Batch 92/s.test(tenant),
-  'the trial branch falls through to pending_payment'
+  tenant.includes("export type EffectiveStatus = 'active' | 'suspended';"),
+  'effectiveStatus keeps every non-suspended facility active'
 );
 
 console.log('Batch 92: the trial-leftover repair');

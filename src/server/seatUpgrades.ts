@@ -552,7 +552,6 @@ export async function decideUpgradeRequest(input: {
     {
       planId: String(req.planId || ''),
       tier: 'facility',
-      paidThrough: now,
       upgradedAt: now,
     },
     { merge: true }

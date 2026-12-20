@@ -152,12 +152,12 @@ const OverviewTab: React.FC<{ onOpenCentre: (id: string) => void; refreshKey: nu
         <div className="bg-slate-900/70 border border-white/10 rounded-2xl p-4">
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Facilities</p>
           <p className="text-2xl font-black text-white mt-1">{c.total ?? 0}</p>
-          <p className="text-[11px] text-slate-400 mt-1">{c.active || 0} active · {c.trial || 0} trial</p>
+          <p className="text-[11px] text-slate-400 mt-1">{c.active || 0} active</p>
         </div>
         <div className="bg-slate-900/70 border border-white/10 rounded-2xl p-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Awaiting payment</p>
-          <p className="text-2xl font-black text-rose-300 mt-1">{c.pending_payment || 0}</p>
-          <p className="text-[11px] text-slate-400 mt-1">{c.overdue || 0} overdue</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Paid plans</p>
+          <p className="text-2xl font-black text-white mt-1">{c.paidPlans || 0}</p>
+          <p className="text-[11px] text-slate-400 mt-1">{c.unpaid || 0} unpaid</p>
         </div>
         <div className="bg-slate-900/70 border border-white/10 rounded-2xl p-4">
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Student seats</p>

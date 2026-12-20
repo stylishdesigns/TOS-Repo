@@ -4807,7 +4807,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
           if (st === 'active') seatPoolByCentre[cid].active += 1;
         }
       } catch { /* the legacy counters stay the fallback */ }
-      const counts: Record<string, number> = { trial: 0, pending_payment: 0, active: 0, overdue: 0, suspended: 0 };
+      // Batch 1006: Overdue and Awaiting payment are retired. The overview
+      // counts facilities by what they pay for instead: paid plans versus
+      // unpaid.
+      const counts: Record<string, number> = { active: 0, suspended: 0, paidPlans: 0, unpaid: 0 };
       let seatsUsed = 0;
       let seatsCap = 0;
       const weekAhead = Date.now() + 7 * DAY_MS;
@@ -4817,6 +4820,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         const billing = billingMap.get(d.id) || null;
         const status = effectiveStatus(centre, billing, config);
         counts[status] = (counts[status] || 0) + 1;
+        const pid = String(billing?.planId || '');
+        if (pid.includes('standard') || pid.includes('plus') || pid.includes('premium')) counts.paidPlans++;
+        else counts.unpaid++;
         if (billing) {
           const pool = seatPoolByCentre[d.id];
           if (pool && pool.total > 0) {
@@ -5253,7 +5259,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         // Batch 1001: the plan the payment was for becomes the facility's
         // plan, so the plan field at the top of the facility settings
         // reflects it the moment the payment lands.
-        await bRef.update({ paidThrough: new Date(periodEnd).toISOString(), planId, planChosenAt: new Date().toISOString() });
+        // Batch 1006: the payment date is evidence, never an expiry — every
+        // seat carries its own days. A recorded payment moves the plan and
+        // the facility tier; it never starts a facility-level countdown.
+        await bRef.update({ planId, planChosenAt: new Date().toISOString(), tier: 'facility', paidThrough: null });
         await cRef.update({ status: 'active', credentialsNotDelivered: false });
         // Seat-days: the payment tops the facility's seat pool. Locked seats
         // reopen with a fresh 30 days first, then new seats are added.

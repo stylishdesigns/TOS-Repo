@@ -11,6 +11,16 @@ import {
 import { CentrePeople } from './TosDirectory';
 import { AddCentreModal } from './TosAddCentre';
 
+// Batch 1006: the facilities list speaks the plan vocabulary: Unpaid,
+// Standard or Premium. The payment date is evidence only, never a status.
+const planWord = (planId: any): string => {
+  const p = String(planId || '');
+  if (p.includes('standard')) return 'Standard';
+  if (p.includes('plus') || p.includes('premium')) return 'Premium';
+  return 'Unpaid';
+};
+
+
 // NOTE: this module was split out of TosPortal.tsx mechanically; code is
 // moved verbatim with no behavior change. TosPortal.tsx imports it back.
 
@@ -95,7 +105,10 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
   if (!data) return <div className="flex items-center gap-2 text-slate-400 text-sm py-10 justify-center"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>;
 
   const { centre, billing, payments } = data;
-  const status = centre.billingStatus || centre.status;
+  // Batch 1006: a legacy stored mirror (overdue, awaiting payment) reads
+  // active; the paid-through clock no longer exists.
+  const rawStatus = centre.billingStatus || centre.status;
+  const status = rawStatus === 'overdue' || rawStatus === 'pending_payment' || rawStatus === 'trial' ? 'active' : rawStatus;
 
   return (
     <div className="space-y-5">
@@ -233,7 +246,6 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
             <div className="text-xs text-slate-400 space-y-1">
               <p>Tier <span className="text-white font-bold">{billing?.tier === 'facility' ? 'Facility (upgraded)' : 'Lead'}</span></p>
               {billing?.tier === 'lead' && <p className="text-amber-300">Lead: running on the platform free seats. Paying for the minimum seats upgrades this facility.</p>}
-              <p>Paid through <span className="text-white font-bold">{fmtDate(billing?.paidThrough)}</span></p>
               {billing?.upgradedAt && <p>Upgraded <span className="text-white font-bold">{fmtDate(billing.upgradedAt)}</span></p>}
             </div>
             <div className="pt-2 border-t border-white/5 flex flex-wrap gap-2">
@@ -317,7 +329,7 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
               <Field label="Amount (₦)">
                 <input type="number" min="0" value={payment.amount} onChange={(e) => setPayment((p) => ({ ...p, amount: e.target.value }))} className={inputCls} placeholder="e.g. 30000" />
               </Field>
-              <Field label="Paid through (date)">
+              <Field label="Period covered (until)">
                 <input type="date" value={payment.periodEnd} onChange={(e) => setPayment((p) => ({ ...p, periodEnd: e.target.value }))} className={inputCls} />
               </Field>
             </div>
@@ -629,7 +641,7 @@ export const CentresTab: React.FC<{ refreshKey: number; openCentreId: string; on
                     {c.credentialsNotDelivered && <span className="inline-flex items-center gap-1 text-[11px] text-amber-300 mt-0.5"><AlertTriangle className="w-3 h-3" /> credentials undelivered</span>}
                   </td>
                   <td className="px-4 py-3"><StatusPill status={c.billingStatus} /></td>
-                  <td className="px-4 py-3 text-xs text-slate-300">{c.planId ? c.planId.replace('centre_', 'Facility ').replace('_', ' ') : (c.tier === 'lead' ? 'not upgraded' : 'no plan')}{c.tier === 'lead' ? <span className="block text-amber-300 font-semibold">Lead · free seats</span> : null}</td>
+                  <td className="px-4 py-3 text-xs text-slate-300">{planWord(c.planId)}{c.tier === 'lead' ? <span className="block text-amber-300 font-semibold">Lead · free seats</span> : null}</td>
                   <td className="px-4 py-3 text-xs text-slate-300">{c.seatsUsed ?? 0} / {c.seatCap ?? '—'}</td>
                   <td className="px-4 py-3 text-xs text-slate-500">{c.createdAt ? fmtDate(c.createdAt) : '—'}</td>
                   <td className="px-4 py-3 text-right"><span className="text-[11px] font-bold text-orange-300">Open →</span></td>

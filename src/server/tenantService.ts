@@ -149,50 +149,34 @@ export async function getPlatformPlan(planId: string): Promise<PlatformPlan> {
 // SUBSCRIPTION STATUS (Step 8): one source of truth.
 // ============================================================================
 
-export type EffectiveStatus = 'trial' | 'pending_payment' | 'active' | 'overdue' | 'suspended';
+// Batch 1006: the paid-through clock is retired. A facility's own payment is
+// for seats only and every seat already carries its own expiry, so the date a
+// payment was recorded is evidence, never a countdown. A facility is now
+// either active or suspended; what it pays per seat comes from the plan it
+// chose (billing.planId), which the TOS console and the facility's own portal
+// both write directly. Overdue and Awaiting payment no longer exist, and no
+// sweep may suspend a facility over a date.
+export type EffectiveStatus = 'active' | 'suspended';
 
 /**
- * Single subscription-status function.
- * Suspended when staff suspend, or after the trial (or paid period) ends plus
- * trialGraceDays with no recorded payment. When a centre has no billing
- * document yet (legacy data), the centre's own status field is used verbatim
- * so existing centres behave exactly as before.
+ * Single subscription-status function. Suspended only when the facility was
+ * suspended (staff action or a legacy sweep record); every other facility is
+ * active. When a centre has no billing document yet (legacy data), the
+ * centre's own status field decides.
  */
 export function effectiveStatus(
   centre: Centre | null,
   billing: CentreBilling | null,
-  platformConfig: PlatformConfigGlobal | null,
-  now: Date = new Date()
+  _platformConfig?: unknown,
+  _now?: Date
 ): EffectiveStatus {
   if (!billing) {
     // No billing document: fall back to the status stored on the centre.
     const s = centre?.status;
     if (s === 'suspended' || s === 'closed') return 'suspended';
-    if (s === 'overdue') return 'overdue';
-    if (s === 'trial') return 'trial';
     return 'active';
   }
-  if (centre?.status === 'suspended') return 'suspended';
-
-  const graceMs = Math.max(0, platformConfig?.trialGraceDays ?? 0) * 24 * 60 * 60 * 1000;
-  const t = now.getTime();
-
-  const paidThrough = billing.paidThrough ? new Date(billing.paidThrough) : null;
-  if (paidThrough && !isNaN(paidThrough.getTime())) {
-    if (paidThrough.getTime() >= t) return 'active';
-    return paidThrough.getTime() + graceMs >= t ? 'overdue' : 'suspended';
-  }
-
-  if (billing.skippedTrial) return 'pending_payment';
-
-  // Batch 92: the free trial no longer exists in the product (removed in
-  // batch 26), so a trial date left on a billing document is leftover data.
-  // It must never drive a status again: no 'trial' label, and never 'overdue'
-  // or 'suspended'. Leftover trial data keeps the centre open as awaiting
-  // payment, exactly like a lead that has not upgraded yet, so the billing
-  // sweep can never suspend a lead on leftover trial data. The trial-leftover
-  // repair (provisioning.ts) clears the dead fields for good.
-  return 'pending_payment';
+  return centre?.status === 'suspended' ? 'suspended' : 'active';
 }
 
 // ============================================================================
@@ -560,7 +544,7 @@ export function seatCapFor(
   if (billing && Number(billing.seatCap) > 0 && (!plan || Number(billing.seatCap) !== Number(plan.seatCap))) {
     return Math.max(Number(billing.seatCap), SEAT_FLOOR);
   }
-  if (status === 'trial' && plan?.trialSeatCap) return plan.trialSeatCap;
+  // Batch 1006: the trial-cap branch is gone with the paid-through clock.
   return Math.max(Number(billing?.seatCap ?? plan?.seatCap ?? 0), SEAT_FLOOR);
 }
 
@@ -1027,11 +1011,9 @@ export async function joinCentreService(params: {
   const config = await getPlatformConfig();
   const status = effectiveStatus(centre, billing, config);
 
-  if (status === 'suspended' || status === 'pending_payment') {
-    throw httpError(403, `This facility (${centre.name}) is currently not accepting new students.`);
-  }
-  if (status === 'overdue' && !params.tos) {
-    // Overdue centres are owner/TOS territory until payment is recorded.
+  // Batch 1006: only a suspended facility stops accepting new students; the
+  // paid-through clock no longer exists.
+  if (status === 'suspended') {
     throw httpError(403, `This facility (${centre.name}) is currently not accepting new students.`);
   }
 
@@ -1064,7 +1046,7 @@ export async function joinCentreService(params: {
         : centre;
       const freshBilling = billingDoc.exists ? (billingDoc.data() as CentreBilling) : billing;
       const freshStatus = effectiveStatus(freshCentre, freshBilling, config);
-      if (freshStatus === 'suspended' || freshStatus === 'pending_payment') {
+      if (freshStatus === 'suspended') {
         throw httpError(403, `This facility (${freshCentre.name}) is currently not accepting new students.`);
       }
 

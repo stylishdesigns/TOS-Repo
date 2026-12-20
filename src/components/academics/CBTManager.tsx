@@ -294,12 +294,14 @@ export const CBTManager: React.FC = () => {
   const [qgenCredits, setQgenCredits] = useState<{ available: boolean; allowance: number; remaining: number; resetAt: string; maxPerRun: number } | null>(null);
   useEffect(() => {
     let alive = true;
-    fetch('/api/ai-question-credits')
+    // Batch 1006: the credit check carries the facility on screen, so a
+    // staff account tagged to more than one facility reads the right pool.
+    fetch(`/api/ai-question-credits${activeCentreId ? `?centreId=${encodeURIComponent(activeCentreId)}` : ''}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (alive && d && typeof d.remaining === 'number') setQgenCredits(d); })
       .catch(() => { /* the chip simply stays hidden */ });
     return () => { alive = false; };
-  }, []);
+  }, [activeCentreId]);
 
   // Assessment Setup Form State
   const [setupData, setSetupData] = useState({
@@ -777,7 +779,8 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
           programme,
           count: setupData.questionCount || 40,
           type: setupData.mode === 'Both' ? 'Mixed' : setupData.mode === 'MCQ' ? 'Multiple Choice' : 'Essay',
-          prompt: aiPrompt || topicContext
+          prompt: aiPrompt || topicContext,
+          ...(activeCentreId ? { centreId: activeCentreId } : {})
         })
       });
       clearTimeout(timeoutId);

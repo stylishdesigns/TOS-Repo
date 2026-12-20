@@ -35,6 +35,6 @@ ok(srv.includes('yours: registeredMockSubjects(todayMock, ctx.programmes)'), 'th
 
 // 4. the chain horizon moved with this batch
 const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('NEWEST = 1005'), 'the chain horizon records batch 963');
+ok(chain.includes('NEWEST = 1006'), 'the chain horizon records batch 963');
 
 console.log(results.join('\n'));
