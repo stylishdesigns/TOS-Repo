@@ -1,9 +1,9 @@
 import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
-import { parseEssayBlock } from "./src/utils/essay";
 import { resolveLiveProgrammePicks } from "./src/lib/programmeGate";
 import { resolveStudentFee } from "./src/lib/fees";
+import { programmeSubjectMinimum } from "./src/lib/examSubjects";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminAuth, adminDb, adminCredentialSource, projectId, databaseId } from "./src/server/firebaseAdmin";
 import { requireAdminRole } from "./src/server/adminRoles";
@@ -37,6 +37,7 @@ import { registerLandingLeadRoutes } from "./src/server/landingLeadRoutes";
 import { registerMockRoutes } from "./src/server/mockRoutes";
 import { PaymentError, feeState, parseAmount, parseConfirmAction, parseFee } from "./src/server/paymentLogic";
 import { loadPaymentActor, submitPayment, decidePayment, setStudentFee, syncProgrammeFee } from "./src/server/paymentService";
+import { alertAdminsOfStudentPayment, alertStudentOfPaymentDecision } from "./src/server/paymentAlerts";
 import { runFeeReminderSweep } from "./src/server/feeReminders";
 import { runPushSweep } from "./src/server/pushSender";
 import { registerStudentMockRoutes } from "./src/server/studentMockRoutes";
@@ -45,6 +46,7 @@ import { registerWelcomeRoutes } from "./src/server/welcomeTrio";
 import { registerTosMaterialRoutes } from "./src/server/tosMaterialRoutes";
 import { registerTutorAiRoutes } from "./src/server/tutorAiRoutes";
 import { registerAnnouncementRoutes } from "./src/server/announcementRoutes";
+import { registerPaginatedRoutes } from "./src/server/paginatedRoutes";
 
 
 // Source file is ESM, but compiled to CJS for production.
@@ -58,215 +60,7 @@ const getDistPath = (isProd: boolean) => {
   return path.resolve(process.cwd(), "dist");
 };
 
-const AI_MODEL = "gemini-3.8-flash";
-
-// DO NOT CHANGE: this app must call Vertex AI (Gemini Enterprise Agent Platform) using the
-// EXCELLENT_API_KEY secret so usage bills to the Google Cloud project. Never switch to the
-// plain Gemini Developer API. Never read GEMINI_API_KEY; AI Studio injects it and it bills AI Studio.
-async function getAiClient() {
-  const { GoogleGenAI } = await import("@google/genai");
-  const apiKey = process.env.EXCELLENT_API_KEY;
-  if (!apiKey) {
-    throw Object.assign(new Error("EXCELLENT_API_KEY secret is not set"), { status: 400 });
-  }
-  console.log("AI backend: Vertex (enterprise) via EXCELLENT_API_KEY");
-  const ai = new GoogleGenAI({
-    enterprise: true,
-    apiKey,
-    httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-  });
-  if (!ai.vertexai) {
-    throw new Error("AI client is not on Vertex. Refusing to run.");
-  }
-  return ai;
-}
-
-const ROMAN_NUMERALS = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii'];
-
-function has4WordRepetition(text: string): boolean {
-  const words = text.toLowerCase().replace(/[^\w\s]/g, ' ').split(/\s+/).filter(Boolean);
-  if (words.length < 4) return false;
-  const counts: Record<string, number> = {};
-  for (let i = 0; i <= words.length - 4; i++) {
-    const seq = `${words[i]} ${words[i+1]} ${words[i+2]} ${words[i+3]}`;
-    counts[seq] = (counts[seq] || 0) + 1;
-    if (counts[seq] >= 4) return true;
-  }
-  return false;
-}
-
-function containsForbiddenPhrase(text: string): boolean {
-  const lower = text.toLowerCase();
-  if (lower.includes("without any other text")) return true;
-  if (lower.includes("done safely")) return true;
-  if (lower.includes("here are the")) return true;
-  if (/Total:\s*\d+\s*marks?/i.test(text)) return true;
-  return false;
-}
-
-function parseMCQFromText(rawText: string): any[] {
-  const questions: any[] = [];
-  const blocks = rawText.split(/(?=(?:^|\n)\s*(?:(?:Question\s*\d+|\d+)[.:)]))/i).filter(b => b.trim());
-
-  for (const block of blocks) {
-    const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
-    if (lines.length < 3) continue;
-
-    const qLine = lines[0].replace(/^(?:Question\s*\d+|\d+)[.:)]\s*/i, '').trim();
-    const options: string[] = [];
-    let correctLetter = '';
-    let explanation = '';
-
-    for (let i = 1; i < lines.length; i++) {
-      const line = lines[i];
-      const optMatch = line.match(/^([A-D])[.:)]\s*(.*)/i);
-      const ansMatch = line.match(/^(?:Answer|Correct Answer):\s*([A-D]|.+)/i);
-      const expMatch = line.match(/^(?:Explanation):\s*(.*)/i);
-
-      if (optMatch) {
-        options.push(optMatch[2].trim());
-      } else if (ansMatch) {
-        correctLetter = ansMatch[1].trim();
-      } else if (expMatch) {
-        explanation = expMatch[1].trim();
-      }
-    }
-
-    if (options.length >= 2) {
-      let cleanCorrect = options[0];
-      const letterIdx = ['a', 'b', 'c', 'd'].indexOf(correctLetter.toLowerCase());
-      if (letterIdx !== -1 && options[letterIdx]) {
-        cleanCorrect = options[letterIdx];
-      } else if (correctLetter) {
-        cleanCorrect = correctLetter;
-      }
-
-      questions.push({
-        type: 'MCQ',
-        question: qLine,
-        options,
-        correctAnswer: cleanCorrect,
-        explanation: explanation || 'Refer to the textbook syllabus for the detailed solution.',
-        difficulty: 'Medium'
-      });
-    }
-  }
-
-  return questions;
-}
-
-function splitEssayBlocks(rawText: string): string[] {
-  let cleanText = rawText;
-  // Drop any leading text before the first question marker
-  const firstQMatch = cleanText.search(/(?:^|\n)\s*(?:(?:Question\s*\d+|\d+)[.:)])/i);
-  if (firstQMatch !== -1) {
-    cleanText = cleanText.slice(firstQMatch).trim();
-  }
-
-  const rawBlocks = cleanText.split(/^\s*###\s*$/m);
-  const result: string[] = [];
-
-  for (let block of rawBlocks) {
-    let lines = block.split('\n').map(l => l.trimEnd());
-
-    const firstQIdx = lines.findIndex(l => /^(?:(?:Question\s*\d+|\d+)[.:)])/i.test(l.trim()));
-    if (firstQIdx > 0) {
-      lines = lines.slice(firstQIdx);
-    }
-
-    while (lines.length > 0) {
-      const lastLine = lines[lines.length - 1].trim();
-      if (!lastLine || /^(?:Here are|These are|I hope|Let me know|Hope this|Feel free)/i.test(lastLine)) {
-        lines.pop();
-      } else {
-        break;
-      }
-    }
-
-    const trimmedBlock = lines.join('\n').trim();
-    if (trimmedBlock) {
-      result.push(trimmedBlock);
-    }
-  }
-
-  return result;
-}
-
-function validateEssayBlock(rawBlock: string): { valid: boolean; reason?: string } {
-  const lines = rawBlock.split('\n').map(l => l.trim()).filter(Boolean);
-  const structure = parseEssayBlock(lines);
-
-  // If parts exist, silently clear the stem answer instead of rejecting
-  if (structure.parts.length > 0 && structure.stemAnswer) {
-    structure.stemAnswer = '';
-  }
-
-  // 1. fewer than 2 parts
-  if (structure.parts.length < 2) {
-    return { valid: false, reason: `fewer than 2 parts (found ${structure.parts.length})` };
-  }
-
-  // 2. part labels are not a, b, c in order, or sub-point labels are not i, ii, iii in order
-  for (let pIdx = 0; pIdx < structure.parts.length; pIdx++) {
-    const part = structure.parts[pIdx];
-    const expectedPartLabel = String.fromCharCode(97 + pIdx);
-    if (part.label.toLowerCase() !== expectedPartLabel) {
-      return { valid: false, reason: `part label out of order: expected "${expectedPartLabel}", got "${part.label}"` };
-    }
-
-    if (part.subParts && part.subParts.length > 0) {
-      for (let spIdx = 0; spIdx < part.subParts.length; spIdx++) {
-        const sp = part.subParts[spIdx];
-        const expectedSubLabel = ROMAN_NUMERALS[spIdx];
-        if (sp.label.toLowerCase() !== expectedSubLabel) {
-          return { valid: false, reason: `sub-point label out of order: expected "${expectedSubLabel}", got "${sp.label}"` };
-        }
-      }
-    }
-  }
-
-  // Collect all text fields to validate
-  const allTextFields: string[] = [];
-  if (structure.stem) allTextFields.push(structure.stem);
-  if (structure.stemAnswer) allTextFields.push(structure.stemAnswer);
-
-  for (const part of structure.parts) {
-    if (part.subParts && part.subParts.length > 0) {
-      if (part.text) allTextFields.push(part.text);
-      for (const sp of part.subParts) {
-        if ((sp.text || '').trim().length < 8) {
-          return { valid: false, reason: `sub-point question text under 8 characters: "${sp.text}"` };
-        }
-        if (!(sp.answer || '').trim()) {
-          return { valid: false, reason: `sub-point answer is empty for part ${part.label} (${sp.label})` };
-        }
-        allTextFields.push(sp.text, sp.answer);
-      }
-    } else {
-      if ((part.text || '').trim().length < 8) {
-        return { valid: false, reason: `part question text under 8 characters: "${part.text}"` };
-      }
-      if (!(part.answer || '').trim()) {
-        return { valid: false, reason: `part answer is empty for part ${part.label}` };
-      }
-      allTextFields.push(part.text, part.answer);
-    }
-  }
-
-  for (const field of allTextFields) {
-    if (field.length > 1500) {
-      return { valid: false, reason: `text field exceeds 1500 characters (length: ${field.length})` };
-    }
-    if (has4WordRepetition(field)) {
-      return { valid: false, reason: `repetition loop: 4-word sequence appears 4+ times in field` };
-    }
-    if (containsForbiddenPhrase(field)) {
-      return { valid: false, reason: `field contains forbidden phrase or mark total` };
-    }
-  }
-
-  return { valid: true };
-}
+import { AI_MODEL, getAiClient, parseMCQFromText, splitEssayBlocks, validateEssayBlock } from "./src/server/aiClient";
 
 async function startServer() {
   const app = express();
@@ -296,11 +90,37 @@ async function startServer() {
       const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
       const bearer = (req.headers.authorization || "").startsWith("Bearer ");
       if (origin && !bearer) {
-        const host = (req.headers["x-forwarded-host"] as string) || (req.headers.host as string) || "";
-        let originHost = "";
-        try { originHost = new URL(origin).host; } catch { originHost = ""; }
-        if (!originHost || originHost !== host) {
+        // batch 304: through the cutover proxy chain the browser's own site
+        // host never reaches this guard (the Netlify proxy re-hosts the
+        // request and the Cloud Run front end rebuilds x-forwarded-host from
+        // the re-hosted Host), so a host match cannot vouch for a real
+        // same-site browser post. Browsers send sec-fetch-site with every
+        // request and web pages cannot fake it, so that is the signal: a
+        // same-origin, none or same-site post passes, a cross-site one is
+        // refused, and only when the header is absent (a non-browser
+        // client) does the guard fall back to the batch 303 host-candidate
+        // match.
+        const siteHint = String(req.headers["sec-fetch-site"] || "").toLowerCase();
+        if (siteHint === "cross-site") {
           return res.status(403).json({ error: "Cross-origin requests are not allowed on the API." });
+        }
+        if (!siteHint) {
+          // batch 303: behind the cutover proxy chain the original host arrives in
+          // x-forwarded-host as a comma list (the Netlify proxy forwards the site
+          // host and the Cloud Run front end appends its own), so compare the
+          // Origin host against EVERY listed host instead of the whole string.
+          // proposalPage.ts already reads this header with the same split.
+          const forwardedRaw = String(req.headers["x-forwarded-host"] || "");
+          const hostCandidates = forwardedRaw
+            .split(",")
+            .map((h) => h.trim())
+            .filter(Boolean);
+          hostCandidates.push(String(req.headers.host || ""));
+          let originHost = "";
+          try { originHost = new URL(origin).host; } catch { originHost = ""; }
+          if (!originHost || !hostCandidates.includes(originHost)) {
+            return res.status(403).json({ error: "Cross-origin requests are not allowed on the API." });
+          }
         }
       }
     }
@@ -856,6 +676,12 @@ async function startServer() {
         expiresAt,
       });
       res.json({ success: true, ...result });
+      // Batch 268: a student-submitted claim wakes the admins (bell + push
+      // + mail). Fire and forget: the alert never holds back or fails the
+      // payment write.
+      if (result.pending === true && result.payment?.id) {
+        void alertAdminsOfStudentPayment(result.payment.id).catch(() => undefined);
+      }
     } catch (error: any) {
       sendPaymentError(res, error, "record-payment");
     }
@@ -873,6 +699,13 @@ async function startServer() {
       const actor = await loadPaymentActor(adminDb, caller);
       const result = await decidePayment(adminDb, caller, actor, { paymentId, action: act, reason, effectiveFrom, expiresAt });
       res.json({ success: true, ...result });
+      // Batch 268: the ruling reaches the student on the same rails (bell +
+      // push + mail), fire and forget like the claim alert. A decline rides
+      // with the reason the admin wrote; anything else is good news.
+      const decided = String((result as { status?: string }).status || "");
+      if (decided) {
+        void alertStudentOfPaymentDecision(paymentId, decided !== "Rejected", typeof reason === "string" ? reason : undefined).catch(() => undefined);
+      }
     } catch (error: any) {
       sendPaymentError(res, error, "confirm-payment");
     }
@@ -963,6 +796,19 @@ async function startServer() {
             : [],
         }))
         .filter((p: any) => p.programmeName);
+
+      // Batch 1014: the minimum subject combination stands on the server too,
+      // the same rule the student's forms hold: JAMB needs 4 subjects, WAEC
+      // and NECO need 9. A short combination refuses the save and says why.
+      for (const p of programmesInput) {
+        const min = programmeSubjectMinimum(p.programmeName);
+        if (min > 0 && p.subjects.length < min) {
+          throw new PaymentError(
+            400,
+            `${p.programmeName} needs at least ${min} subject${min === 1 ? "" : "s"} in your combination. You have picked ${p.subjects.length} — add ${min - p.subjects.length} more.`,
+          );
+        }
+      }
 
       const wantsProgramme = programmesInput.length > 0 || !!programmeName;
       let centreProgrammes: Record<string, any>[] = [];
@@ -1111,7 +957,9 @@ async function startServer() {
   // 6d. Automated payment reminders. The facility's reminder settings live in
   // centreSettings/{centreId}__global (paymentReminders); this route runs the
   // sweep for the caller's own facility right now (the "Run reminders now"
-  // button). The daily schedule runs the same sweep for every facility.
+  // button). BATCH 988: force is on here, so every click sends the reminders
+  // out again even when a scheduled pass already sent them; the daily
+  // schedule keeps the once-per-key guard.
   app.post("/api/centre/reminders/run", async (req, res) => {
     try {
       const caller = await getCaller(req);
@@ -1126,7 +974,7 @@ async function startServer() {
       if (actor.callerCentreId && actor.callerCentreId !== centreId) {
         return res.status(403).json({ error: "You can only run reminders for your own facility." });
       }
-      const reminders = await runFeeReminderSweep({ centreId });
+      const reminders = await runFeeReminderSweep({ centreId, force: true });
       // Deliver any pushes the sweep just queued without waiting for the
       // next scheduled push pass.
       const push = reminders.pushed > 0 ? await runPushSweep({ limit: 50 }) : undefined;
@@ -1225,8 +1073,11 @@ async function startServer() {
       // reads and spends the question-generation credits.
       (req as any).aiCentreId = centreId;
       (req as any).aiCallerUid = caller.uid;
+      // Batch 1006: only a suspended facility loses AI question generation;
+      // the paid-through clock no longer refuses anything, and the plan
+      // itself (through the credit allowance) is the paid-plan gate.
       const status = await getCentreSubscriptionStatus(centreId);
-      if (status !== "trial" && status !== "active") {
+      if (status === "suspended") {
         throw httpError(
           403,
           "This feature is unavailable while the centre's subscription is not active."
@@ -1327,9 +1178,17 @@ async function startServer() {
   app.get("/api/ai-question-credits", async (req, res) => {
     try {
       const caller = await getCaller(req);
+      // Batch 1006: the facility on screen wins. The portals send their
+      // centreId with the balance check, so a staff account tagged to more
+      // than one facility always reads the credits of the facility it is
+      // using, never the first facility on the account.
+      const queryCentre = String((req.query.centreId as string) || "").slice(0, 128);
       const headerCentre = String((req.headers["x-centre-id"] as string) || "").slice(0, 128);
       let centreId = "";
-      if (headerCentre) {
+      if (queryCentre) {
+        const m = await requireMembership(caller, queryCentre, ["owner", "admin", "tutor"]);
+        centreId = m.centreId;
+      } else if (headerCentre) {
         const m = await requireMembership(caller, headerCentre, ["owner", "admin", "tutor"]);
         centreId = m.centreId;
       } else {
@@ -1372,8 +1231,9 @@ async function startServer() {
           centreId = snap.docs[0].data().centreId;
         }
       }
+      // Batch 1006: only a suspended facility loses AI essay marking.
       const status = await getCentreSubscriptionStatus(centreId);
-      if (status === "suspended" || status === "pending_payment") {
+      if (status === "suspended") {
         throw httpError(
           403,
           "This feature is unavailable while the centre's subscription is not active."
@@ -1781,6 +1641,7 @@ RULES:
   registerNotificationRoutes(app);
   registerWelcomeRoutes(app);
   registerAnnouncementRoutes(app);
+  registerPaginatedRoutes(app);
   registerStudentMockRoutes(app);
 
   // TOS study materials (batch 210): platform materials students alone can

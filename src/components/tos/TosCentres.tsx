@@ -11,6 +11,16 @@ import {
 import { CentrePeople } from './TosDirectory';
 import { AddCentreModal } from './TosAddCentre';
 
+// Batch 1006: the facilities list speaks the plan vocabulary: Unpaid,
+// Standard or Premium. The payment date is evidence only, never a status.
+const planWord = (planId: any): string => {
+  const p = String(planId || '');
+  if (p.includes('standard')) return 'Standard';
+  if (p.includes('plus') || p.includes('premium')) return 'Premium';
+  return 'Unpaid';
+};
+
+
 // NOTE: this module was split out of TosPortal.tsx mechanically; code is
 // moved verbatim with no behavior change. TosPortal.tsx imports it back.
 
@@ -32,7 +42,8 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
   const [deleteReason, setDeleteReason] = useState('');
   const [confirmStatus, setConfirmStatus] = useState<'' | 'suspend' | 'reactivate'>('');
   const [reason, setReason] = useState('');
-  const [payment, setPayment] = useState({ amount: '', periodEnd: '', seats: '', method: '', reference: '', note: '' });
+  // Batch 1001: every recorded payment names the plan it pays for.
+  const [payment, setPayment] = useState({ amount: '', periodEnd: '', seats: '', method: '', reference: '', note: '', planId: '' });
   // Batch 60: the receipt for a payment the console records, so the facility
   // sees the proof in its own payment history like any direct payment.
   const [paymentReceipt, setPaymentReceipt] = useState<{ name: string; data: string } | null>(null);
@@ -94,7 +105,10 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
   if (!data) return <div className="flex items-center gap-2 text-slate-400 text-sm py-10 justify-center"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>;
 
   const { centre, billing, payments } = data;
-  const status = centre.billingStatus || centre.status;
+  // Batch 1006: a legacy stored mirror (overdue, awaiting payment) reads
+  // active; the paid-through clock no longer exists.
+  const rawStatus = centre.billingStatus || centre.status;
+  const status = rawStatus === 'overdue' || rawStatus === 'pending_payment' || rawStatus === 'trial' ? 'active' : rawStatus;
 
   return (
     <div className="space-y-5">
@@ -232,7 +246,6 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
             <div className="text-xs text-slate-400 space-y-1">
               <p>Tier <span className="text-white font-bold">{billing?.tier === 'facility' ? 'Facility (upgraded)' : 'Lead'}</span></p>
               {billing?.tier === 'lead' && <p className="text-amber-300">Lead: running on the platform free seats. Paying for the minimum seats upgrades this facility.</p>}
-              <p>Paid through <span className="text-white font-bold">{fmtDate(billing?.paidThrough)}</span></p>
               {billing?.upgradedAt && <p>Upgraded <span className="text-white font-bold">{fmtDate(billing.upgradedAt)}</span></p>}
             </div>
             <div className="pt-2 border-t border-white/5 flex flex-wrap gap-2">
@@ -252,6 +265,40 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
           </div>
         </Card>
 
+        {/* Batch 325/327: branch creation is granted per facility by the TOS
+            admin, on the facility's request, now as a toggle. On: the Branches
+            section shows on their dashboard the moment it is granted. Off: the
+            facility returns to its main branch — extra branches go inactive
+            (never deleted), their members cannot sign in, and everything comes
+            back when the toggle returns. The flag is written server-side on
+            the centre record. */}
+        <Card title="Branch creation">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-64">
+              <p className="text-sm text-slate-300">Grant this facility the power to create branches.</p>
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                On, the Branches section appears on their dashboard right away. Off, the facility returns to its main
+                branch: any other branch goes inactive and its students and tutors cannot sign in until it is turned
+                back on. Nothing is deleted — everything comes back the moment the toggle returns.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className={"text-xs font-bold " + (centre.branchCreation ? 'text-emerald-400' : 'text-slate-400')}>
+                {busy === 'set-branch-creation' ? '…' : centre.branchCreation ? 'On' : 'Off'}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!!centre.branchCreation}
+                onClick={() => doAction('set-branch-creation', { branchCreation: !(centre as any).branchCreation })}
+                disabled={busy === 'set-branch-creation'}
+                className={"relative w-12 h-7 rounded-full transition-colors duration-200 shrink-0 " + (centre.branchCreation ? 'bg-emerald-500' : 'bg-slate-600') + (busy === 'set-branch-creation' ? ' opacity-60 cursor-wait' : '')}
+              >
+                <span className={"absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 " + (centre.branchCreation ? 'translate-x-5' : 'translate-x-0')} />
+              </button>
+            </div>
+          </div>
+        </Card>
         <Card title="Access code">
           <div className="space-y-3">
             <div className="flex items-center gap-3">
@@ -266,11 +313,23 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
 
         <Card title="Record a payment">
           <div className="space-y-3">
+            <Field label="Plan this payment is for">
+              <select
+                value={payment.planId || billing?.planId || ''}
+                onChange={(e) => setPayment((p) => ({ ...p, planId: e.target.value }))}
+                className={inputCls}
+              >
+                {(plans || []).map((p: any) => (
+                  <option key={p.id} value={p.id}>{p.name}{Number(p.price) > 0 ? ` · ${money(p.price)} per seat` : ''}</option>
+                ))}
+              </select>
+            </Field>
+            <p className="text-xs text-slate-400">A payment is always recorded against a plan, and the plan you pick here becomes the facility's plan above. A facility on the Free plan cannot have a payment recorded against it: pay it onto Standard or Premium here and it moves off Free.</p>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Amount (₦)">
                 <input type="number" min="0" value={payment.amount} onChange={(e) => setPayment((p) => ({ ...p, amount: e.target.value }))} className={inputCls} placeholder="e.g. 30000" />
               </Field>
-              <Field label="Paid through (date)">
+              <Field label="Period covered (until)">
                 <input type="date" value={payment.periodEnd} onChange={(e) => setPayment((p) => ({ ...p, periodEnd: e.target.value }))} className={inputCls} />
               </Field>
             </div>
@@ -312,12 +371,12 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
             </Field>
             <p className="text-xs text-slate-400">Recording a payment notifies the facility immediately: its dashboard updates and its admins get an in-app, push and email notice. A receipt you attach shows in their seat payment history, the same as payments they make themselves.</p>
             <button
-              onClick={() => doAction('record-payment', { amount: Number(payment.amount), periodEnd: payment.periodEnd, seats: Number(payment.seats) || 0, method: payment.method, reference: payment.reference, note: payment.note, ...(paymentReceipt ? { receiptData: paymentReceipt.data } : {}) }, (r: any) => {
-                setPayment({ amount: '', periodEnd: '', seats: '', method: '', reference: '', note: '' });
+              onClick={() => doAction('record-payment', { amount: Number(payment.amount), periodEnd: payment.periodEnd, seats: Number(payment.seats) || 0, method: payment.method, reference: payment.reference, note: payment.note, planId: payment.planId || billing?.planId || '', ...(paymentReceipt ? { receiptData: paymentReceipt.data } : {}) }, (r: any) => {
+                setPayment({ amount: '', periodEnd: '', seats: '', method: '', reference: '', note: '', planId: '' });
                 setPaymentReceipt(null);
                 if (r?.seats?.capped) setOwnerNote(r.seats.message || 'Only some seats could be added: the facility is at its seat cap.');
               })}
-              disabled={busy !== '' || !payment.amount || !payment.periodEnd}
+              disabled={busy !== '' || !payment.amount || !payment.periodEnd || !(payment.planId || billing?.planId) || (payment.planId || billing?.planId || '') === 'centre_free'}
               className={btnPrimary}
             >
               {busy === 'record-payment' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wallet className="w-4 h-4" />} Record payment
@@ -327,7 +386,7 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
                 {payments.map((p: any) => (
                   <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
                     <span className="text-white font-bold">{money(p.amount)}</span>
-                    <span className="text-slate-400 truncate">covers to {fmtDate(p.periodCoveredUntil)} · {p.method || '—'} · {fmtDateTime(p.at)}{p.receiptUrl ? <> · <a href={p.receiptUrl} target="_blank" rel="noreferrer" className="text-orange-300 underline">receipt</a></> : null}</span>
+                    <span className="text-slate-400 truncate">covers to {fmtDate(p.periodCoveredUntil)} · {p.method || '—'}{p.planName ? ` · ${p.planName}` : ''} · {fmtDateTime(p.at)}{p.receiptUrl ? <> · <a href={p.receiptUrl} target="_blank" rel="noreferrer" className="text-orange-300 underline">receipt</a></> : null}</span>
                   </div>
                 ))}
               </div>
@@ -582,7 +641,7 @@ export const CentresTab: React.FC<{ refreshKey: number; openCentreId: string; on
                     {c.credentialsNotDelivered && <span className="inline-flex items-center gap-1 text-[11px] text-amber-300 mt-0.5"><AlertTriangle className="w-3 h-3" /> credentials undelivered</span>}
                   </td>
                   <td className="px-4 py-3"><StatusPill status={c.billingStatus} /></td>
-                  <td className="px-4 py-3 text-xs text-slate-300">{c.planId ? c.planId.replace('centre_', 'Facility ').replace('_', ' ') : (c.tier === 'lead' ? 'not upgraded' : 'no plan')}{c.tier === 'lead' ? <span className="block text-amber-300 font-semibold">Lead · free seats</span> : null}</td>
+                  <td className="px-4 py-3 text-xs text-slate-300">{planWord(c.planId)}{c.tier === 'lead' ? <span className="block text-amber-300 font-semibold">Lead · free seats</span> : null}</td>
                   <td className="px-4 py-3 text-xs text-slate-300">{c.seatsUsed ?? 0} / {c.seatCap ?? '—'}</td>
                   <td className="px-4 py-3 text-xs text-slate-500">{c.createdAt ? fmtDate(c.createdAt) : '—'}</td>
                   <td className="px-4 py-3 text-right"><span className="text-[11px] font-bold text-orange-300">Open →</span></td>

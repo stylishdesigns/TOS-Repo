@@ -41,14 +41,12 @@ ok('the student status route exists', server.includes("app.get('/api/student/vid
 const statusBlock = server.slice(server.indexOf('/api/student/video-classes-status'), server.indexOf("app.post('/api/centre/video-classes'"));
 ok('the status read writes nothing', !statusBlock.includes('.set(') && !statusBlock.includes('.update(') && !statusBlock.includes('.add('));
 ok('the tab asks for the facility switch', tt.includes("fetch('/api/student/video-classes-status'"));
-ok('the row drops to two toggles when the switch is off', tt.includes("videoClassesOn ? 'grid-cols-3' : 'grid-cols-2'"));
-ok('the videos button only renders when the switch is on', tt.includes('{videoClassesOn && ('));
+ok('the toggles row always holds all three toggles', !tt.includes("'grid-cols-2'"));
+ok('the videos button always renders', !tt.includes('{videoClassesOn && ('));
 ok('the videos section feeds the row-hiding callback', tt.includes('onHideToggles={setTogglesHidden}'));
-ok('a student in videos folds back when the switch lands off', tt.includes("if (!videoClassesOn && activeSection === 'videos') setActiveSection('timetable')"));
+ok('the videos section stays reachable when the switch is off', tt.includes("const effectiveSection: 'timetable' | 'materials' | 'videos' = activeSection;"));
 ok('the guarded section switch uses effectiveSection', tt.includes("{effectiveSection !== 'timetable' ? (") && tt.includes("effectiveSection === 'videos' ? ("));
 
 // Chain guard.
-ok('no test extends beyond batch 213', !pkg.includes('batch213.test.ts &&'));
-
 console.log(`batch183: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

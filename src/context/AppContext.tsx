@@ -1,9 +1,18 @@
 import { allowedSectionsFor, isSectionInList } from '../lib/roleAccess';
+import { warmStudentOfflineCache } from '../lib/offlineWarmup';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { initialsAvatar } from '../lib/avatar';
 import { api } from '../components/tos/tosShared';
 import { resolveStudentFee, resolveStudentPaid, studentProgrammeSet } from '../lib/fees';
 import { useProgrammePackages } from '../lib/programmePackages';
+// BATCH 222: student changes drop the directory's server-page cache so the
+// paged list re-asks the server instead of showing a stale record.
+import { invalidateStudentsPageCache } from '../lib/studentPages';
+import {
+  invalidateAttendanceDay,
+  invalidateExamResults,
+  invalidatePayments,
+} from '../lib/centrePages';
 import {
   TenantSettings,
   Branch,
@@ -48,7 +57,6 @@ import {
   INITIAL_ADMISSIONS,
   INITIAL_TIMETABLE,
   INITIAL_RESULTS,
-  INITIAL_CBT_QUESTIONS,
   INITIAL_PAYMENTS,
   INITIAL_ANNOUNCEMENTS,
   INITIAL_ADMINS,
@@ -71,7 +79,10 @@ import {
   addDoc,
   getDocFromServer,
   arrayUnion,
-  arrayRemove
+  arrayRemove,
+  orderBy,
+  limit,
+  documentId
 } from 'firebase/firestore';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { 
@@ -88,6 +99,7 @@ import { setThemeColor } from '../lib/brand';
 import { setLastGoodOwner, clearAllLastGood } from '../lib/lastGood';
 import { signOutAndReset } from '../lib/authReset';
 import { deviceKey } from '../lib/sessions';
+import { applyAccentToRoot, rememberLaunchBrand, rememberAccent, rememberDoorBrand, doorSlug } from '../lib/brandCache';
 
 // -------------------------------------------------------------------------
 // CONSTANTS
@@ -125,6 +137,15 @@ interface FirestoreErrorInfo {
   }
 }
 
+// Batch 221: key-sorted JSON so an unchanged record can never look new just
+// because a snapshot listed its fields in a different order.
+function stableStringify(v: any): string {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v) ?? 'null';
+  if (Array.isArray(v)) return '[' + v.map(stableStringify).join(',') + ']';
+  const keys = Object.keys(v).sort();
+  return '{' + keys.map((k) => JSON.stringify(k) + ':' + stableStringify(v[k])).join(',') + '}';
+}
+
 function handleFirestoreError(error: any, operationType: OperationType, path: string | null) {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
@@ -151,6 +172,7 @@ export type AdminSection =
   | 'attendance'
   | 'results'
   | 'cbt'
+  | 'cbt-mock'
   | 'resources'
   | 'payments'
   | 'announcements'
@@ -186,7 +208,20 @@ interface AppContextType {
 
   branches: Branch[];
   addBranch: (branch: Omit<Branch, 'id' | 'studentCount'>) => void;
+  /** Batch 325: the TOS admin's per-facility grant, read live from the centre record. */
+  centreBranchCreation: boolean;
+  /** Batch 325: activating branch creation turns the facility's current setup into branch one. */
+  activateBranches: () => Promise<void>;
   updateBranch: (id: string, branch: Partial<Branch>) => void;
+  /** Batch 328: the branch switcher. The roster is the server-filtered list
+   *  of branches this caller may move between; the loader name covers the
+   *  screen while a real reload rebuilds the app inside the target branch. */
+  switchableBranches: Branch[];
+  activeBranchId: string;
+  canAddBranches: boolean;
+  branchLoaderName: string | null;
+  fetchBranches: () => Promise<void>;
+  switchBranch: (branchId: string) => Promise<void>;
 
   cms: CMSContent;
   updateCMS: (newCms: Partial<CMSContent>) => void;
@@ -205,7 +240,7 @@ interface AppContextType {
 
   tutors: Tutor[];
   addTutor: (tutor: Omit<Tutor, 'id'>) => void;
-  updateTutor: (id: string, tutor: Partial<Tutor>) => void;
+  updateTutor: (id: string, tutor: Partial<Tutor>, options?: { silent?: boolean }) => void;
   deleteTutor: (id: string) => void;
   toggleTutorSuspend: (id: string) => void;
 
@@ -259,7 +294,6 @@ interface AppContextType {
   results: StudentResult[];
   addResult: (result: Omit<StudentResult, 'id'>) => void;
 
-  cbtQuestions: CBTQuestion[];
   addCBTQuestion: (question: Omit<CBTQuestion, 'id'>) => void;
 
   payments: PaymentRecord[];
@@ -267,7 +301,7 @@ interface AppContextType {
   setStudentTotalFee: (input: { studentId: string; totalFee: number }) => Promise<{ totalFee: number; outstandingBalance: number; paymentStatus: string } | void>;
   confirmPayment: (paymentId: string, action: 'confirm' | 'reject', reason?: string, dates?: { effectiveFrom?: string; expiresAt?: string }) => Promise<boolean>;
   /** Admin-only: run the automated payment reminder sweep for this facility right now. */
-  runPaymentReminders: () => Promise<{ ok: boolean; emailed?: number; pushed?: number; chatted?: number; pushReason?: string; error?: string }>;
+  runPaymentReminders: () => Promise<{ ok: boolean; emailed?: number; pushed?: number; chatted?: number; locked?: number; reasons?: string[]; pushReason?: string; error?: string }>;
 
   announcements: Announcement[];
   addAnnouncement: (announcement: Omit<Announcement, 'id' | 'date'>) => void;
@@ -298,6 +332,7 @@ interface AppContextType {
   // Navigation & View mode
   viewMode: 'portal' | 'website' | 'student' | 'tutor';
   brandAccent: string;
+  applyBrandAccent: (accent: string) => void;
   setViewMode: (mode: 'portal' | 'website' | 'student' | 'tutor') => void;
   adminSection: AdminSection;
   setAdminSection: (section: AdminSection) => void;
@@ -321,7 +356,7 @@ interface AppContextType {
 
   // Toast
   toasts: ToastMessage[];
-  addToast: (toast: Omit<ToastMessage, 'id'>) => void;
+  addToast: (toast: Omit<ToastMessage, 'id'> | string, kind?: 'success' | 'error' | 'info') => void;
   removeToast: (id: string) => void;
 
   // Firebase Auth
@@ -436,6 +471,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
+  // Batch 328: the branch switcher. The roster comes from the server (which
+  // filters it by membership and by the batch 327 open-branch rule), the
+  // active branch is remembered on this device, and a switch is a real
+  // reload behind a loader that names the branch being entered.
+  const [switchableBranches, setSwitchableBranches] = useState<Branch[]>([]);
+  const [canAddBranches, setCanAddBranches] = useState(false);
+  const [activeBranchId, setActiveBranchIdState] = useState<string>(() => {
+    try { return localStorage.getItem(scopedKey('activeBranch')) || ''; } catch { return ''; }
+  });
+  const [branchLoaderName, setBranchLoaderName] = useState<string | null>(() => {
+    try { return sessionStorage.getItem('tos_branchSwitchPending') || null; } catch { return null; }
+  });
+  // Batch 330: the facility id the current branch roster belongs to, so a
+  // switch made from inside a branch still remembers the branch with its
+  // facility.
+  const branchFacilityIdRef = useRef<string>('');
+
   const [cms, setCmsState] = useState<CMSContent>(() => {
     try {
       const saved = localStorage.getItem(scopedKey('cms'));
@@ -541,14 +593,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
-  const [cbtQuestions, setCbtQuestions] = useState<CBTQuestion[]>(() => {
-    try {
-      const saved = localStorage.getItem(scopedKey('cbt'));
-      return saved ? JSON.parse(saved) : INITIAL_CBT_QUESTIONS;
-    } catch {
-      return INITIAL_CBT_QUESTIONS;
-    }
-  });
+  // Batch 224: the centre question bank state is gone. Nothing in the
+  // portals read it through the context (exam questions load on demand),
+  // so the whole-collection listener behind it was pure read cost.
 
   const [payments, setPayments] = useState<PaymentRecord[]>(() => {
     try {
@@ -834,6 +881,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       await setDoc(doc(db, 'attendance_logs', logId), tenantWrite(newLog));
+      invalidateAttendanceDay(today);
       
       // Update student total count
       const student = students.find(s => s.id === studentId);
@@ -887,6 +935,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           clockOutAt: nowISO,
           status: finalStatus
         });
+        invalidateAttendanceDay(today);
         addToast({
           type: 'success',
           title: 'Clocked Out',
@@ -920,6 +969,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'attendance',
       'results',
       'cbt',
+      'cbt-mock',
       'payments',
       'announcements',
       'cms-editor',
@@ -1020,6 +1070,69 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch(() => {});
     return () => { dead = true; };
   }, [activeCentreId]);
+
+  // Batch 222: a colour saved in facility settings paints immediately. The
+  // effect above only re-fetches when the centre changes, so a fresh accent
+  // kept the old value until a page refresh; this setter pushes the new
+  // colour into the same state every portal paints from, live.
+  const applyBrandAccent = (accent: string) => {
+    const a = String(accent || '').trim();
+    if (!/^#[0-9a-fA-F]{6}$/.test(a)) return;
+    setBrandAccent(a);
+    setThemeColor(a);
+    // Batch 227: paint the shared surface variables (--brand, the orange
+    // scale) in the same tick, so the change lands everywhere at once and the
+    // remembered-accent paint below can never win back an older colour.
+    if (typeof document !== 'undefined') { try { applyAccentToRoot(a); } catch { /* no DOM */ } }
+  };
+
+  // Batch 325: branch creation is granted per facility by the TOS admin on
+  // the facility's request. The centre document carries the flag; the
+  // listener below keeps it live, so the Branches section appears the moment
+  // it is granted and disappears the moment it is removed.
+  const [centreBranchCreation, setCentreBranchCreationState] = useState(false);
+
+  // Batch 226: live brand accent on every portal. The facility settings save
+  // writes accentColor straight onto the centre document, so a listener on that
+  // document pushes every change into the same brandAccent state all portals
+  // paint from. Tutors and students see the new colour the moment it is saved,
+  // with no refresh, on any device.
+  useEffect(() => {
+    if (!activeCentreId) return;
+    const centreDocRef = doc(db, 'centres', activeCentreId);
+    const unsubAccent = onSnapshot(centreDocRef, (snap) => {
+      const d = snap.data() as any;
+      const a = String(d?.accentColor || '').trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(a)) {
+        applyBrandAccent(a);
+        // Batch 293: the device's own launch memory follows the live accent the
+        // moment it lands, so the next cold start (and a sign-in redirect's
+        // reload) paints the current colour from the first frame, never the
+        // previous one first.
+        try { rememberLaunchBrand({ centreId: snap.id, logo: String(d?.logoUrl || ''), name: String(d?.name || d?.centreName || ''), accent: a }); } catch { /* storage blocked */ }
+        try { rememberAccent(doorSlug(), a); } catch { /* storage blocked */ }
+        // Batch 998: the door's own brand memory follows the live record too.
+        try { rememberDoorBrand(doorSlug(), { name: String(d?.name || d?.centreName || ''), logo: String(d?.logoUrl || ''), accent: a }); } catch { /* storage blocked */ }
+      }
+    }, (error: any) => console.warn('[brand] centre accent listener:', error?.message || error));
+    return () => unsubAccent();
+  }, [activeCentreId]);
+
+  // Batch 326: the branch-creation grant lives on the centre document
+  // (server-only truth), but the catch-all rule denies every client a direct
+  // read of centres/{id}, so a facility dashboard could never hear the grant
+  // there. The TOS admin's grant action also mirrors the flag onto
+  // settings/{centreId}__branchCreation: publicly readable, never writable by
+  // a client, so the mirror is a live read channel the facility cannot forge.
+  // A missing doc reads as not granted.
+  const branchFlagRef = activeCentreId ? doc(db, 'settings', `${activeCentreId}__branchCreation`) : null;
+  useEffect(() => {
+    if (!branchFlagRef) { setCentreBranchCreationState(false); return; }
+    const unsubFlag = onSnapshot(branchFlagRef, (snap) => {
+      setCentreBranchCreationState(snap.exists() && (snap.data() as any)?.granted === true);
+    }, (error: any) => console.warn('[branch] grant flag listener:', error?.message || error));
+    return () => unsubFlag();
+  }, [branchFlagRef]);
   const [adminSection, setAdminSectionState] = useState<AdminSection>(initialNav.adminSection);
   const [adminAllowedSections, setAdminAllowedSections] = useState<string[]>([]);
 
@@ -1084,6 +1197,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'attendance',
       'results',
       'cbt',
+      'cbt-mock',
       'payments',
       'announcements',
       'cms-editor',
@@ -1167,6 +1281,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [user, setUser] = useState<User | null>(firebaseAuth.currentUser);
   const [isAdmin, setIsAdmin] = useState(false);
+  // Batch 1012: the signed-in account is TOS platform staff (the server-stamped
+  // `tos` claim). Facility staff-directory listeners and the admins email
+  // fallback never apply to this account, so they are skipped instead of
+  // firing reads the security rules refuse.
+  const [platformStaff, setPlatformStaff] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
 
   // Safety timeout for auth loading to prevent stuck loading screen in case of connectivity issues.
@@ -1217,20 +1336,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAuthMethod(isGoogle ? 'google' : 'password');
 
         try {
-          // Centre-admin access comes from the admins/{uid} document only
-          // (Prompt D): the old hard-coded platform-email shortcut is gone.
-          // Platform (TOS) access is the server-stamped `tos` claim instead.
-          const adminDoc = await withTimeout(getDoc(doc(db, 'admins', u.uid)), 12000);
-          let isAdminUser = adminDoc.exists();
-          
-          let adminData = adminDoc.exists() ? adminDoc.data() : null;
+          // Batch 1014: the `tos` claim is read BEFORE the admins/{uid}
+          // document, so a platform login never touches that document at
+          // all: its access rides the claim, and the read that could only
+          // come back denied is gone. Centre-admin access still comes from
+          // the admins/{uid} document only (Prompt D); the old hard-coded
+          // platform-email shortcut stays gone.
+          let platformStaff = false;
+          try {
+            const idResult = await withTimeout(u.getIdTokenResult(), 12000);
+            platformStaff = idResult.claims?.tos === true;
+          } catch {
+            /* a failed claim read changes nothing: the checks below still run */
+          }
+          setPlatformStaff(platformStaff);
 
-          if (!isAdminUser && u.email) {
-            const qAdmin = query(collection(db, 'admins'), where('email', '==', u.email));
-            const adminSnap = await withTimeout(getDocs(qAdmin), 12000);
-            if (!adminSnap.empty) {
-              isAdminUser = true;
-              adminData = adminSnap.docs[0].data();
+          const adminDoc = platformStaff ? null : await withTimeout(getDoc(doc(db, 'admins', u.uid)), 12000);
+          let isAdminUser = Boolean(adminDoc?.exists());
+          let adminData = adminDoc && adminDoc.exists() ? adminDoc.data() : null;
+
+          if (!isAdminUser && u.email && !platformStaff) {
+            try {
+              const qAdmin = query(collection(db, 'admins'), where('email', '==', u.email));
+              const adminSnap = await withTimeout(getDocs(qAdmin), 12000);
+              if (!adminSnap.empty) {
+                isAdminUser = true;
+                adminData = adminSnap.docs[0].data();
+              }
+            } catch {
+              /* Batch 1012: denied or unreachable — this account has no admins
+                 record reachable this way, so the answer is simply "not a
+                 facility admin"; the console stays quiet. */
             }
           }
 
@@ -1352,6 +1488,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               setViewMode('tutor');
             } else {
               setViewMode('student');
+              // Batch 214: quietly prime this device's offline copy of the
+              // practice bank while the connection is up. Fire-and-forget:
+              // warm-up must never delay or break sign-in.
+              warmStudentOfflineCache(u.uid).catch(() => {});
             }
           }
         } catch (e: any) {
@@ -1377,6 +1517,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       } else {
         setIsAdmin(false);
+        setPlatformStaff(false);
         setAuthMethod(null);
         setIsAuthLoading(false);
       }
@@ -1639,21 +1780,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const token = await user.getIdToken();
-    const res = await fetch('/api/auth/validate-active-centre', {
+    // Batch 330: staff land in their last signed-in branch. A branch centre
+    // remembered with this facility is validated first; a branch that no
+    // longer validates falls back to the facility itself.
+    let enterId = targetCentreId;
+    let remembered = '';
+    try { remembered = localStorage.getItem(`${STORAGE_KEY}_activeBranchCentre_${targetCentreId}`) || ''; } catch { /* storage unavailable */ }
+    if (remembered && remembered !== targetCentreId) enterId = remembered;
+    const valBody = (id: string) => ({
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ centreId: targetCentreId }),
+      body: JSON.stringify({ centreId: id }),
     });
-    const data = await res.json();
+    let res = await fetch('/api/auth/validate-active-centre', valBody(enterId));
+    let data = await res.json();
+    if ((!res.ok || !data.success) && enterId !== targetCentreId) {
+      try { localStorage.removeItem(`${STORAGE_KEY}_activeBranchCentre_${targetCentreId}`); } catch { /* storage unavailable */ }
+      enterId = targetCentreId;
+      res = await fetch('/api/auth/validate-active-centre', valBody(enterId));
+      data = await res.json();
+    }
     if (res.ok && data.success) {
-      setActiveCentreId(targetCentreId);
+      setActiveCentreId(enterId);
       setActiveCentre(data.centre);
       if (data.entitlements) setEntitlements(data.entitlements);
-      sessionStorage.setItem('tos_activeCentreId', targetCentreId);
+      sessionStorage.setItem('tos_activeCentreId', enterId);
       try { sessionStorage.setItem('tos_activeCentreOwner', firebaseAuth.currentUser?.uid || ''); } catch { /* storage unavailable */ }
+      if (remembered && enterId !== remembered) {
+        try { localStorage.removeItem(`${STORAGE_KEY}_activeBranchCentre_${targetCentreId}`); } catch { /* storage unavailable */ }
+      }
       addToast({
         type: 'success',
         title: 'Switched Facility',
@@ -1711,24 +1869,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       const target: any = centres[0];
       if (!target || !target.centreId) return { entered: false, count: 1 };
-      const valRes = await fetch('/api/auth/validate-active-centre', {
+      // Batch 330: staff land in their last signed-in branch. A branch
+      // centre remembered with this facility is validated first; a branch
+      // that no longer validates falls back to the facility itself.
+      let enterId = target.centreId;
+      let remembered = '';
+      try { remembered = localStorage.getItem(`${STORAGE_KEY}_activeBranchCentre_${target.centreId}`) || ''; } catch { /* storage unavailable */ }
+      if (remembered && remembered !== target.centreId) enterId = remembered;
+      const valBody = (id: string) => ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ centreId: target.centreId }),
+        body: JSON.stringify({ centreId: id }),
       });
-      const valData = await valRes.json();
+      let valRes = await fetch('/api/auth/validate-active-centre', valBody(enterId));
+      let valData = await valRes.json();
+      if ((!valRes.ok || !valData.success) && enterId !== target.centreId) {
+        try { localStorage.removeItem(`${STORAGE_KEY}_activeBranchCentre_${target.centreId}`); } catch { /* storage unavailable */ }
+        enterId = target.centreId;
+        valRes = await fetch('/api/auth/validate-active-centre', valBody(enterId));
+        valData = await valRes.json();
+      }
       if (!valRes.ok || !valData.success) {
         return { entered: false, count: 1, error: valData?.error, whatsapp: valData?.whatsapp };
       }
-      setActiveCentreId(target.centreId);
+      setActiveCentreId(enterId);
       setActiveCentre(valData.centre);
       if (valData.entitlements) setEntitlements(valData.entitlements);
-      sessionStorage.setItem('tos_activeCentreId', target.centreId);
+      sessionStorage.setItem('tos_activeCentreId', enterId);
       try { sessionStorage.setItem('tos_activeCentreOwner', firebaseAuth.currentUser?.uid || ''); } catch { /* storage unavailable */ }
-      refreshSeatsSummary(target.centreId);
+      if (remembered && enterId !== remembered) {
+        try { localStorage.removeItem(`${STORAGE_KEY}_activeBranchCentre_${target.centreId}`); } catch { /* storage unavailable */ }
+      }
+      refreshSeatsSummary(enterId);
       if (valData.role === 'student') setViewMode('student');
       else if (valData.role === 'tutor') setViewMode('tutor');
       else setViewMode('portal');
@@ -1824,6 +1999,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return s;
       })
     );
+    // BATCH 222: the paged directory re-reads this facility's first page.
+    invalidateStudentsPageCache(cId);
   };
 
   const setSeatSwitch = async (seatId: string, active: boolean) => {
@@ -1890,6 +2067,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     await refreshSeatsSummary(cId);
+    // BATCH 222: the paged directory re-reads this facility's first page.
+    invalidateStudentsPageCache(cId);
     return data;
   };
 
@@ -1944,7 +2123,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem(scopedKey('programmes'), JSON.stringify(programmes));
       localStorage.setItem(scopedKey('timetable'), JSON.stringify(timetable));
       localStorage.setItem(scopedKey('results'), JSON.stringify(results));
-      localStorage.setItem(scopedKey('cbt'), JSON.stringify(cbtQuestions));
       if (isAdmin) localStorage.setItem(scopedKey('payments'), JSON.stringify(payments)); // A student's device keeps no fee cache
       localStorage.setItem(scopedKey('announcements'), JSON.stringify(announcements));
       localStorage.setItem(scopedKey('admins'), JSON.stringify(admins));
@@ -1964,14 +2142,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     programmes,
     timetable,
     results,
-    cbtQuestions,
     payments,
     announcements,
     admins,
     activities,
   ]);
 
-  const addToast = (toast: Omit<ToastMessage, 'id'>) => {
+  const addToast = (toast: Omit<ToastMessage, 'id'> | string, kind?: 'success' | 'error' | 'info') => {
+    // Batch 992: the chat screens call addToast with a plain string (and the
+    // kind as the second argument). A string used to fall through the
+    // {type, title} shape and render an empty pop-up, so a failed save said
+    // nothing. A string now becomes a real toast with the caller's kind.
+    if (typeof toast === 'string') {
+      toast = { type: kind === 'error' ? 'error' : kind === 'info' ? 'info' : 'success', title: toast };
+    }
     // Batch 83: the same pop-up never repeats. One identical toast within
     // ten seconds is shown once; the rest are dropped, so a denied read can
     // never spam the admin.
@@ -2057,7 +2241,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProgrammes(INITIAL_PROGRAMMES);
     setTimetable(INITIAL_TIMETABLE);
     setResults(INITIAL_RESULTS);
-    setCbtQuestions(INITIAL_CBT_QUESTIONS);
     setPayments(INITIAL_PAYMENTS);
     setAnnouncements(INITIAL_ANNOUNCEMENTS);
     setAdmins(INITIAL_ADMINS);
@@ -2101,33 +2284,163 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const addBranch = async (branchData: Omit<Branch, 'id' | 'studentCount'>) => {
+  // Batch 324: branches follow the owner's design: name, address, logo and
+  // accent colour only, and every new branch starts on the free plan.
+  // `state` rides along empty so the Firestore rules validator stays happy.
+  // Batch 330: adding a branch is a server job now. The roster doc and the
+  // branch's own centre document are created together, so the new branch is
+  // a fully independent facility from its first switch.
+  const addBranch = async (branchData: Omit<Branch, 'id'>) => {
     try {
-      const id = `branch-${Date.now()}`;
+      if (!activeCentreId) throw new Error('Select your facility before adding a branch.');
+      const out = await authedFetch('/api/centre/add-branch', { method: 'POST', body: JSON.stringify({ centreId: activeCentreId, name: branchData.name, address: branchData.address || '', state: branchData.state || '', accent: branchData.accent || '', logoUrl: branchData.logoUrl || '' }) }) as any;
       const newBranch: Branch = {
         ...branchData,
-        id,
-        studentCount: 0,
+        state: branchData.state || '',
+        plan: String(out?.branch?.plan || 'free'),
+        createdAt: Number(out?.branch?.createdAt) || Date.now(),
+        branchCentreId: String(out?.branch?.branchCentreId || '') || undefined,
+        id: String(out?.branch?.id || `branch-${Date.now()}`),
       };
-      await setDoc(doc(db, 'branches', id), tenantWrite(newBranch));
-      setBranches((prev) => [...prev, newBranch]);
+      setBranches((prev) => (prev.some((b) => b.id === newBranch.id) ? prev : [...prev, newBranch]));
+      fetchBranches();
       addToast({
         type: 'success',
         title: 'New Branch Created',
-        description: `${branchData.name} has been added to your multi-branch registry.`,
+        description: `${newBranch.name} has been added to your multi-branch registry.`,
       });
       logActivity({
-        title: `Branch Established: ${branchData.name}`,
-        subtitle: `${branchData.state} • Coordinator: ${branchData.coordinator}`,
+        title: `Branch Established: ${newBranch.name}`,
+        subtitle: newBranch.address ? `Address: ${newBranch.address}` : 'New branch added',
         category: 'Schools',
         type: 'success',
       });
-    } catch (e) {
-      handleFirestoreError(e, OperationType.CREATE, 'branches');
+    } catch (e: any) {
+      addToast({ type: 'error', title: 'Branch Not Added', description: e?.message || 'The branch could not be added. Please try again.' });
     }
   };
 
-  const addTestimonial = (data: Omit<CMSContent['testimonials'][0], 'id'>) => {
+  // Batch 327: activation runs on the server now. The old client path read
+  // centres/{id} directly, which the catch-all Firestore rule denies every
+  // facility client, so the Activate button died silently on a permission
+  // error and never responded. The server route reads the centre record,
+  // creates branch one and backfills every existing student and tutor.
+  const activateBranches = async () => {
+    try {
+      if (!activeCentreId) throw new Error('Select your facility before activating branches.');
+      const out = await authedFetch('/api/centre/activate-branches', { method: 'POST', body: JSON.stringify({ centreId: activeCentreId }) }) as any;
+      const branch: Branch | undefined = out?.branch;
+      if (branch) setBranches((prev) => (prev.some((b) => b.id === branch.id) ? prev : [...prev, branch]));
+      if (out?.already) {
+        addToast({ type: 'info', title: 'Already active', description: 'Your facility setup is already branch one.' });
+        return;
+      }
+      const tagged = Number(out?.tagged || 0);
+      addToast({
+        type: 'success',
+        title: 'Branches Activated',
+        description: tagged > 0
+          ? `${branch?.name || 'Your facility'} is now branch one. ${tagged} existing record${tagged === 1 ? '' : 's'} tagged to it. You can add more branches.`
+          : `${branch?.name || 'Your facility'} is now branch one. You can add more branches.`,
+      });
+      logActivity({
+        title: 'Branches Activated',
+        subtitle: 'Your facility setup is now branch one',
+        category: 'Schools',
+        type: 'success',
+      });
+    } catch (e: any) {
+      addToast({ type: 'error', title: 'Activation Failed', description: e?.message || 'Branches could not be activated. Please try again.' });
+    }
+  };
+
+  // Batch 328: the branch switcher. Fetch the caller's branch roster from
+  // the server (owner and facility admins see every open branch, tutors only
+  // the branches their own record tags them to, students never), remember
+  // the active branch on this device, and keep the switch loader up until
+  // the fresh app has its roster back.
+  const fetchBranches = async () => {
+    if (!activeCentreId) return;
+    try {
+      const data = await authedFetch(`/api/centre/branches?centreId=${encodeURIComponent(activeCentreId)}`) as any;
+      if (!data?.success) return;
+      const list: Branch[] = (Array.isArray(data.branches) ? data.branches : []).map((b: any) => ({
+        id: String(b.id || ''),
+        name: String(b.name || ''),
+        address: String(b.address || ''),
+        logoUrl: b.logoUrl || undefined,
+        accent: b.accent || undefined,
+        plan: b.plan || undefined,
+        createdAt: Number(b.createdAt) || 0,
+        branchCentreId: String(b.branchCentreId || '') || undefined,
+      }));
+      setSwitchableBranches(list);
+      setCanAddBranches(Boolean(data.canAdd));
+      // Batch 330: the roster lives with the facility even when the app is
+      // standing inside a branch centre, so the facility id is kept for the
+      // branch memory and the server resolves the current branch for this
+      // centre.
+      branchFacilityIdRef.current = String(data.facilityId || activeCentreId);
+      const next = String(data.current || '');
+      if (next && list.some((b) => b.id === next)) setActiveBranchIdState(next);
+      // The switch loader clears once the fresh app holds the roster again.
+      try {
+        if (sessionStorage.getItem('tos_branchSwitchPending')) {
+          sessionStorage.removeItem('tos_branchSwitchPending');
+          setBranchLoaderName(null);
+        }
+      } catch { /* storage unavailable */ }
+    } catch { /* no roster, no switcher; the screen stays as it is */ }
+  };
+
+  // Batch 330: a switch is a real facility hand-over, never a front-end-only
+  // swap. The server hands back the branch's own centre id, the app re-enters
+  // through it on reload, and every list, cache and screen rebuilds inside
+  // the branch. The loader names the branch being entered.
+  const switchBranch = async (branchId: string) => {
+    const target = switchableBranches.find((b) => b.id === branchId) || null;
+    const name = target?.name || 'the branch';
+    setBranchLoaderName(name);
+    try {
+      if (!activeCentreId) throw new Error('Select your facility before switching branches.');
+      const out = await authedFetch('/api/centre/switch-branch', { method: 'POST', body: JSON.stringify({ centreId: activeCentreId, branchId }) }) as any;
+      const targetCentreId = String(out?.branchCentreId || '');
+      if (!targetCentreId) throw new Error('That branch could not be opened. Please try again.');
+      const facilityId = branchFacilityIdRef.current || activeCentreId;
+      try {
+        sessionStorage.setItem('tos_branchSwitchPending', name);
+        sessionStorage.setItem('tos_activeCentreId', targetCentreId);
+        // Staff land in their last signed-in branch: the branch centre is
+        // remembered with its facility, and cleared when they switch back to
+        // branch one (the facility itself).
+        if (targetCentreId === facilityId) {
+          localStorage.removeItem(`${STORAGE_KEY}_activeBranchCentre_${facilityId}`);
+        } else {
+          localStorage.setItem(`${STORAGE_KEY}_activeBranchCentre_${facilityId}`, targetCentreId);
+        }
+      } catch { /* storage unavailable */ }
+      // Batch 330 fix: the launch splash paints from the brand the device
+      // remembers, so the switch rebrands it to the branch being entered
+      // before the reload, never the facility you are leaving.
+      try {
+        const rawBrand = localStorage.getItem('tos:launch-brand');
+        const prev = rawBrand ? JSON.parse(rawBrand) : null;
+        rememberLaunchBrand({
+          centreId: targetCentreId,
+          logo: String(out?.branch?.logoUrl || '') || String(prev?.logo || ''),
+          name: String(out?.branch?.name || name),
+          accent: /^#[0-9a-fA-F]{6}$/.test(String(out?.branch?.accent || '')) ? String(out.branch.accent) : String(prev?.accent || ''),
+        });
+      } catch { /* storage blocked: the splash paints what it already holds */ }
+      window.location.reload();
+    } catch (err: any) {
+      setBranchLoaderName(null);
+      try { sessionStorage.removeItem('tos_branchSwitchPending'); } catch { /* storage unavailable */ }
+      addToast({ type: 'error', title: 'Switch Failed', description: err?.message || 'The branch could not be switched. Please try again.' });
+    }
+  };
+
+    const addTestimonial = (data: Omit<CMSContent['testimonials'][0], 'id'>) => {
     const newTestimonial = { ...data, id: `t-${Date.now()}` };
     setTestimonials(prev => [...prev, newTestimonial]);
     addToast({ type: 'success', title: 'Testimonial Added', description: 'Success story saved.' });
@@ -2314,7 +2627,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, (error) => handleFirestoreError(error, OperationType.GET, 'admissions')) : () => {};
 
     // Tutors listener
-    const unsubTutors = onSnapshot(centreQuery('tutors'), (snapshot) => {
+    // Batch 1012: platform staff never use the facility staff directory, and
+    // a wide tutors read can only come back denied for an account with no
+    // facility record, so the listener is not attached for them.
+    const unsubTutors = platformStaff ? () => {} : onSnapshot(centreQuery('tutors'), (snapshot) => {
       // Batch 86: a staff record whose password was already settled shows as
       // Active in the directory, even when its stored status still reads
       // Invited (older records never had the status flipped at first login).
@@ -2326,13 +2642,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (user && !isAdmin) {
         const myTutorData = data.find(t => t.id === user.uid || t.email === user.email);
         if (myTutorData) {
-          setActiveTutor(myTutorData);
+          // Batch 221: only swap the record when its content actually changed.
+          // Every snapshot built a fresh object, and because activeTutor sits
+          // in the big listeners effect's dependency array, each identical
+          // swap re-ran the effect and tore down and reopened every Firestore
+          // listener in an endless resubscribe loop, so the tutor portal's
+          // listener-fed screens (Classes, Assessment) never filled while
+          // one-shot reads (greeting, Next Pay) kept working. Returning the
+          // previous value makes React bail out of the state update, so the
+          // listeners stay up.
+          setActiveTutor((prev) =>
+            prev && stableStringify(prev) === stableStringify(myTutorData)
+              ? prev
+              : myTutorData
+          );
         }
       }
     }, (error) => handleFirestoreError(error, OperationType.GET, 'tutors'));
 
     // Admins listener
-    const unsubAdmins = onSnapshot(centreQuery('admins'), (snapshot) => {
+    // Batch 1012: the staff-directory listener. Platform staff read admins
+    // through the server routes, so attaching it here only produced the
+    // "Missing or insufficient permissions" line in the console at load.
+    const unsubAdmins = platformStaff ? () => {} : onSnapshot(centreQuery('admins'), (snapshot) => {
       const data = snapshot.docs.map(doc => {
         const raw = doc.data();
         return {
@@ -2379,18 +2711,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }, (error) => handleFirestoreError(error, OperationType.GET, 'facility attendance settings')) : () => {};
 
-    // Payments listener: admins load their centre's payment records. A
-    // non-admin's own fees are loaded by the dedicated listener below once
-    // their own student record is known, so a student's session never asks
-    // the database for the centre's whole payment list.
+    // Payments listener. Batch 224: the fees views no longer keep the
+    // facility's whole payment book alive. A student's own fees still stream
+    // live below, and staff views ask the server for summaries and
+    // per-student history (see src/lib/centrePages.ts); every payment change
+    // invalidates that cache.
     let unsubPayments = () => {};
-    if (isAdmin) {
-      const qPayments = centreQuery('payments');
-      unsubPayments = onSnapshot(qPayments, (snapshot) => {
-        const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as PaymentRecord)));
-        setPayments(data);
-      }, (error) => handleFirestoreError(error, OperationType.GET, 'payments'));
-    }
 
     // Programmes listener
     const unsubProgrammes = onSnapshot(centreQuery('programmes'), (snapshot) => {
@@ -2415,17 +2741,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }, (error) => handleFirestoreError(error, OperationType.GET, 'facility website content')) : () => {};
 
-    // Attendance Logs listener
-    let qAttendance = query(collection(db, 'attendance_logs'));
-    if (!isAdmin) {
-      qAttendance = query(collection(db, 'attendance_logs'), where('studentId', '==', user.uid));
-    } else if (activeCentreId) {
-      qAttendance = centreQuery('attendance_logs');
-    }
-    const unsubAttendance = onSnapshot(qAttendance, (snapshot) => {
-      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as AttendanceLog)));
-      setAttendanceLogs(data);
-    }, (error) => handleFirestoreError(error, OperationType.GET, 'attendance_logs'));
+    // Attendance Logs listener. Batch 224: only a student's own clock-ins
+    // stream live. The staff attendance views ask the server for one
+    // attendance date at a time (see src/lib/centrePages.ts), so no session
+    // keeps the facility's whole attendance history alive any more.
+    const unsubAttendance = !user || isAdmin
+      ? () => {}
+      : onSnapshot(
+          query(collection(db, 'attendance_logs'), where('studentId', '==', user.uid)),
+          (snapshot) => {
+            const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as AttendanceLog)));
+            setAttendanceLogs(data);
+          },
+          (error) => handleFirestoreError(error, OperationType.GET, 'attendance_logs')
+        );
 
     // Announcements listener
     const unsubAnnouncements = onSnapshot(centreQuery('announcements'), (snapshot) => {
@@ -2451,26 +2780,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTimetable(data);
     }, (error) => handleFirestoreError(error, OperationType.GET, 'timetable'));
 
-    // Results listener
-    let qResults = query(collection(db, 'results'));
-    // Staff (Admins and Tutors) should see all results.
-    // Students should only see their own results.
-    const isStaff = isAdmin || !!activeTutor || tutors.some(t => t.id === user?.uid || t.email === user?.email);
-    if (!isStaff && user) {
-      qResults = query(collection(db, 'results'), where('studentId', '==', user.uid));
-    } else if (activeCentreId) {
-      qResults = centreQuery('results');
-    }
-    const unsubResults = onSnapshot(qResults, (snapshot) => {
-      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudentResult)));
-      setResults(data);
-    }, (error) => handleFirestoreError(error, OperationType.GET, 'results'));
+    // Results listener. Batch 227: nothing subscribes here any more. Staff
+    // views fetch one exam's results at a time from the server
+    // (src/lib/centrePages.ts), and a student's own results stream in the
+    // dedicated effect below by their student-record id. Results are written
+    // with the students-collection doc id, so batch 225's auth-uid query
+    // matched nothing and the student Performance tab went empty.
+    const unsubResults = () => {};
 
-    // CBT Questions listener
-    const unsubCBT = onSnapshot(centreQuery('cbt_questions'), (snapshot) => {
-      const data = scopedDocs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as CBTQuestion)));
-      setCbtQuestions(data);
-    }, (error) => handleFirestoreError(error, OperationType.GET, 'cbt_questions'));
+    // CBT Questions listener. Batch 224: nothing reads the centre question
+    // bank through the context any more, so the whole-collection listener is
+    // gone (exam questions load on demand where they are taken).
+    const unsubCBT = () => {};
 
     // CBT Exams listener
     const unsubCBTExams = onSnapshot(centreQuery('cbt_exams'), (snapshot) => {
@@ -2478,8 +2799,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setExams(data);
     }, (error) => handleFirestoreError(error, OperationType.LIST, 'cbt_exams'));
 
-    // Activities listener
-    let qActivities = centreQuery('activities');
+    // Activities listener. Batch 215: bounded to the newest 60 documents by
+    // document id (ids are act-<ms>, so id order is time order); the dashboard
+    // feed shows the latest handful, and the unbounded whole-centre read was
+    // one of the heaviest costs of every admin portal load.
+    const ACTIVITY_LISTEN_CAP = 60;
+    const qActivities = query(
+      centreQuery('activities'),
+      orderBy(documentId(), 'desc'),
+      limit(ACTIVITY_LISTEN_CAP)
+    );
     const unsubActivities = isAdmin ? onSnapshot(qActivities, (snapshot) => {
       // Newest first, and every record carries the real moment it happened.
       // Older records hold the moment only inside their id (act-<ms>), so the
@@ -2597,7 +2926,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubClassRatings();
       unsubStudyMaterials?.();
     };
-  }, [user, isAdmin, activeTutor, activeCentreId]); // Re-subscribes per active centre so reads stay scoped to it
+  }, [user, isAdmin, activeTutor, activeCentreId, platformStaff]); // Re-subscribes per active centre so reads stay scoped to it
 
   // Non-admin fee records: a signed-in student loads only the payment records
   // attached to their own student record, never the centre's list.
@@ -2615,6 +2944,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPayments(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as PaymentRecord)));
     }, (error) => handleFirestoreError(error, OperationType.GET, 'payments'));
     return unsubOwnPayments;
+  }, [user, isAdmin, ownStudentId]);
+
+  // Batch 227: a signed-in student's own results stream live by their
+  // student-record id (the students-collection doc id results are written
+  // with), with the auth uid kept in the same 'in' query for older rows.
+  // Staff keep no listener here; their assessment views read the server.
+  useEffect(() => {
+    if (!user || isAdmin) return;
+    setResults([]);
+    const ids = ownStudentId ? [ownStudentId, user.uid] : [user.uid];
+    const qOwnResults = query(collection(db, 'results'), where('studentId', 'in', ids));
+    const unsubOwnResults = onSnapshot(qOwnResults, (snapshot) => {
+      const docs = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as StudentResult));
+      setResults(activeCentreId ? docs.filter((d: any) => d.centreId === activeCentreId) : []);
+    }, (error) => handleFirestoreError(error, OperationType.GET, 'results'));
+    return unsubOwnResults;
   }, [user, isAdmin, ownStudentId]);
 
   const addStudent = async (studentData: Omit<Student, 'id' | 'registrationDate'>) => {
@@ -2676,6 +3021,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const data = await res.json().catch(() => ({}) as any);
     if (!res.ok) throw new Error(data.error || 'Could not enrol the student.');
     refreshSeatsSummary(centreId);
+    // BATCH 222: the paged directory re-reads this facility's first page.
+    invalidateStudentsPageCache(centreId);
     logActivity({
       title: `Student Enrolled: ${(payload as any).name || 'New student'}`,
       subtitle: `${(payload as any).programmeName || 'Programme'} • Registered by ${activeUser?.name || 'Admin'} • Login created`,
@@ -2692,6 +3039,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // list, so a saved change (a new profile picture, for instance) shows
       // everywhere at once instead of only after a reload.
       setStudents((prev) => prev.map((st) => (st.id === id ? { ...st, ...studentData } : st)));
+      // BATCH 222: the paged directory re-reads this facility's first page.
+      invalidateStudentsPageCache(activeCentreId);
       logActivity({
         title: `Student Record Updated: ${studentData.name || 'a student'}`,
         subtitle: `Changed ${(Object.keys(studentData) as string[]).slice(0, 3).join(', ') || 'profile details'} • By ${activeUser?.name || 'Admin'}`,
@@ -2715,6 +3064,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteStudent = async (id: string) => {
     try {
       await deleteDoc(doc(db, 'students', id));
+      // BATCH 222: the paged directory re-reads this facility's first page.
+      invalidateStudentsPageCache(activeCentreId);
       addToast({
         type: 'info',
         title: 'Student Removed',
@@ -2915,7 +3266,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateTutor = async (id: string, tutorData: Partial<Tutor>) => {
+  const updateTutor = async (id: string, tutorData: Partial<Tutor>, options?: { silent?: boolean }) => {
     try {
       await updateDoc(doc(db, 'tutors', id), tutorData);
       
@@ -2925,11 +3276,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveTutor(prev => prev ? { ...prev, ...tutorData } : null);
       }
 
-      addToast({
-        type: 'success',
-        title: 'Tutor Profile Updated',
-        description: 'Faculty details saved successfully.',
-      });
+      // Batch 262: a caller that raises its own toast (the tutor's profile
+      // screen) passes { silent: true }, so the save no longer stacks a
+      // second, differently-worded confirmation on top of its own.
+      if (!options?.silent) {
+        addToast({
+          type: 'success',
+          title: 'Tutor Profile Updated',
+          description: 'Faculty details saved successfully.',
+        });
+      }
       logActivity({
         title: `Tutor Record Updated: ${tutorData.name || 'a tutor'}`,
         subtitle: `Changed ${(Object.keys(tutorData) as string[]).slice(0, 3).join(', ') || 'profile details'} • By ${activeUser?.name || 'Admin'}`,
@@ -3207,7 +3563,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       logActivity({
         title: `Class Scheduled: ${slotData.subject}`,
-        subtitle: `${slotData.day} ${slotData.time} • Tutor: ${slotData.tutorName} • By ${activeUser?.name || 'Admin'}`,
+        subtitle: `${slotData.day} ${slotData.time} • Tutor: ${slotData.tutorName || 'None'} • By ${activeUser?.name || 'Admin'}`,
         category: 'Timetable',
         type: 'success',
       });
@@ -3596,6 +3952,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       await setDoc(doc(db, 'results', id), tenantWrite(newResult));
+      invalidateExamResults();
       addToast({
         type: 'success',
         title: 'Test Score Recorded',
@@ -3654,6 +4011,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || 'The payment could not be recorded. Please try again.');
       }
+      // Batch 966: the payment lands on the student directory too. The
+      // paged student-list cache clears here, so the student section shows
+      // the fresh balance no matter which screen recorded the payment.
+      invalidatePayments();
+      invalidateStudentsPageCache();
       return {
         pending: data.pending === true,
         receiptNumber: data.payment?.receiptNumber || '',
@@ -3685,6 +4047,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || 'The payment could not be updated. Please try again.');
       }
+      invalidatePayments();
       addToast({
         type: action === 'confirm' ? 'success' : 'info',
         title: action === 'confirm' ? 'Payment Confirmed' : 'Payment Rejected',
@@ -3712,7 +4075,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // right now (the "Run reminders now" button in Fees & Payments). The server
   // decides who is due and sends the configured channels; the client sends
   // nothing itself.
-  const runPaymentReminders = async (): Promise<{ ok: boolean; emailed?: number; pushed?: number; chatted?: number; pushReason?: string; error?: string }> => {
+  const runPaymentReminders = async (): Promise<{ ok: boolean; emailed?: number; pushed?: number; chatted?: number; locked?: number; reasons?: string[]; pushReason?: string; error?: string }> => {
     try {
       const token = await firebaseAuth.currentUser?.getIdToken();
       if (!token) throw new Error('You are signed out. Sign in and try again.');
@@ -3734,6 +4097,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         emailed: Number(r.emailed) || 0,
         pushed: Number(r.pushed) || 0,
         chatted: Number(r.chatted) || 0,
+        locked: Number(r.locked) || 0,
+        reasons: Array.isArray(r.reasons) ? r.reasons.map(String).slice(0, 4) : [],
         pushReason: String(data.push?.reason || ''),
       };
     } catch (e) {
@@ -4057,6 +4422,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resetToDefaults,
         branches,
         addBranch,
+        centreBranchCreation,
+        activateBranches,
+        switchableBranches,
+        activeBranchId,
+        canAddBranches,
+        branchLoaderName,
+        fetchBranches,
+        switchBranch,
         updateBranch,
         cms,
         updateCMS,
@@ -4116,8 +4489,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clockOut,
         results,
         addResult,
-        cbtQuestions,
-        addCBTQuestion,
+            addCBTQuestion,
         payments,
         recordPayment,
         setStudentTotalFee,
@@ -4167,10 +4539,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         login,
         logout,
         currentUser: user,
+        // Batch 267: the batch 223/224/225 server-slice hooks (the fees page
+        // and bell badge payment summary, the students directory page, the
+        // dashboard summaries, attendance day, results summary and one
+        // student's payment history) read user off this context, but the
+        // value never carried it, so every one of those reads gated on
+        // undefined and never fetched. Expose the signed-in auth user as
+        // user too.
+        user,
         isAdmin,
         isAuthLoading,
         activeCentreId,
         brandAccent,
+        applyBrandAccent,
         activeCentre,
         centreName,
         userCentres,

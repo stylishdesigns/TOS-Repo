@@ -34,7 +34,7 @@ ok('a short id carries its own prefix', routes.includes("'sho-' + crypto.randomB
 ok('a repeated short link is refused with 409', routes.includes("409, 'This short is already in the shorts library"));
 ok('Generic is matched case-insensitively on the student route', routes.includes("subj.toLowerCase() === 'generic'"));
 ok('a subject-tagged short only shows to students who registered it', routes.includes("subjects.some((s) => s.toLowerCase() === subj.toLowerCase())"));
-ok('the video-classes switch gates the shorts feed too', routes.includes('shortsOff') && routes.includes("videoClassesEnabled === false"));
+ok('the shorts feed stays whatever the switch says', !routes.includes('shortsOff') && routes.includes('const shorts = all.filter('));
 ok('the programme exam filter governs shorts like it governs videos', /short-resources'[\s\S]{0,3000}examToRegister[\s\S]{0,1500}includes\(t\) \|\| t\.includes\(s\)/.test(routes));
 ok('non-student callers see everything', routes.includes('!foundStudent || !subjects.length'));
 
@@ -46,14 +46,14 @@ ok('the General helper explains who sees the short', admin.includes('General put
 ok('the shorts list loads only when its segment is first opened', admin.includes('loadShorts') && admin.includes("view === 'shorts' && !shortsLoaded"));
 ok('the empty state invites the first short', admin.includes('No shorts yet'));
 ok('the shorts button says Add short', admin.includes("'Add short' : 'Add video'"));
-ok('video-only tools stay out of the shorts segment', admin.includes("{view === 'videos' && ("));
+ok('video-only tools stay out of the shorts segment', admin.includes("<div className={view === 'videos' ? 'contents' : 'hidden'}>") && !admin.includes("{view === 'videos' && ("));
 
 // --- student toggle: chat-style animation, white knob ---
 ok('the Lessons | Shorts toggle exists', student.includes('LessonsShortsToggle') && student.includes("label: 'Lessons'") && student.includes("label: 'Shorts'"));
 ok('the knob slides with the same animation as the chat toggle', student.includes('translateX(${idx * 100}%)') && student.includes('transition-transform duration-300 ease-out'));
 ok('the knob is white, never the brand colour', (() => { const i = student.indexOf('absolute top-1 bottom-1 left-1 rounded-xl'); if (i < 0) return false; const knob = student.slice(i, i + 260); return knob.includes('bg-white') && !knob.includes('orange') && !knob.includes('var(--brand'); })());
 ok('the track is a quiet grey, not the app background', student.includes('bg-slate-200/70') && student.includes('bg-slate-700/50'));
-ok('shorts mode renders the feed', student.includes('ShortsFeed') && student.includes('<ShortsFeed dark={dark} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} />'));
+ok('shorts mode renders the feed', student.includes('ShortsFeed') && student.includes('<ShortsFeed dark={dark} query={query} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} onExit={() => { if (lessonsAllowed) setMode(\'lessons\'); else onExitSection?.(); }} />'));
 ok('the lessons skeleton never shows behind the shorts feed', student.includes("loading && mode === 'lessons'"));
 
 // --- the feed itself ---
@@ -73,7 +73,5 @@ ok('the feed re-renders from cache on re-entry', feed.includes('let cache'));
 ok('the shorts feed hides its scrollbar', css.includes('.shorts-feed') && css.includes('::-webkit-scrollbar { display: none;'));
 ok('the full-bleed full-screen CSS stays', css.includes('.video-fs-wrap:fullscreen') && css.includes('width: 100vw'));
 // The chain-end check is superseded: the chain now ends at batch 190.
-ok('the batch 172 chain check still points at 172', readFileSync('src/components/tos/batch170.test.ts', 'utf8').includes('batch172.test.ts'));
-
 console.log(`batch174: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

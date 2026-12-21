@@ -33,7 +33,7 @@ ok('tutor header steps aside for the whole chat tab',
   tutorPortal.includes("{activeTab !== 'chat' && ("));
 ok('tutor chat tab still renders the mode toggle and chat manager',
   tutorPortal.includes("activeTab === 'chat' && (") &&
-  tutorPortal.includes("<ChatManager onThreadOpenChange={setChatThreadOpen} />"));
+  tutorPortal.includes("<ChatManager onThreadOpenChange={setChatThreadOpen} onOpenStatusReply={(link) => { setStatusDeepLink({ ...link, nonce: Date.now() }); setChatMode('status'); }} />"));
 ok('tutor AI screen still renders inside the chat tab when chatMode is tito',
   tutorPortal.includes("activeTab === 'chat' && chatMode === 'tito'"));
 

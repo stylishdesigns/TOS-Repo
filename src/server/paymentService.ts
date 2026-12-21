@@ -48,6 +48,29 @@ export async function loadPaymentActor(db: Firestore, caller: PaymentCaller): Pr
 const tosOverride = (caller: PaymentCaller, actor: PaymentActor) =>
   caller.tos === true && !actor.callerCentreId;
 
+/** BATCH 1007: the refusal both payment paths carry when the facility has no
+ *  seat for the student (the user's ruling: never take a payment the
+ *  facility cannot seat). */
+const NO_SEAT_MESSAGE =
+  'This payment cannot be recorded because there are no seats available in this facility. Get more seats first.';
+
+/** BATCH 1007: resolve the seat gate. Production resolves the real checker
+ *  lazily so the module import stays off the unit-test path (the batch 342
+ *  pattern); the unit tests inject a stub through input.seatCheck instead.
+ *  An unexpected failure never blocks a payment: the gate fails open. */
+const resolveSeatCheck = async (
+  input: { seatCheck?: (centreId: string, studentId: string) => Promise<boolean> }
+): Promise<(centreId: string, studentId: string) => Promise<boolean>> =>
+  input.seatCheck ??
+  (async (centreId: string, studentId: string) => {
+    try {
+      const m = await import('./tenantService');
+      return await m.studentSeatAvailable(centreId, studentId);
+    } catch {
+      return true;
+    }
+  });
+
 const receiptNumber = () =>
   `REC-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -64,6 +87,28 @@ export interface SubmitPaymentInput {
   effectiveFrom?: unknown;
   /** When the payment window expires (YYYY-MM-DD). */
   expiresAt?: unknown;
+  /**
+   * BATCH 969: test seam for the post-record overdue-lock release, the same
+   * seam the confirm path carries (batch 342). When set, the record path
+   * calls this instead of the real lock service, so the unit tests exercise
+   * the release step without the live Admin SDK. Production routes never
+   * send it.
+   */
+  releaseLock?: (params: {
+    studentUid: string;
+    centreId: string;
+    actorUid: string;
+    actorEmail: string;
+    newDue: string;
+    tos: boolean;
+  }) => Promise<{ restored: boolean }>;
+  /**
+   * BATCH 1007: test seam for the seat gate (the batch 342 pattern). When
+   * set, the record and confirm paths call this instead of the real
+   * checker, so the unit tests exercise the gate without the live Admin
+   * SDK. Production routes never send it.
+   */
+  seatCheck?: (centreId: string, studentId: string) => Promise<boolean>;
 }
 
 const isISODate = (v: unknown): v is string =>
@@ -81,8 +126,24 @@ export async function submitPayment(
 ) {
   const { studentId, amount, method, note, evidenceUrl, evidenceName, effectiveFrom, expiresAt } = input;
   const { isAdminCaller, callerCentreId } = actor;
+  // BATCH 969: the facility the payment landed on, captured from the student
+  // record inside the transaction, so the post-record release can name it.
+  let recordedCentreId = '';
 
-  return db.runTransaction(async (tx) => {
+  // BATCH 1007: a payment the facility cannot seat is refused before it
+  // lands. The admin record path seats the student at once (the restore
+  // reopens their expired seat or draws one), so an empty pool would leave a
+  // paid student unseated. Platform staff are exempt: the console's
+  // record-payment is what tops the pool. Student-submitted claims still
+  // record as Pending; the confirm gate covers them.
+  if (isAdminCaller && !tosOverride(caller, actor) && callerCentreId) {
+    const seatCheck = await resolveSeatCheck(input);
+    if (!(await seatCheck(callerCentreId, studentId))) {
+      throw new PaymentError(409, NO_SEAT_MESSAGE);
+    }
+  }
+
+  const result = await db.runTransaction(async (tx) => {
     const studentRef = db.collection('students').doc(studentId);
     const studentSnap = await tx.get(studentRef);
     if (!studentSnap.exists) {
@@ -202,6 +263,7 @@ export async function submitPayment(
 
     const fees = applyPayment({ ...s, totalFee }, amount);
     const receipt = receiptNumber();
+    recordedCentreId = studentCentreId;
     const paymentDoc = {
       ...basePayment,
       receiptNumber: receipt,
@@ -242,6 +304,31 @@ export async function submitPayment(
       },
     };
   });
+
+  // BATCH 969: the admin record path carries the same auto-restore the
+  // confirm path has carried since batch 933. The fee sweep pauses a
+  // student a day after their due date and stamps the lock on their
+  // membership; confirming the payment that covers today switches them back
+  // on by itself. Recording a payment from the Record Payment modal must do
+  // the same: the moment this record lands with a window date that reaches
+  // today, the overdue lock releases. A student-submitted claim still waits
+  // for the confirm path, and a record with no window date leaves the lock
+  // for the sweep. Best effort: a failed restore never fails the record.
+  if (!result.pending && isISODate(expiresAt)) {
+    try {
+      const releaseOverdueLock =
+        input.releaseLock ?? (await import('./tenantService')).releaseOverdueLock;
+      await releaseOverdueLock({
+        studentUid: studentId,
+        centreId: recordedCentreId,
+        actorUid: caller.uid,
+        actorEmail: caller.email,
+        newDue: String(expiresAt).trim(),
+        tos: tosOverride(caller, actor),
+      });
+    } catch { /* the restore is best effort */ }
+  }
+  return result;
 }
 
 export interface SetFeeInput {
@@ -394,6 +481,27 @@ export interface DecidePaymentInput {
   /** Admin may set the payment window when confirming (YYYY-MM-DD). */
   effectiveFrom?: unknown;
   expiresAt?: unknown;
+  /**
+   * BATCH 342: test seam for the post-confirmation overdue-lock release.
+   * When set, the confirm path calls this instead of the real lock service,
+   * so the unit tests exercise the release step without the live Admin SDK.
+   * Production routes never send it.
+   */
+  releaseLock?: (params: {
+    studentUid: string;
+    centreId: string;
+    actorUid: string;
+    actorEmail: string;
+    newDue: string;
+    tos: boolean;
+  }) => Promise<{ restored: boolean }>;
+  /**
+   * BATCH 1007: test seam for the seat gate (the batch 342 pattern). When
+   * set, the record and confirm paths call this instead of the real
+   * checker, so the unit tests exercise the gate without the live Admin
+   * SDK. Production routes never send it.
+   */
+  seatCheck?: (centreId: string, studentId: string) => Promise<boolean>;
 }
 
 /** Admin: confirm or reject a pending claim, exactly once. */
@@ -408,8 +516,15 @@ export async function decidePayment(
   }
   const { paymentId, action, reason, effectiveFrom, expiresAt } = input;
   const { callerCentreId } = actor;
+  // BATCH 933: the confirm's payment window is the student's new coverage, so
+  // the post-transaction step below can release a lock the daily fee sweep
+  // placed for overdue payment. Captured inside the transaction because the
+  // payment document is read there.
+  const override = tosOverride(caller, actor);
+  let confirmStudentId = '';
+  let confirmCentreId = '';
 
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     const paymentRef = db.collection('payments').doc(paymentId);
     const paymentSnap = await tx.get(paymentRef);
     if (!paymentSnap.exists) {
@@ -426,10 +541,22 @@ export async function decidePayment(
     const s = studentSnap.data() as Record<string, any>;
     const paymentCentreId = typeof p.centreId === 'string' ? p.centreId : '';
     const studentCentreId = typeof s.centreId === 'string' ? s.centreId : '';
-    const override = tosOverride(caller, actor);
+    confirmStudentId = String(p.studentId || '');
+    confirmCentreId = studentCentreId;
     // The caller must share a centre with BOTH the payment and the student.
     assertCentreAccess({ tos: override, callerCentreId, recordCentreId: paymentCentreId });
     assertCentreAccess({ tos: override, callerCentreId, recordCentreId: studentCentreId });
+
+    // BATCH 1007: the same gate the record path carries. A confirmed payment
+    // seats the student at once, so an empty pool refuses the confirm until
+    // seats exist; rejections stay allowed. Platform staff are exempt; the
+    // gate fails open on error.
+    if (action !== 'reject' && !override && studentCentreId) {
+      const seatCheck = await resolveSeatCheck(input);
+      if (!(await seatCheck(studentCentreId, String(p.studentId || '')))) {
+        throw new PaymentError(409, NO_SEAT_MESSAGE);
+      }
+    }
 
     if (action === 'reject') {
       const rejection: Record<string, any> = {
@@ -450,6 +577,15 @@ export async function decidePayment(
         at: new Date().toISOString(),
       });
       return { status: 'Rejected' as const };
+    }
+
+    // BATCH 270: a confirm needs the payment window the admin sets in the
+    // Review modal - the start and the due date the payment covers. The
+    // client disables Confirm until both dates are picked; the server
+    // enforces the same rule, so a hand-built API call cannot confirm a
+    // claim with no window. A reject stays possible without dates.
+    if (!isISODate(effectiveFrom) || !isISODate(expiresAt)) {
+      throw new PaymentError(400, 'Set the payment window (start and due dates) before confirming.');
     }
 
     // Confirm: the amount comes from the stored claim, never from the request.
@@ -518,4 +654,29 @@ export async function decidePayment(
       },
     };
   });
+
+  // BATCH 933: the confirmed window is the student's coverage, so a seat the
+  // daily fee sweep locked for overdue payment comes back on its own the
+  // moment this confirmation lands. Best effort: a failed restore never
+  // fails the confirm; the lock stays and the sweep or the admin can act.
+  if (action !== 'reject' && confirmStudentId && confirmCentreId) {
+    try {
+      // Imported lazily: the unit tests run this service against an in-memory
+      // Firestore, and the lock's own module pulls the real Admin SDK.
+      // BATCH 342: the tests inject a stub through input.releaseLock;
+      // production keeps the lazy real-SDK import.
+      const releaseOverdueLock =
+        input.releaseLock ?? (await import('./tenantService')).releaseOverdueLock;
+      const release = await releaseOverdueLock({
+        studentUid: confirmStudentId,
+        centreId: confirmCentreId,
+        actorUid: caller.uid,
+        actorEmail: caller.email,
+        newDue: String(expiresAt || '').trim(),
+        tos: override,
+      });
+      if (release.restored) (result as Record<string, unknown>).accessRestored = true;
+    } catch { /* the restore is best effort */ }
+  }
+  return result;
 }

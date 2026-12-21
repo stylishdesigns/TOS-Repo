@@ -1,11 +1,3 @@
-/**
- * Batch 140 checks: darker supporting text inside the Exam Program Fee & Payment
- * Settings modal (user, 2 Dec 2026 evening: "the text under mode is still faded,
- * make it darker so it can appear bolder"). Every faded slate-400/500 supporting
- * line inside that one modal is darkened and/or bumped a size; the X close
- * buttons and the active orange tab keep their look.
- * Run: npx tsx src/components/tos/batch140.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -41,23 +33,23 @@ ok(modal.includes('<p className="text-xs font-semibold text-slate-800">Duration:
   'the Duration line under each programme name is darker and bolder');
 ok(around('Approved Fee').includes('text-[11px] uppercase font-black text-slate-700'),
   'the Approved Fee label is bigger and darker');
-ok(around('Students with an outstanding balance are reminded automatically').includes('text-[13px] font-medium text-slate-800'),
+ok(around('Students with an outstanding balance are reminded automatically').includes('text-[15px] font-medium text-slate-800'),
   'the Automatic Reminders description is bigger and darker');
 ok(!modal.includes('text-[10px] font-black text-slate-400'),
   'the Schedule / Channels / In-chat message headers are darker');
-ok(modal.includes('text-[11px] font-black text-slate-700 uppercase tracking-widest mb-2'),
-  'the section headers now carry text-slate-700 at 11px');
+ok(modal.includes('text-xs font-black text-slate-700 uppercase tracking-widest mb-2'),
+  'the section headers carry text-slate-700 and read bigger (batch 936)');
 ok(!modal.includes('text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5'),
   'the Remind how early / Extra sweep labels are darker');
-ok(modal.includes('text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5'),
+ok(modal.includes('text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5'),
   'the reminder field labels now carry text-slate-700 at 11px');
 ok(!modal.includes('block text-[10px] text-slate-500'),
   'the channel captions (To the student\'s email etc.) are darker');
-ok(modal.includes('block text-[11px] font-semibold text-slate-700'),
-  'the channel captions now carry text-slate-700 at 11px');
+ok(modal.includes('block text-sm font-semibold text-slate-700'),
+  'the channel captions carry text-slate-700 and read bigger (batch 936)');
 ok(!modal.includes('text-[10px] text-slate-400'),
   'no faded slate-400 helper text is left inside the modal');
-ok(modal.includes('text-[11px] font-medium text-slate-600'),
-  'the small helper notes now carry text-slate-600 at 11px');
+ok(modal.includes('text-sm font-medium text-slate-600'),
+  'the small helper notes carry text-slate-600 and read bigger (batch 936)');
 
 console.log(`--- batch140: ALL ${passed} CHECKS PASSED ---`);

@@ -6,7 +6,7 @@
 // re-run: notifications are guarded by a reminderSends doc per seat per cycle.
 // ============================================================================
 import { adminDb } from './firebaseAdmin';
-import { seatUsage, lockExpiredSeatsForCentre, notifySeat } from './seatDays';
+import { seatUsage, lockExpiredSeatsForCentre, notifySeat, readSeatConfig, paidSeatTotalFrom } from './seatDays';
 
 const REMIND_AT = [7, 3, 1];
 
@@ -20,6 +20,9 @@ export interface SeatDaysRunResult {
 export async function runSeatDaysSweep(opts: { limit?: number } = {}): Promise<SeatDaysRunResult> {
   const out: SeatDaysRunResult = { seats: 0, locked: 0, reminded: 0, reasons: [] };
   const limit = Math.max(1, Math.min(opts.limit || 400, 600));
+  // BATCH 956: the paid-seat day length comes from the platform config so a
+  // console change bites every running seat at once.
+  const paidTotal = paidSeatTotalFrom(await readSeatConfig());
   let snap;
   try {
     snap = await adminDb.collection('centreSeats').where('status', '==', 'active').limit(limit).get();
@@ -36,7 +39,7 @@ export async function runSeatDaysSweep(opts: { limit?: number } = {}): Promise<S
     const centreId = String(seat.centreId || '');
     if (!centreId) continue;
     try {
-      const { remaining } = seatUsage(seat, now);
+      const { remaining } = seatUsage(seat, now, paidTotal);
       if (remaining <= 0) {
         if (lockedCentres.has(centreId)) continue; // already locked with its whole pool
         lockedCentres.add(centreId);
@@ -52,7 +55,7 @@ export async function runSeatDaysSweep(opts: { limit?: number } = {}): Promise<S
           studentName: String(seat.studentName || ''),
           kind: 'remind',
           remaining,
-          daysTotal: Number(seat.daysTotal || 30),
+          daysTotal: paidTotal,
           startedAt: seat.startedAt || null,
         });
         if (sent) out.reminded += 1;

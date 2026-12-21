@@ -117,8 +117,8 @@ export const ResourcesManager: React.FC = () => {
         </div>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-3 leading-relaxed">
           {vcEnabled === false
-            ? 'Off: your students never see the Tutorial OS video classes in their app.'
-            : 'On: your students see the Tutorial OS video classes in their app, arranged by subject and topic.'}
+            ? 'Off: video lessons are hidden from your students. The shorts feed stays available in their app.'
+            : 'On: your students see the Tutorial OS video lessons in their app, arranged by subject and topic.'}
           {' '}Your own uploaded resources are always visible either way. The switch works instantly.
         </p>
         <button
@@ -134,10 +134,6 @@ export const ResourcesManager: React.FC = () => {
       {vcTermsOpen && <VideoTermsModal onClose={() => setVcTermsOpen(false)} />}
 
       <div>
-        <h2 className="text-sm font-black text-slate-800 dark:text-slate-100 mb-1">Facility uploads</h2>
-        <p className="text-[13px] text-slate-700 dark:text-slate-400 mb-3">
-          Upload PDFs, images and video links for your students, the same way tutors do. Students see everything uploaded here in their app.
-        </p>
         <TutorMaterialsSection tutor={adminTutor} />
       </div>
     </div>

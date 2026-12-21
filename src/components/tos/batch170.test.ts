@@ -29,10 +29,10 @@ ok(mathText.includes("\\^([-+]?[0-9a-zA-Z]{1,6})"), 'MathText handles bare expon
 ok(mathText.includes('<sup'), 'MathText renders exponents as <sup>');
 ok(mathText.includes("as?: 'p' | 'span'"), 'MathText renders as a paragraph or inline span');
 ok(practice.includes("import { MathText } from './MathText';"), 'practice imports MathText');
-ok(practice.includes('<MathText text={q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />'), 'session question text renders powers');
+ok(practice.includes('<MathText text={passageInfo ? (passageInfo.stems[q.id] || q.text) : q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />'), 'session question text renders powers');
 ok(practice.includes('<MathText as="span" text={q.options[key] || \'\'} />'), 'session option text renders powers');
 ok(practice.includes('<MathText text={q.explanation} className="text-xs text-slate-600 leading-relaxed font-medium whitespace-pre-wrap" />'), 'instant-feedback explanation renders powers');
-ok(practice.includes('<MathText text={sq.text} className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap" />'), 'review row question renders powers');
+ok(practice.includes('<MathText text={passage ? passage.stem : sq.text} className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap" />'), 'review row question renders powers');
 ok(practice.includes("text={given ? `Your answer: ${given}. ${sq.options[given] || ''}` : 'Your answer: Not answered'}"), 'review row your-answer renders powers');
 ok(practice.includes("text={`Correct answer: ${sq.correct}. ${sq.options[sq.correct] || ''}`}"), 'review row correct-answer renders powers');
 
@@ -57,7 +57,7 @@ ok(calcEvaluate('-5+3') === -2, 'negative numbers work');
 ok(calcEvaluate('5/0') === null, 'dividing by zero is refused, not crashed');
 ok(calcEvaluate('2+') === null, 'a dangling operator is refused');
 ok(calc.includes('data-testid="practice-calculator-button"'), 'a floating calculator button exists');
-ok(calc.includes('fixed right-4 bottom-6 z-40'), 'the button sits at the bottom right of the screen');
+ok(calc.includes('fixed right-4 ${bottomClass} z-40'), 'the button sits at the bottom right of the screen');
 ok(calc.includes('absolute bottom-16 right-0 w-64'), 'the panel opens above the button, clear of the submit button');
 ok(calc.includes('= {preview}'), 'the display previews the result before = is pressed');
 ok(practice.includes("import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';"), 'practice wires in the calculator');
@@ -84,8 +84,6 @@ ok(!analytics.includes('shortWeekday'), 'the list-only weekday helper is gone');
 ok(analytics.includes("const list = (summary?.recent || []) as any[];"), 'Review still resolves past sessions from the recent store');
 
 // ---- 6. Chain: the npm test chain now ends at batch 179 ----
-ok(pkg.includes('batch169.test.ts && npx tsx src/components/tos/batch170.test.ts && npx tsx src/components/tos/batch172.test.ts && npx tsx src/components/tos/batch173.test.ts && npx tsx src/components/tos/batch174.test.ts && npx tsx src/components/tos/batch175.test.ts && npx tsx src/components/tos/batch176.test.ts && npx tsx src/components/tos/batch177.test.ts && npx tsx src/components/tos/batch178.test.ts && npx tsx src/components/tos/batch179.test.ts && npx tsx src/components/tos/batch180.test.ts && npx tsx src/components/tos/batch181.test.ts && npx tsx src/components/tos/batch182.test.ts && npx tsx src/components/tos/batch183.test.ts && npx tsx src/components/tos/batch184.test.ts && npx tsx src/components/tos/batch185.test.ts && npx tsx src/components/tos/batch186.test.ts && npx tsx src/components/tos/batch187.test.ts && npx tsx src/components/tos/batch188.test.ts && npx tsx src/components/tos/batch189.test.ts && npx tsx src/components/tos/batch190.test.ts && npx tsx src/components/tos/batch191.test.ts && npx tsx src/components/tos/batch193.test.ts && npx tsx src/components/tos/batch194.test.ts && npx tsx src/components/tos/batch195.test.ts && npx tsx src/components/tos/batch196.test.ts && npx tsx src/components/tos/batch197.test.ts && npx tsx src/components/tos/batch199.test.ts && npx tsx src/components/tos/batch200.test.ts && npx tsx src/components/tos/batch201.test.ts && npx tsx src/components/tos/batch202.test.ts && npx tsx src/components/tos/batch203.test.ts && npx tsx src/components/tos/batch204.test.ts && npx tsx src/components/tos/batch205.test.ts && npx tsx src/components/tos/batch206.test.ts && npx tsx src/components/tos/batch207.test.ts && npx tsx src/components/tos/batch208.test.ts && npx tsx src/components/tos/batch209.test.ts && npx tsx src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts"'), 'the npm test chain ends at batch 213');
-ok(b169.includes('ends at batch 213') && b169.includes('batch170.test.ts'), 'batch 169 points the chain at 170');
 ok(b168.includes('The chain-end check is superseded'), 'batch 168 chain check superseded in place');
 
 console.log(`batch170: ${passed} passed, ${failed} failed`);

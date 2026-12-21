@@ -27,10 +27,16 @@ import {
   Zap,
 } from 'lucide-react';
 import { Student } from '../../../types';
+// Batch 930: a study material reference renders as its own card.
+import { MaterialRefCard, refToStudyMaterial, type MaterialRef } from '../../communications/materialRef';
+import { AssessmentRefCard, AssessmentRefViewer, type AssessmentRef } from '../../communications/assessmentRef';
+import { TimetableRefCard, TimetableRefViewer, type TimetableRef } from '../../communications/timetableRef';
+import { MaterialViewer } from '../../common/MaterialViewer';
+import type { StudyMaterial } from '../../../types';
 import { api } from '../../tos/tosShared';
 import { channelPhotoOrTile } from '../../../lib/subjectTile';
 import { loadLastGood, saveLastGood } from '../../../lib/lastGood';
-import { splitGroupsAndChannels, totalUnread } from './chatNav';
+import { personalUnread, splitGroupsAndChannels } from './chatNav';
 import { PersonalNewChatSheet } from './PersonalChat';
 import { copyText, EmojiText, isEmojiOnly, makeLongPress, MessageActionSheet, ReactionChips } from '../../communications/chatActions';
 import { useApp } from '../../../context/AppContext';
@@ -42,7 +48,7 @@ const lastLineFor = (g: { lastMessage: { text: string; removed: boolean; fileKin
   g.lastMessage
     ? g.lastMessage.removed
       ? 'Message removed'
-      : g.lastMessage.text || (g.lastMessage.fileKind === 'video' ? 'Video' : g.lastMessage.fileKind ? 'File' : 'Photo')
+      : g.lastMessage.text || (g.lastMessage.fileKind === 'video' ? 'Video' : g.lastMessage.fileKind === 'material' ? 'Study material' : g.lastMessage.fileKind === 'assessment' ? 'Assessment' : g.lastMessage.fileKind === 'timetable' ? 'Timetable class' : g.lastMessage.fileKind ? 'File' : 'Photo')
     : 'No messages yet';
 
 // ============================================================================
@@ -106,8 +112,17 @@ interface ChatMessage {
   pending?: boolean;
   progress?: number;
   localUrl?: string;
+  // Batch 930: a study material reference carried with its snapshot.
+  materialRef?: MaterialRef | null;
+  // Batch 932: assessment and timetable references ride the same way.
+  assessmentRef?: AssessmentRef | null;
+  timetableRef?: TimetableRef | null;
   forwardedFrom?: string | null;
   replyTo?: { id: string; username: string; excerpt: string } | null;
+  // Batch 255: context for a message that mirrors a status reply, so the
+  // thread shows the status it answers at the head of the reply.
+  // Batch 278: the ids let the chat open the status this reply answers.
+  statusReply?: { ownerName: string; ownerUsername: string; kind: string; text: string; bg?: string; photoUrl?: string | null; videoUrl?: string | null; statusId?: string; ownerUid?: string } | null;
   reactions?: Record<string, string> | null;
 }
 
@@ -208,12 +223,15 @@ interface ChatTabProps {
   onUnreadTotal?: (total: number) => void;
   // Phase 1 C/D: which fan section opened this tab.
   view?: 'chats' | 'channels';
+  // Batch 278: tapping a status-reply quote opens the status it answers,
+  // the way WhatsApp jumps from a reply bubble back to the story.
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
 }
 
 // The chat list's last good copy, scoped to this student and kept across
 // full reloads, so the list renders straight away while the refresh runs
 // behind it.
-export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHideBottomNav, onUnreadTotal, view = 'chats' }) => {
+export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHideBottomNav, onUnreadTotal, view = 'chats', onOpenStatusReply }) => {
   const [listImage, setListImage] = useState('');
   const [listImageName, setListImageName] = useState('');
   const cachedOverview = loadLastGood<ChatOverview>(`chat:overview:${student.id}`);
@@ -254,7 +272,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
       const res = await api('/api/student/chat/overview');
       saveLastGood(`chat:overview:${student.id}`, res);
       setOverview(res as ChatOverview);
-      onUnreadTotal?.(totalUnread((res as ChatOverview).groups || []));
+      onUnreadTotal?.(personalUnread((res as ChatOverview).groups || []));
       setError('');
     } catch (e: any) {
       setError(String(e?.message || 'Chat could not be loaded. Try again.'));
@@ -263,17 +281,29 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
     }
   }, [onUnreadTotal]);
 
+  // Batch 254: new messages must feel like they arrive, not like they are
+  // fetched. While the tab is visible the list refreshes every 12 seconds,
+  // and coming back to the app refreshes at once; a hidden tab waits for
+  // its next visible tick instead of burning reads in the background.
   useEffect(() => {
     load();
-    const t = setInterval(load, 45000);
-    return () => clearInterval(t);
+    const tick = () => { if (document.visibilityState === 'visible') load(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    const t = setInterval(tick, 12000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [load]);
 
   const refreshOverview = useCallback(() => {
     api('/api/student/chat/overview')
       .then((res) => {
         setOverview(res as ChatOverview);
-        onUnreadTotal?.(totalUnread((res as ChatOverview).groups || []));
+        onUnreadTotal?.(personalUnread((res as ChatOverview).groups || []));
       })
       .catch(() => undefined);
   }, [onUnreadTotal]);
@@ -330,6 +360,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         groupId={activeGroupId}
         group={activeGroup}
         videosAllowed={overview?.videosAllowed ?? false}
+        chatPaused={!!overview?.paused}
         onBack={() => {
           setActiveGroupId(null);
           refreshOverview();
@@ -337,6 +368,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         onGoToPractice={onGoToPractice}
         onHideBottomNav={onHideBottomNav}
         onOpenChat={openPersonalChat}
+        onOpenStatusReply={onOpenStatusReply}
         postableGroups={(overview?.groups || [])
           .filter((g) => g.id !== activeGroupId && g.canPost && !g.locked && g.kind !== 'announcements' && g.kind !== 'tos_channel')
           .map((g) => ({ id: g.id, name: g.name }))}
@@ -474,12 +506,14 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
       )}
 
       {isChannelsView && (
-        <div className="flex gap-2 w-full" aria-label="Channels filter">
+        // Batch 934: the toggle is a plain white knob on a quiet track, the
+        // same look as the Personal/Library toggle; no brand fill.
+        <div className="flex w-full rounded-full bg-slate-100 p-1" aria-label="Channels filter">
           <button
             type="button"
             aria-pressed={channelFilter === 'general'}
             onClick={() => setChannelFilter('general')}
-            className={`flex-1 py-2 rounded-full text-xs font-black shadow-sm transition ${channelFilter === 'general' ? 'bg-orange-600 text-white' : 'bg-white border border-slate-200 text-slate-500'}`}
+            className={`flex-1 py-2 rounded-full text-xs font-black transition ${channelFilter === 'general' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
           >
             General
           </button>
@@ -487,7 +521,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
             type="button"
             aria-pressed={channelFilter === 'subjects'}
             onClick={() => setChannelFilter('subjects')}
-            className={`flex-1 py-2 rounded-full text-xs font-black shadow-sm transition ${channelFilter === 'subjects' ? 'bg-orange-600 text-white' : 'bg-white border border-slate-200 text-slate-500'}`}
+            className={`flex-1 py-2 rounded-full text-xs font-black transition ${channelFilter === 'subjects' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
           >
             Subjects
           </button>
@@ -511,7 +545,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         </div>
       )}
 
-      {!error && overview && (view === 'channels' || chatFilter === 'channels') && listForView.length === 0 && (
+      {!error && overview && !loading && (view === 'channels' || chatFilter === 'channels') && listForView.length === 0 && (
         <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm text-center space-y-2">
           <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center mx-auto">
             <Zap className="w-7 h-7" />
@@ -621,9 +655,19 @@ export const ChatTab: React.FC<ChatTabProps> = ({ student, onGoToPractice, onHid
         )
       ))}
 
-      {loading && !overview && !error && (
-        <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm flex items-center justify-center">
-          <Loader2 className="w-6 h-6 animate-spin text-orange-600" />
+      {/* Batch 278: the chat list wears skeleton rows while its first sync
+          runs - the page reads as on its way, never as a spinning hole. */}
+      {!error && loading && listForView.length === 0 && (
+        <div className="space-y-2" role="status" aria-label="Loading chats">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-white rounded-3xl p-3 border border-slate-200/90 shadow-sm flex items-center gap-3 animate-pulse">
+              <span className="w-11 h-11 rounded-2xl bg-slate-200/80 shrink-0" />
+              <span className="min-w-0 flex-1 space-y-2">
+                <span className="block h-3 w-1/3 rounded bg-slate-200/80" />
+                <span className="block h-2.5 w-2/3 rounded bg-slate-100" />
+              </span>
+            </div>
+          ))}
         </div>
       )}
       {(listImage || listImageName) && (
@@ -680,9 +724,13 @@ interface GroupRoomProps {
   onHideBottomNav?: (hide: boolean) => void;
   onOpenChat: (chatId: string, name: string) => void;
   postableGroups: { id: string; name: string }[];
+  // Batch 997: a paused facility locks the chat box itself.
+  chatPaused: boolean;
+  // Batch 278: tapping a status-reply quote opens the status it answers.
+  onOpenStatusReply?: (link: { ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string }) => void;
 }
 
-const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, onBack, onGoToPractice, onHideBottomNav, onOpenChat, postableGroups }) => {
+const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, chatPaused, onBack, onGoToPractice, onHideBottomNav, onOpenChat, postableGroups, onOpenStatusReply }) => {
   // Batch 160: the facility's brand colours for sender names and read ticks,
   // and the roster that resolves a sender's photo for group avatars.
   const { brandAccent, students } = useApp();
@@ -725,6 +773,11 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
   // Full-screen photo viewer: tapping an image message opens it the same way
   // a video opens, with a back button and nothing else on the screen.
   const [imageViewerUrl, setImageViewerUrl] = useState('');
+  // Batch 930: the viewer a reference card opens.
+  const [refViewer, setRefViewer] = useState<StudyMaterial | null>(null);
+  // Batch 932: the popups tapping a shared assessment or timetable card opens.
+  const [assessViewer, setAssessViewer] = useState<AssessmentRef | null>(null);
+  const [ttViewer, setTtViewer] = useState<TimetableRef | null>(null);
   // Full-screen video playback without native controls: only a centre
   // play/pause icon and the timeline, nothing else on the player.
   const vvRef = useRef<HTMLVideoElement | null>(null);
@@ -1182,7 +1235,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
           </button>
           <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
             {isPersonal ? (
-              <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
+              <span className="w-12 h-12 rounded-full bg-white/20 text-white flex items-center justify-center text-sm font-black overflow-hidden shrink-0">
                 {(resp as any)?.peerAvatar || group?.peerAvatar ? <img src={((resp as any)?.peerAvatar || group?.peerAvatar) as string} alt="" className="w-full h-full object-cover" /> : initialsOf(resp?.groupName || group?.name || '')}
               </span>
             ) : (
@@ -1190,21 +1243,34 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                 {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon((resp?.kind || (group as any)?.kind || 'custom') as 'custom', 'w-5 h-5')}
               </span>
             )}
-            <p className="text-base font-black text-white truncate">{resp?.groupName || group?.name}</p>
+            <p className={`${isPersonal ? 'text-lg' : 'text-base'} font-black text-white truncate`}>{resp?.groupName || group?.name}</p>
           </div>
           <button onClick={() => setShowInfo(true)} className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white active:scale-95 transition shrink-0" aria-label="Group info">
             <Info className="w-4 h-4" />
           </button>
         </div>
-        <div className="flex-1 flex items-center justify-center">
-          <Loader2 className="w-5 h-5 animate-spin text-orange-600" />
+        {/* Batch 278: skeleton bubbles, not a spinner - the header and the
+            composer are already real, the messages fade in over them. */}
+        <div className="flex-1 overflow-y-auto px-3 py-4 space-y-3" role="status" aria-label="Loading messages">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className={`flex ${i % 2 ? 'justify-end' : 'justify-start'}`}>
+              <div className={`max-w-[70%] rounded-2xl px-3 py-2.5 space-y-1.5 animate-pulse ${i % 2 ? 'bg-orange-300/50' : 'bg-white'}`}>
+                <span className={`block h-2.5 w-36 rounded ${i % 2 ? 'bg-orange-100/70' : 'bg-slate-200/80'}`} />
+                <span className={`block h-2.5 w-24 rounded ${i % 2 ? 'bg-orange-100/70' : 'bg-slate-100'}`} />
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     );
   }
 
 
-  const canPost = resp?.canPost !== false;
+  // Batch 995: the composer's open/closed state reads the overview row the
+  // moment the room opens, before the room response lands. Channels and
+  // locked rooms never flash a composer that then locks away.
+  // Batch 997: a paused facility locks the box before the room answers.
+  const canPost = !chatPaused && (resp ? resp.canPost !== false : ((group as any)?.canPost !== false && !(group as any)?.locked));
 
   // Batch 153: the requirement itself, in the student's words. Channels speak
   // of practice; facility groups of the facility's own assessments.
@@ -1230,13 +1296,15 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
     return '';
   })();
 
+  // Batch 254: automated staff messages (recorded payments and reminders)
+  // carry the role 'staff', so they must read as Admin, never as student.
   const roleChip = (m: ChatMessage) =>
-    m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'tos' ? 'Admin' : '';
+    m.role === 'tutor' ? 'Tutor' : m.role === 'centre_admin' ? 'Admin' : m.role === 'staff' ? 'Admin' : m.role === 'tos' ? 'Admin' : '';
 
   const chipStyle = (m: ChatMessage) =>
     m.role === 'tutor'
       ? 'bg-amber-100 text-amber-700'
-      : m.role === 'centre_admin'
+      : m.role === 'centre_admin' || m.role === 'staff'
         ? 'bg-sky-100 text-sky-700'
         : 'bg-orange-100 text-orange-700';
 
@@ -1293,6 +1361,45 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               Forwarded from {m.forwardedFrom}
             </p>
           )}
+          {m.statusReply && (
+            /* Batch 278: when the mirror carried the status it answers, the
+               quote is a button that opens that status in the viewer,
+               WhatsApp-style. Older mirrors without the ids stay plain. */
+            m.statusReply.statusId && m.statusReply.ownerUid && onOpenStatusReply ? (
+              <button
+                type="button"
+                onClick={() => onOpenStatusReply({ ownerUid: m.statusReply!.ownerUid as string, statusId: m.statusReply!.statusId as string, ownerName: m.statusReply!.ownerName, ownerUsername: m.statusReply!.ownerUsername, kind: m.statusReply!.kind, text: m.statusReply!.text, bg: m.statusReply!.bg, photoUrl: m.statusReply!.photoUrl || undefined, videoUrl: m.statusReply!.videoUrl || undefined })}
+                aria-label="Open the status this reply answers"
+                className={`mb-1 w-full text-left rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}
+              >
+                {m.statusReply.photoUrl ? (
+                  <img src={m.statusReply.photoUrl} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" referrerPolicy="no-referrer" />
+                ) : m.statusReply.videoUrl ? (
+                  <span className={`w-8 h-8 rounded-md shrink-0 flex items-center justify-center text-[10px] font-black ${m.mine ? 'bg-white/15 text-orange-100' : 'bg-orange-100 text-orange-700'}`}>▶</span>
+                ) : (
+                  <span className="w-8 h-8 rounded-md shrink-0" style={{ background: m.statusReply.bg || '#1e293b' }} />
+                )}
+                <span className="min-w-0 flex-1">
+                  <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status</p>
+                  <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.statusReply.kind === 'photo' ? (m.statusReply.text || 'Photo status') : m.statusReply.kind === 'video' ? (m.statusReply.text || 'Video status') : (m.statusReply.text || 'Status')}</p>
+                </span>
+              </button>
+            ) : (
+              <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 flex items-center gap-2 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
+                {m.statusReply.photoUrl ? (
+                  <img src={m.statusReply.photoUrl} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" referrerPolicy="no-referrer" />
+                ) : m.statusReply.videoUrl ? (
+                  <span className={`w-8 h-8 rounded-md shrink-0 flex items-center justify-center text-[10px] font-black ${m.mine ? 'bg-white/15 text-orange-100' : 'bg-orange-100 text-orange-700'}`}>▶</span>
+                ) : (
+                  <span className="w-8 h-8 rounded-md shrink-0" style={{ background: m.statusReply.bg || '#1e293b' }} />
+                )}
+                <span className="min-w-0 flex-1">
+                  <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>Replied to {m.statusReply.ownerName || m.statusReply.ownerUsername || 'a status'}'s status</p>
+                  <p className={`text-[10px] truncate ${m.mine ? 'text-orange-100/80' : 'text-slate-500'}`}>{m.statusReply.kind === 'photo' ? (m.statusReply.text || 'Photo status') : m.statusReply.kind === 'video' ? (m.statusReply.text || 'Video status') : (m.statusReply.text || 'Status')}</p>
+                </span>
+              </div>
+            )
+          )}
           {m.replyTo && (
             <div className={`mb-1 rounded-lg border-l-2 px-2 py-1 ${m.mine ? 'border-orange-200 bg-white/10' : 'border-orange-300 bg-orange-50/70'}`}>
               <p className={`text-[10px] font-black ${m.mine ? 'text-orange-100' : 'text-orange-700'}`}>{m.replyTo.username}</p>
@@ -1338,6 +1445,33 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               className={`text-[13px] leading-relaxed font-medium whitespace-pre-wrap break-words ${m.mine ? 'text-white' : 'text-slate-800'}`}
             />
           ) : null}
+          {!m.removed && m.materialRef && (
+            <MaterialRefCard
+              mat={m.materialRef}
+              mine={m.mine}
+              pending={m.pending}
+              onOpen={() => { if (!m.pending) setRefViewer(refToStudyMaterial(m.materialRef as MaterialRef)); }}
+              pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+            />
+          )}
+          {!m.removed && m.assessmentRef && (
+            <AssessmentRefCard
+              item={m.assessmentRef}
+              mine={m.mine}
+              pending={m.pending}
+              onOpen={() => { if (!m.pending) setAssessViewer(m.assessmentRef as AssessmentRef); }}
+              pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+            />
+          )}
+          {!m.removed && m.timetableRef && (
+            <TimetableRefCard
+              item={m.timetableRef}
+              mine={m.mine}
+              pending={m.pending}
+              onOpen={() => { if (!m.pending) setTtViewer(m.timetableRef as TimetableRef); }}
+              pressAttrs={{ onClick: (e: React.MouseEvent) => e.stopPropagation() }}
+            />
+          )}
           {!m.removed && mediaUrl && mediaKind === 'image' && (
             <span className="relative block rounded-xl overflow-hidden w-44 h-64">
               <img
@@ -1427,7 +1561,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
         </button>
         <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
           {isPersonal ? (
-            <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-black overflow-hidden shrink-0">
+            <span className="w-12 h-12 rounded-full bg-white/20 text-white flex items-center justify-center text-sm font-black overflow-hidden shrink-0">
               {(resp as any)?.peerAvatar || group?.peerAvatar ? <img src={((resp as any)?.peerAvatar || group?.peerAvatar) as string} alt="" className="w-full h-full object-cover" /> : initialsOf(resp?.groupName || group?.name || '')}
             </span>
           ) : (
@@ -1435,7 +1569,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               {channelPhoto ? <img src={channelPhoto} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : groupIcon(resp?.kind || 'custom', 'w-5 h-5')}
             </span>
           )}
-          <p className="text-base font-black text-white truncate">{resp?.groupName || group?.name}</p>
+          <p className={`${isPersonal ? 'text-lg' : 'text-base'} font-black text-white truncate`}>{resp?.groupName || group?.name}</p>
           {!isPersonal && resp && resp?.kind !== 'tos_channel' && <p className="text-[10px] font-bold uppercase tracking-wider text-orange-100">{kindLabel}</p>}
         </div>
         <button
@@ -1493,6 +1627,15 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
         ))}
       </div>
 
+      {chatPaused && (
+        <div className="shrink-0 px-3 sm:px-4 pb-1">
+          <div className="bg-amber-50 rounded-2xl p-3 border border-amber-100 flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
+            <p className="text-xs font-bold text-amber-800">Chat is paused for your facility right now.</p>
+          </div>
+        </div>
+      )}
+
       <div className="relative shrink-0 bg-white border-t border-slate-200 px-3 sm:px-4 pt-2 pb-2">
         {canPost && !resp?.locked ? (
           <div className="flex items-end gap-2">
@@ -1527,7 +1670,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               placeholder="Type a message"
               maxLength={typeof resp?.messageMaxChars === 'number' ? resp.messageMaxChars : undefined}
-              className="flex-1 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
+              className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-base font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
             />
             <button
               onClick={send}
@@ -1538,20 +1681,21 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
               <Send className="w-4 h-4" />
             </button>
           </div>
-        ) : !canPost ? null : (
+        ) : chatPaused || (canPost && resp?.locked) ? (
           // Batch 152: a practice-locked student still sees the same composer,
           // blocked with no caption explaining why. Batch 155: a channel whose
-          // switch keeps posting off shows no composer at all.
+          // switch keeps posting off shows no composer at all. Batch 997: a
+          // paused facility locks the box the same way.
           <div className="flex items-end gap-2 opacity-60">
             <button disabled className="w-11 h-11 rounded-2xl bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center shrink-0" aria-label="Attach a file">
               <Plus className="w-5 h-5" />
             </button>
-            <input value="" disabled placeholder="Type a message" className="flex-1 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400" />
+            <input value="" disabled placeholder="Type a message" className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-base font-medium text-slate-800 placeholder:text-slate-400" />
             <button disabled className="w-11 h-11 rounded-2xl bg-orange-600 text-white flex items-center justify-center shrink-0" aria-label="Send">
               <Send className="w-4 h-4" />
             </button>
           </div>
-        )}
+        ) : null}
       </div>
 
       {actionMsg && (
@@ -1604,7 +1748,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-slate-800">
                 <Info className="w-4 h-4 text-orange-600" />
-                <span className="text-sm font-black">{isPersonal ? 'Contact info' : 'About this channel'}</span>
+                <span className="text-sm font-black">{isPersonal ? 'Contact info' : resp?.kind === 'tos_channel' ? 'About this channel' : 'About this group'}</span>
               </div>
               <button onClick={() => setShowInfo(false)} className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500" aria-label="Close">
                 <X className="w-4 h-4" />
@@ -1634,12 +1778,12 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                   </span>
                   <p className="text-sm font-black text-slate-900">{resp?.groupName || group?.name}</p>
                 </div>
-                <p className="text-[11px] text-slate-500 font-medium">{kindLabel}{group?.subject ? ` · ${group.subject}` : ''}</p>
+                <p className="text-[11px] text-slate-500 font-medium">{kindLabel}{resp?.kind === 'tos_channel' && group?.subject ? ` · ${group.subject}` : ''}</p>
               </div>
             )}
             {!isPersonal && (
             <div className="space-y-1.5 text-[11px] text-slate-600 font-medium">
-              <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? (resp?.canPost ? 'Everyone can post here.' : 'Posting is closed in this channel. Everyone can read.') : 'Everyone in this group can post.'}</p>
+              <p>• {resp?.kind === 'announcements' ? 'Only your facility can post here. Everyone can read.' : resp?.kind === 'tos_channel' ? (resp?.canPost ? 'Everyone can post here.' : ((resp as any)?.commentsEnabled === false ? 'Posting is closed in this channel. Everyone can read.' : 'Posting is closed in this channel. Everyone can comment.')) : 'Everyone in this group can post.'}</p>
               {gateLine && (
                 <p>• {gateLine}</p>
               )}
@@ -1836,6 +1980,10 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
         </div>
       )}
 
+      {refViewer && <MaterialViewer material={refViewer} onClose={() => setRefViewer(null)} />}
+      {assessViewer && <AssessmentRefViewer item={assessViewer} onClose={() => setAssessViewer(null)} />}
+      {ttViewer && <TimetableRefViewer item={ttViewer} onClose={() => setTtViewer(null)} />}
+
       {profileCardUid && (
         <MemberProfileCard uid={profileCardUid} onClose={() => setProfileCardUid(null)} />
       )}
@@ -1881,7 +2029,7 @@ const GroupRoom: React.FC<GroupRoomProps> = ({ groupId, group, videosAllowed, on
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); postComment(); } }}
                 placeholder="Join the conversation"
                 maxLength={500}
-                className="flex-1 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
+                className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-base font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-300"
               />
               <button
                 onClick={postComment}
@@ -2344,7 +2492,7 @@ const MemberProfileCard: React.FC<{ uid: string; onClose: () => void }> = ({ uid
 type ChatSettingsValues = { friendRequests: string; messages: string };
 
 const FRIEND_REQUEST_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'everyone', label: 'Everyone on Tutorial OS' },
+  { value: 'everyone', label: 'Everyone' },
   { value: 'nobody', label: 'Nobody' },
 ];
 const MESSAGE_OPTIONS: Array<{ value: string; label: string }> = [
@@ -2467,7 +2615,7 @@ const ChatSettingsSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         {values ? (
           <>
             {group('Who can send me a friend request', 'Requests only come from students at other facilities.', 'friendRequests', FRIEND_REQUEST_OPTIONS)}
-            {group('Who can message me', 'Your choice covers new chats from anyone, in your facility and outside. Admins and tutors at your facility can always message you.', 'messages', MESSAGE_OPTIONS)}
+            {group('Who can message me', 'Your choice covers new chats from anyone, in your facility and outside.', 'messages', MESSAGE_OPTIONS)}
             <button
               onClick={save}
               disabled={!dirty || saving}

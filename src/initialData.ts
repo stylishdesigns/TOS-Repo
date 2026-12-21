@@ -62,44 +62,11 @@ export const INITIAL_SETTINGS: TenantSettings = {
   academicSessions: [],
 };
 
-export const INITIAL_BRANCHES: Branch[] = [
-  {
-    id: 'branch-1',
-    name: 'Ikeja Main Campus',
-    state: 'Lagos',
-    address: '14 Allen Avenue, Ikeja, Lagos',
-    phone: '+234 805 676 5455',
-    coordinator: 'Mr. Babatunde Alabi',
-    studentCount: 142,
-  },
-  {
-    id: 'branch-2',
-    name: 'Yaba Tech Hub Facility',
-    state: 'Lagos',
-    address: '82 Herbert Macaulay Way, Yaba, Lagos',
-    phone: '+234 802 334 1190',
-    coordinator: 'Mrs. Folashade Adeleke',
-    studentCount: 98,
-  },
-  {
-    id: 'branch-3',
-    name: 'Surulere Annex',
-    state: 'Lagos',
-    address: '25 Ogunlana Drive, Surulere, Lagos',
-    phone: '+234 813 456 7890',
-    coordinator: 'Engr. Emeka Nwosu',
-    studentCount: 76,
-  },
-  {
-    id: 'branch-4',
-    name: 'Abuja Federal Capital Facility',
-    state: 'FCT Abuja',
-    address: 'Plot 402 Garki II, Area 11, Abuja',
-    phone: '+234 809 111 2233',
-    coordinator: 'Dr. Usman Danjuma',
-    studentCount: 65,
-  }
-];
+// Batch 324: a fresh facility starts with NO branches. The owner creates them
+// from the Branches section; the first branch added becomes home for every
+// student and staff member the facility already has (records with no branch
+// tag belong to the oldest branch).
+export const INITIAL_BRANCHES: Branch[] = [];
 
 export const INITIAL_CMS: CMSContent = {
   hero: {

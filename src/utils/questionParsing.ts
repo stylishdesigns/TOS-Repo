@@ -97,6 +97,29 @@ const splitInlineQuestion = (line: string): string[] | null => {
 // shape the parsers already read, the same way the bank engine does it.
 export const normalizeQuestionPaste = (input: string): string =>
   input
+    // Batch 1015: AI assistants hand their answers back as markdown, and
+    // its invisible grammar rides along on a copy: a backslash at the end
+    // of every line (the markdown hard break), bold asterisks around
+    // "Answer:" and option labels, heading hashes, code fences, horizontal
+    // rules, blockquote chevrons, citation links, escaped asterisks,
+    // backticks and bullets glued to option letters. None of that can be
+    // part of a question, so it is dropped here before the parsers below
+    // see the paste — MCQ and essay blocks alike, since both ride this one
+    // cleanup. Math still survives untouched: a backslash is never touched
+    // before a letter, bracket, brace or underscore (\\frac, \\{, \\_),
+    // and a lone asterisk squeezed between word characters (2*3) stays.
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^[ \t]*```[^\n]*$/gm, '')
+    .replace(/^[ \t]*(?:[-*=~][ \t]*){3,}$/gm, '')
+    .replace(/^>[ \t]?/gm, '')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/(^|[^*\w])\*([^*\n]+)\*(?![*\w])/g, '$1$2')
+    .replace(/\\\*/g, '*')
+    .replace(/\[\s*\d+\s*\]\((?:https?:\/\/|\/)[^)\n]*\)/g, '')
+    .replace(/\[([^\]\n]+)\]\((?:https?:\/\/|\/)[^)\n]*\)/g, '$1')
+    .replace(/^[-•*+·–—][ \t]+(?=(?:Question\s*\d+|Q\d+|\d{1,3}[.):]|[A-D][.):]))/gm, '')
+    .replace(/[ \t]*\\$/gm, '')
     .replace(/\\([.!?:;,)>~-])/g, '$1')
     .split('\n')
     .map((line) => {

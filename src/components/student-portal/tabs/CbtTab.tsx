@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ModernSelect } from '../../ui/ModernSelect';
 import { useApp } from '../../../context/AppContext';
 import { Student, CBTExam, QuizQuestion, StudentResult, EssayPart, EssaySubPart } from '../../../types';
-import { CalculatorModal } from '../CalculatorModal';
+import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
 import { StudentMockTab } from './StudentMockTab';
 import { EssayQuestion } from '../../common/EssayQuestion';
 import { flattenEssayAnswers, getEssayStructure } from '../../../utils/essay';
@@ -12,7 +12,6 @@ import confetti from 'canvas-confetti';
 import {
   Laptop,
   Clock,
-  Calculator,
   Bookmark,
   ChevronLeft,
   ChevronRight,
@@ -69,7 +68,12 @@ export const CbtTab: React.FC<CbtTabProps> = ({
   renderUnderHeader,
   onGoToProfile,
 }) => {
-  const { addToast, exams, results, addResult, centreName, bgTheme } = useApp();
+  const { addToast, exams, results, addResult, centreName, bgTheme, activeCentre } = useApp();
+  // Batch 273: the assessment slip header shows the facility's own logo,
+  // not a hardcoded 'EX' tile; without a logo it falls back to the
+  // facility's own initials.
+  const centreLogo = String(activeCentre?.logoUrl || activeCentre?.branding?.logo || activeCentre?.branding?.logoUrl || '');
+  const centreInitials = (centreName || '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '')).join('').toUpperCase();
   const dark = bgTheme === 'dark';
 
   const [examState, setExamState] = useState<ExamState>('select');
@@ -94,7 +98,6 @@ export const CbtTab: React.FC<CbtTabProps> = ({
   const [flaggedQuestions, setFlaggedQuestions] = useState<Record<number, boolean>>({});
   const [timeLeft, setTimeLeft] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
-  const [showCalculator, setShowCalculator] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -187,19 +190,15 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     setArchivePage(1);
   }, [showArchive, selectedWeek, activeFrequency]);
 
-  // Batch 115: the student may sit several exam programmes; a mock matches
-  // when its title names ANY programme they are registered for. With no
-  // programme recorded at all, everything still shows (old behaviour).
-  const studentExamNames = Array.from(new Set([
-    String(student.programmeName || ''),
-    ...((student as any).programmes || []).map((p: any) => String(p?.programmeName || '')),
-  ].map((n) => n.trim().toLowerCase()).filter(Boolean)));
-
-  // Filter exams based on student's programme (department) and subjects
+  // Batch 314: the subjects-only ruling is enforced on the assessments
+  // screen at last. An assessment shows only when the department matches
+  // AND the student picked at least one of its subjects (batch 211's
+  // home-card rule). A missing or All department no longer waves everything
+  // through, the batch 115 programme-name clause is retired, and a student
+  // who picked no subjects sees no assessments at all.
   const availableExams = exams.filter(ex => {
-    const matchesDept = ex.department === 'All' || 
-                       ex.department.toLowerCase() === (student.department || '').toLowerCase() ||
-                       (studentExamNames.length === 0 || studentExamNames.some((n) => ex.title.toLowerCase().includes(n)));
+    const matchesDept = !ex.department || ex.department === 'All' ||
+                       String(ex.department).toLowerCase() === (student.department || '').toLowerCase();
     
     const matchesSubjects = ex.subjects.some(sub => (student.subjects || []).includes(sub));
     
@@ -254,7 +253,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
       if (!matchesWeek) return false;
       const isArchivedNotAttempted = !hasAttempted && (isPastDay || isPast) && !isToday;
       const isEligibleForArchive = hasAttempted || isArchivedNotAttempted;
-      return isEligibleForArchive && matchesFreq && (matchesDept || matchesSubjects);
+      return isEligibleForArchive && matchesFreq && matchesDept && matchesSubjects;
     }
 
     const isArchivedNotAttempted = !hasAttempted && (isPastDay || isPast) && !isToday;
@@ -262,18 +261,18 @@ export const CbtTab: React.FC<CbtTabProps> = ({
 
     // Archive Rule: Finished assessments + Not attempted assessments from past days (not current day)
     if (showArchive) {
-       return isEligibleForArchive && matchesFreq && (matchesDept || matchesSubjects);
+       return isEligibleForArchive && matchesFreq && matchesDept && matchesSubjects;
     }
 
     // Main View: Current day assessments (isToday) or upcoming/live assessments.
     // "Not attempted" assessments from previous days are taken to archive.
     if (!hasAttempted) {
        const isCurrentDayOrUpcoming = isToday || !isPastDay;
-       return isCurrentDayOrUpcoming && matchesFreq && (matchesDept || matchesSubjects);
+       return isCurrentDayOrUpcoming && matchesFreq && matchesDept && matchesSubjects;
     }
 
     // Attempted assessments also show in main view if taken today
-    return isToday && matchesFreq && (matchesDept || matchesSubjects);
+    return isToday && matchesFreq && matchesDept && matchesSubjects;
   }).sort((a, b) => {
     const timeA = a.startTime ? new Date(a.startTime).getTime() : 0;
     const timeB = b.startTime ? new Date(b.startTime).getTime() : 0;
@@ -282,9 +281,8 @@ export const CbtTab: React.FC<CbtTabProps> = ({
 
   // Overall archive assessments (independent of weekly dropdown filter)
   const allArchiveExams = exams.filter(ex => {
-    const matchesDept = ex.department === 'All' || 
-                       ex.department.toLowerCase() === (student.department || '').toLowerCase() ||
-                       (studentExamNames.length === 0 || studentExamNames.some((n) => ex.title.toLowerCase().includes(n)));
+    const matchesDept = !ex.department || ex.department === 'All' ||
+                       String(ex.department).toLowerCase() === (student.department || '').toLowerCase();
     const matchesSubjects = ex.subjects.some(sub => (student.subjects || []).includes(sub));
     const examStart = ex.startTime ? new Date(ex.startTime) : new Date(0);
     const examEnd = ex.endTime ? new Date(ex.endTime) : new Date(9999, 11, 31);
@@ -297,7 +295,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     const matchesFreq = mappedFreq === activeFrequency;
     const isArchivedNotAttempted = !hasAttempted && (isPastDay || isPast) && !isToday;
     const isEligibleForArchive = hasAttempted || isArchivedNotAttempted;
-    return isEligibleForArchive && matchesFreq && (matchesDept || matchesSubjects);
+    return isEligibleForArchive && matchesFreq && matchesDept && matchesSubjects;
   });
 
   // Timer countdown hook
@@ -540,7 +538,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
   const getResults = async () => {
     if (!selectedExam) return { score: 0, total: 0, mcqScore: 0, mcqTotal: 0, essayScore: 0, essayTotal: 0, essayGrades: {} };
     
-    const perQ = selectedExam.scorePerQuestion || 1;
+    const perQ = Number(selectedExam.scorePerQuestion) || 1;
     let mcqScore = 0;
     let mcqTotal = 0;
     
@@ -563,6 +561,10 @@ export const CbtTab: React.FC<CbtTabProps> = ({
       essayGrades
     };
   };
+
+  // Batch 1013: the assessment paper carries the practice calculator for
+  // calculation subjects, the same gate the mock uses.
+  const assessmentCalc = Boolean(selectedExam?.subjects?.some((s) => isCalculationSubject(s)));
 
   const renderModals = () => (
     <>
@@ -590,8 +592,12 @@ export const CbtTab: React.FC<CbtTabProps> = ({
             <div className="p-6 space-y-6 bg-white text-slate-900">
               {/* Slip Header */}
               <div className="text-center pb-5 border-b-2 border-slate-900 space-y-1.5">
-                <div className="w-12 h-12 rounded-2xl bg-orange-600 text-white flex items-center justify-center font-black text-xl mx-auto mb-2 shadow-lg shadow-orange-100">
-                  EX
+                <div className="w-12 h-12 rounded-2xl bg-orange-600 text-white flex items-center justify-center font-black text-xl mx-auto mb-2 shadow-lg shadow-orange-100 overflow-hidden">
+                  {centreLogo ? (
+                    <img src={centreLogo} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  ) : (
+                    centreInitials
+                  )}
                 </div>
                 <h2 className="text-lg font-black tracking-tight uppercase text-slate-900">
                   {centreName}
@@ -693,7 +699,6 @@ export const CbtTab: React.FC<CbtTabProps> = ({
         </div>
       )}
 
-      {showCalculator && <CalculatorModal isOpen={showCalculator} onClose={() => setShowCalculator(false)} />}
       
       {showSubmitModal && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
@@ -1045,7 +1050,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     const pct = total > 0 ? Math.round((score / total) * 100) : 0;
 
     return (
-      <div className="fixed inset-0 z-50 bg-white text-slate-900 flex flex-col overflow-y-auto pb-32 animate-in fade-in duration-300">
+      <div className="fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col overflow-y-auto pb-32 animate-in fade-in duration-300">
         {renderModals()}
         <div className="max-w-3xl mx-auto w-full p-4 space-y-6">
           <div className="bg-slate-900/80 rounded-3xl p-6 text-white text-center shadow-2xl border border-slate-800 space-y-4">
@@ -1097,7 +1102,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
           </div>
 
           <div className="space-y-4">
-            <h3 className="text-xs font-black uppercase tracking-widest text-slate-900 px-1 flex items-center gap-2">
+            <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 px-1 flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-orange-600" />
               Explanations & Corrections
             </h3>
@@ -1152,9 +1157,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
                         </span>
                       </div>
                       {q.options && typeof q.correctAnswer === 'number' && q.options[q.correctAnswer] && (
-                        <p className="text-xs sm:text-sm text-emerald-300 font-bold pl-6">
-                          {typeof q.options[q.correctAnswer] === 'string' ? q.options[q.correctAnswer].replace(/^(?:\(?[A-Da-d]\)?[.):-]?)\s+/, '').trim() : q.options[q.correctAnswer]}
-                        </p>
+                        <MathText text={cleanOptionText(q.options[q.correctAnswer])} className="text-xs sm:text-sm text-emerald-300 font-bold pl-6" />
                       )}
                       {q.explanation && (
                         <div className="pt-2 border-t border-white/10 space-y-1">
@@ -1360,9 +1363,6 @@ export const CbtTab: React.FC<CbtTabProps> = ({
           </h2>
         </div>
         <div className="flex items-center space-x-3">
-          <button onClick={() => setShowCalculator(true)} className="p-2 rounded-xl bg-white/5 text-slate-400 hover:text-white transition-colors">
-            <Calculator className="w-4 h-4" />
-          </button>
           {!isReviewMode && (
             <div className="flex items-center space-x-1.5 px-3 py-1.5 bg-white/5 rounded-xl font-mono text-xs font-black border border-white/10 text-amber-400">
               <Clock className="w-4 h-4" />
@@ -1500,6 +1500,9 @@ export const CbtTab: React.FC<CbtTabProps> = ({
           {currentIndex === selectedExam.questionCount - 1 ? (isReviewMode ? 'Exit Review' : 'FINISH') : 'Next Question'}
         </button>
       </div>
+
+      {/* Batch 1013: the assessment calculator floats above the exam bar like the mock's. */}
+      {assessmentCalc ? <PracticeCalculator bottomClass="bottom-24" /> : null}
 
     </div>
   );

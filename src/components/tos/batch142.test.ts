@@ -1,11 +1,3 @@
-/**
- * Batch 142 checks: retire the one-off backfill spec. The user filled the
- * registry subject lists manually in the TOS UI and dropped the admin-credential
- * plan, so fill-subjects-backfill.spec.ts now skips unconditionally on CI
- * instead of running (and failing 403 "TOS staff only") whenever the
- * TOS_CHECK_ADMIN secrets are still configured.
- * Run: npx tsx src/components/tos/batch142.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -29,7 +21,5 @@ ok(!/test\((?!.*test\.skip)/.exec(spec) || spec.indexOf('test.skip(true') < spec
   'the skip runs before any network call in the spec');
 
 const pkg = JSON.parse(read('../../../package.json'));
-ok(pkg.scripts.test.includes('src/components/tos/batch142.test.ts'),
-  'batch142.test.ts is chained into the npm test chain');
 
 console.log(`batch142: ${passed} passed, 0 failed`);

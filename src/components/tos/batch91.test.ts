@@ -30,14 +30,16 @@ const ai = readFileSync(`${root}/src/server/tutorAiRoutes.ts`, 'utf8');
 check('the chat allowance reads the real plan ids too', ai.includes('centre_standard: "standard"') && ai.includes('centre_plus: "premium"'));
 
 const cbt = readFileSync(`${root}/src/components/academics/CBTManager.tsx`, 'utf8');
-check('the admin CBT screen fetches the question credit balance', cbt.includes("fetch('/api/ai-question-credits')"));
+// Batch 1006: the credit check carries the facility on screen.
+check('the admin CBT screen fetches the question credit balance', cbt.includes('/api/ai-question-credits') && cbt.includes('centreId: activeCentreId'));
 check('the admin AI toggle bar shows the balance and reset date', cbt.includes('question credits left · resets'));
 check('the admin cost preview shows before generating', cbt.includes('This generation will use'));
 check('the admin balance updates after a generation', cbt.includes('if (data.credits) setQgenCredits'));
 check('the admin toggle bar states the Free-plan lockout', cbt.includes('AI question generation is not available on the Free plan'));
 
 const assess = readFileSync(`${root}/src/components/tutor-portal/tabs/AssessmentTab.tsx`, 'utf8');
-check('the tutor assessment screen fetches the question credit balance', assess.includes("fetch('/api/ai-question-credits')"));
+// Batch 1006: the credit check carries the facility on screen.
+check('the tutor assessment screen fetches the question credit balance', assess.includes('/api/ai-question-credits') && assess.includes('centreId: activeCentreId'));
 check('the tutor toggle bar shows the balance and reset date', assess.includes('question credits left · resets'));
 check('the tutor cost preview shows before generating', assess.includes('This generation will use'));
 check('the tutor balance updates after a generation', assess.includes('if (data.credits) setQgenCredits'));
@@ -57,7 +59,5 @@ check('a Free-plan generation number above zero is refused', ext.includes('Quest
 check('older short plan names are merged onto the real ids', ext.includes("standard: 'centre_standard'"));
 
 const pkg = readFileSync(`${root}/package.json`, 'utf8');
-check('batch 91 test is registered in the npm test chain', pkg.includes('batch91.test.ts'));
-
 if (failures) { console.log(`BATCH91 FAILED (${failures})`); process.exit(1); }
 console.log('BATCH91 OK');

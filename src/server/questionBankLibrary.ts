@@ -1,6 +1,7 @@
 import express from 'express';
 import { createHash } from 'crypto';
 import { adminDb } from './firebaseAdmin';
+import { MATERIALS_CACHE_TTL_MS, readCacheDrop, readCacheGetPayload, readCacheSetPayload } from './readCache';
 import {
   FieldValue,
   type WriteBatch,
@@ -10,6 +11,7 @@ import {
 } from 'firebase-admin/firestore';
 import type { Caller } from './tenantService';
 import { httpError } from './tenantService';
+import { hasSelfRefOption, hasDuplicateOptionTexts, balancedShuffleAssign } from '../utils/optionShuffle';
 
 /**
  * Platform question bank library (Prompt L, piece L2).
@@ -495,6 +497,17 @@ export function registerQuestionBankLibraryRoutes(
         } catch { throw httpError(400, 'Bad cursor. Clear it and start from the first page.'); }
       }
 
+      // Batch 299: the library's first page is the open every admin visit
+      // pays for, so it caches per filter set for 60 seconds (the same TTL
+      // as the materials lists). Deeper cursor pages stay direct: a paging
+      // session is one caller's live walk, and a cached cursor page could
+      // disagree with a write that landed mid-walk.
+      const listCacheKey = !start
+        ? `qb:list:${kind}|${status}|${sort}|${q}|${difficulty}|${klass}|${examPick}|${scope.map((s) => s.join('=')).join('&')}|${limit}`
+        : null;
+      const cachedList = listCacheKey ? readCacheGetPayload(listCacheKey, MATERIALS_CACHE_TTL_MS) : null;
+      if (cachedList) { res.json(cachedList); return; }
+
       const matches = (d: any) => {
         if (examKeys && !examMatches(d.examType, examKeys)) return false;
         if (words.length) {
@@ -536,6 +549,10 @@ export function registerQuestionBankLibraryRoutes(
             klass: String(d.klass || ''),
             year: d.year ?? null,
             difficulty: String(d.difficulty || ''),
+            use: String(d.use || 'both'),
+            type: String(d.type || 'mcq'),
+            markingGuide: String(d.markingGuide || ''),
+            marks: d.marks ?? null,
             status: String(d.status || 'draft'),
             textPreview: String(d.text || '').slice(0, 240),
             correct: String(d.correct || ''),
@@ -564,7 +581,7 @@ export function registerQuestionBankLibraryRoutes(
       const [summary, meta] = await Promise.all([readSummary(kind), readKindMeta(kind)]);
       const setupNeeded = !summary?.setup?.backfilled || !summary?.setup?.recounted;
       const repairNeeded = Boolean(summary) && Object.keys(summary).some((k) => k.includes('.'));
-      res.json({
+      const listPayload = {
         ok: true,
         kind,
         items,
@@ -585,7 +602,9 @@ export function registerQuestionBankLibraryRoutes(
           removed: Number(summary?.byStatus?.removed) || 0,
           changed: Number(summary?.changed) || 0,
         },
-      });
+      };
+      if (listCacheKey) readCacheSetPayload(listCacheKey, listPayload);
+      res.json(listPayload);
     } catch (error: any) {
       console.error('[tos/questionbank/list] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Failed to list questions.' });
@@ -620,6 +639,9 @@ export function registerQuestionBankLibraryRoutes(
       const kind = parseKind(req.query.kind);
       const examPick = String(req.query.exam || '').trim();
       const examKeys = examPick ? examCandidateKeys(examPick) : null;
+      const treeCacheKey = `qb:tree:${kind}|${examPick}`;
+      const cachedTree = readCacheGetPayload(treeCacheKey, MATERIALS_CACHE_TTL_MS);
+      if (cachedTree) { res.json(cachedTree); return; }
       const summary = await readSummary(kind);
       const setupNeeded = !summary?.setup?.backfilled || !summary?.setup?.recounted;
       // Counter repair check, free on the reads already in hand: a field name
@@ -629,7 +651,9 @@ export function registerQuestionBankLibraryRoutes(
       const hasDottedKeys = (d: unknown) =>
         Boolean(d) && Object.keys(d as Record<string, unknown>).some((k) => k.includes('.'));
       if (!summary) {
-        res.json({ ok: true, kind, setupNeeded, repairNeeded: false, setup: null, summary: null, subjects: [] });
+        const emptyTree = { ok: true, kind, setupNeeded, repairNeeded: false, setup: null, summary: null, subjects: [] };
+        readCacheSetPayload(treeCacheKey, emptyTree);
+        res.json(emptyTree);
         return;
       }
       const sKeys = Object.keys(summary.subjects || {}).slice(0, SUBJECT_DOC_CAP);
@@ -659,7 +683,7 @@ export function registerQuestionBankLibraryRoutes(
         .map((x) => ({ ...x, topics: (x.topics as any[]).sort((a: any, b: any) => a.label.localeCompare(b.label)) }))
         .sort((a, b) => a.label.localeCompare(b.label));
       const meta = await readKindMeta(kind);
-      res.json({
+      const treePayload = {
         ok: true,
         kind,
         setupNeeded,
@@ -674,7 +698,9 @@ export function registerQuestionBankLibraryRoutes(
           subjects: Object.keys(summary.subjects || {}).length,
         },
         subjects,
-      });
+      };
+      readCacheSetPayload(treeCacheKey, treePayload);
+      res.json(treePayload);
     } catch (error: any) {
       console.error('[tos/questionbank/tree] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Failed to build the tree.' });
@@ -762,6 +788,7 @@ export function registerQuestionBankLibraryRoutes(
       const done = reachedEnd && collected.length < maxDocs;
       if (done) await markSetup(kind, 'backfilled', true);
       await auditSafe(caller, 'QB_BACKFILL', { kind, updated: collected.length, done });
+      readCacheDrop('qb:');
       res.json({ ok: true, updated: collected.length, nextCursor: done ? null : cursorId, done });
     } catch (error: any) {
       console.error('[tos/questionbank/backfill] failed:', error?.message || error);
@@ -844,6 +871,7 @@ export function registerQuestionBankLibraryRoutes(
       }
       await batch.commit();
       await auditSafe(caller, 'QB_RECOUNT', { kind, subjects: computed.subjects.length, total: computed.total });
+      readCacheDrop('qb:');
       res.json({ ok: true, total: computed.total, subjects: computed.subjects.length });
     } catch (error: any) {
       console.error('[tos/questionbank/recount] failed:', error?.message || error);
@@ -897,6 +925,7 @@ export function registerQuestionBankLibraryRoutes(
       acc.flush(batch, kind);
       await batch.commit();
       await auditSafe(caller, 'QB_BULK_REMOVE', { kind, soft, hard, skipped });
+      readCacheDrop('qb:');
       res.json({ ok: true, softRemoved: soft, hardDeleted: hard, skipped });
     } catch (error: any) {
       console.error('[tos/questionbank/bulk-remove] failed:', error?.message || error);
@@ -904,9 +933,246 @@ export function registerQuestionBankLibraryRoutes(
     }
   });
 
+  // Batch 235: flip where a selection may serve (practice / assessment / both)
+  // from the Library screen. Same cap and batch pattern as bulk-remove; the
+  // use flag rides on the question documents and absent reads as both.
+  app.post('/api/tos/questionbank/bulk-use', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const use = String(req.body?.use ?? '').trim().toLowerCase();
+      if (!(['practice', 'assessment', 'both'] as const).includes(use as any)) {
+        throw httpError(400, 'Use must be practice, assessment or both.');
+      }
+      const kind = parseKind(req.body?.kind);
+      const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(Boolean) : [];
+      if (ids.length === 0) throw httpError(400, 'No questions selected.');
+      if (ids.length > BULK_CAP) throw httpError(400, `Too many selected (${ids.length}). The cap is ${BULK_CAP} per bulk action.`);
+      const uniq = Array.from(new Set(ids));
+      const docs = await Promise.all(uniq.map((id) => adminDb.collection(QB_QUESTIONS).doc(id).get()));
+      const batch = adminDb.batch();
+      const acc = createCounterAcc();
+      let changed = 0;
+      let skipped = 0;
+      const now = new Date().toISOString();
+      docs.forEach((doc) => {
+        if (!doc.exists) { skipped += 1; return; }
+        const d = doc.data() as any;
+        if (String(d.kind || 'practice') !== kind) throw httpError(409, `Question ${doc.id} belongs to a different stream. Refresh the list and try again.`);
+        if (String(d.status || '') === 'removed') { skipped += 1; return; }
+        batch.update(doc.ref, { use, updatedAt: now });
+        acc.change(d, { ...d, use, updatedAt: now });
+        changed += 1;
+      });
+      acc.flush(batch, kind);
+      await batch.commit();
+      await auditSafe(caller, 'QB_BULK_USE', { kind, use, changed, skipped });
+      readCacheDrop('qb:');
+      res.json({ ok: true, changed, skipped });
+    } catch (error: any) {
+      console.error('[tos/questionbank/bulk-use] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'Bulk use update failed.' });
+    }
+  });
+
   // Empty the removed bin: permanently delete every soft-removed question in
   // this stream. Preview is one aggregated count plus a few samples; the run
   // is typed-confirm gated and processes 200 per call until done.
+  // Batch 331: the answer-spread repair. The seeded bank and the first
+  // generated imports landed the correct answer on one letter far too often
+  // (Physics: 396 of 400 on A; Mathematics: 355 of 480 on A), so the option
+  // letter itself gave the answer away. This re-homes each matching
+  // question's correct option text under a fresh letter, deterministically
+  // per question, and re-hashes the question so duplicate checks stay
+  // honest. Questions whose options reference the other options, and
+  // questions carrying two identical option texts, are left untouched.
+  // Read-only until confirm: the dry run reports what would change and
+  // writes nothing.
+  // Batch 945: the per-question seeded shuffle kept coming back unbalanced
+  // for one id family (Physics landed the answer back on A through two
+  // seeded runs), so the repair now assigns target letters round-robin over
+  // a deterministically shuffled candidate order and rotates each
+  // question's option texts onto its target, which lands the spread exactly
+  // even for any id family. A question whose target already holds its
+  // correct text is left untouched and stays out of the write plan, while
+  // still counting toward the spread at that letter.
+  app.post('/api/tos/questionbank/shuffle-options', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const kind = parseKind(req.body?.kind);
+      const dryRun = Boolean(req.body?.dryRun);
+      if (!dryRun && req.body?.confirm !== 'SHUFFLE-OPTIONS') {
+        throw httpError(400, 'Missing confirm. Call this route with confirm:"SHUFFLE-OPTIONS" from the Library screen after reviewing the dry run.');
+      }
+      const subjects: string[] = Array.isArray(req.body?.subjects)
+        ? req.body.subjects.map((s: unknown) => String(s).trim()).filter(Boolean)
+        : [];
+      const examTypeRaw = String(req.body?.examType ?? '').trim().toLowerCase();
+      const LETTERS = ['A', 'B', 'C', 'D'];
+      const idx = (letter: string) => Math.max(0, LETTERS.indexOf(String(letter || '').toUpperCase()));
+      interface SubjStat { total: number; before: number[]; after: number[]; skippedSelfRef: number; skippedShape: number }
+      const stats = new Map<string, SubjStat>();
+      const plan = new Map<string, { ref: any; next: { options: unknown; correct: string; hash: string; updatedAt: string } }>();
+      interface Candidate { id: string; ref: any; examType: unknown; topic: unknown; year: unknown; text: unknown; options: { key: string; text: string }[]; correct: string; }
+      const candidates: Candidate[] = [];
+      const subjectById = new Map<string, string>();
+      let cursor: any = null;
+      for (;;) {
+        let q: any = adminDb.collection(QB_QUESTIONS).where('kind', '==', kind).orderBy('__name__').limit(300);
+        if (cursor) q = q.startAfter(cursor);
+        const snap = await q.get();
+        if (snap.empty) break;
+        snap.docs.forEach((doc) => {
+          const d = doc.data() as any;
+          const subject = String(d.subject || '');
+          if (subjects.length > 0 && !subjects.includes(subject)) return;
+          if (examTypeRaw && String(d.examType || '').toLowerCase() !== examTypeRaw) return;
+          if (String(d.status || '') === 'removed') return;
+          const s: SubjStat = stats.get(subject) || { total: 0, before: [0, 0, 0, 0], after: [0, 0, 0, 0], skippedSelfRef: 0, skippedShape: 0 };
+          stats.set(subject, s);
+          s.total += 1;
+          const options = Array.isArray(d.options) ? d.options : [];
+          if (hasSelfRefOption(options)) { s.skippedSelfRef += 1; return; }
+          if (options.length !== 4 || hasDuplicateOptionTexts(options)) { s.skippedShape += 1; return; }
+          const correct = String(d.correct || '');
+          if (!options.some((o: any) => String(o?.key) === correct)) { s.skippedShape += 1; return; }
+          s.before[idx(correct)] += 1;
+          subjectById.set(doc.id, subject);
+          candidates.push({
+            id: doc.id,
+            ref: doc.ref,
+            examType: d.examType,
+            topic: d.topic,
+            year: d.year,
+            text: d.text,
+            options: options.map((o: any) => ({ key: String(o.key), text: String(o.text) })),
+            correct,
+          });
+        });
+        cursor = snap.docs[snap.docs.length - 1];
+        if (snap.docs.length < 300) break;
+      }
+      // Batch 945: the target letters come from a round-robin over a
+      // deterministically shuffled candidate order, so the final spread is
+      // exactly even for any id family instead of trusting a per-question
+      // rng (which kept Physics A-heavy through two seeded runs).
+      const runSeed = `qb-shuffle:${kind}:${subjects.join('|')}:${examTypeRaw || 'all'}`;
+      const assignments = balancedShuffleAssign(
+        candidates.map((c) => ({ id: c.id, options: c.options, correct: c.correct })),
+        runSeed,
+      );
+      const candidateById = new Map(candidates.map((c) => [c.id, c]));
+      for (const a of assignments) {
+        const subject = subjectById.get(a.id) || '';
+        const s = stats.get(subject);
+        if (!s) continue;
+        s.after[idx(a.correct)] += 1;
+        if (!a.changed) continue;
+        const c = candidateById.get(a.id);
+        if (!c) continue;
+        const enriched = enrichFields({ kind, examType: c.examType, subject, topic: c.topic, year: c.year, text: c.text, correct: a.correct });
+        plan.set(a.id, {
+          ref: c.ref,
+          next: { options: a.options, correct: a.correct, hash: enriched.hash, updatedAt: new Date().toISOString() },
+        });
+      }
+      if (!dryRun) {
+        const updates = Array.from(plan.values());
+        for (let i = 0; i < updates.length; i += 400) {
+          const batch = adminDb.batch();
+          updates.slice(i, i + 400).forEach((u) => batch.update(u.ref, u.next));
+          await batch.commit();
+        }
+        await auditSafe(caller, 'QB_SHUFFLE_OPTIONS', { kind, subjects: subjects.length ? subjects : 'all', examType: examTypeRaw || 'all', shuffled: updates.length });
+        readCacheDrop('qb:');
+      }
+      const rows = Array.from(stats.entries()).map(([subject, s]) => ({
+        subject,
+        total: s.total,
+        before: { A: s.before[0], B: s.before[1], C: s.before[2], D: s.before[3] },
+        after: { A: s.after[0], B: s.after[1], C: s.after[2], D: s.after[3] },
+        skippedSelfRef: s.skippedSelfRef,
+        skippedShape: s.skippedShape,
+      }));
+      res.json({ ok: true, dryRun, planned: plan.size, shuffled: dryRun ? undefined : plan.size, subjects: rows });
+    } catch (error: any) {
+      console.error('[tos/questionbank/shuffle-options] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'The shuffle failed.' });
+    }
+  });
+
+  // Batch 331: retire a whole legacy subject entry in one step. The old
+  // seeded entries can carry a different capitalisation than the registry
+  // name ('CHEMISTRY' beside 'Chemistry'), so the shelf stitches them into
+  // one card and a per-topic clear never reaches them. Exact match on the
+  // subject string; drafts and published questions alike go to the removed
+  // bin with the same 30-day restore window as any other removal.
+  app.post('/api/tos/questionbank/purge-subject', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const kind = parseKind(req.body?.kind);
+      const subject = String(req.body?.subject ?? '').trim();
+      if (!subject) throw httpError(400, 'Name the subject to retire, exactly as it is spelled in the bank.');
+      const examTypeRaw = String(req.body?.examType ?? '').trim().toLowerCase();
+      const dryRun = Boolean(req.body?.dryRun);
+      if (!dryRun && req.body?.confirm !== 'PURGE-SUBJECT') {
+        throw httpError(400, 'Missing confirm. Call this route with confirm:"PURGE-SUBJECT" from the Library screen after reviewing the dry run.');
+      }
+      const hits: { doc: any; d: any }[] = [];
+      let cursor: any = null;
+      for (;;) {
+        let q: any = adminDb.collection(QB_QUESTIONS).where('kind', '==', kind).orderBy('__name__').limit(300);
+        if (cursor) q = q.startAfter(cursor);
+        const snap = await q.get();
+        if (snap.empty) break;
+        snap.docs.forEach((doc) => {
+          const d = doc.data() as any;
+          if (String(d.subject || '') !== subject) return;
+          if (examTypeRaw && String(d.examType || '').toLowerCase() !== examTypeRaw) return;
+          if (String(d.status || '') === 'removed') return;
+          hits.push({ doc, d });
+        });
+        cursor = snap.docs[snap.docs.length - 1];
+        if (snap.docs.length < 300) break;
+      }
+      if (!dryRun) {
+        const now = new Date().toISOString();
+        const acc = createCounterAcc();
+        for (let i = 0; i < hits.length; i += 400) {
+          const batch = adminDb.batch();
+          hits.slice(i, i + 400).forEach(({ doc, d }) => {
+            const prev = String(d.status || 'published');
+            const next = { ...d, status: 'removed', prevStatus: prev, removedAt: now, removedByUid: caller.uid, updatedAt: now };
+            batch.update(doc.ref, next);
+            acc.change(d, next);
+          });
+          acc.flush(batch, kind);
+          await batch.commit();
+        }
+        await auditSafe(caller, 'QB_PURGE_SUBJECT', { kind, subject, examType: examTypeRaw || 'all', removed: hits.length });
+        readCacheDrop('qb:');
+      }
+      const byStatus: Record<string, number> = {};
+      const byExam = new Map<string, number>();
+      hits.forEach(({ d }) => {
+        const st = String(d.status || 'published');
+        byStatus[st] = (byStatus[st] || 0) + 1;
+        const ex = String(d.examType || '');
+        byExam.set(ex, (byExam.get(ex) || 0) + 1);
+      });
+      res.json({
+        ok: true,
+        dryRun,
+        found: hits.length,
+        removed: dryRun ? undefined : hits.length,
+        byStatus,
+        byExam: Array.from(byExam.entries()),
+      });
+    } catch (error: any) {
+      console.error('[tos/questionbank/purge-subject] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'The purge failed.' });
+    }
+  });
+
   app.get('/api/tos/questionbank/empty-removed-preview', async (req, res) => {
     try {
       requireTos(req);
@@ -949,6 +1215,7 @@ export function registerQuestionBankLibraryRoutes(
       await batch.commit();
       const done = snap.size < BULK_CAP;
       await auditSafe(caller, 'QB_EMPTY_REMOVED', { kind, deleted: snap.size, done });
+      readCacheDrop('qb:');
       res.json({ ok: true, deleted: snap.size, done });
     } catch (error: any) {
       console.error('[tos/questionbank/empty-removed] failed:', error?.message || error);
@@ -1009,6 +1276,7 @@ export function registerQuestionBankLibraryRoutes(
           daysLeft: Math.max(0, TRASH_DAYS - ageDays),
         };
       });
+      if (purged) readCacheDrop('qb:');
       res.json({ ok: true, kind, purged, items });
     } catch (error: any) {
       console.error('[tos/questionbank/trash] failed:', error?.message || error);
@@ -1049,6 +1317,7 @@ export function registerQuestionBankLibraryRoutes(
       acc.flush(batch, kind);
       await batch.commit();
       await auditSafe(caller, 'QB_TRASH_RESTORE', { kind, restored, skipped });
+      readCacheDrop('qb:');
       res.json({ ok: true, restored, skipped });
     } catch (error: any) {
       console.error('[tos/questionbank/trash/restore] failed:', error?.message || error);
@@ -1164,10 +1433,68 @@ export function registerQuestionBankLibraryRoutes(
       await batch.commit();
       const done = snap.size < BULK_CAP;
       await auditSafe(caller, confirm === 'TOPIC-RENAME' ? 'QB_TOPIC_RENAMED' : 'QB_TOPIC_MERGED', { kind, subjectKey, from: topicKey, to: nextKey, updated: snap.size, done });
+      readCacheDrop('qb:');
       res.json({ ok: true, updated: snap.size, done });
     } catch (error: any) {
       console.error('[tos/questionbank/topic-change] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Topic change failed.' });
+    }
+  });
+
+  // Batch 243: rename a whole bank subject. JAMB's English subject is Use of
+  // English, a different subject from the WAEC/NECO English Language, so the
+  // bank's JAMB English questions belong under Use of English and the JAMB
+  // shelf should never list English Language. Dry-run by default: without
+  // confirm:"SUBJECT-RENAME" it only reports what would move, nothing writes.
+  app.post('/api/tos/questionbank/rename-subject', async (req, res) => {
+    try {
+      const caller = requireTos(req);
+      const fromKey = mapKey(req.body?.fromSubject);
+      const toSubject = String(req.body?.toSubject || '').trim();
+      const toKey = mapKey(toSubject);
+      if (!fromKey || !toKey) throw httpError(400, 'Type the subject to rename and the new name.');
+      if (toSubject.length > 120) throw httpError(400, 'Subject is too long (max 120 characters).');
+      if (toKey === fromKey) throw httpError(400, 'The new name is the same as the old one.');
+      let kind: 'practice' | 'mock' | null = null;
+      if (req.body?.kind) kind = parseKind(req.body?.kind);
+      let query = adminDb.collection(QB_QUESTIONS).where('subjectKey', '==', fromKey);
+      if (kind) query = query.where('kind', '==', kind);
+      const snap = await query.orderBy('__name__').limit(BULK_CAP).get();
+      const byKind: Record<string, number> = {};
+      const sample: Array<{ id: string; subject: string; examType: string; kind: string }> = [];
+      snap.docs.forEach((s, i) => {
+        const d = s.data() as any;
+        const k = String(d.kind || 'mock');
+        byKind[k] = (byKind[k] || 0) + 1;
+        if (i < 5) sample.push({ id: s.id, subject: String(d.subject || ''), examType: String(d.examType || ''), kind: k });
+      });
+      const confirm = String(req.body?.confirm || '');
+      if (confirm !== 'SUBJECT-RENAME') {
+        res.json({ ok: true, dryRun: true, matching: snap.size, byKind, sample, toSubject });
+        return;
+      }
+      if (snap.empty) { res.json({ ok: true, updated: 0, done: true }); return; }
+      const batch = adminDb.batch();
+      const accs = new Map<string, any>();
+      const now = new Date().toISOString();
+      snap.docs.forEach((s) => {
+        const d = s.data() as any;
+        const nextPaths = (Array.isArray(d.paths) ? d.paths : []).map((pv: string) => (pv === `s:${fromKey}` ? `s:${toKey}` : pv));
+        const next = { ...d, subject: toSubject, subjectKey: toKey, paths: nextPaths };
+        batch.update(s.ref, { subject: toSubject, subjectKey: toKey, paths: nextPaths, updatedAt: now, editedByUid: caller.uid });
+        const k = String(d.kind || 'mock');
+        if (!accs.has(k)) accs.set(k, createCounterAcc());
+        accs.get(k).change(d, next);
+      });
+      for (const [k, acc] of accs) acc.flush(batch, k as any);
+      await batch.commit();
+      const done = snap.size < BULK_CAP;
+      await auditSafe(caller, 'QB_SUBJECT_RENAMED', { from: fromKey, to: toKey, updated: snap.size, done });
+      readCacheDrop('qb:');
+      res.json({ ok: true, updated: snap.size, done });
+    } catch (error: any) {
+      console.error('[tos/questionbank/rename-subject] failed:', error?.message || error);
+      res.status(error?.status || 500).json({ error: error?.message || 'Subject rename failed.' });
     }
   });
 
@@ -1188,6 +1515,9 @@ export function registerQuestionBankLibraryRoutes(
       const subjectKey = mapKey(req.query.subjectKey);
       const topicKey = mapKey(req.query.topicKey);
       if (!subjectKey || !topicKey) throw httpError(400, 'Pick a subject and a topic first.');
+      const topicCacheKey = `qb:topicq:${kind}|${subjectKey}|${topicKey}`;
+      const cachedTopic = readCacheGetPayload(topicCacheKey, MATERIALS_CACHE_TTL_MS);
+      if (cachedTopic) { res.json(cachedTopic); return; }
       const subjectDoc = await adminDb.collection(QB_COUNTS).doc(`${kind}__s__${subjectKey}`).get();
       const sd = (subjectDoc.exists ? subjectDoc.data() : {}) as any;
       const subjectLabel = String(sd.label || subjectKey);
@@ -1207,6 +1537,9 @@ export function registerQuestionBankLibraryRoutes(
             options: Array.isArray(d.options) ? d.options : [],
             correct: String(d.correct || ''),
             explanation: String(d.explanation || ''),
+            type: String(d.type || 'mcq'),
+            markingGuide: String(d.markingGuide || ''),
+            marks: d.marks ?? null,
             year: d.year ?? null,
             difficulty: d.difficulty ?? null,
             createdAt: String(d.createdAt || ''),
@@ -1214,10 +1547,12 @@ export function registerQuestionBankLibraryRoutes(
         })
         .filter((q) => q.status !== 'removed')
         .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id));
-      res.json({
+      const topicPayload = {
         ok: true, kind, subjectKey, topicKey, subject: subjectLabel, topic: topicLabel,
         total: questions.length, capped: snap.size >= TOPIC_SCAN_CAP, questions,
-      });
+      };
+      readCacheSetPayload(topicCacheKey, topicPayload);
+      res.json(topicPayload);
     } catch (error: any) {
       console.error('[tos/questionbank/topic-questions] failed:', error?.message || error);
       res.status(error?.status || 500).json({ error: error?.message || 'Failed to load the topic.' });
@@ -1315,6 +1650,7 @@ export function registerQuestionBankLibraryRoutes(
         updated += chunk.length;
       }
       await auditSafe(caller, 'QB_TOPIC_BULK_EDITED', { kind, subjectKey, topicKey, updated });
+      readCacheDrop('qb:');
       res.json({ ok: true, updated, done: true });
     } catch (error: any) {
       console.error('[tos/questionbank/topic-bulk-edit] failed:', error?.message || error);
@@ -1369,6 +1705,7 @@ export function registerQuestionBankLibraryRoutes(
         if (snap.size < BULK_CAP) break;
       }
       await auditSafe(caller, 'QB_TOPIC_DELETED', { kind, subjectKey, topicKey, hard, soft, skipped });
+      readCacheDrop('qb:');
       res.json({ ok: true, hardDeleted: hard, softRemoved: soft, skipped, done: true });
     } catch (error: any) {
       console.error('[tos/questionbank/topic-bulk-delete] failed:', error?.message || error);
@@ -1491,6 +1828,7 @@ export function registerQuestionBankLibraryRoutes(
         });
         await auditSafe(caller, 'QB_IMPORT_UNDONE', { batchId, deleted: snap.size, done });
       }
+      readCacheDrop('qb:');
       res.json({ ok: true, deleted: snap.size, done });
     } catch (error: any) {
       console.error('[tos/questionbank/undo-batch] failed:', error?.message || error);

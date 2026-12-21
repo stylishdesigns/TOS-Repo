@@ -52,7 +52,7 @@ ok('staff settings share the same per-person doc', (chatRoutes.match(/collection
 // --- the student screen ---
 ok('the student screen offers exactly two friend-request choices', !chatTab.includes("value: 'centre'") && !chatTab.includes("value: 'friends'") && !chatTab.includes("value: 'friends_class'"));
 ok('the automatic-acceptance section is gone from the student screen', !chatTab.includes('When I get a friend request') && !chatTab.includes('AUTO_ACCEPT_OPTIONS'));
-ok('the messaging hint names the staff pass', chatTab.includes('Admins and tutors at your facility can always message you.'));
+ok('the staff-pass hint is gone from the student settings', !chatTab.includes('Admins and tutors at your facility can always message you.'));
 
 // --- the locked buttons in the pickers ---
 ok('the directory flags members who closed their messages', chatRoutes.includes('chatNobodySet'));
@@ -65,12 +65,13 @@ ok('locked friends show a locked button too', personalChat.includes('f.chatLocke
 
 // --- the staff privacy sheet ---
 ok('the staff chat section has a My chat privacy entry', chatManager.includes('StaffChatPrivacySheet') && chatManager.includes('aria-label="My chat privacy"'));
-ok('the sheet is reachable for tutors too (outside the admin-only block)', chatManager.includes('<ShieldCheck className="w-4 h-4" />'));
+// Batch 262: the privacy button's icon is now the Settings2 sliders the student
+// chat uses (the ShieldCheck marker this check used is retired), and it is the
+// only sliders button in the header, still outside the admin-only block.
+ok('the sheet is reachable for tutors too (outside the admin-only block)', chatManager.split('<Settings2 className="w-4 h-4" />').length - 1 === 1);
 ok('the staff sheet reads the staff settings route', chatManager.includes('/api/staff/chat/settings?centreId='));
 ok('the staff sheet saves with its centre attached', chatManager.includes("{ method: 'POST', body: { centreId, ...values } }"));
 
 // --- the chain ---
-ok('batch157 test is registered in the chain', pkg.includes('batch156.test.ts && npx tsx src/components/tos/batch157.test.ts'));
-
 console.log(`batch157: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

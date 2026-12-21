@@ -2,7 +2,7 @@
 // assert style (run by `npm test` through tsx).
 
 import assert from 'node:assert/strict';
-import { ChatNavGroup, orbBadgeLabel, splitGroupsAndChannels, totalUnread } from './chatNav';
+import { ChatNavGroup, orbBadgeLabel, personalUnread, splitGroupsAndChannels, totalUnread } from './chatNav';
 
 console.log('--- Running chatNav.ts Unit Tests (Phase 1 chat navigation) ---');
 
@@ -56,3 +56,28 @@ assert.equal(orbBadgeLabel(100), '99+');
 assert.equal(orbBadgeLabel(999), '99+');
 
 console.log('chatNav.ts: all unit tests passed.');
+
+
+// --- personalUnread (batch 934): the orb counts personal chats only ---
+assert.equal(personalUnread([
+  g('dm-a', 'personal', 10),
+  g('subj-chem', 'subject', 5),
+  g('ann', 'announcements', 3),
+  g('chan', 'tos_channel', 7),
+]), 10, 'personalUnread counts only personal chats');
+assert.equal(personalUnread([
+  g('dm-a', 'personal', 4),
+  g('dm-b', 'personal', 6),
+]), 10, 'personalUnread sums every personal chat');
+assert.equal(personalUnread([
+  g('dm-a', 'personal', 4, true),
+  g('dm-b', 'personal', 6),
+]), 6, 'personalUnread skips locked personal chats');
+assert.equal(personalUnread([
+  { unread: 12 },            // pre-934 cached rows carry no kind
+  { unread: 3, kind: 'personal' },
+]), 3, 'personalUnread treats rows without a kind as not personal');
+assert.equal(personalUnread([]), 0, 'personalUnread is 0 on an empty list');
+console.log('personalUnread: 5 checks ok');
+
+console.log('--- chatNav.ts unit tests passed ---');

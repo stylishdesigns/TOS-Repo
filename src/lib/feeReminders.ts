@@ -8,6 +8,12 @@ export interface FeeReminderSettings {
   daysBefore: number;
   /** Also remind everyone owing every Monday. */
   weeklyMonday: boolean;
+  /**
+   * BATCH 933: a student still owing a day after their due date loses access
+   * until a payment window covering today is confirmed, then comes back on
+   * by itself. ON unless the facility saved the toggle OFF.
+   */
+  autoLock: boolean;
   channels: { email: boolean; push: boolean; chat: boolean };
   /**
    * The in-chat reminder message. The facility speaks, never the admin:
@@ -22,10 +28,13 @@ export const DEFAULT_FEE_REMINDER_SETTINGS: FeeReminderSettings = {
   // saved the toggle OFF keeps its own choice.
   enabled: true,
   daysBefore: 7,
-  weeklyMonday: false,
+  weeklyMonday: true,
+  // BATCH 933: the overdue seat pause is ON by default; a facility that saved
+  // the toggle OFF keeps its own choice.
+  autoLock: true,
   channels: { email: true, push: true, chat: true },
   chatTemplate:
-    'Hello {{student_name}}, this is a reminder from {{facility_name}}. Your tuition balance of {{outstanding_balance}} is due by {{next_payment_due}}. Kindly complete your payment so your classes are not interrupted. Thank you.',
+    'Hello {{student_name}}, this is a reminder from {{facility_name}}. Your tuition balance of {{outstanding_balance}} is due by {{next_payment_due}}. Kindly complete your payment so your classes are not interrupted; unpaid fees pause access a day after the due date. Thank you.',
 };
 
 export const FEE_REMINDER_DAY_OPTIONS: Array<{ value: number; label: string }> = [
@@ -58,7 +67,9 @@ export function normalizeFeeReminderSettings(raw: unknown): FeeReminderSettings 
   return {
     enabled: v.enabled === true,
     daysBefore: [1, 3, 7, 14, 30].includes(days) ? days : d.daysBefore,
-    weeklyMonday: v.weeklyMonday === true,
+    weeklyMonday: v.weeklyMonday !== false,
+    // BATCH 933: absent means ON; only an explicit false opts a facility out.
+    autoLock: v.autoLock !== false,
     channels: {
       email: ch.email !== false,
       push: ch.push !== false,

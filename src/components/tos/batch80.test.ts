@@ -95,8 +95,9 @@ check('the phone preview keeps the landing design', editor.includes('<PhonePrevi
 check('the facility website shell renders light', website.includes('bg-white text-slate-600 border-slate-200'));
 check('the website shell passes light to the editor', website.includes('showViewButton={false} light'));
 
-// 8. REVERTED (30 Nov): the browser's time field is back; the branded pickers are gone
-check('attendance timing uses the browser time field again', attendance.includes('type="time"'));
+// 8. Batch 402 puts the platform's own clock back, the dropdown kind the user asked
+// for (hour, minute, AM/PM) - not the old panel, and not the browser's field.
+check('attendance timing runs on the branded dropdown clock', attendance.includes('<BrandClockField') && !attendance.includes('type="time"'));
 check('the branded AM/PM picker is gone from attendance settings', !attendance.includes('<BrandedTimeField'));
 
 for (const r of results) console.log(r);

@@ -157,7 +157,7 @@ export const ActionSheetModal: React.FC<ActionSheetModalProps> = ({
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-black text-[#0F172A] tracking-tight group-hover:text-orange-700 transition-colors truncate">
+                    <h4 className="text-sm font-black text-[#0F172A] tracking-tight group-hover:text-orange-700 transition-colors">
                       {item.title}
                     </h4>
                     {item.badge && (
@@ -166,7 +166,7 @@ export const ActionSheetModal: React.FC<ActionSheetModalProps> = ({
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 font-semibold truncate mt-0.5">
+                  <p className="text-xs text-slate-500 font-semibold mt-0.5">
                     {item.subtitle}
                   </p>
                 </div>

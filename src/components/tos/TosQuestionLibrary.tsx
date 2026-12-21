@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Search, X, ChevronRight, Check, Pencil, Trash2 } from 'lucide-react';
 import { api, Json, Card, inputCls, btnPrimary, btnGhost, fmtDate } from './tosShared';
 import { BANK_YEARS } from '../../data/seniorSubjects';
+import { collapseWaecNecoChips } from '../../lib/examRegistryClient';
 import { parseBankPaste } from '../../utils/questionParsing';
 
 /**
@@ -34,7 +35,7 @@ const examKeyOf = (raw: unknown): string =>
   String(raw ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
 const qTypeLabel = (t: string): string =>
-  t === 'mcq' ? 'MCQ only' : t === 'theory' ? 'Theory only' : 'MCQ + theory';
+  t === 'mcq' ? 'MCQ only' : t === 'theory' ? 'Essay only' : 'MCQ + essay';
 
 type Scope = { type: 'subject' | 'topic' | 'year'; key: string; label: string; subjectKey?: string; subjectLabel?: string } | null;
 
@@ -98,6 +99,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   const [bulkMsg, setBulkMsg] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
   const [confirmBulkRemove, setConfirmBulkRemove] = useState(false);
+  const [bulkUse, setBulkUse] = useState('');
   const [emptyPreview, setEmptyPreview] = useState<Json | null>(null);
   const [emptyTyped, setEmptyTyped] = useState('');
   const [topicsOpen, setTopicsOpen] = useState(false);
@@ -108,6 +110,12 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   const [topicInto, setTopicInto] = useState('');
   const [topicPreview, setTopicPreview] = useState<Json | null>(null);
   const [topicMsg, setTopicMsg] = useState('');
+  // Batch 275: the MCQ/essay split in the topic view, plus the add-essay form.
+  const [essayView, setEssayView] = useState<'mcq' | 'essay'>('mcq');
+  const [essayAddOpen, setEssayAddOpen] = useState(false);
+  const [essayAddBusy, setEssayAddBusy] = useState(false);
+  const [essayAddMsg, setEssayAddMsg] = useState('');
+  const [essayForm, setEssayForm] = useState<{ subject: string; topic: string; text: string; markingGuide: string; marks: string; difficulty: string; use: string }>({ subject: '', topic: '', text: '', markingGuide: '', marks: '10', difficulty: 'easy', use: 'both' });
 
   // Imports register (L5)
   const [imports, setImports] = useState<Json[] | null>(null);
@@ -125,6 +133,12 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupMsg, setSetupMsg] = useState('');
   const [setupPreview, setSetupPreview] = useState<Json | null>(null);
+  // Batch 331: the answer-spread repair and the legacy-subject purge live on
+  // the Library screen. Dry run first, confirm-gated real run second.
+  const [fixSubjects, setFixSubjects] = useState('');
+  const [purgeSubject, setPurgeSubject] = useState('');
+  const [fixBusy, setFixBusy] = useState<'' | 'shuffle' | 'purge'>('');
+  const [fixMsg, setFixMsg] = useState('');
   const [setupStage, setSetupStage] = useState<'backfill' | 'recount' | null>(null);
   const setupNeeded = Boolean(tree?.setupNeeded || tree?.repairNeeded);
   const countsHidden = setupNeeded;
@@ -143,7 +157,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
 
   // A stream switch from the shared header clears the tree scope, exactly as
   // the old in-tab toggle did.
-  useEffect(() => { setScope(null); setActiveSubject(null); setDifficulty(''); if (sort === 'year') setSort('updated'); }, [kind, examPick]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setScope(null); setActiveSubject(null); setDifficulty(''); setEssayView('mcq'); if (sort === 'year') setSort('updated'); }, [kind, examPick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadTree = useCallback(async () => {
     const examQ = examPick ? `&exam=${encodeURIComponent(examPick)}` : '';
@@ -226,6 +240,46 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
     setSetupBusy(false);
   };
 
+  const summariseSubjectRows = (rows: Json[]): string =>
+    (rows || []).map((r) => {
+      const before = (r.before || {}) as Json;
+      const after = (r.after || {}) as Json;
+      const n = (v: unknown) => Number(v) || 0;
+      const extra = (n(r.skippedSelfRef) || n(r.skippedShape))
+        ? ` (left alone: ${n(r.skippedSelfRef)} self-referencing, ${n(r.skippedShape)} unusable)`
+        : '';
+      return `${String(r.subject)}: ${n(r.total)} questions, answers A${n(before.A)}/B${n(before.B)}/C${n(before.C)}/D${n(before.D)} -> A${n(after.A)}/B${n(after.B)}/C${n(after.C)}/D${n(after.D)}${extra}`;
+    }).join('\n');
+
+  const runShuffle = async (dryRun: boolean) => {
+    setFixBusy('shuffle'); setFixMsg('');
+    try {
+      const subjects = fixSubjects.split(',').map((s) => s.trim()).filter(Boolean);
+      const r: Json = await api('/api/tos/questionbank/shuffle-options', {
+        method: 'POST',
+        body: { kind, subjects, dryRun, ...(dryRun ? {} : { confirm: 'SHUFFLE-OPTIONS' }) },
+      });
+      setFixMsg(`${dryRun ? 'Dry run: nothing written.' : 'Done: shuffled.'} ${Number(r.planned) || 0} questions ${dryRun ? 'would change' : 'changed'}.\n${summariseSubjectRows((r.subjects || []) as Json[])}`);
+      if (!dryRun) { await loadTree(); await loadList('replace'); }
+    } catch (e: any) { setFixMsg(e.message); }
+    setFixBusy('');
+  };
+
+  const runPurge = async (dryRun: boolean) => {
+    setFixBusy('purge'); setFixMsg('');
+    try {
+      const subject = purgeSubject.trim();
+      const r: Json = await api('/api/tos/questionbank/purge-subject', {
+        method: 'POST',
+        body: { kind, subject, dryRun, ...(dryRun ? {} : { confirm: 'PURGE-SUBJECT' }) },
+      });
+      const st = (r.byStatus || {}) as Json;
+      setFixMsg(`${dryRun ? 'Dry run: nothing written.' : 'Done: retired.'} ${Number(r.found) || 0} questions under "${subject}" ${dryRun ? 'would move to the removed bin' : 'moved to the removed bin'} (drafts ${Number(st.draft) || 0}, published ${Number(st.published) || 0}).`);
+      if (!dryRun) { await loadTree(); await loadList('replace'); }
+    } catch (e: any) { setFixMsg(e.message); }
+    setFixBusy('');
+  };
+
   const openEditor = async (id: string) => {
     setEditorLoading(true); setEditorError(''); setConfirmRemove(false);
     try { setEditor(await api(`/api/tos/questionbank/item/${id}`)); }
@@ -247,6 +301,8 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
           year: kind === 'mock' ? null : (it.year || ''), difficulty: kind === 'mock' ? null : it.difficulty,
           text: it.text, options: (it.options || []).map((o: any) => ({ key: o.key, text: o.text })),
           correct: it.correct, explanation: it.explanation, imageLink: it.imageLink || '',
+          use: it.use || 'both',
+          type: String(it.type || 'mcq'), markingGuide: String(it.markingGuide || ''), marks: it.marks ?? null,
         },
       });
       setEditor(null);
@@ -266,6 +322,40 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
       loadTree();
     } catch (e: any) { setEditorError(e.message || 'Failed to remove.'); }
     setSaving(false);
+  };
+
+  const openEssayAdd = (subjectLabel: string, topicLabel: string) => {
+    setEssayForm({ subject: subjectLabel, topic: topicLabel, text: '', markingGuide: '', marks: '10', difficulty: 'easy', use: 'both' });
+    setEssayAddMsg('');
+    setEssayAddOpen(true);
+  };
+
+  const saveNewEssay = async () => {
+    if (!essayForm.text.trim()) { setEssayAddMsg('Write the essay question first.'); return; }
+    if (!essayForm.markingGuide.trim()) { setEssayAddMsg('Add the marking guide: what a complete answer covers.'); return; }
+    const m = Number(essayForm.marks);
+    if (!Number.isInteger(m) || m < 1 || m > 100) { setEssayAddMsg('Marks must be a whole number between 1 and 100.'); return; }
+    setEssayAddBusy(true); setEssayAddMsg('');
+    try {
+      await api('/api/tos/questionbank/questions', {
+        method: 'POST',
+        body: {
+          // Batch 408: the essay form writes into the shelf it is open in,
+          // so the mock bank can hold its own essay questions.
+          kind, type: 'essay', examType: examPick,
+          subject: essayForm.subject, klass: '', topic: essayForm.topic,
+          year: null, difficulty: kind === 'mock' ? '' : essayForm.difficulty,
+          text: essayForm.text, options: [], correct: '', explanation: '',
+          markingGuide: essayForm.markingGuide, marks: m,
+          use: essayForm.use,
+        },
+      });
+      setEssayAddOpen(false);
+      fetchTopicQuestions();
+      loadTree();
+      loadList('replace');
+    } catch (e: any) { setEssayAddMsg(e.message || 'Failed to save.'); }
+    setEssayAddBusy(false);
   };
 
   // ---- Bulk actions -------------------------------------------------------
@@ -302,6 +392,22 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
       setSelectMode(false);
       loadList('replace');
       loadTree();
+    } catch (e: any) { setBulkMsg(e.message); }
+    setBulkBusy(false);
+  };
+
+  // Batch 235: flip where a selection may serve from the Library bulk bar.
+  const runBulkUse = async () => {
+    if (!bulkUse) return;
+    setBulkBusy(true); setBulkMsg('');
+    try {
+      const r: Json = await api('/api/tos/questionbank/bulk-use', {
+        method: 'POST',
+        body: { kind, ids: Array.from(selected), use: bulkUse },
+      });
+      setBulkMsg(`Use updated on ${r.changed} questions.${r.skipped ? ` Skipped ${r.skipped}.` : ''}`);
+      setSelected(new Set());
+      loadList('replace');
     } catch (e: any) { setBulkMsg(e.message); }
     setBulkBusy(false);
   };
@@ -448,6 +554,22 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   // explanations, and the two mass actions (edit all together, delete all).
   const [topicModal, setTopicModal] = useState<{ sKey: string; sLabel: string; tKey: string; tLabel: string; total: number } | null>(null);
   const [topicQuestions, setTopicQuestions] = useState<any[] | null>(null);
+  // Batch 279: AI essay seeding. The bulk bar seeds every WAEC/NECO topic
+  // that has no essays yet; the topic view seeds the one open topic.
+  const [seedState, setSeedState] = useState<'idle' | 'running' | 'done'>('idle');
+  const [seedTotal, setSeedTotal] = useState(0);
+  const [seedDone, setSeedDone] = useState(0);
+  const [seedCurrent, setSeedCurrent] = useState('');
+  const [seedMsg, setSeedMsg] = useState('');
+  // Batch 977: the bulk bar seeds essays or MCQs; the confirm panel and the
+  // loop read the mode.
+  const [seedMode, setSeedMode] = useState<'essay' | 'mcq'>('essay');
+  const [topicMcqSeeding, setTopicMcqSeeding] = useState(false);
+  const [topicMcqSeedMsg, setTopicMcqSeedMsg] = useState('');
+  const [seedConfirm, setSeedConfirm] = useState(false);
+  const seedCancelRef = useRef(false);
+  const [topicSeeding, setTopicSeeding] = useState(false);
+  const [topicSeedMsg, setTopicSeedMsg] = useState('');
   const [topicQState, setTopicQState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [topicQError, setTopicQError] = useState('');
   const [topicQCapped, setTopicQCapped] = useState(false);
@@ -603,6 +725,100 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   // (a subject, topic or year, a search, one import batch, a difficulty filter
   // or a status tab). With nothing active the shelf is the whole screen.
   const listViewActive = listOpen || Boolean(scope) || qDebounced.length >= 2 || Boolean(batchFilter) || Boolean(difficulty) || tab !== 'all';
+
+  // BATCH 275: the MCQ/essay split. The toggle lives in the topic view and
+  // appears only when the active programme serves BOTH modes; an MCQ-only
+  // programme shows no toggle and an essay-only programme has no MCQ list.
+  // The merged WAEC/NECO chip has no registry row of its own, so the pool is
+  // essay-capable unless every exam in it is MCQ-only.
+  const activeExamQType = useMemo(() => {
+    const pick = examKeyOf(examPick);
+    if (pick === 'waec_neco') {
+      const pool = exams.filter((e) => ['waec', 'neco'].includes(examKeyOf(e.name)));
+      if (pool.length === 0) return 'both';
+      return pool.every((e) => String(e.questionType || 'both') === 'mcq') ? 'mcq' : 'both';
+    }
+    const found = exams.find((e) => examKeyOf(e.name) === pick);
+    return String(found?.questionType || 'both');
+  }, [exams, examPick]);
+  // Batch 279: the bulk AI seeding loop. Topics come straight from the tree,
+  // one topic per call, sequential, stoppable between topics.
+  const seedTopicCount = ((tree?.subjects || []) as any[]).reduce((n: number, s: any) => n + ((s.topics || []).length), 0);
+  const runSeedAll = async () => {
+    const mode = seedMode;
+    if (seedState === 'running') return;
+    const topics: { subject: string; topic: string }[] = [];
+    for (const s of (tree?.subjects || []) as any[]) {
+      for (const t of (s.topics || [])) topics.push({ subject: String(s.label || ''), topic: String(t.label || '') });
+    }
+    if (topics.length === 0) { setSeedMsg('No topics in this pool yet.'); return; }
+    seedCancelRef.current = false;
+    setSeedConfirm(false);
+    setSeedState('running');
+    setSeedTotal(topics.length);
+    setSeedDone(0);
+    setSeedCurrent('');
+    setSeedMsg('');
+    let created = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const item of topics) {
+      if (seedCancelRef.current) break;
+      setSeedCurrent(`${item.subject} · ${item.topic}`);
+      try {
+        const r = await api(mode === 'mcq' ? '/api/tos/questionbank/mcq-seed' : '/api/tos/questionbank/essay-seed', { method: 'POST', body: { examType: 'waec_neco', subject: item.subject, topic: item.topic, skipExisting: true } }) as any;
+        created += Number(r?.created) || 0;
+        if (r?.skipped) skipped += 1;
+      } catch {
+        failed += 1;
+      }
+      setSeedDone((d) => d + 1);
+    }
+    setSeedState('done');
+    setSeedMsg(seedCancelRef.current
+      ? `Stopped. ${created} ${mode === 'mcq' ? 'MCQ' : 'essay'} questions created so far, ${skipped} topics already had questions.`
+      : `Seeding finished: ${created} ${mode === 'mcq' ? 'MCQ' : 'essay'} questions created, ${skipped} topics already had questions${failed ? `, ${failed} topics failed` : ''}.`);
+    loadTree();
+  };
+
+  const seedTopicMcqWithAI = async () => {
+    if (!topicModal || topicMcqSeeding) return;
+    setTopicMcqSeeding(true);
+    setTopicMcqSeedMsg('');
+    try {
+      const r = await api('/api/tos/questionbank/mcq-seed', { method: 'POST', body: { examType: 'waec_neco', subject: String(topicModal.sLabel || ''), topic: String(topicModal.tLabel || ''), skipExisting: true } }) as any;
+      const n = Number(r?.created) || 0;
+      setTopicMcqSeedMsg(n ? `Added ${n} MCQ${n === 1 ? '' : 's'} to this topic.` : 'The generator returned no usable MCQs. Try again.');
+      if (n) { await fetchTopicQuestions(); loadTree(); }
+    } catch (e: any) {
+      setTopicMcqSeedMsg(String(e?.message || 'MCQ seeding failed.'));
+    } finally {
+      setTopicMcqSeeding(false);
+    }
+  };
+
+  const seedTopicWithAI = async () => {
+    if (!topicModal || topicSeeding) return;
+    setTopicSeeding(true);
+    setTopicSeedMsg('');
+    try {
+      const r = await api('/api/tos/questionbank/essay-seed', { method: 'POST', body: { examType: 'waec_neco', subject: String(topicModal.sLabel || ''), topic: String(topicModal.tLabel || ''), skipExisting: false } }) as any;
+      const n = Number(r?.created) || 0;
+      setTopicSeedMsg(n ? `Added ${n} essay question${n === 1 ? '' : 's'} to this topic.` : 'The generator returned no usable essays. Try again.');
+      if (n) { await fetchTopicQuestions(); loadTree(); }
+    } catch (e: any) {
+      setTopicSeedMsg(String(e?.message || 'Essay seeding failed.'));
+    } finally {
+      setTopicSeeding(false);
+    }
+  };
+
+  const essayAllowed = kind === 'practice' && activeExamQType !== 'mcq';
+  const activeEssayView: 'mcq' | 'essay' = activeExamQType === 'theory' ? 'essay' : essayAllowed ? essayView : 'mcq';
+  const shownTopicQs = useMemo(
+    () => (topicQuestions || []).filter((q: any) => activeEssayView === 'essay' ? String(q.type || 'mcq') === 'essay' : String(q.type || 'mcq') !== 'essay'),
+    [topicQuestions, activeEssayView]
+  );
   const showingLine = scopeParamActive
     ? `Showing ${items.length}${hasMore ? ' (more available)' : ''}`
     : countsHidden
@@ -614,13 +830,41 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
     <Card>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 mr-1">Exam programme</span>
-        {exams.map((e) => (
-          <button key={e.id} type="button" onClick={() => pickExam(examKeyOf(e.name))}
-            className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors min-h-[44px] ${examPick === examKeyOf(e.name) ? 'bg-orange-500 text-white border-orange-500' : 'border-slate-700/60 text-slate-300 hover:text-white'}`}>
+        {collapseWaecNecoChips(exams as any).map((e: any) => {
+          // Batch 249: WAEC and NECO are one shared pool, so one chip covers
+          // both; the waec_neco key expands to the whole pool on the server.
+          const merged = String(e.name).toUpperCase() === 'WAEC & NECO';
+          const chipKey = merged ? 'waec_neco' : examKeyOf(e.name);
+          return (
+          <button key={e.id} type="button" onClick={() => pickExam(chipKey)}
+            className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors min-h-[44px] ${examPick === chipKey ? 'bg-orange-500 text-white border-orange-500' : 'border-slate-700/60 text-slate-300 hover:text-white'}`}
+          >
             {e.name}
           </button>
-        ))}
+          );
+        })}
       </div>
+      {examPick === 'waec_neco' && kind === 'practice' && (
+        <div className="mt-3 pt-3 border-t border-slate-700/40">
+          {seedState === 'running' ? (
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-orange-400">Seeding {seedMode === 'mcq' ? 'MCQ' : 'essay'} questions…</p>
+              <p className="text-xs text-slate-400">{seedCurrent || 'Starting…'} ({seedDone}/{seedTotal})</p>
+              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div className="h-full bg-orange-500 transition-all" style={{ width: seedTotal ? `${Math.round((seedDone * 100) / seedTotal)}%` : '0%' }} />
+              </div>
+              <button onClick={() => { seedCancelRef.current = true; }} className="px-3 py-2 rounded-xl border border-slate-700/60 text-xs font-bold text-slate-300 hover:text-white min-h-[44px]">Stop</button>
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <p className="text-xs text-slate-500 flex-1">Every WAEC/NECO topic can get about 10 AI-written essay questions and a 20-question MCQ set (one per year 2007-2026, 10 easy, 10 hard) with marking guides.</p>
+              <button onClick={() => { setSeedMode('essay'); setSeedConfirm(true); }} className="px-3 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold min-h-[44px]">Seed essay questions with AI</button>
+              <button onClick={() => { setSeedMode('mcq'); setSeedConfirm(true); }} className="px-3 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold min-h-[44px]">Seed MCQs with AI</button>
+            </div>
+          )}
+          {seedMsg && <p className="text-xs text-slate-400 mt-2">{seedMsg}</p>}
+        </div>
+      )}
     </Card>
   );
 
@@ -674,13 +918,17 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
           The library is split by exam programme, because different exams do not share questions. Pick one below to open its subjects and questions; the pick is remembered with the rest of the Question Bank.
         </p>
         <div className="flex flex-wrap gap-2.5">
-          {exams.map((e) => (
-            <button key={e.id} type="button" onClick={() => pickExam(examKeyOf(e.name))}
+          {collapseWaecNecoChips(exams as any).map((e: any) => {
+          const merged = String(e.name).toUpperCase() === 'WAEC & NECO';
+          const chipKey = merged ? 'waec_neco' : examKeyOf(e.name);
+          return (
+          <button key={e.id} type="button" onClick={() => pickExam(chipKey)}
               className="min-h-[64px] px-5 py-3 rounded-2xl border border-slate-700/50 bg-slate-900/40 text-left hover:border-orange-500/40 transition-colors">
               <span className="block text-sm font-extrabold text-slate-100">{e.name}</span>
               <span className="block text-[11px] font-semibold text-slate-500 mt-0.5">{qTypeLabel(e.questionType)}</span>
             </button>
-          ))}
+          );
+        })}
           {exams.length === 0 && <span className="text-xs text-slate-500 py-3">Loading exams...</span>}
         </div>
       </Card>
@@ -775,6 +1023,23 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
       )}
 
       <Card>
+        <p className="text-sm font-bold text-slate-200 mb-1">Answer spread &amp; legacy cleanup</p>
+        <p className="text-xs text-slate-400 mb-3">Repair tools for this bank. The dry run writes nothing; the real run asks for its confirm afterwards. Retired questions keep the 30-day restore window.</p>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input value={fixSubjects} onChange={(e) => setFixSubjects(e.target.value)} placeholder="Subjects to shuffle, comma separated. Blank = the whole stream" className={`${inputCls} flex-1 min-w-[220px]`} />
+            <button onClick={() => runShuffle(true)} disabled={fixBusy !== ''} className="px-4 py-2.5 rounded-xl border border-slate-600 text-slate-200 text-sm font-bold disabled:opacity-50">Dry run shuffle</button>
+            <button onClick={() => runShuffle(false)} disabled={fixBusy !== ''} className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white text-sm font-bold">{fixBusy === 'shuffle' ? 'Working...' : 'Shuffle for real'}</button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input value={purgeSubject} onChange={(e) => setPurgeSubject(e.target.value)} placeholder="Legacy subject to retire, exact spelling" className={`${inputCls} flex-1 min-w-[220px]`} />
+            <button onClick={() => runPurge(true)} disabled={fixBusy !== ''} className="px-4 py-2.5 rounded-xl border border-slate-600 text-slate-200 text-sm font-bold disabled:opacity-50">Dry run purge</button>
+            <button onClick={() => runPurge(false)} disabled={fixBusy !== ''} className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white text-sm font-bold">{fixBusy === 'purge' ? 'Working...' : 'Retire for real'}</button>
+          </div>
+          {fixMsg && <pre className="text-xs text-slate-300 whitespace-pre-wrap max-h-48 overflow-auto bg-slate-900/60 rounded-xl p-3">{fixMsg}</pre>}
+        </div>
+      </Card>
+      <Card>
         <div className="flex flex-wrap gap-1.5">
           {STATUS_TABS.map((t) => (
             <span key={t.id}
@@ -817,6 +1082,13 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
           ) : (
             <div className="flex flex-wrap gap-2">
               <button className={btnPrimary} disabled={bulkBusy || selected.size > 200} onClick={() => setConfirmBulkRemove(true)}>{selected.size > 200 ? 'Over the 200 cap' : 'Remove selected'}</button>
+              <select value={bulkUse} onChange={(e) => setBulkUse(e.target.value)} className="text-[11px] bg-slate-800 border border-slate-600 rounded-lg px-2 py-1.5 text-white">
+                <option value="">Change use...</option>
+                <option value="both">Serve everywhere (both)</option>
+                <option value="practice">Practice only</option>
+                <option value="assessment">Assessments only</option>
+              </select>
+              <button className={btnGhost} disabled={bulkBusy || !bulkUse || selected.size === 0 || selected.size > 200} onClick={runBulkUse}>Apply use</button>
               <button className={btnGhost} disabled={bulkBusy} onClick={() => { setSelected(new Set()); setSelectMode(false); setConfirmBulkRemove(false); }}>Clear</button>
             </div>
           )}
@@ -870,6 +1142,20 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
             {!screenSubject && subjectShelf}
 
 
+      {seedConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setSeedConfirm(false)}>
+          <div className="max-w-sm w-full rounded-2xl border border-slate-700 bg-slate-900 p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <p className="font-bold text-white">Seed {seedMode === 'mcq' ? 'MCQ' : 'essay'} questions with AI</p>
+            <p className="text-sm text-slate-400">
+              The AI writes {seedMode === 'mcq' ? 'a 20-question MCQ set (one question per year 2007-2026, ten easy then ten hard)' : 'about 10 essay questions'} for every WAEC/NECO topic that has none yet ({seedTopicCount} topics). Each topic takes a few seconds. The new questions land as drafts; you review and publish them from this library.
+            </p>
+            <div className="flex gap-2">
+              <button onClick={runSeedAll} className="flex-1 px-3 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold min-h-[44px]">Start seeding</button>
+              <button onClick={() => setSeedConfirm(false)} className="flex-1 px-3 py-2.5 rounded-xl border border-slate-700/60 text-slate-300 text-sm font-bold min-h-[44px]">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
       {topicModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/90 overflow-y-auto p-4" onClick={closeTopicPreview}>
           <div className="max-w-3xl mx-auto my-6 rounded-2xl border border-slate-700 bg-slate-900 p-4 sm:p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
@@ -878,14 +1164,51 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{topicModal.sLabel}</p>
                 <h3 className="text-lg font-extrabold text-white">{topicModal.tLabel}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {topicModal.total} question{topicModal.total === 1 ? '' : 's'}{topicQCapped ? ' · showing the first 800' : ''}
+                  {essayAllowed
+                    ? `${shownTopicQs.length} ${activeEssayView === 'essay' ? 'essay' : 'MCQ'} question${shownTopicQs.length === 1 ? '' : 's'} of ${topicModal.total}${topicQCapped ? ' · showing the first 800' : ''}`
+                    : `${topicModal.total} question${topicModal.total === 1 ? '' : 's'}${topicQCapped ? ' · showing the first 800' : ''}`}
                 </p>
               </div>
               <button onClick={closeTopicPreview} className="p-2 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
             </div>
+            {examPick === 'waec_neco' && essayAllowed && topicQState === 'ready' && !(topicQuestions || []).some((q: any) => String(q.type || 'mcq') === 'essay') && (
+              <div className="rounded-2xl border border-orange-500/30 bg-orange-500/10 p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+                <p className="text-xs text-orange-200 flex-1">No essay questions in this topic yet.</p>
+                <button onClick={seedTopicWithAI} disabled={topicSeeding} className="px-3 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold min-h-[44px] disabled:opacity-60">
+                  {topicSeeding ? 'Generating…' : 'Generate 10 with AI'}
+                </button>
+              </div>
+            )}
+            {topicSeedMsg && <p className="text-xs text-slate-400">{topicSeedMsg}</p>}
+            {topicMcqSeedMsg && <p className="text-xs text-slate-400">{topicMcqSeedMsg}</p>}
+            {examPick === 'waec_neco' && kind === 'practice' && activeExamQType !== 'theory' && topicQState === 'ready' && (topicQuestions || []).filter((q: any) => String(q.type || 'mcq') !== 'essay').length < 20 && (
+              <div className="rounded-2xl border border-orange-500/30 bg-orange-500/10 p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+                <p className="text-xs text-orange-200 flex-1">This topic has fewer than 20 MCQs. The AI writes the JAMB-pattern set: one question per year 2007-2026, ten easy then ten hard.</p>
+                <button onClick={seedTopicMcqWithAI} disabled={topicMcqSeeding} className="px-3 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold min-h-[44px] disabled:opacity-60">
+                  {topicMcqSeeding ? 'Generating…' : 'Seed 20 MCQs with AI'}
+                </button>
+              </div>
+            )}
+            {essayAllowed && (
+              <div className="flex flex-wrap gap-2 items-center">
+                <div className="flex rounded-xl border border-slate-700/60 p-1 gap-1 bg-slate-950/60">
+                  <button type="button" onClick={() => setEssayView('mcq')}
+                    className={`px-4 py-2 rounded-lg text-sm font-bold transition-colors ${activeEssayView === 'mcq' ? 'bg-orange-500 text-white' : 'text-slate-300 hover:text-white'}`}>
+                    MCQ
+                  </button>
+                  <button type="button" onClick={() => setEssayView('essay')}
+                    className={`px-4 py-2 rounded-lg text-sm font-bold transition-colors ${activeEssayView === 'essay' ? 'bg-orange-500 text-white' : 'text-slate-300 hover:text-white'}`}>
+                    Essay
+                  </button>
+                </div>
+                {activeEssayView === 'essay' && topicModal && (
+                  <button onClick={() => openEssayAdd(topicModal.sLabel, topicModal.tLabel)} className={btnPrimary}>Add essay question</button>
+                )}
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
-              <button onClick={startBulkEdit} disabled={topicQState !== 'ready' || !topicQuestions || topicQuestions.length === 0} className={btnPrimary}>Edit all together</button>
-              <button onClick={() => setConfirmTopicDelete(true)} disabled={topicQState !== 'ready' || !topicQuestions || topicQuestions.length === 0}
+              <button onClick={startBulkEdit} disabled={topicQState !== 'ready' || activeEssayView === 'essay' || !topicQuestions || topicQuestions.length === 0} className={btnPrimary}>Edit all together</button>
+              <button onClick={() => setConfirmTopicDelete(true)} disabled={topicQState !== 'ready' || activeEssayView === 'essay' || !topicQuestions || topicQuestions.length === 0}
                 className="px-4 py-2.5 rounded-xl border border-red-500/50 text-red-200 text-sm font-bold min-h-[44px] hover:bg-red-500/10">
                 Delete all
               </button>
@@ -932,26 +1255,49 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                 {topicQState === 'ready' && topicQuestions && topicQuestions.length === 0 && (
                   <p className="text-sm text-slate-500">No live questions in this topic; the shelf count may be stale. Refresh the page and try again.</p>
                 )}
-                {topicQState === 'ready' && (topicQuestions || []).map((q: any, i: number) => (
+                {topicQState === 'ready' && topicQuestions && topicQuestions.length > 0 && shownTopicQs.length === 0 && (
+                  <div className="rounded-2xl border border-slate-700/50 bg-slate-900/40 p-4 space-y-2 text-center">
+                    <p className="text-sm text-slate-400">{activeEssayView === 'essay' ? 'No essay questions in this topic yet.' : 'No MCQ questions in this topic.'}</p>
+                    {activeEssayView === 'essay' && topicModal && (
+                      <button onClick={() => openEssayAdd(topicModal.sLabel, topicModal.tLabel)} className={btnPrimary}>Add essay question</button>
+                    )}
+                  </div>
+                )}
+                {topicQState === 'ready' && shownTopicQs.map((q: any, i: number) => (
                   <div key={q.id} className="rounded-2xl border border-slate-700/50 bg-slate-900/40 p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-semibold text-slate-100"><span className="text-orange-300 font-bold mr-1">Q{i + 1}.</span>{q.text}</p>
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${q.status === 'published' ? 'bg-emerald-500/15 text-emerald-300' : q.status === 'draft' ? 'bg-sky-500/15 text-sky-300' : 'bg-amber-500/15 text-amber-300'}`}>{q.status}</span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {(q.options || []).map((o: any) => {
-                        const good = o.key === q.correct;
-                        return (
-                          <div key={o.key} className={`flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 border ${good ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200 font-semibold' : 'border-slate-700/60 text-slate-300'}`}>
-                            <span className="font-bold shrink-0">{o.key}.</span><span>{o.text}</span>
-                            {good && <Check className="w-3.5 h-3.5 ml-auto shrink-0" />}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <p className="text-[11px] font-bold text-emerald-300">Answer: {q.correct}</p>
-                    {String(q.explanation || '') && (
-                      <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Explanation: </span>{q.explanation}</p>
+                    {String(q.type || 'mcq') === 'essay' ? (
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap gap-1.5 items-center">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">Essay</span>
+                          {q.marks != null && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{q.marks} marks</span>}
+                          {kind !== 'mock' && q.difficulty && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{DIFF_LABELS[q.difficulty] || q.difficulty}</span>}
+                        </div>
+                        {String(q.markingGuide || '') && (
+                          <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Marking guide: </span>{q.markingGuide}</p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {(q.options || []).map((o: any) => {
+                            const good = o.key === q.correct;
+                            return (
+                              <div key={o.key} className={`flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 border ${good ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200 font-semibold' : 'border-slate-700/60 text-slate-300'}`}>
+                                <span className="font-bold shrink-0">{o.key}.</span><span>{o.text}</span>
+                                {good && <Check className="w-3.5 h-3.5 ml-auto shrink-0" />}
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[11px] font-bold text-emerald-300">Answer: {q.correct}</p>
+                        {String(q.explanation || '') && (
+                          <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Explanation: </span>{q.explanation}</p>
+                        )}
+                      </div>
                     )}
                     <div className="flex flex-wrap gap-1.5 items-center">
                       {kind !== 'mock' && q.year != null && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{q.year}</span>}
@@ -964,6 +1310,43 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {essayAddOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/90 overflow-y-auto p-4" onClick={() => { if (!essayAddBusy) setEssayAddOpen(false); }}>
+          <div className="max-w-2xl mx-auto my-6 rounded-2xl border border-slate-700 bg-slate-900 p-4 sm:p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Add essay question</p>
+                <h3 className="text-lg font-extrabold text-white">{essayForm.subject} · {essayForm.topic}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Essays serve practice and assessments. AI marks every attempt against the marking guide.</p>
+              </div>
+              <button onClick={() => setEssayAddOpen(false)} disabled={essayAddBusy} className="p-2 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+            </div>
+            <textarea value={essayForm.text} onChange={(e) => setEssayForm((f) => ({ ...f, text: e.target.value }))} rows={4} placeholder="The essay question, including any extracts or prompts..." className={inputCls} />
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Marking guide (the model answer the marker expects)</p>
+              <textarea value={essayForm.markingGuide} onChange={(e) => setEssayForm((f) => ({ ...f, markingGuide: e.target.value }))} rows={6} placeholder="List what a complete, correct answer must cover..." className={inputCls} />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <input type="number" min={1} max={100} value={essayForm.marks} onChange={(e) => setEssayForm((f) => ({ ...f, marks: e.target.value }))} placeholder="Marks" className={inputCls} />
+              <select value={essayForm.difficulty} onChange={(e) => setEssayForm((f) => ({ ...f, difficulty: e.target.value }))} className={inputCls}>
+                <option value="easy">Easy</option>
+                <option value="hard">Hard</option>
+              </select>
+              <select value={essayForm.use} onChange={(e) => setEssayForm((f) => ({ ...f, use: e.target.value }))} className={inputCls}>
+                <option value="both">Practice and assessments</option>
+                <option value="practice">Practice only</option>
+                <option value="assessment">Assessments only</option>
+              </select>
+            </div>
+            {essayAddMsg && <p className="text-sm text-orange-200">{essayAddMsg}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button onClick={saveNewEssay} disabled={essayAddBusy} className={btnPrimary}>{essayAddBusy ? 'Saving...' : 'Save essay question'}</button>
+              <button onClick={() => setEssayAddOpen(false)} disabled={essayAddBusy} className={btnGhost}>Cancel</button>
+            </div>
           </div>
         </div>
       )}
@@ -986,40 +1369,71 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                 </div>
                 <p className="text-[11px] text-slate-500">Subject, topic and class are edited on the Import & edit tab, where the guides live.</p>
                 <textarea value={editor.item.text} onChange={(e) => setEditorField('text', e.target.value)} rows={4} className={inputCls} />
-                {['A', 'B', 'C', 'D'].map((k) => {
-                  const opt = (editor.item.options || []).find((o: any) => o.key === k);
-                  return (
-                    <div key={k} className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-500 w-4">{k}</span>
-                      <input
-                        value={opt?.text || ''}
-                        onChange={(e) => setEditorField('options', (editor.item.options || []).map((o: any) => (o.key === k ? { ...o, text: e.target.value } : o)))}
-                        className={inputCls}
-                      />
+                {String(editor.item.type || 'mcq') === 'essay' ? (
+                  <>
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Marking guide (what a complete answer covers)</p>
+                      <textarea value={editor.item.markingGuide || ''} onChange={(e) => setEditorField('markingGuide', e.target.value)} rows={6} className={inputCls} />
                     </div>
-                  );
-                })}
-                <div className="grid grid-cols-2 gap-2">
-                  <select value={editor.item.correct} onChange={(e) => setEditorField('correct', e.target.value)} className={inputCls}>
-                    {['A', 'B', 'C', 'D'].map((k) => <option key={k} value={k}>Correct: {k}</option>)}
-                  </select>
-                  {kind !== 'mock' && (
-                  <select value={String(editor.item.difficulty)} onChange={(e) => setEditorField('difficulty', e.target.value)} className={inputCls}>
-                    <option value="easy">Easy</option>
-                    <option value="hard">Hard</option>
-                  </select>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {kind !== 'mock' && (
-                  <select value={String(editor.item.year ?? '')} onChange={(e) => setEditorField('year', e.target.value === '' ? '' : Number(e.target.value))} className={inputCls}>
-                    <option value="">No year</option>
-                    {BANK_YEARS.map((y: number) => <option key={y} value={y}>{y}</option>)}
-                  </select>
-                  )}
-                  <p className="text-[11px] text-slate-500 self-center">Status: {editor.item.status}</p>
-                </div>
-                <textarea value={editor.item.explanation || ''} onChange={(e) => setEditorField('explanation', e.target.value)} rows={3} placeholder="Explanation (optional)" className={inputCls} />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Marks</p>
+                        <input type="number" min={1} max={100} value={String(editor.item.marks ?? '')} onChange={(e) => setEditorField('marks', e.target.value === '' ? null : Number(e.target.value))} className={inputCls} />
+                      </div>
+                      {kind !== 'mock' && (
+                      <select value={String(editor.item.difficulty)} onChange={(e) => setEditorField('difficulty', e.target.value)} className={inputCls}>
+                        <option value="easy">Easy</option>
+                        <option value="hard">Hard</option>
+                      </select>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 self-center">Status: {editor.item.status}</p>
+                  </>
+                ) : (
+                  <>
+                    {['A', 'B', 'C', 'D'].map((k) => {
+                      const opt = (editor.item.options || []).find((o: any) => o.key === k);
+                      return (
+                        <div key={k} className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-slate-500 w-4">{k}</span>
+                          <input
+                            value={opt?.text || ''}
+                            onChange={(e) => setEditorField('options', (editor.item.options || []).map((o: any) => (o.key === k ? { ...o, text: e.target.value } : o)))}
+                            className={inputCls}
+                          />
+                        </div>
+                      );
+                    })}
+                    <div className="grid grid-cols-2 gap-2">
+                      <select value={editor.item.correct} onChange={(e) => setEditorField('correct', e.target.value)} className={inputCls}>
+                        {['A', 'B', 'C', 'D'].map((k) => <option key={k} value={k}>Correct: {k}</option>)}
+                      </select>
+                      {kind !== 'mock' && (
+                      <select value={String(editor.item.difficulty)} onChange={(e) => setEditorField('difficulty', e.target.value)} className={inputCls}>
+                        <option value="easy">Easy</option>
+                        <option value="hard">Hard</option>
+                      </select>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {kind !== 'mock' && (
+                      <select value={String(editor.item.year ?? '')} onChange={(e) => setEditorField('year', e.target.value === '' ? '' : Number(e.target.value))} className={inputCls}>
+                        <option value="">No year</option>
+                        {BANK_YEARS.map((y: number) => <option key={y} value={y}>{y}</option>)}
+                      </select>
+                      )}
+                      <p className="text-[11px] text-slate-500 self-center">Status: {editor.item.status}</p>
+                    </div>
+                  </>
+                )}
+                <select value={editor.item.use || 'both'} onChange={(e) => setEditorField('use', e.target.value)} className={inputCls}>
+                  <option value="both">Serves: practice and assessments</option>
+                  <option value="practice">Practice only</option>
+                  <option value="assessment">Assessments only</option>
+                </select>
+                {String(editor.item.type || 'mcq') !== 'essay' && (
+                  <textarea value={editor.item.explanation || ''} onChange={(e) => setEditorField('explanation', e.target.value)} rows={3} placeholder="Explanation (optional)" className={inputCls} />
+                )}
                 {editorError && <p className="text-sm text-red-300">{editorError}</p>}
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button onClick={saveEditor} disabled={saving} className={btnPrimary}>{saving ? 'Saving...' : 'Save changes'}</button>

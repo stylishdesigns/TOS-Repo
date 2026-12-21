@@ -1,13 +1,3 @@
-/**
- * Batch 116 checks: fee packages. A facility can set a discounted tuition
- * for students who sit an exact set of two or more exam programmes together:
- * the admin ticks the programmes beside Add Exam Programs, sees the running
- * total of their fees, and sets the package price. Students on that exact
- * set see and pay the package price everywhere a fee shows, on the student
- * dashboards, in the admin lists and in the manual payment flows, with the
- * number of programmes shown as they pay.
- * Run: npx tsx src/components/tos/batch116.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

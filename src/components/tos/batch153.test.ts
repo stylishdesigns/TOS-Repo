@@ -29,16 +29,16 @@ const manager = readFileSync(join(here, '../communications/ChatManager.tsx'), 'u
 ok('TosChatSettings gains the minimum subjects', types.includes('mockPracticeMinSubjects: number;'));
 ok('CentreChatSettings gains the assessment pair', types.includes('assessmentThresholdPercent: number;') && types.includes('assessmentMinSubjects: number;'));
 ok('the old practice fields are marked retired', /Retired/.test(types));
-ok('START carries the new defaults', server.includes('mockPracticeMinSubjects: 0,') && server.includes('assessmentThresholdPercent: 0,') && server.includes('assessmentMinSubjects: 0,'));
+ok('START carries the new defaults', server.includes('mockPracticeMinSubjects: 0,') && server.includes('assessmentThresholdPercent: 40,') && server.includes('assessmentMinSubjects: 1,'));
 ok('merge clamps the new fields', server.includes('s.mockPracticeMinSubjects = clampInt(raw.mockPracticeMinSubjects, 0, 10,') && server.includes('s.assessmentMinSubjects = clampInt(raw.assessmentMinSubjects, 0, 10,'));
 ok('the TOS console has the subjects dropdown', tosChat.includes("value={s.mockPracticeMinSubjects}") && tosChat.includes('Subjects a student must practice'));
-ok('facility settings speak of assessments', manager.includes('% assessment average for new groups on facility default') && manager.includes('Subjects a student must be assessed in'));
+ok('facility settings speak of assessments', manager.includes('assessment average for new groups on facility default') && manager.includes('Subjects a student must be assessed in'));
 ok('facility settings lost the old practice gate', !manager.includes('Minimum answers before a score counts') && !manager.includes('% practice over 7 days'));
 ok('the group-access helper speaks of assessments', manager.includes('Opens at ${g.access.thresholdPercent ?? 0}% assessment average'));
 
 // The gate itself: subjects plus average, keyed by group kind.
 ok('gateFor returns the subjects requirement and a source', /source: 'practice' \| 'assessment' \| 'none'/.test(server) && /minSubjects: m, source: 'practice'/.test(server));
-ok('facility groups key off the assessment settings', server.includes("const t = clampInt(centreChat.assessmentThresholdPercent, 0, 100, 0);"));
+ok('facility groups key off the assessment settings', server.includes("const t = clampInt(centreChat.assessmentThresholdPercent, 0, 100, 40);") && server.includes("const m = clampInt(centreChat.assessmentMinSubjects, 0, 10, 1);"));
 ok('TOS channels key off the TOS settings', server.includes("const m = clampInt(tosChat.mockPracticeMinSubjects, 0, 10, 0);"));
 ok('lockState requires both the subjects and the average', server.includes('const subjectShort = gate.minSubjects > 0 && stats.subjects < gate.minSubjects;') && server.includes('const percentShort = gate.thresholdPercent > 0 && stats.percent < gate.thresholdPercent;'));
 ok('the minimum-answers floor is gone', !server.includes('stats.answered < minAnswers') && !server.includes('treated as not locked'));

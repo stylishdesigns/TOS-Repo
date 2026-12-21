@@ -21,10 +21,27 @@
 // (pushQueue + runPushSweep). The in-chat message is posted into the
 // personal chat between the facility's owner account and the student,
 // voiced as the facility itself.
+//
+// BATCH 933: the same sweep also pauses access. A student still owing a day
+// after their due date has their access switched off through the same
+// transaction as the admin Access switch (seat banked, counter exact,
+// portal banner), stamped overdueLock on the membership so a confirmed
+// payment window can bring them back on by itself. The lock runs on its own
+// toggle (settings.autoLock), so a facility that silences the reminders
+// still enforces its due dates.
+//
+// BATCH 988: two additions. The facility admin's "Run reminders now" button
+// now forces a resend: every click sends the reminders out again on every
+// channel, whatever reminderSends already holds, while the daily schedule
+// keeps the once-per-key guard. And the day before a payment falls due the
+// student gets a guaranteed 24-hour notice on email, push and chat, with
+// its own key, whatever the settings say, so no due date arrives unwarned.
 // ============================================================================
 import { adminDb, adminRtdb } from './firebaseAdmin';
 import { sendEmail } from './email';
 import { nextPaymentDue, todayISO } from '../lib/paymentDates';
+import { lockStudentAccessForOverdue } from './tenantService';
+import { preSeedUnread } from './chatUnreadSeed';
 import {
   FeeReminderSettings,
   normalizeFeeReminderSettings,
@@ -36,6 +53,16 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Today in Lagos (UTC+1 all year, no daylight saving). */
 const lagosISO = (): string => new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
 
+/** BATCH 956: the Lagos calendar day a moment falls on, for the student's
+ *  joining day. Accepts an ISO string or a Firestore timestamp; an unreadable
+ *  value reads as today so a bad field can never lock anyone early. */
+const lagosDayOf = (v: unknown): string => {
+  const raw = v as any;
+  const d = raw && typeof raw.toDate === 'function' ? raw.toDate() : new Date(String(raw ?? ''));
+  const t = typeof d?.getTime === 'function' ? d.getTime() : NaN;
+  return Number.isFinite(t) ? new Date(t + 60 * 60 * 1000).toISOString().slice(0, 10) : lagosISO();
+};
+
 export interface FeeReminderRunResult {
   centresChecked: number;
   centresRan: number;
@@ -44,17 +71,32 @@ export interface FeeReminderRunResult {
   emailed: number;
   pushed: number;
   chatted: number;
+  /** BATCH 933: students whose access was paused for an overdue balance. */
+  locked: number;
   reasons: string[];
 }
 
 const money = (n: number): string => `₦${Math.round(n).toLocaleString('en-NG')}`;
 
-/** ZeptoMail merge values + fallback copy for one student's reminder. */
-function emailFor(centreName: string, studentName: string, balance: string, due: string) {
+/** ZeptoMail merge values + fallback copy for one student's reminder.
+ *  BATCH 988: a 'due24' variant for the guaranteed 24-hour-before notice. */
+function emailFor(centreName: string, studentName: string, balance: string, due: string, variant: 'normal' | 'final' | 'due24' = 'normal') {
+  const final = variant === 'final';
+  const due24 = variant === 'due24';
   const facility = centreName || 'your facility';
   const dueText = due || 'as soon as possible';
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment reminder from ${facility}</title></head><body style="margin:0;padding:0;background:#F1F5F9;font-family:Arial,Helvetica,sans-serif;color:#0F172A;"><div style="max-width:560px;margin:0 auto;padding:24px 16px;"><div style="background:#0F172A;border-radius:16px 16px 0 0;padding:20px 24px;"><span style="font-size:18px;font-weight:bold;color:#FFFFFF;">${facility}</span><span style="float:right;font-size:11px;letter-spacing:2px;color:#94A3B8;">PAYMENT REMINDER</span></div><div style="background:#FFFFFF;border-radius:0 0 16px 16px;padding:28px 24px;"><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">Hi ${studentName},</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">This is a friendly reminder from <strong>${facility}</strong> about your fees. Your record shows an outstanding balance, and your next payment is due on <strong>${dueText}</strong>.</p><div style="border:1px solid #E2E8F0;border-radius:12px;padding:14px 16px;margin:0 0 18px;"><p style="margin:0 0 10px;font-size:14px;"><strong>Outstanding balance:</strong> ${balance}</p><p style="margin:0;font-size:14px;"><strong>Next payment due:</strong> ${dueText}</p></div><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">You can settle your balance by bank transfer or in cash at the centre. When you pay, submit it in the app so the centre can confirm it and update your record.</p><p style="margin:0 0 4px;font-size:13px;color:#475569;">If you have already paid, please disregard this reminder or reach out to us at the centre.</p></div><p style="margin:14px 4px 0;font-size:11px;color:#94A3B8;">You are receiving this email because you are enrolled at ${facility}.</p></div></body></html>`;
-  const text = `Hi ${studentName}, this is a friendly reminder from ${facility}. Your outstanding balance is ${balance}, and your next payment is due ${dueText}. You can settle by bank transfer or in cash at the centre. When you pay, submit it in the app so the centre can confirm it. If you have already paid, please disregard this reminder.`;
+  const lede = final
+    ? `This is a <strong>final reminder</strong> from <strong>${facility}</strong>. Your tuition balance of <strong>${balance}</strong> is due <strong>today</strong>. If your payment is not confirmed by tomorrow, your access to the app will be paused until the centre confirms your payment.`
+    : due24
+      ? `This is a reminder from <strong>${facility}</strong>. Your tuition balance of <strong>${balance}</strong> is due <strong>tomorrow</strong>. Kindly complete your payment today so your access is not affected.`
+      : `This is a friendly reminder from <strong>${facility}</strong> about your fees. Your record shows an outstanding balance, and your next payment is due on <strong>${dueText}</strong>.`;
+  const textLede = final
+    ? `a FINAL reminder from ${facility}. Your tuition balance of ${balance} is due today. If your payment is not confirmed by tomorrow, your access to the app will be paused until the centre confirms your payment.`
+    : due24
+      ? `a reminder from ${facility}. Your tuition balance of ${balance} is due tomorrow. Kindly complete your payment today so your access is not affected.`
+      : `a friendly reminder from ${facility}. Your outstanding balance is ${balance}, and your next payment is due ${dueText}.`;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment reminder from ${facility}</title></head><body style="margin:0;padding:0;background:#F1F5F9;font-family:Arial,Helvetica,sans-serif;color:#0F172A;"><div style="max-width:560px;margin:0 auto;padding:24px 16px;"><div style="background:#0F172A;border-radius:16px 16px 0 0;padding:20px 24px;"><span style="font-size:18px;font-weight:bold;color:#FFFFFF;">${facility}</span><span style="float:right;font-size:11px;letter-spacing:2px;color:#94A3B8;">PAYMENT REMINDER</span></div><div style="background:#FFFFFF;border-radius:0 0 16px 16px;padding:28px 24px;"><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">Hi ${studentName},</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${lede}</p><div style="border:1px solid #E2E8F0;border-radius:12px;padding:14px 16px;margin:0 0 18px;"><p style="margin:0 0 10px;font-size:14px;"><strong>Outstanding balance:</strong> ${balance}</p><p style="margin:0;font-size:14px;"><strong>Next payment due:</strong> ${dueText}</p></div><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">You can settle your balance by bank transfer or in cash at the centre. When you pay, submit it in the app so the centre can confirm it and update your record.</p><p style="margin:0 0 4px;font-size:13px;color:#475569;">${final ? 'If you have already paid, please disregard this final notice or reach out to us at the centre.' : 'If you have already paid, please disregard this reminder or reach out to us at the centre.'}</p></div><p style="margin:14px 4px 0;font-size:11px;color:#94A3B8;">You are receiving this email because you are enrolled at ${facility}.</p></div></body></html>`;
+  const text = `Hi ${studentName}, this is ${textLede} You can settle by bank transfer or in cash at the centre. When you pay, submit it in the app so the centre can confirm it. If you have already paid, please disregard this reminder.`;
   return {
     html,
     text,
@@ -102,8 +144,11 @@ async function ensurePersonalChat(centreId: string, adminUid: string, studentUid
   return chatId;
 }
 
-/** Post one facility-voiced message into that chat, mirroring writeMessage. */
-async function postChatMessage(chatId: string, adminUid: string, facilityName: string, text: string): Promise<void> {
+/** Post one facility-voiced message into that chat, mirroring writeMessage.
+ *  BATCH 999: the student is seeded before the post so the reminder shows as
+ *  their unread badge even in a chat they have never opened. */
+async function postChatMessage(chatId: string, adminUid: string, facilityName: string, text: string, studentUid: string): Promise<void> {
+  await preSeedUnread(chatId, [studentUid]);
   const msgRef = adminRtdb.ref(`chat/groups/${chatId}/messages`).push();
   await msgRef.set({
     uid: adminUid,
@@ -120,17 +165,22 @@ async function postChatMessage(chatId: string, adminUid: string, facilityName: s
   }));
 }
 
-/** One send marker per centre, student, trigger and channel. */
-async function markOnce(key: string): Promise<boolean> {
+/** One send marker per centre, student, trigger and channel. BATCH 988: a
+ *  manual run passes force, so the run-now button's every click sends again
+ *  even when this key already went out once; the daily schedule stays
+ *  once-per-key. */
+async function markOnce(key: string, force = false): Promise<boolean> {
   const ref = adminDb.collection('reminderSends').doc(key);
-  const snap = await ref.get();
-  if (snap.exists) return false;
+  if (!force) {
+    const snap = await ref.get();
+    if (snap.exists) return false;
+  }
   await ref.set({ createdAt: Date.now() });
   return true;
 }
 
 /** Sweep one facility. Returns how many students were reminded and by which channels. */
-async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise<void> {
+async function sweepCentre(centreId: string, out: FeeReminderRunResult, force = false): Promise<void> {
   const [centreSnap, settingsSnap] = await Promise.all([
     adminDb.collection('centres').doc(centreId).get(),
     adminDb.collection('centreSettings').doc(`${centreId}__global`).get(),
@@ -141,7 +191,9 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise
   const settings: FeeReminderSettings = normalizeFeeReminderSettings(
     (settingsSnap.data() as Record<string, any> | undefined)?.paymentReminders,
   );
-  if (!settings.enabled) return;
+  // BATCH 933: the overdue seat pause runs on its own toggle, so a facility
+  // that silences the reminders still enforces its due dates.
+  if (!settings.enabled && !settings.autoLock) return;
   out.centresRan += 1;
 
   const today = lagosISO();
@@ -180,8 +232,204 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise
 
     const history = byStudent.get(stu.id) || [];
     const due = nextPaymentDue(history);
+
+    // BATCH 933: a day after the due date an unpaid seat pauses itself. The
+    // lock runs even when reminders are off; a later confirmed payment
+    // window releases it automatically (releaseOverdueLock).
+    if (settings.autoLock && due && Date.parse(`${due}T12:00:00Z`) < Date.parse(`${today}T12:00:00Z`)) {
+      const lockRes = await lockStudentAccessForOverdue({ studentUid, centreId, ownerUid, due, studentName });
+      if (lockRes.locked) {
+        out.locked += 1;
+        const lockKey = `${centreId}__${studentUid}__lock-${due}__push`;
+        if (await markOnce(lockKey, force)) {
+          await adminDb.collection('pushQueue').doc(`fee-${lockKey}`).set({
+            kind: 'fee_lock',
+            uid: studentUid,
+            centreId,
+            pushTitle: `${centreName}: access paused`,
+            pushBody: 'Your tuition payment is past due, so your access is paused. Settle your balance and ask the centre to confirm it; access comes back on by itself once it is confirmed.',
+            sendAt: Date.now(),
+            sent: false,
+            attempts: 0,
+          });
+        }
+      } else if (lockRes.reason && lockRes.reason !== 'already off') {
+        out.reasons.push(`access lock for ${studentName} skipped: ${lockRes.reason}`);
+      }
+    }
+
+    // BATCH 956: a student with NO confirmed payment window at all is paused
+    // from the day after they were added: their onboarding day itself stays
+    // free. A submitted-but-unconfirmed payment does not hold this off, only
+    // a confirmed window gives them a due date, and only an unpassed due date
+    // keeps them in. Rides settings.autoLock like the overdue pause.
+    const joinedDay = lagosDayOf((s as any).createdAt);
+    if (settings.autoLock && !due && joinedDay < today) {
+      const lockRes = await lockStudentAccessForOverdue({ studentUid, centreId, ownerUid, studentName });
+      if (lockRes.locked) {
+        out.locked += 1;
+        const lockKey = `${centreId}__${studentUid}__lock-norecord__push`;
+        if (await markOnce(lockKey, force)) {
+          await adminDb.collection('pushQueue').doc(`fee-${lockKey}`).set({
+            kind: 'fee_lock',
+            uid: studentUid,
+            centreId,
+            pushTitle: `${centreName}: access paused`,
+            pushBody: 'Your tuition payment has not been recorded yet, so your access is paused. Please see the facility admin to record it; access comes back on by itself once it is confirmed.',
+            sendAt: Date.now(),
+            sent: false,
+            attempts: 0,
+          });
+        }
+      } else if (lockRes.reason && lockRes.reason !== 'already off') {
+        out.reasons.push(`no-record lock for ${studentName} skipped: ${lockRes.reason}`);
+      }
+    }
+
+    // BATCH 986: the final notice. The due date itself is the day before the
+    // seat pause lands (the lock fires a day after the due date), so the day
+    // the payment falls due the student hears it once more on every channel,
+    // whatever the reminder settings say and whatever has already gone out:
+    // no student is switched off without being told the day before. Its own
+    // key, so an earlier reminder for the same due date never suppresses it.
+    if (settings.autoLock && due === today) {
+      const firstName = studentName.split(' ')[0] || studentName;
+      const finalChat = `Hello ${firstName}, this is a final reminder from ${centreName}. Your tuition balance of ${balance} is due today. If your payment is not confirmed by tomorrow, your access to the app will be paused until the centre confirms your payment. Kindly complete your payment today. Thank you.`;
+      const finalEmail = String(s.email || '').trim();
+      if (finalEmail && /.+@.+\..+/.test(finalEmail)) {
+        const key = `${centreId}__${studentUid}__final-${due}__email`;
+        if (await markOnce(key, force)) {
+          const built = emailFor(centreName, studentName, balance, due, 'final');
+          const sent = await sendEmail({
+            to: finalEmail,
+            subject: `Final notice: access pauses tomorrow (${centreName})`,
+            html: built.html,
+            text: built.text,
+            mergeFields: built.mergeFields,
+            templateKey: (process.env.ZEPTOMAIL_FEE_REMINDER_TEMPLATE_KEY || '').trim(),
+          });
+          if (sent.delivered) out.emailed += 1;
+          else out.reasons.push(`final-notice email to ${studentName} failed: ${sent.error || 'no email provider is configured yet'}`);
+        }
+      }
+      const finalPushKey = `${centreId}__${studentUid}__final-${due}__push`;
+      if (await markOnce(finalPushKey, force)) {
+        await adminDb.collection('pushQueue').doc(`fee-${finalPushKey}`).set({
+          kind: 'fee_final_notice',
+          uid: studentUid,
+          centreId,
+          pushTitle: `${centreName}: final notice`,
+          pushBody: `Your tuition balance of ${balance} is due today. If your payment is not confirmed by tomorrow, your access to the app will be paused until the centre confirms it.`,
+          sendAt: Date.now(),
+          sent: false,
+          attempts: 0,
+        });
+        out.pushed += 1;
+      }
+      if (ownerUid && ownerUid !== studentUid) {
+        const finalChatKey = `${centreId}__${studentUid}__final-${due}__chat`;
+        if (await markOnce(finalChatKey, force)) {
+          try {
+            const chatId = await ensurePersonalChat(centreId, ownerUid, studentUid);
+            await postChatMessage(chatId, ownerUid, centreName, finalChat, studentUid);
+            out.chatted += 1;
+          } catch (e: any) {
+            out.reasons.push(`final-notice chat to ${studentName} failed: ${e?.message || 'unknown reason'}`);
+          }
+        }
+      }
+    }
+
+    // BATCH 986: the same day-before notice for a student with no payment
+    // record at all: they are paused the day after they were added, so their
+    // joining day is their warning day. Once per student.
+    if (settings.autoLock && !due && joinedDay === today) {
+      const firstName = studentName.split(' ')[0] || studentName;
+      const norecordChat = `Hello ${firstName}, this is a final reminder from ${centreName}. Your payment has not been recorded yet. If nothing is recorded by tomorrow, your access to the app will be paused until the centre records your payment. Please see the facility admin today. Thank you.`;
+      const norecordPushKey = `${centreId}__${studentUid}__final-norecord__push`;
+      if (await markOnce(norecordPushKey, force)) {
+        await adminDb.collection('pushQueue').doc(`fee-${norecordPushKey}`).set({
+          kind: 'fee_final_notice',
+          uid: studentUid,
+          centreId,
+          pushTitle: `${centreName}: final notice`,
+          pushBody: 'Your payment has not been recorded yet. If nothing is recorded by tomorrow, your access to the app will be paused until the centre records it.',
+          sendAt: Date.now(),
+          sent: false,
+          attempts: 0,
+        });
+        out.pushed += 1;
+      }
+      if (ownerUid && ownerUid !== studentUid) {
+        const norecordChatKey = `${centreId}__${studentUid}__final-norecord__chat`;
+        if (await markOnce(norecordChatKey, force)) {
+          try {
+            const chatId = await ensurePersonalChat(centreId, ownerUid, studentUid);
+            await postChatMessage(chatId, ownerUid, centreName, norecordChat, studentUid);
+            out.chatted += 1;
+          } catch (e: any) {
+            out.reasons.push(`final-notice chat to ${studentName} failed: ${e?.message || 'unknown reason'}`);
+          }
+        }
+      }
+    }
+
+    // BATCH 988: the 24-hour notice. The day before a payment falls due the
+    // student hears it once more on every channel, whatever the reminder
+    // settings say and whatever the window already sent: no due date arrives
+    // unwarned. Its own key, so neither the window reminder nor the due-date
+    // final notice suppresses it.
+    if (due && Date.parse(`${due}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`) === DAY_MS) {
+      const firstName = studentName.split(' ')[0] || studentName;
+      const due24Chat = `Hello ${firstName}, this is a reminder from ${centreName}. Your tuition balance of ${balance} is due tomorrow. Kindly complete your payment so your access is not affected. Thank you.`;
+      const due24Email = String(s.email || '').trim();
+      if (due24Email && /.+@.+\..+/.test(due24Email)) {
+        const key = `${centreId}__${studentUid}__due24-${due}__email`;
+        if (await markOnce(key, force)) {
+          const built = emailFor(centreName, studentName, balance, due, 'due24');
+          const sent = await sendEmail({
+            to: due24Email,
+            subject: `Reminder: fees due tomorrow (${centreName})`,
+            html: built.html,
+            text: built.text,
+            mergeFields: built.mergeFields,
+            templateKey: (process.env.ZEPTOMAIL_FEE_REMINDER_TEMPLATE_KEY || '').trim(),
+          });
+          if (sent.delivered) out.emailed += 1;
+          else out.reasons.push(`due-tomorrow email to ${studentName} failed: ${sent.error || 'no email provider is configured yet'}`);
+        }
+      }
+      const due24PushKey = `${centreId}__${studentUid}__due24-${due}__push`;
+      if (await markOnce(due24PushKey, force)) {
+        await adminDb.collection('pushQueue').doc(`fee-${due24PushKey}`).set({
+          kind: 'fee_reminder',
+          uid: studentUid,
+          centreId,
+          pushTitle: `${centreName}: fees due tomorrow`,
+          pushBody: `Your tuition balance of ${balance} is due tomorrow. Kindly complete your payment today so your access is not affected.`,
+          sendAt: Date.now(),
+          sent: false,
+          attempts: 0,
+        });
+        out.pushed += 1;
+      }
+      if (ownerUid && ownerUid !== studentUid) {
+        const due24ChatKey = `${centreId}__${studentUid}__due24-${due}__chat`;
+        if (await markOnce(due24ChatKey, force)) {
+          try {
+            const chatId = await ensurePersonalChat(centreId, ownerUid, studentUid);
+            await postChatMessage(chatId, ownerUid, centreName, due24Chat, studentUid);
+            out.chatted += 1;
+          } catch (e: any) {
+            out.reasons.push(`due-tomorrow chat to ${studentName} failed: ${e?.message || 'unknown reason'}`);
+          }
+        }
+      }
+    }
+
     const dueWithinWindow = !!due && Date.parse(`${due}T12:00:00Z`) <= cutoffMs;
     if (!dueWithinWindow && !(settings.weeklyMonday && isMonday)) continue;
+    if (!settings.enabled) continue;
     out.reminded += 1;
 
     const dueText = due
@@ -191,7 +439,7 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise
 
     if (settings.channels.email) {
       const key = `${centreId}__${studentUid}__${trigger}__email`;
-      if (await markOnce(key)) {
+      if (await markOnce(key, force)) {
         const email = String(s.email || '').trim();
         if (email && /.+@.+\..+/.test(email)) {
           const built = emailFor(centreName, studentName, balance, dueText);
@@ -213,7 +461,7 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise
 
     if (settings.channels.push) {
       const key = `${centreId}__${studentUid}__${trigger}__push`;
-      if (await markOnce(key)) {
+      if (await markOnce(key, force)) {
         await adminDb.collection('pushQueue').doc(`fee-${key}`).set({
           kind: 'fee_reminder',
           uid: studentUid,
@@ -230,7 +478,7 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise
 
     if (settings.channels.chat && ownerUid && ownerUid !== studentUid) {
       const key = `${centreId}__${studentUid}__${trigger}__chat`;
-      if (await markOnce(key)) {
+      if (await markOnce(key, force)) {
         try {
           const chatId = await ensurePersonalChat(centreId, ownerUid, studentUid);
           const text = renderChatTemplate(settings.chatTemplate, {
@@ -240,7 +488,7 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise
             next_payment_due: dueText,
           });
           if (text) {
-            await postChatMessage(chatId, ownerUid, centreName, text);
+            await postChatMessage(chatId, ownerUid, centreName, text, studentUid);
             out.chatted += 1;
           }
         } catch (e: any) {
@@ -251,8 +499,9 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult): Promise
   }
 }
 
-/** Run the sweep for one facility (the run-now button) or every facility (the daily schedule). */
-export async function runFeeReminderSweep(opts: { centreId?: string } = {}): Promise<FeeReminderRunResult> {
+/** Run the sweep for one facility (the run-now button) or every facility (the daily schedule).
+ *  BATCH 988: force makes every send go out again on the spot, for the run-now button. */
+export async function runFeeReminderSweep(opts: { centreId?: string; force?: boolean } = {}): Promise<FeeReminderRunResult> {
   const out: FeeReminderRunResult = {
     centresChecked: 0,
     centresRan: 0,
@@ -261,19 +510,20 @@ export async function runFeeReminderSweep(opts: { centreId?: string } = {}): Pro
     emailed: 0,
     pushed: 0,
     chatted: 0,
+    locked: 0,
     reasons: [],
   };
   try {
     if (opts.centreId) {
       out.centresChecked = 1;
-      await sweepCentre(opts.centreId, out);
+      await sweepCentre(opts.centreId, out, opts.force === true);
       return out;
     }
     const snap = await adminDb.collection('centres').get();
     out.centresChecked = snap.size;
     for (const doc of snap.docs) {
       try {
-        await sweepCentre(doc.id, out);
+        await sweepCentre(doc.id, out, opts.force === true);
       } catch (e: any) {
         out.reasons.push(`facility ${doc.id} sweep failed: ${e?.message || 'unknown reason'}`);
       }

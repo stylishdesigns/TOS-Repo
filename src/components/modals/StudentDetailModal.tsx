@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useStudentPayments } from '../../lib/centrePages';
 import { resolveStudentFee, studentProgrammeCount, resolveStudentProgrammeNames } from '../../lib/fees';
 import { useProgrammePackages } from '../../lib/programmePackages';
 import { todayISO } from '../../lib/paymentDates';
@@ -33,7 +34,7 @@ export const StudentDetailModal: React.FC = () => {
     updateStudent,
     setStudentTotalFee,
     recordPayment,
-    payments,
+    user,
     addToast,
     programmes,
   } = useApp();
@@ -81,9 +82,13 @@ export const StudentDetailModal: React.FC = () => {
   const [proofName, setProofName] = useState('');
   const [proofBusy, setProofBusy] = useState(false);
 
+  // Batch 224: this panel reads one student's payment history from the
+  // server instead of the facility's whole payment book.
+  const studentPaymentHistory = useStudentPayments(selectedStudent?.centreId, selectedStudent?.id || '', user);
+
   if (!selectedStudent) return null;
 
-  const studentPayments = payments.filter((p) => p.studentId === selectedStudent.id);
+  const studentPayments = studentPaymentHistory.payments;
 
   const handleProofPick = async (file: File | null) => {
     if (!file) return;
@@ -99,7 +104,7 @@ export const StudentDetailModal: React.FC = () => {
     }
   };
 
-  const handleRecordInstallment = (e: React.FormEvent) => {
+  const handleRecordInstallment = async (e: React.FormEvent) => {
     e.preventDefault();
     const amount = Number(paymentAmount);
     if (!amount || amount <= 0) return;
@@ -108,7 +113,7 @@ export const StudentDetailModal: React.FC = () => {
       return;
     }
 
-    recordPayment({
+    const result = await recordPayment({
       studentId: selectedStudent.id,
       studentName: selectedStudent.name,
       programmeName: selectedStudent.programmeName,
@@ -122,6 +127,21 @@ export const StudentDetailModal: React.FC = () => {
       effectiveFrom: paymentFrom || undefined,
       expiresAt: paymentTo || undefined,
     });
+
+    // Batch 966: the server's fresh numbers mirror into the open modal and
+    // the student's row in the directory right away, the same read-back the
+    // set-fee flow already does, so the student section never keeps showing
+    // the old record after a payment made here.
+    if (result && !result.pending) {
+      const patch: any = {};
+      if (typeof result.paidAmount === 'number') patch.paidAmount = result.paidAmount;
+      if (typeof result.outstandingBalance === 'number') patch.outstandingBalance = result.outstandingBalance;
+      if (result.paymentStatus) patch.paymentStatus = result.paymentStatus;
+      if (Object.keys(patch).length) {
+        updateStudent(selectedStudent.id, patch);
+        setSelectedStudent({ ...selectedStudent, ...patch } as any);
+      }
+    }
 
     setShowPaymentForm(false);
     setPaymentAmount('');
@@ -210,11 +230,11 @@ export const StudentDetailModal: React.FC = () => {
                 {settings.currencySymbol}
                 {liveFee.toLocaleString()}
               </span>
-              <span className="text-[10px] text-slate-500 font-medium">
+              <span className="text-[10px] text-slate-500 font-medium block">
                 Paid: {settings.currencySymbol}{(selectedStudent.paidAmount || 0).toLocaleString()}
               </span>
               {programmeCount > 1 && (
-                <span className="text-[10px] text-orange-700 font-bold">
+                <span className="text-[10px] text-orange-700 font-bold block">
                   {programmeCount} exam programmes priced together
                 </span>
               )}
@@ -338,7 +358,7 @@ export const StudentDetailModal: React.FC = () => {
                     type="submit"
                     className="w-full px-4 py-2 text-xs font-bold text-[var(--on-brand,#fff)] bg-[var(--brand,#0f172a)] hover:brightness-110 rounded-lg shadow-sm"
                   >
-                    Generate Receipt
+                    Record Payment
                   </button>
                 </div>
               </form>

@@ -1,16 +1,3 @@
-/**
- * Batch 141 checks: dark-mode sweep keeps dark text on elements that paint
- * their own white background. User, 2 Dec 2026 evening: the "Exam program fee"
- * button's label was faded/invisible in dark admin mode. Root cause: the
- * tos-canvas-dark sweep flips text-slate-900 to near-white #f1f5f9 unless the
- * element sits INSIDE a light background, and the button carries bg-white and
- * text-slate-900 on the SAME element (no light ancestor on the dark canvas),
- * so its white pill kept white paint while its label went near-white.
- * Fix: every sweep text rule with the ancestor-light exclusion list now also
- * excludes the same-element compound (.bg-white.text-slate-900 etc.), so dark
- * text on a self-white element stays dark app-wide.
- * Run: npx tsx src/components/tos/batch141.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -28,9 +15,9 @@ const css = read('../../index.css');
 const fin = read('../finance/FinanceManager.tsx');
 
 // The sweep rule for text-slate-900 must exclude the same-element compound.
-ok(/\.tos-canvas-dark \.text-slate-900:not\(\.bg-white\.text-slate-900, \.bg-white /.test(css),
+ok(/\.tos-canvas-dark \.text-slate-900:not\(\.bg-white\.text-slate-900, \.bg-slate-100\.text-slate-900, \.bg-white /.test(css),
   'the text-slate-900 sweep rule excludes same-element bg-white');
-ok(/\.tos-canvas-dark \.text-slate-600:not\(\.bg-white\.text-slate-600, \.bg-white /.test(css),
+ok(/\.tos-canvas-dark \.text-slate-600:not\(\.bg-white\.text-slate-600, \.bg-slate-100\.text-slate-600, \.bg-white /.test(css),
   'the text-slate-600 sweep rule excludes same-element bg-white (the button icon)');
 
 // The whole class is fixed: every sweep text rule with the ancestor-light
@@ -41,7 +28,7 @@ const missing = rules
   .map((r) => r.replace(/:not\($/, ''))
   .filter((sel) => {
     const cls = sel.split(' ').pop() as string;
-    return !css.includes(`:not(.bg-white${cls}, .bg-white `);
+    return !css.includes(`:not(.bg-white${cls}, .bg-slate-100${cls}, .bg-w`) ? true : false;
   });
 ok(missing.length === 0, `every sweep text rule carries its compound exception; missing: ${missing.join(', ')}`);
 

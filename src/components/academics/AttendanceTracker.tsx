@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAttendanceDay } from '../../lib/centrePages';
 import { ModernSelect } from '../ui/ModernSelect';
+import { BrandClockField } from '../ui/BrandClockField';
 import {
   UserCheck,
   Calendar,
@@ -35,12 +37,16 @@ const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 const shortDays = (days?: string[]) => (days && days.length ? days : ALL_DAYS).map((d) => d.slice(0, 3)).join(', ');
 
 export const AttendanceTracker: React.FC = () => {
-  const { students, programmes, settings, attendanceSettings, updateAttendanceSettings, attendanceLogs, addToast, centreName, planCaps } =
+  const { students, programmes, settings, attendanceSettings, updateAttendanceSettings, user, activeCentreId, addToast, centreName, planCaps } =
     useApp();
 
   const [selectedDate, setSelectedDate] = useState<string>(
     new Date().toISOString().split('T')[0]
   );
+
+  // Batch 224: the roster reads one attendance date from the server instead
+  // of keeping the facility's whole attendance history alive.
+  const { logs: attendanceLogs, loading: attendanceLoading } = useAttendanceDay(activeCentreId, selectedDate, user);
   const [selectedProgramme, setSelectedProgramme] = useState<string>('All');
   const [search, setSearch] = useState('');
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -293,7 +299,8 @@ export const AttendanceTracker: React.FC = () => {
             onChange={(val) => setSelectedProgramme(val)}
             options={[
               { value: 'All', label: 'All Programmes' },
-              ...programmes.map(p => ({ value: p.name, label: p.name }))
+              // Batch 936: removed (archived) programmes never appear again.
+              ...programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || ''))).map((p: any) => ({ value: p.name, label: p.name }))
             ]}
             className="w-48"
           />
@@ -330,7 +337,13 @@ export const AttendanceTracker: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredAttendance.length === 0 ? (
+              {attendanceLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-6 text-center text-[13px] text-slate-500 font-semibold">
+                    Loading attendance…
+                  </td>
+                </tr>
+              ) : filteredAttendance.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center">
                     <Users className="w-7 h-7 text-slate-300 mx-auto" />
@@ -469,14 +482,11 @@ export const AttendanceTracker: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">
                     Resumption Time *
                   </label>
-                  <input
-                    type="time"
-                    required
+                  <BrandClockField
+                    selectClassName="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-900 font-semibold focus:bg-white focus:border-orange-500 outline-none"
                     value={to24h(timingForm.resumptionTime)}
-                    onChange={(e) =>
-                      setTimingForm({ ...timingForm, resumptionTime: to12h(e.target.value) })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-900 font-semibold focus:bg-white focus:border-orange-500 outline-none"
+                    onChange={(v) => setTimingForm({ ...timingForm, resumptionTime: to12h(v) })}
+                    ariaLabel="Resumption time"
                   />
                   <span className="text-[10px] text-slate-400 font-medium">Official opening gates</span>
                 </div>
@@ -485,14 +495,11 @@ export const AttendanceTracker: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">
                     Late Arrival Time *
                   </label>
-                  <input
-                    type="time"
-                    required
+                  <BrandClockField
+                    selectClassName="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-amber-700 font-semibold focus:bg-white focus:border-orange-500 outline-none"
                     value={to24h(timingForm.lateArrivalTime)}
-                    onChange={(e) =>
-                      setTimingForm({ ...timingForm, lateArrivalTime: to12h(e.target.value) })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-amber-700 font-semibold focus:bg-white focus:border-orange-500 outline-none"
+                    onChange={(v) => setTimingForm({ ...timingForm, lateArrivalTime: to12h(v) })}
+                    ariaLabel="Late arrival time"
                   />
                   <span className="text-[10px] text-slate-400 font-medium">Flagged as late arrival</span>
                 </div>
@@ -503,14 +510,11 @@ export const AttendanceTracker: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">
                     Closing Time *
                   </label>
-                  <input
-                    type="time"
-                    required
+                  <BrandClockField
+                    selectClassName="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-900 font-semibold focus:bg-white focus:border-orange-500 outline-none"
                     value={to24h(timingForm.closingTime)}
-                    onChange={(e) =>
-                      setTimingForm({ ...timingForm, closingTime: to12h(e.target.value) })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-900 font-semibold focus:bg-white focus:border-orange-500 outline-none"
+                    onChange={(v) => setTimingForm({ ...timingForm, closingTime: to12h(v) })}
+                    ariaLabel="Closing time"
                   />
                   <span className="text-[10px] text-slate-400 font-medium">End of regular classes</span>
                 </div>

@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { resolveStudentFee, resolveStudentBalance } from '../../lib/fees';
 import { useProgrammePackages } from '../../lib/programmePackages';
-import { PaymentRecord, isConfirmedPayment, Student } from '../../types';
+import { PaymentRecord, Student } from '../../types';
+import { usePaymentsSummary } from '../../lib/centrePages';
 import { DEFAULT_FEE_REMINDER_SETTINGS, FEE_REMINDER_DAY_OPTIONS, normalizeFeeReminderSettings, renderChatTemplate } from '../../lib/feeReminders';
 import { nextPaymentDue, formatDateLong, todayISO } from '../../lib/paymentDates';
 import { ModernSelect } from '../ui/ModernSelect';
@@ -33,7 +34,6 @@ import {
 export const FinanceManager: React.FC = () => {
   const {
     brandAccent,
-    payments,
     students,
     programmes,
     settings,
@@ -44,6 +44,8 @@ export const FinanceManager: React.FC = () => {
     updateSettings,
     addToast,
     centreName,
+    activeCentreId,
+    user,
   } = useApp();
 
   const [search, setSearch] = useState('');
@@ -89,12 +91,14 @@ export const FinanceManager: React.FC = () => {
   const [reviewTo, setReviewTo] = useState('');
   const [reviewReason, setReviewReason] = useState('');
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewDeclineOpen, setReviewDeclineOpen] = useState(false);
 
-  // Only confirmed payments count as money collected.
-  const totalCollected = payments
-    .filter(isConfirmedPayment)
-    .reduce((sum, p) => sum + (p.amountPaid || 0), 0);
-  const pendingPayments = payments.filter((p) => p.status === 'Pending');
+  // Batch 224: the money numbers come from the server's payment summary, and
+  // the roster's per-student history arrives with it, so this page no longer
+  // keeps the facility's whole payment book alive.
+  const paySummary = usePaymentsSummary(activeCentreId, user, true);
+  const totalCollected = paySummary.totalCollected;
+  const pendingPayments = paySummary.pendingPayments;
   const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
 
   // Automatic payment reminder settings (Fees & Payments > settings > Automatic Reminders).
@@ -104,15 +108,19 @@ export const FinanceManager: React.FC = () => {
   const [remEmail, setRemEmail] = useState(true);
   const [remPush, setRemPush] = useState(true);
   const [remChat, setRemChat] = useState(true);
+  // BATCH 933: a student still owing a day after their due date loses access
+  // until their payment is confirmed, then comes back on by itself.
+  const [remAutoLock, setRemAutoLock] = useState(true);
   const [remTemplate, setRemTemplate] = useState(DEFAULT_FEE_REMINDER_SETTINGS.chatTemplate);
   const [remSaving, setRemSaving] = useState(false);
   const [remBusy, setRemBusy] = useState(false);
 
   const openReview = (pay: PaymentRecord) => {
     setReviewPayment(pay);
-    setReviewFrom(pay.effectiveFrom || todayISO());
+    setReviewFrom(pay.effectiveFrom || '');
     setReviewTo(pay.expiresAt || '');
     setReviewReason('');
+    setReviewDeclineOpen(false);
   };
 
   const handleReviewConfirm = async () => {
@@ -138,13 +146,15 @@ export const FinanceManager: React.FC = () => {
     setReviewBusy(true);
     try {
       const ok = await confirmPayment(reviewPayment.id, 'reject', reviewReason.trim() || undefined);
-      if (ok) setReviewPayment(null);
+      if (ok) {
+        setReviewPayment(null);
+        setReviewDeclineOpen(false);
+      }
     } finally {
       setReviewBusy(false);
     }
   };
   // BATCH 116: the facility's fee packages price a multi-programme student.
-  const { activeCentreId } = useApp();
   const packages = useProgrammePackages(activeCentreId);
   // BATCH 139: no payment-cover picker. Every student's balance is the COMBINED
   // balance across all their programmes, so a recorded payment covers the whole
@@ -203,12 +213,9 @@ export const FinanceManager: React.FC = () => {
   // Payment roster: one row per student, built from the live student and
   // payment lists. A student's name appears once no matter how many times
   // they pay; every payment updates their single row.
-  const paymentsByStudent = new Map<string, PaymentRecord[]>();
-  payments.forEach((p) => {
-    const list = paymentsByStudent.get(p.studentId) || [];
-    list.push(p);
-    paymentsByStudent.set(p.studentId, list);
-  });
+  const paymentsByStudent = new Map<string, PaymentRecord[]>(
+    Object.entries(paySummary.byStudent || {})
+  );
 
   const rosterSearch = search.trim().toLowerCase();
   const allRows = students
@@ -287,6 +294,7 @@ export const FinanceManager: React.FC = () => {
     setRemEmail(norm.channels.email);
     setRemPush(norm.channels.push);
     setRemChat(norm.channels.chat);
+    setRemAutoLock(norm.autoLock !== false);
     setRemTemplate(norm.chatTemplate);
   }, [settings.paymentReminders]);
 
@@ -298,6 +306,7 @@ export const FinanceManager: React.FC = () => {
           enabled: remEnabled,
           daysBefore: remDays,
           weeklyMonday: remMonday,
+          autoLock: remAutoLock,
           channels: { email: remEmail, push: remPush, chat: remChat },
           chatTemplate: remTemplate,
         },
@@ -318,10 +327,12 @@ export const FinanceManager: React.FC = () => {
             ? ' Device push notifications are not switched on for this deployment yet.'
             : ` Push note: ${r.pushReason}`
           : '';
+        const lockedNote = (r.locked || 0) > 0 ? ` ${r.locked} seat${(r.locked || 0) === 1 ? '' : 's'} paused.` : '';
+        const reasonNote = r.reasons && r.reasons.length ? ` Note: ${r.reasons.slice(0, 2).join('; ')}` : '';
         addToast({
           type: 'success',
           title: 'Reminders Run',
-          description: `${r.emailed || 0} email${(r.emailed || 0) === 1 ? '' : 's'}, ${r.pushed || 0} push notification${(r.pushed || 0) === 1 ? '' : 's'} and ${r.chatted || 0} chat message${(r.chatted || 0) === 1 ? '' : 's'} sent.${pushNote}`,
+          description: `${r.emailed || 0} email${(r.emailed || 0) === 1 ? '' : 's'}, ${r.pushed || 0} push notification${(r.pushed || 0) === 1 ? '' : 's'} and ${r.chatted || 0} chat message${(r.chatted || 0) === 1 ? '' : 's'} sent.${lockedNote}${pushNote}${reasonNote}`,
         });
       } else {
         addToast({ type: 'error', title: 'Could Not Run Reminders', description: r.error || 'Please try again.' });
@@ -679,7 +690,7 @@ export const FinanceManager: React.FC = () => {
                   type="submit"
                   className="px-4 py-2 text-xs font-bold text-[var(--on-brand,#fff)] bg-[var(--brand,#0f172a)] hover:brightness-110 rounded-lg shadow-sm"
                 >
-                  Post Payment & Issue Receipt
+                  Record Payment
                 </button>
               </div>
             </form>
@@ -712,7 +723,7 @@ export const FinanceManager: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-extrabold text-slate-900 text-base">{selectedDetailStudent.name}</h3>
-                  <p className="text-[13px] text-slate-700">{selectedDetailStudent.programmeName || 'No programme set'}</p>
+                  <p className="text-[15px] text-slate-700">{selectedDetailStudent.programmeName || 'No programme set'}</p>
                 </div>
               </div>
               <button
@@ -742,7 +753,7 @@ export const FinanceManager: React.FC = () => {
               <div className="space-y-2">
                 <h5 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Payment history ({history.length})</h5>
                 {history.length === 0 ? (
-                  <p className="py-4 text-center text-[13px] text-slate-700 font-medium">No payments recorded yet.</p>
+                  <p className="py-4 text-center text-[15px] text-slate-700 font-medium">No payments recorded yet.</p>
                 ) : (
                   <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
                     {history.map((h) => (
@@ -837,7 +848,7 @@ export const FinanceManager: React.FC = () => {
                     : 'border-transparent text-slate-800 hover:text-slate-900'
                 }`}
               >
-                Approved Program Fees ({programmes.length})
+                Approved Program Fees ({programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || ''))).length})
               </button>
               <button
                 type="button"
@@ -866,7 +877,8 @@ export const FinanceManager: React.FC = () => {
             {/* Modal Body */}
             {tariffModalTab === 'fees' ? (
               <div className="py-4 space-y-3 overflow-y-auto flex-1 min-h-0 pr-1">
-                {programmes.map((p) => {
+                {/* Batch 936: a programme the facility removed shows nowhere again. */}
+                {programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || ''))).map((p: any) => {
                   const isEditing = editingProgrammeId === p.id;
                   return (
                     <div
@@ -944,7 +956,7 @@ export const FinanceManager: React.FC = () => {
               </div>
             ) : tariffModalTab === 'reminders' ? (
               <div className="py-4 space-y-5 overflow-y-auto flex-1 min-h-0 pr-1">
-                <p className="text-[13px] font-medium text-slate-800 leading-relaxed">
+                <p className="text-[15px] font-medium text-slate-800 leading-relaxed">
                   Students with an outstanding balance are reminded automatically. Nobody sends reminders by hand again.
                 </p>
 
@@ -955,20 +967,37 @@ export const FinanceManager: React.FC = () => {
                   className="w-full flex items-center gap-3 p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition-colors text-left cursor-pointer"
                 >
                   <span className="flex-1 min-w-0">
-                    <span className="block text-[13px] font-bold text-slate-900">Automatic reminders</span>
-                    <span className="block text-[13px] text-slate-700 mt-0.5">Remind every student who owes, on the schedule below.</span>
+                    <span className="block text-[15px] font-bold text-slate-900">Automatic reminders</span>
+                    <span className="block text-[15px] text-slate-700 mt-0.5">Remind every student who owes, on the schedule below.</span>
                   </span>
                   <span className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${remEnabled ? 'bg-[var(--brand,#EA580C)]' : 'bg-slate-300'}`}>
                     <span className={`absolute top-[3px] w-5 h-5 rounded-full bg-white shadow-sm transition-all ${remEnabled ? 'left-[26px]' : 'left-[3px]'}`} />
                   </span>
                 </button>
 
+                {/* Overdue lock (batch 933) */}
+                <button
+                  type="button"
+                  onClick={() => setRemAutoLock(!remAutoLock)}
+                  className="w-full flex items-center gap-3 p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition-colors text-left cursor-pointer"
+                >
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[15px] font-bold text-slate-900">Pause overdue seats</span>
+                    <span className="block text-[15px] text-slate-700 mt-0.5">
+                      A student still owing a day after their due date loses access until their payment is confirmed, then it comes back on by itself.
+                    </span>
+                  </span>
+                  <span className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${remAutoLock ? 'bg-[var(--brand,#EA580C)]' : 'bg-slate-300'}`}>
+                    <span className={`absolute top-[3px] w-5 h-5 rounded-full bg-white shadow-sm transition-all ${remAutoLock ? 'left-[26px]' : 'left-[3px]'}`} />
+                  </span>
+                </button>
+
                 {/* Schedule */}
                 <div>
-                  <p className="text-[11px] font-black text-slate-700 uppercase tracking-widest mb-2">Schedule</p>
+                  <p className="text-xs font-black text-slate-700 uppercase tracking-widest mb-2">Schedule</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">Remind how early</label>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Remind how early</label>
                       <ModernSelect
                         value={String(remDays)}
                         onChange={(val) => setRemDays(Number(val))}
@@ -976,10 +1005,10 @@ export const FinanceManager: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">Extra sweep</label>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Extra sweep</label>
                       <label className={`flex items-center gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${remMonday ? 'border-orange-300 bg-orange-50/60' : 'border-slate-200 bg-white'}`}>
                         <input type="checkbox" checked={remMonday} onChange={(e) => setRemMonday(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
-                        <span className="text-xs font-semibold text-slate-700">Also remind everyone owing every Monday</span>
+                        <span className="text-sm font-semibold text-slate-700">Also remind everyone owing every Monday</span>
                       </label>
                     </div>
                   </div>
@@ -987,43 +1016,43 @@ export const FinanceManager: React.FC = () => {
 
                 {/* Channels */}
                 <div>
-                  <p className="text-[11px] font-black text-slate-700 uppercase tracking-widest mb-2">Channels</p>
+                  <p className="text-xs font-black text-slate-700 uppercase tracking-widest mb-2">Channels</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <label className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${remEmail ? 'border-orange-300 bg-orange-50/60' : 'border-slate-200 bg-white'}`}>
                       <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0"><Mail className="w-4 h-4 text-slate-500" /></span>
                       <span className="flex-1 min-w-0">
-                        <span className="block text-xs font-bold text-slate-900">Email</span>
-                        <span className="block text-[11px] font-semibold text-slate-700">To the student's email</span>
+                        <span className="block text-sm font-bold text-slate-900">Email</span>
+                        <span className="block text-sm font-semibold text-slate-700">To the student's email</span>
                       </span>
                       <input type="checkbox" checked={remEmail} onChange={(e) => setRemEmail(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
                     </label>
                     <label className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${remPush ? 'border-orange-300 bg-orange-50/60' : 'border-slate-200 bg-white'}`}>
                       <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0"><BellRing className="w-4 h-4 text-slate-500" /></span>
                       <span className="flex-1 min-w-0">
-                        <span className="block text-xs font-bold text-slate-900">Push notification</span>
-                        <span className="block text-[11px] font-semibold text-slate-700">On their device</span>
+                        <span className="block text-sm font-bold text-slate-900">Push notification</span>
+                        <span className="block text-sm font-semibold text-slate-700">On their device</span>
                       </span>
                       <input type="checkbox" checked={remPush} onChange={(e) => setRemPush(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
                     </label>
                     <label className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${remChat ? 'border-orange-300 bg-orange-50/60' : 'border-slate-200 bg-white'}`}>
                       <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0"><MessageSquare className="w-4 h-4 text-slate-500" /></span>
                       <span className="flex-1 min-w-0">
-                        <span className="block text-xs font-bold text-slate-900">In-chat message</span>
-                        <span className="block text-[11px] font-semibold text-slate-700">Sent as the facility</span>
+                        <span className="block text-sm font-bold text-slate-900">In-chat message</span>
+                        <span className="block text-sm font-semibold text-slate-700">Sent as the facility</span>
                       </span>
                       <input type="checkbox" checked={remChat} onChange={(e) => setRemChat(e.target.checked)} className="w-4 h-4 accent-orange-600 cursor-pointer shrink-0" />
                     </label>
                   </div>
-                  <p className="text-[11px] font-medium text-slate-600 mt-2">The in-chat message is posted into the student's chat in the facility's name, never as the admin.</p>
+                  <p className="text-sm font-medium text-slate-600 mt-2">The in-chat message is posted into the student's chat in the facility's name, never as the admin.</p>
                 </div>
 
                 {/* In-chat message */}
                 <div>
-                  <p className="text-[11px] font-black text-slate-700 uppercase tracking-widest mb-2">In-chat message</p>
-                  <p className="text-[11px] font-medium text-slate-600 mt-1">Sample preview, filled in automatically:</p>
+                  <p className="text-xs font-black text-slate-700 uppercase tracking-widest mb-2">In-chat message</p>
+                  <p className="text-sm font-medium text-slate-600 mt-1">Sample preview, filled in automatically:</p>
                   <div className="mt-1.5 max-w-[88%] bg-slate-100 rounded-xl rounded-bl-sm px-3.5 py-2.5">
-                    <p className="text-[10px] font-black text-slate-900 mb-1">{centreName || 'The facility'}</p>
-                    <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                    <p className="text-sm font-black text-slate-900 mb-1">{centreName || 'The facility'}</p>
+                    <p className="text-sm text-slate-600 leading-relaxed">
                       {renderChatTemplate(remTemplate, { student_name: 'Sample Student', facility_name: centreName || 'the facility', outstanding_balance: `${settings.currencySymbol}25,000`, next_payment_due: '28 August' })}
                     </p>
                   </div>
@@ -1036,7 +1065,7 @@ export const FinanceManager: React.FC = () => {
                     <Building2 className="w-4 h-4 text-blue-600" />
                     <span>Facility Official Bank Account Details</span>
                   </div>
-                  <p className="text-[11px] text-blue-700">
+                  <p className="text-sm text-blue-700 leading-relaxed">
                     These account details will be presented to students when making tuition payments via bank transfer or card.
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1059,7 +1088,7 @@ export const FinanceManager: React.FC = () => {
                         value={bankAccountNumber}
                         onChange={(e) => setBankAccountNumber(e.target.value)}
                         placeholder="e.g. 0123456789"
-                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono font-bold focus:border-orange-500 outline-none"
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-bold focus:border-orange-500 outline-none"
                       />
                     </div>
                     <div>
@@ -1081,7 +1110,7 @@ export const FinanceManager: React.FC = () => {
                     <Banknote className="w-4 h-4 text-amber-600" />
                     <span>Cash Payment Info Guide for Students</span>
                   </div>
-                  <p className="text-[11px] text-amber-800">
+                  <p className="text-sm text-amber-800 leading-relaxed">
                     Provide instructions for students who select cash: tell them who to pay cash to (e.g. Accounts Bursar at Admin Office), office location, and reminder to collect stamped paper receipt.
                   </p>
                   <div>
@@ -1089,7 +1118,7 @@ export const FinanceManager: React.FC = () => {
                       rows={3}
                       value={cashPaymentGuide}
                       onChange={(e) => setCashPaymentGuide(e.target.value)}
-                      className="w-full bg-white border border-amber-300 rounded-lg p-2.5 text-xs text-slate-900 font-medium focus:border-orange-500 outline-none"
+                      className="w-full bg-white border border-amber-300 rounded-lg p-2.5 text-sm text-slate-900 font-medium focus:border-orange-500 outline-none"
                     />
                   </div>
                 </div>
@@ -1119,7 +1148,7 @@ export const FinanceManager: React.FC = () => {
               </div>
             ) : tariffModalTab === 'channels' ? (
               <div className="pt-4 border-t border-slate-100 flex items-center justify-between shrink-0">
-                <span className="text-xs font-semibold text-slate-700">
+                <span className="text-sm font-semibold text-slate-700">
                   Session: <strong className="text-slate-800">{settings.academicSession}</strong>
                 </span>
                 <button
@@ -1155,7 +1184,7 @@ export const FinanceManager: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
               <div>
                 <h3 className="font-extrabold text-slate-900 text-base">Review Student Payment</h3>
-                <p className="text-[13px] text-slate-700">Check the proof and details before confirming or declining</p>
+                <p className="text-[15px] text-slate-700">Check the proof and details before confirming or declining</p>
               </div>
               <button
                 type="button"
@@ -1231,39 +1260,72 @@ export const FinanceManager: React.FC = () => {
                   </div>
                 </div>
                 <p className="text-[10px] text-slate-400 mt-1">The expiry date becomes the student's next payment due date.</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">Both the start and due date are required before Confirm activates.</p>
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Reason for declining (optional, shown to the student)
-                </label>
-                <textarea
-                  rows={2}
-                  value={reviewReason}
-                  onChange={(e) => setReviewReason(e.target.value)}
-                  placeholder="e.g. Amount does not match the transfer record"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium bg-white text-slate-900 placeholder:text-slate-400 focus:border-orange-500 outline-none"
-                />
-              </div>
             </div>
 
             <div className="pt-3 border-t border-slate-100 flex justify-end space-x-2 shrink-0">
               <button
                 type="button"
                 disabled={reviewBusy}
-                onClick={handleReviewReject}
+                onClick={() => {
+                  setReviewReason('');
+                  setReviewDeclineOpen(true);
+                }}
                 className="px-4 py-2 text-xs font-bold text-rose-700 bg-white hover:bg-rose-50 disabled:opacity-50 rounded-lg border border-rose-200 cursor-pointer"
               >
                 Decline
               </button>
               <button
                 type="button"
-                disabled={reviewBusy}
+                disabled={reviewBusy || !reviewFrom.trim() || !reviewTo.trim()}
                 onClick={handleReviewConfirm}
                 className="px-4 py-2 text-xs font-bold text-[var(--on-brand,#fff)] bg-[var(--brand,#0f172a)] hover:brightness-110 disabled:opacity-50 rounded-lg shadow-sm cursor-pointer"
               >
                 {reviewBusy ? 'Working...' : 'Confirm Payment'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch 270: the decline reason is a pop-up the Decline button opens, not a parked field. */}
+      {reviewPayment && reviewDeclineOpen && (
+        <div className="fixed inset-0 bg-black/70 z-[80] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between px-4 pt-4 pb-3">
+              <h4 className="font-extrabold text-slate-900 text-base">Reason for declining (shown to the student)</h4>
+              <button type="button" onClick={() => setReviewDeclineOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="px-4 pb-4 space-y-3">
+              <textarea
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium bg-white text-slate-900 placeholder:text-slate-400 focus:border-orange-500 outline-none"
+                rows={3}
+                value={reviewReason}
+                onChange={(e) => setReviewReason(e.target.value)}
+                placeholder="e.g. Amount does not match the transfer record"
+              />
+              <div className="flex justify-end space-x-2">
+                <button
+                  type="button"
+                  disabled={reviewBusy}
+                  onClick={() => setReviewDeclineOpen(false)}
+                  className="px-4 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 rounded-lg border border-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={reviewBusy || !reviewReason.trim()}
+                  onClick={handleReviewReject}
+                  className="px-4 py-2 text-xs font-bold text-[var(--on-brand,#fff)] bg-rose-600 hover:brightness-110 disabled:opacity-50 rounded-lg shadow-sm cursor-pointer"
+                >
+                  {reviewBusy ? 'Working...' : 'Decline Payment'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

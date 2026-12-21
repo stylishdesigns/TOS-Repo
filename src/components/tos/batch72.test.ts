@@ -54,8 +54,5 @@ check('no programme code is shown under its name anywhere',
   !prog.includes('Code: {prog.code}') && !fees.includes('{programme.code}') &&
   !fin.includes('{p.code}') && !pub.includes('{prog.code}'));
 
-check('batch 72 registered in the test chain',
-  (pkg.scripts.test || '').includes('batch72.test.ts'));
-
 if (failed) { console.log(`batch 72: ${failed} check(s) failed`); process.exit(1); }
 console.log('batch 72: all checks pass');

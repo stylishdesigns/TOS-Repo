@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { api } from '../tos/tosShared';
 import { fireFirstLook } from '../../lib/welcome';
 import { useFirebase } from '../../context/FirebaseContext';
 import { HomeTab } from './tabs/HomeTab';
@@ -9,6 +10,7 @@ import { AssessmentTab } from './tabs/AssessmentTab';
 import { MoreTab } from './tabs/MoreTab';
 import { ChatManager } from '../communications/ChatManager';
 import { StaffStatusScreen } from '../student-portal/tabs/StatusTab';
+import { ExamCountdownSplash } from '../student-portal/ExamCountdownSplash';
 import { ChatModeToggle, ChatMode } from '../communications/ChatSplash';
 import TutorAiChat from '../tutor-ai/TutorAiChat';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
@@ -34,13 +36,41 @@ import {
 
 import { PasswordChangeOverlay } from '../auth/PasswordChangeOverlay';
 import { useScrollLock } from '../../hooks/useScrollLock';
+import { centreProgrammeList } from '../student-portal/examCountdown';
 
 type TabType = 'home' | 'classes' | 'assessment' | 'chat' | 'more';
 
 export const TutorPortal: React.FC = () => {
-  const { tutors, settings, setViewMode, isAdmin, activeTutor: contextTutor, updateTutor, logout, bgTheme, activeCentre, brandAccent } = useApp();
+  const { tutors, settings, setViewMode, isAdmin, activeTutor: contextTutor, updateTutor, logout, bgTheme, activeCentre, brandAccent, activeCentreId, programmes } = useApp();
   const centreName = activeCentre?.name || (settings as any)?.centreName || 'Tutor Portal';
   const { updatePassword } = useFirebase();
+
+  // Batch 934: the Chat tab wears its unread badge. Personal chats only
+  // (groups and channels never count), kept live by a light poll every 15
+  // seconds while the app is visible and at once on focus.
+  const [chatUnread, setChatUnread] = useState(0);
+  useEffect(() => {
+    if (!activeCentreId || activeCentreId === 'none') return;
+    let alive = true;
+    const pull = async () => {
+      try {
+        const d: any = await api(`/api/centre/chat/unread-badge?centreId=${encodeURIComponent(activeCentreId)}`);
+        if (alive && typeof d?.unread === 'number') setChatUnread(d.unread);
+      } catch { /* keep the last good number */ }
+    };
+    pull();
+    const tick = () => { if (document.visibilityState === 'visible') pull(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') pull(); };
+    const t = setInterval(tick, 15000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [activeCentreId]);
   // Batch 58: the welcome trio fires once, on the tutor's first look.
   useEffect(() => {
     fireFirstLook(contextTutor?.uid);
@@ -70,6 +100,9 @@ export const TutorPortal: React.FC = () => {
   const [bellOpen, setBellOpen] = useState(false);
   // Which thing chat opens: the splash chooser first, then Status or Chat.
   const [chatMode, setChatMode] = useState<ChatMode>('status');
+  // Batch 278: a status-reply quote in the staff chat hands over the status
+  // it answers; the staff status screen opens it straight away.
+  const [statusDeepLink, setStatusDeepLink] = useState<{ ownerUid: string; statusId: string; ownerName?: string; ownerUsername?: string; nonce: number; kind?: string; text?: string; bg?: string; photoUrl?: string; videoUrl?: string } | null>(null);
   const [desktopViewMode, setDesktopViewMode] = useState<'mobile_frame' | 'expanded'>('mobile_frame');
 
   // Dark mode (Nov 21) is canvas-only, matching the admin portal: the page
@@ -185,6 +218,20 @@ export const TutorPortal: React.FC = () => {
           later is subscribed silently on every return. */}
       <PushPrompt variant="staff" />
 
+      {/* Batch 995: the tutor's once-a-day exam countdown. The same animated
+          splash the students get, but its rows are the exam programmes this
+          facility registered for, not a student's own, and it keeps its own
+          once-a-day marker. It never covers an open chat thread or the
+          notifications panel, never interrupts the invited tutor's password
+          change, and never shows while an admin is previewing the portal. */}
+      {!isAdmin && activeTutor.status !== 'Invited' && (
+        <ExamCountdownSplash
+          audience="staff"
+          enabled={!chatThreadOpen && !bellOpen && !showLogoutConfirm}
+          programmes={centreProgrammeList(programmes)}
+        />
+      )}
+
       {/* 1. Top Desktop Control Bar */}
       {/* Batch 101: while the Tutor AI screen is open the header steps aside, so
           it can never cover the AI's own top bar (name, back button, sidebar
@@ -261,8 +308,8 @@ export const TutorPortal: React.FC = () => {
                 <div className="sticky top-0 z-20 bg-slate-50/95 backdrop-blur px-4 py-3 -mt-1">
                   <ChatModeToggle mode={chatMode === 'choose' ? 'status' : chatMode} onChange={(m) => setChatMode(m)} />
                 </div>
-                {chatMode !== 'chat' && chatMode !== 'tito' && <StaffStatusScreen />}
-                {chatMode === 'chat' && <ChatManager onThreadOpenChange={setChatThreadOpen} />}
+                {chatMode !== 'chat' && chatMode !== 'tito' && <StaffStatusScreen deepLink={statusDeepLink} onDeepLinkConsumed={() => setStatusDeepLink(null)} />}
+                {chatMode === 'chat' && <ChatManager onThreadOpenChange={setChatThreadOpen} onOpenStatusReply={(link) => { setStatusDeepLink({ ...link, nonce: Date.now() }); setChatMode('status'); }} />}
               </>
             )}
             {activeTab === 'more' && (
@@ -320,11 +367,16 @@ export const TutorPortal: React.FC = () => {
               {/* Chat */}
               <button
                 onClick={() => setActiveTab('chat')}
-                className={`flex flex-col items-center justify-center py-1 transition-all ${
+                className={`relative flex flex-col items-center justify-center py-1 transition-all ${
                   activeTab === 'chat' ? 'text-[var(--brand,#EA580C)] scale-110' : 'text-slate-500'
                 }`}
               >
                 <MessageSquare className={`w-5 h-5 ${activeTab === 'chat' ? 'fill-white/10' : ''}`} />
+                {chatUnread > 0 && (
+                  <span className="absolute top-0 right-3 min-w-[18px] h-[18px] px-1 rounded-full bg-orange-600 text-white text-[10px] font-black flex items-center justify-center shadow-sm">
+                    {chatUnread > 99 ? '99+' : chatUnread}
+                  </span>
+                )}
                 <span className="text-[10px] mt-1 font-bold">Chat</span>
                 <div className="w-1 h-1 rounded-full mt-0.5" />
               </button>

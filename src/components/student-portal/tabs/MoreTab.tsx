@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { subjectDepartments, subjectTagLabel, programmeSubjectMinimum, subjectShortfallNote } from '../../../lib/examSubjects';
 import { createPortal } from 'react-dom';
 import { initialsAvatar } from '../../../lib/avatar';
 import { nextPaymentDue, formatDateLong } from '../../../lib/paymentDates';
@@ -108,12 +109,12 @@ function buildCardSvg(opts: {
   programme: string;
   department: string;
   session: string;
-  subjects: string[];
+  groups: Array<{ programme: string; subjects: string[] }>;
   avatarDataUrl: string | null;
   initials: string;
   status: string;
-}): string {
-  const { centreName, name, programme, department, session, subjects, avatarDataUrl, initials, status } = opts;
+}): { svg: string; height: number } {
+  const { centreName, name, programme, department, session, groups, avatarDataUrl, initials, status } = opts;
   const GOLD = '#EAB308';
   const GOLD_SOFT = '#FDE68A';
   // Batch 108 (thickened batch 113): the facility name wraps into two balanced centred lines when
@@ -146,29 +147,31 @@ function buildCardSvg(opts: {
   const photo = avatarDataUrl
     ? `<image x="132" y="122" width="176" height="176" preserveAspectRatio="xMidYMid slice" clip-path="url(#photoRound)" href="${avatarDataUrl}"/>`
     : `<circle cx="220" cy="210" r="88" fill="#263449"/><text x="220" y="222" font-family="Arial, sans-serif" font-size="34" font-weight="bold" fill="#CBD5E1" text-anchor="middle">${cardEsc(initials)}</text>`;
-  // Subject chips, centred as one row: three or four shown, then a "+n more"
-  // chip. Long names trim so the row always fits the card.
-  const GAP = 8;
-  const availW = 392;
-  const raw = subjects.slice(0, subjects.length > 4 ? 3 : 4).map((t) => ({ text: t }));
-  if (subjects.length > 4) raw.push({ text: `+${subjects.length - 4} more` });
-  const per = raw.length > 0 ? (availW - (raw.length - 1) * GAP) / raw.length : 0;
-  const fitted = raw.map((it) => {
-    const natural = Math.min(150, it.text.length * 6.2 + 26);
-    const w = Math.max(30, Math.min(natural, per));
-    const maxChars = Math.floor((w - 26) / 6.2);
-    const text = it.text.length > maxChars ? `${it.text.slice(0, Math.max(1, maxChars - 1))}\u2026` : it.text;
-    return { w, text };
+  // Batch 323: registered subjects sit in full under each exam programme the
+  // student registered for. One programme reads as one list; two or more put
+  // the programme's name above its own subjects. No name is shortened and no
+  // "+n more" chip exists, so the card simply grows to hold every subject at
+  // its full length in a slightly smaller font.
+  const LINE_H = 13.5;
+  const subjGroups = (groups || []).filter((g) => g.subjects.length > 0);
+  const blocks: string[] = [];
+  let subjY = 622;
+  subjGroups.forEach((g) => {
+    const many = subjGroups.length > 1;
+    if (many && g.programme) {
+      blocks.push(`<text x="40" y="${subjY.toFixed(1)}" font-family="Arial, sans-serif" font-size="10" font-weight="900" fill="#FFFFFF" letter-spacing="1">${cardEsc(g.programme)}</text>`);
+      subjY += LINE_H;
+    }
+    g.subjects.forEach((s) => {
+      blocks.push(`<circle cx="45" cy="${(subjY - 3).toFixed(1)}" r="1.6" fill="${GOLD}"/><text x="54" y="${subjY.toFixed(1)}" font-family="Arial, sans-serif" font-size="9.5" font-weight="bold" fill="${GOLD_SOFT}">${cardEsc(s)}</text>`);
+      subjY += LINE_H;
+    });
+    if (many) subjY += 4;
   });
-  const totalW = fitted.reduce((a, f) => a + f.w, 0) + Math.max(0, fitted.length - 1) * GAP;
-  let chipX = (440 - totalW) / 2;
-  const chips: string[] = [];
-  fitted.forEach((f) => {
-    chips.push(`<rect x="${chipX.toFixed(1)}" y="612" width="${f.w.toFixed(0)}" height="24" rx="12" fill="${GOLD}" fill-opacity="0.13"/>`);
-    chips.push(`<text x="${(chipX + f.w / 2).toFixed(0)}" y="628" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="${GOLD_SOFT}" text-anchor="middle">${cardEsc(f.text)}</text>`);
-    chipX += f.w + GAP;
-  });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="440" height="700" viewBox="0 0 440 700">
+  const sepY = subjGroups.length === 0 ? 662 : subjY + 6;
+  const footerY = sepY + 22;
+  const cardH = Math.max(700, Math.ceil(footerY + 16));
+  return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="440" height="${cardH}" viewBox="0 0 440 ${cardH}">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0A1020"/><stop offset="0.55" stop-color="#111C33"/><stop offset="1" stop-color="#1B2540"/>
@@ -176,12 +179,12 @@ function buildCardSvg(opts: {
     <radialGradient id="glow" cx="0.5" cy="0" r="0.8">
       <stop offset="0" stop-color="${GOLD}" stop-opacity="0.18"/><stop offset="0.55" stop-color="${GOLD}" stop-opacity="0.05"/><stop offset="1" stop-color="${GOLD}" stop-opacity="0"/>
     </radialGradient>
-    <clipPath id="round"><rect x="8" y="8" width="424" height="684" rx="28"/></clipPath>
+    <clipPath id="round"><rect x="8" y="8" width="424" height="${cardH - 16}" rx="28"/></clipPath>
     <clipPath id="photoRound"><circle cx="220" cy="210" r="86"/></clipPath>
   </defs>
   <g clip-path="url(#round)">
-    <rect x="0" y="0" width="440" height="700" fill="url(#bg)"/>
-    <rect x="0" y="0" width="440" height="700" fill="url(#glow)"/>
+    <rect x="0" y="0" width="440" height="${cardH}" fill="url(#bg)"/>
+    <rect x="0" y="0" width="440" height="${cardH}" fill="url(#glow)"/>
     ${centreLines.length > 1
       ? `<text x="220" y="52" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text><text x="220" y="74" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[1])}</text>`
       : `<text x="220" y="62" font-family="Arial, sans-serif" font-size="${centreSize}" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.7" paint-order="stroke" letter-spacing="1.2" text-anchor="middle">${cardEsc(centreLines[0])}</text>`}
@@ -198,12 +201,12 @@ function buildCardSvg(opts: {
     <text x="40" y="538" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">SESSION</text>
     <text x="40" y="560" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF">${cardEsc(session || '\u2014')}</text>
     <text x="40" y="600" font-family="Arial, sans-serif" font-size="9.5" fill="${GOLD}" letter-spacing="2">REGISTERED SUBJECTS</text>
-    ${subjects.length === 0 ? `<text x="40" y="628" font-family="Arial, sans-serif" font-size="11" fill="#94A3B8">None registered yet</text>` : chips.join('')}
-    <rect x="40" y="662" width="360" height="1" fill="#FFFFFF" fill-opacity="0.08"/>
-    <text x="220" y="684" font-family="Arial, sans-serif" font-size="10" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.5" paint-order="stroke" text-anchor="middle">Issued by the facility</text>
+    ${subjGroups.length === 0 ? `<text x="40" y="626" font-family="Arial, sans-serif" font-size="11" fill="#94A3B8">None registered yet</text>` : blocks.join('')}
+    <rect x="40" y="${sepY.toFixed(1)}" width="360" height="1" fill="#FFFFFF" fill-opacity="0.08"/>
+    <text x="220" y="${footerY.toFixed(1)}" font-family="Arial, sans-serif" font-size="10" font-weight="900" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.5" paint-order="stroke" text-anchor="middle">Issued by the facility</text>
   </g>
-  <rect x="8" y="8" width="424" height="684" rx="28" fill="none" stroke="${GOLD}" stroke-opacity="0.55" stroke-width="2"/>
-</svg>`;
+  <rect x="8" y="8" width="424" height="${cardH - 16}" rx="28" fill="none" stroke="${GOLD}" stroke-opacity="0.55" stroke-width="2"/>
+</svg>`, height: cardH };
 }
 
 // Batch 128: the ID card mirrors the student's live registration. Academic
@@ -232,6 +235,29 @@ function cardProgrammeOf(student: any, liveNames: string[]): { programme: string
     programme: programme || String(student?.programmeName || '').trim(),
     subjects: subjects.length > 0 ? subjects : (Array.isArray(student?.subjects) ? student.subjects : []),
   };
+}
+
+/** Batch 323: the exam programmes the student registered for, each carrying
+ *  its own subjects in full. The ID card lists every programme's subjects
+ *  under that programme, so a two-programme student reads one list per
+ *  programme and no subject is ever shortened or folded into a "+n more"
+ *  chip. The legacy single-programme fields stay as the fallback. */
+function cardProgrammeGroups(student: any, liveNames: string[]): Array<{ programme: string; subjects: string[] }> {
+  const names = (liveNames || []).map((n) => String(n || '').trim().toLowerCase()).filter(Boolean);
+  const picks = (Array.isArray(student?.programmes) ? student.programmes : []).filter((p: any) =>
+    names.length === 0 || names.includes(String(p?.programmeName || '').trim().toLowerCase())
+  );
+  const groups = picks
+    .map((p: any) => ({
+      programme: String(p?.programmeName || '').trim(),
+      subjects: (Array.isArray(p?.subjects) ? p.subjects : []).map((s: any) => String(s).trim()).filter(Boolean),
+    }))
+    .filter((g) => g.programme || g.subjects.length > 0);
+  if (groups.length === 0) {
+    const legacy = (Array.isArray(student?.subjects) ? student.subjects : []).map((s: any) => String(s).trim()).filter(Boolean);
+    if (legacy.length > 0) groups.push({ programme: String(student?.programmeName || '').trim(), subjects: legacy });
+  }
+  return groups;
 }
 
 /** A read-only details row: the label and the saved value, nothing to edit. */
@@ -289,6 +315,25 @@ const downscaleEvidenceImage = (dataUrl: string): Promise<string> =>
     img.onerror = () => resolve(dataUrl);
     img.src = dataUrl;
   });
+
+/**
+ * Batch 244: which subjects a student sees when picking. The department a
+ * subject belongs to decides: General subjects (and subjects with no
+ * department on file) are open to every department — USE OF ENGLISH among
+ * them — while Science, Commercial and Arts subjects show only to a student
+ * whose department matches. The active department is the editor's live draft
+ * while the student is editing, the saved department otherwise, so changing
+ * the dropdown reshapes the lists straight away.
+ */
+const departmentAllows = (department: unknown, activeDept: string): boolean => {
+  // Batch 301: a subject's tag list (economics = Commercial + Arts) opens
+  // it to every department on the list; General still opens it to everyone.
+  const list = (Array.isArray(department) ? department : [department]).map((d) => String(d ?? '').trim()).filter(Boolean);
+  if (!list.length) return true;
+  if (list.some((d) => ['general', 'other'].includes(d.toLowerCase()))) return true;
+  const active = String(activeDept || '').trim().toLowerCase();
+  return !!active && list.some((d) => d.toLowerCase() === active);
+};
 
 export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const {
@@ -353,7 +398,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   );
   const departmentOf = (name: string): string => {
     const found = centreSubjects.find((sub) => sub.name.trim().toLowerCase() === name.trim().toLowerCase());
-    return found ? found.department : 'Other';
+    return found ? subjectDepartments(found)[0] || 'Other' : 'Other';
   };
   const groupOrder = ['General', 'Science', 'Commercial', 'Arts', 'Other'];
   const groupedRegistered = useMemo(() => {
@@ -377,7 +422,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // their own department; everything comes from the facility's registered
   // subjects, never a hardcoded list.
   const selectableCentreSubjects = centreSubjects.filter(
-    (sub) => sub.department === 'General' || (!!student.department && sub.department === student.department)
+    (sub) => departmentAllows(sub.departments || sub.department, student.department || '')
   );
   const filteredCentreSubjects = selectableCentreSubjects.filter(
     (sub) => sub.name.toLowerCase().includes(subjectSearch.trim().toLowerCase())
@@ -411,17 +456,28 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const saveSubjects = async () => {
     setSavingSubjects(true);
     try {
+      // BATCH 1011: a saved subject can no longer ride in from another
+      // department. The picker only offers General subjects and the
+      // student's own department's; anything else the record carried drops
+      // here instead of being written straight back.
+      const cleanedSubjects = Array.from(draftSubjects as Set<string>)
+        .filter((s) => {
+          const found = centreSubjects.find(
+            (sub) => sub.name.trim().toLowerCase() === String(s).trim().toLowerCase()
+          );
+          if (!found) return true;
+          return departmentAllows(found.departments || found.department, student.department || '');
+        })
+        .sort((a, b) => a.localeCompare(b));
       await updateStudent(
         student.id,
-        {
-          subjects: Array.from(draftSubjects as Set<string>).sort((a, b) => a.localeCompare(b)),
-        },
+        { subjects: cleanedSubjects },
         { silent: true }
       );
       addToast({
         type: 'success',
         title: 'Registered Subjects Updated',
-        description: `${draftSubjects.size} subject${draftSubjects.size === 1 ? '' : 's'} saved to your record.`,
+        description: `${cleanedSubjects.length} subject${cleanedSubjects.length === 1 ? '' : 's'} saved to your record.`,
       });
       setShowSubjectsEditor(false);
     } catch (e) {
@@ -495,7 +551,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                             </span>
                             <span className="text-xs font-semibold text-slate-800 truncate">{sub.name}</span>
                           </div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 ml-2">{sub.department}</span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 ml-2">{subjectTagLabel(sub)}</span>
                         </button>
                       );
                     })}
@@ -559,6 +615,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   // picker stops at the exam's TOS maximum (0 = no cap).
   const [centreProgrammeObjs, setCentreProgrammeObjs] = useState<Array<{ name: string; subjects: string[] }>>([]);
   const [examCaps, setExamCaps] = useState<Record<string, { minSubjects: number; maxSubjects: number }>>({});
+  // Batch 245: each exam's registry subjects with their departments, so the
+  // academic-details editor lists subjects from the registry itself instead
+  // of the facility's stored programme snapshot.
+  const [examRegistrySubjects, setExamRegistrySubjects] = useState<Record<string, Array<{ name: string; department: string }>>>({});
   useEffect(() => {
     let alive = true;
     fetch('/api/public/exam-registry')
@@ -568,11 +628,29 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         const map: Record<string, { minSubjects: number; maxSubjects: number }> = {};
         for (const e of d.exams) map[String(e.name || '').trim().toUpperCase()] = { minSubjects: Number(e.minSubjects) || 0, maxSubjects: Number(e.maxSubjects) || 0 };
         setExamCaps(map);
+        // Batch 245: carry each exam's subjects and their departments into
+        // the editor, keyed by uppercase exam name.
+        const subjMap: Record<string, Array<{ name: string; department: string; departments?: string[]; compulsory?: boolean }>> = {};
+        for (const e of d.exams) {
+          subjMap[String(e.name || '').trim().toUpperCase()] = Array.isArray(e.subjects)
+            ? e.subjects.map((s: any) => ({ name: String(s?.name || ''), department: String(s?.department || ''), departments: Array.isArray(s?.departments) ? s.departments : undefined, compulsory: s?.compulsory === true }))
+            : [];
+        }
+        setExamRegistrySubjects(subjMap);
       })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
   const capForExam = (name: string) => examCaps[String(name || '').trim().toUpperCase()]?.maxSubjects || 0;
+  // Batch 307: the exam registry's pinned compulsory names for one exam,
+  // matched to a student's subjects by uppercased name everywhere below.
+  const compulsoryForExam = (name: string) =>
+    (examRegistrySubjects[String(name || '').trim().toUpperCase()] || [])
+      .filter((s: any) => s?.compulsory === true)
+      .map((s: any) => String(s?.name || ''))
+      .filter(Boolean);
+  const isCompulsorySubject = (examName: string, sub: string) =>
+    compulsoryForExam(examName).some((n: string) => n.trim().toUpperCase() === String(sub || '').trim().toUpperCase());
 
   const programmeTrackLabel = useMemo(() => {
     const wanted = (student.programmeName || '').trim().toLowerCase();
@@ -602,22 +680,61 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       if (prev.some((x) => x.programmeName.toLowerCase() === k)) {
         return prev.filter((x) => x.programmeName.toLowerCase() !== k);
       }
-      return [...prev, { programmeId: '', programmeName: name, subjects: [] }];
+      return [...prev, { programmeId: '', programmeName: name, subjects: compulsoryForExam(name) }];
     });
   };
   // Extra ticks past the exam's cap are ignored (0 = no cap).
+  // Batch 308: a true toggle — tap a picked subject to remove it, tap an
+  // unpicked one to add it. A pinned compulsory subject still cannot be
+  // unticked, and the exam's cap still blocks extra picks (0 = no cap).
   const toggleAcadSubject = (name: string, sub: string, cap: number) => {
     setAcadPicks((prev) => prev.map((x) => {
       if (x.programmeName.toLowerCase() !== name.toLowerCase()) return x;
-      if (x.subjects.includes(sub)) return { ...x, subjects: x.subjects.filter((sm) => sm !== sub) };
+      const has = x.subjects.includes(sub);
+      if (has && isCompulsorySubject(name, sub)) return x;
+      if (has) return { ...x, subjects: x.subjects.filter((s) => s !== sub) };
       if (cap > 0 && x.subjects.length >= cap) return x;
       return { ...x, subjects: [...x.subjects, sub] };
     }));
   };
+  // Batch 939: changing department resets the subject picks. The picks on
+  // file came from the previous department, so leaving them in place filled
+  // the exam's subject cap with subjects the student no longer sits and
+  // made the new department's subjects hard to add. The moment the
+  // department changes, every non-compulsory pick drops and only the
+  // compulsory subjects stay, so the student starts the new combination
+  // fresh instead of fighting the old one.
+  const changeAcadDept = (val: string) => {
+    if (val === acadDeptDraft) { setAcadDeptDraft(val); return; }
+    setAcadDeptDraft(val);
+    setAcadPicks((prev) => prev.map((x) => ({
+      ...x,
+      subjects: x.subjects.filter((s) => isCompulsorySubject(x.programmeName, s)),
+    })));
+  };
+  // BATCH 1011: the combination a save writes can no longer carry a previous
+  // department's subjects. Every pick keeps its compulsory subjects and the
+  // subjects the department being saved allows; anything else drops. Names
+  // outside the facility's subject registry stay untouched.
+  const allowedUnderAcadDept = (name: string): boolean => {
+    const found = centreSubjects.find(
+      (sub) => sub.name.trim().toLowerCase() === String(name).trim().toLowerCase()
+    );
+    if (!found) return true;
+    return departmentAllows(found.departments || found.department, String(acadDeptDraft || '').trim());
+  };
+  const sanitizeAcadPicks = (picks: typeof acadPicks) =>
+    picks.map((x) => ({
+      ...x,
+      subjects: x.subjects.filter((s) => isCompulsorySubject(x.programmeName, s) || allowedUnderAcadDept(s)),
+    }));
   const [savingAcad, setSavingAcad] = useState(false);
   // Batch 107: academic details are read-only until Edit, the same pattern as
   // personal details.
   const [acadEditing, setAcadEditing] = useState(false);
+  // Batch 244: the department ruling the subject lists right now — the
+  // editor's live draft while editing, the saved department otherwise.
+  const acadActiveDept = String((acadEditing ? acadDeptDraft : student.department) || '').trim();
   // Batch 175: a ticked programme's subjects are listed out under it, so the
   // old open-dropdown state is gone.
   // Batch 120: the first programme track is selected by default when the
@@ -652,14 +769,23 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         ? [{ programmeId: '', programmeName: programmeTrackLabel, subjects: (student.subjects || []).map(String) }]
         : [];
   };
+  // BATCH 1011: a live student update no longer clobbers an edit in progress.
+  // The students list streams, so any write to any student record hands this
+  // effect a fresh programmes/subjects reference; the effect then re-seeded
+  // the editor straight from the saved record, silently undoing
+  // changeAcadDept's reset mid-edit and bringing the previous department's
+  // subjects back while the student was still choosing. While the editor is
+  // open in edit mode the draft stands; the modal-close reset (batch 127)
+  // and the save path below keep the draft honest.
   useEffect(() => {
+    if (acadEditing) return;
     setAcadDeptDraft(student.department || '');
     setAcadTrackDraft(programmeTrackLabel || '');
     const picks = baseAcadPicks();
     setAcadPicks(picks);
     setAcadPicksBase(JSON.stringify(picks));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [student.id, student.department, student.programmeName, student.programmes, student.subjects, centreProgrammeNames]);
+  }, [student.id, student.department, student.programmeName, student.programmes, student.subjects, centreProgrammeNames, acadEditing]);
   // BATCH 127: leaving the academic details modal without saving discards the
   // whole edit session: edit mode closes and every draft resets to the
   // stored record, so reopening always shows
@@ -677,17 +803,71 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     prevAcadModalRef.current = activeModal;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeModal]);
+  // BATCH 1011: a stored combination carrying a previous department's
+  // subjects lights the Save button too. Saving is what cleans it, so a
+  // legacy carry-over clears on the next save even when nothing else changed.
+  const sanitizedAcadPicks = useMemo(
+    () => sanitizeAcadPicks(acadPicks),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [acadPicks, centreSubjects, acadDeptDraft]
+  );
+  // Batch 1014: a subject combination short of its programme's minimum holds
+  // the save. JAMB needs 4 subjects, WAEC and NECO need 9; every short
+  // programme is listed so the student knows exactly what to add. When the
+  // facility has no registered subjects to pick from the save stands instead
+  // of trapping the student (the batch 1011 relaxation).
+  const academicShortfalls = useMemo(
+    () => (sanitizedAcadPicks || [])
+      .map((x: any) => ({ name: String(x.programmeName || ''), note: subjectShortfallNote(x.programmeName, (x.subjects || []).length) }))
+      .filter((x: any) => x.note),
+    [sanitizedAcadPicks]
+  );
+  const academicShortfallNotes =
+    selectableCentreSubjects.length === 0 ? [] : academicShortfalls.map((x: any) => x.note);
   const academicDirty =
     (acadDeptDraft || '') !== (student.department || '') ||
     (acadTrackDraft || '') !== (programmeTrackLabel || '') ||
-    acadPicksJson !== acadPicksBase;
+    acadPicksJson !== acadPicksBase ||
+    JSON.stringify(sanitizedAcadPicks) !== acadPicksJson;
   const handleSaveAcademic = async () => {
     if (savingAcad || !academicDirty) return;
+    // BATCH 1011: a department change refuses to save until the student has
+    // picked at least one subject for the new department. Batch 939's reset
+    // leaves only the compulsory set, and saving straight away would store
+    // exactly that half-state. When the department has no registered
+    // subjects to pick from, the save stands instead of trapping the
+    // student.
+    const deptChanged = String(acadDeptDraft || '') !== String(student.department || '');
+    const cleaned = sanitizedAcadPicks;
+    if (
+      deptChanged &&
+      selectableCentreSubjects.length > 0 &&
+      cleaned.some((x) => x.subjects.every((s) => isCompulsorySubject(x.programmeName, s)))
+    ) {
+      setAcadPicks(cleaned);
+      addToast({
+        type: 'error',
+        title: 'Pick Your New Subjects',
+        description: 'You changed your department. Pick the subjects for it, then save.',
+      });
+      return;
+    }
+    // Batch 1014: the save refuses a subject combination below the
+    // programme's minimum and says why, so the student adds the missing
+    // subjects instead of saving a combination the exam cannot use.
+    if (academicShortfallNotes.length > 0) {
+      addToast({
+        type: 'error',
+        title: 'Add More Subjects',
+        description: academicShortfallNotes[0],
+      });
+      return;
+    }
     setSavingAcad(true);
     try {
       const d: any = await api('/api/student/programme-fee', {
         method: 'POST',
-        body: { department: acadDeptDraft, programmes: acadPicks },
+        body: { department: acadDeptDraft, programmes: cleaned },
       });
       const patch: any = {
         department: (d.department || acadDeptDraft) as any,
@@ -709,12 +889,25 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         patch.paymentStatus = d.paymentStatus;
       }
       await updateStudent(student.id, patch, { silent: true });
+      // BATCH 1011: the draft now equals what was saved. The streamed record
+      // no longer re-seeds a live edit, so the dirty pair syncs here and the
+      // Save button settles instead of staying lit for a second post.
+      setAcadPicks(cleaned);
+      setAcadPicksBase(JSON.stringify(cleaned));
+      const removedCount = acadPicks.reduce(
+        (n, x, i) => n + Math.max(0, x.subjects.length - (cleaned[i]?.subjects.length ?? x.subjects.length)),
+        0
+      );
       addToast({
         type: 'success',
         title: 'Academic Details Saved',
-        description: d.feeApplied
-          ? `Programme track set. Your fee is now ${settings.currencySymbol}${Number(d.totalFee || 0).toLocaleString()} for this track.`
-          : 'Your department and programme track are saved.',
+        description:
+          (d.feeApplied
+            ? `Programme track set. Your fee is now ${settings.currencySymbol}${Number(d.totalFee || 0).toLocaleString()} for this track.`
+            : 'Your department and programme track are saved.') +
+          (removedCount > 0
+            ? ` ${removedCount} subject${removedCount === 1 ? '' : 's'} from the other department were removed.`
+            : ''),
       });
     } catch (err: any) {
       addToast({ type: 'error', title: 'Not Saved', description: err?.message || 'Could not save your academic details.' });
@@ -889,13 +1082,13 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       const initials =
         student.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || '?';
       const cardInfo = cardProgrammeOf(student, centreProgrammeObjs.map((p) => p.name));
-      const svg = buildCardSvg({
+      const { svg, height } = buildCardSvg({
         centreName: centreName || 'Education facility',
         name: student.name,
         programme: cardInfo.programme,
         department: student.department || '',
         session: settings.academicSession || '',
-        subjects: cardInfo.subjects,
+        groups: cardProgrammeGroups(student, centreProgrammeObjs.map((p) => p.name)),
         avatarDataUrl: photo,
         initials,
         status: student.status || 'Active',
@@ -910,10 +1103,10 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       });
       const canvas = document.createElement('canvas');
       canvas.width = 880;
-      canvas.height = 1400;
+      canvas.height = height * 2;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Your browser could not render the card. Try again.');
-      ctx.drawImage(img, 0, 0, 880, 1400);
+      ctx.drawImage(img, 0, 0, 880, height * 2);
       URL.revokeObjectURL(url);
       const a = document.createElement('a');
       a.href = canvas.toDataURL('image/png');
@@ -1621,6 +1814,28 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   </button>
                 </div>
 
+                {/* Batch 244: the department pick leads the editor. The
+                    department the student chooses here decides which subjects
+                    the programme cards below list: General subjects always
+                    show, the chosen department's subjects join them, and the
+                    other departments' subjects stay out entirely. */}
+                {acadEditing && centreProgrammeObjs.length > 0 ? (
+                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-1">
+                    <span className="text-[10px] text-slate-400 font-semibold block uppercase">Department</span>
+                    <ModernSelect
+                      value={acadDeptDraft}
+                      onChange={(val: string) => changeAcadDept(val)}
+                      options={[
+                        { value: '', label: 'Not set yet' },
+                        { value: 'Science', label: 'Science' },
+                        { value: 'Commercial', label: 'Commercial' },
+                        { value: 'Arts', label: 'Arts' },
+                      ]}
+                      placeholder="Select department"
+                    />
+                  </div>
+                ) : null}
+
                 {/* Batch 175: the exam-programmes card leads the editor. Each
                     ticked programme now LISTS ITS SUBJECTS OUT beneath the
                     checkbox row (no dropdown): the student taps the subjects
@@ -1629,7 +1844,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                 {acadEditing && centreProgrammeObjs.length > 0 ? (
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
                     <span className="text-[10px] text-slate-400 font-semibold block uppercase mb-1">Exam Programmes</span>
-                    <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then pick its subjects from the list under it.</p>
+                    <p className="text-[10px] text-slate-400 mb-2">Tick each programme you sit, then tap its subjects: tap once to pick, tap again to remove. General subjects always show; the rest follow your department. Compulsory subjects stay locked.</p>
                     <div className="space-y-2">
                       {centreProgrammeObjs.map((p) => {
                         const keyName = p.name.toLowerCase();
@@ -1637,6 +1852,18 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         const cap = capForExam(p.name);
                         const pick = acadPicks.find((x) => x.programmeName.toLowerCase() === keyName);
                         const programmeSubjects: string[] = Array.isArray((p as any).subjects) ? (p as any).subjects : [];
+                        // Batch 245: the pool comes from the exam registry for
+                        // this exam (each subject carrying its department), not
+                        // the facility's stored programme snapshot, whose old
+                        // seed kept stale names like English Language under
+                        // JAMB. When the registry has no subjects for this
+                        // exam, the stored list serves and each name's
+                        // department resolves from the facility's own records.
+                        const registryForExam = examRegistrySubjects[String(p.name || '').trim().toUpperCase()];
+                        const poolSubjects: Array<{ name: string; department: string; departments?: string[] }> =
+                          registryForExam && registryForExam.length > 0
+                            ? registryForExam
+                            : programmeSubjects.map((sub: string) => ({ name: sub, department: departmentOf(sub), departments: [departmentOf(sub)] }));
                         return (
                           <div key={p.name} className="bg-white rounded-lg border border-slate-200 p-2">
                             <label className="flex items-center space-x-2 cursor-pointer">
@@ -1652,7 +1879,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                               </span>
                             </label>
                             {ticked ? (
-                              programmeSubjects.length === 0 ? (
+                              poolSubjects.length === 0 ? (
                                 <p className="text-[10px] text-slate-400 italic mt-1.5 ml-6">No subjects listed for this programme yet.</p>
                               ) : (
                                 <div className="mt-2 ml-6">
@@ -1663,16 +1890,20 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                                     </span>
                                   </div>
                                   <div className="flex flex-wrap gap-1.5">
-                                    {programmeSubjects.map((sub) => {
-                                      const on = Boolean(pick && pick.subjects.includes(sub));
+                                    {poolSubjects
+                                      .filter((s) => departmentAllows(s.departments || s.department, acadActiveDept) || compulsoryForExam(p.name).some((n: string) => n.trim().toUpperCase() === String(s.name || '').trim().toUpperCase()))
+                                      .map((s) => {
+                                      const sub = s.name;
+                                      const isComp = compulsoryForExam(p.name).some((n: string) => n.trim().toUpperCase() === String(sub || '').trim().toUpperCase());
+                                      const on = Boolean(pick && pick.subjects.includes(sub)) || isComp;
                                       return (
                                         <button
                                           key={sub}
                                           type="button"
-                                          onClick={() => toggleAcadSubject(p.name, sub, cap)}
-                                          className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${on ? 'bg-orange-600 border-orange-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:border-orange-300'}`}
+                                          onClick={() => { if (!isComp) toggleAcadSubject(p.name, sub, cap); }}
+                                          className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 transition-colors ${isComp ? 'bg-orange-50 border-orange-300 text-orange-700 cursor-not-allowed' : on ? 'cursor-pointer bg-emerald-50 border-emerald-300 text-emerald-800' : 'cursor-pointer bg-white border-slate-200 text-slate-700 hover:border-slate-400'}`}
                                         >
-                                          {on ? <Check className="w-3 h-3" /> : null}{sub}
+                                          {on ? <Check className="w-3 h-3 text-emerald-600" /> : null}{sub}{isComp ? <span className="text-[9px] font-black uppercase tracking-wide">Compulsory</span> : null}
                                         </button>
                                       );
                                     })}
@@ -1687,68 +1918,20 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   </div>
                 ) : null}
 
-                {/* Batch 125: Registered Subjects sits below the Exam
-                    Programmes card, where each ticked programme now carries its
-                    own subject dropdown. This card stays as the read-only
-                    summary of what is registered, one section per programme.
-                    Facilities without exam programmes keep the legacy subject
-                    popup. */}
-                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
-                  <div>
-                    <p className="text-sm font-black text-slate-900">Registered Subjects</p>
-                    {acadEditing && centreProgrammeObjs.length > 0 ? (
-                      <p className="text-[11px] text-slate-500 font-medium">Each ticked programme above lists its subjects out; tap the ones you sit.</p>
-                    ) : (
-                      <p className="text-[11px] text-slate-500 font-medium">
-                        {registeredNames.length === 0 ? 'None registered yet' : `${registeredNames.length} registered`}
-                      </p>
-                    )}
-                  </div>
-
-                  {acadEditing && centreProgrammeObjs.length > 0 ? (
-                    acadPicks.length === 0 ? (
-                      <p className="text-xs text-slate-500 font-medium leading-relaxed">Tick an exam programme above, then pick its subjects.</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {acadPicks.map((pk) => {
-                          const prog = centreProgrammeObjs.find((p: any) => String(p.name).toLowerCase() === pk.programmeName.toLowerCase());
-                          const cap = prog ? capForExam(prog.name) : 0;
-                          const list: string[] = prog ? prog.subjects : [];
-                          return (
-                            <div key={pk.programmeName} className="bg-white rounded-xl border border-slate-200 p-2.5">
-                              <div className="flex items-center justify-between mb-1.5">
-                                <span className="text-xs font-black text-slate-900">{pk.programmeName}</span>
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                                  {cap > 0 ? `${pk.subjects.length} / ${cap} selected` : `${pk.subjects.length} selected`}
-                                </span>
-                              </div>
-                              {list.length === 0 ? (
-                                <p className="text-[10px] text-slate-400 italic">No subjects listed for this programme yet.</p>
-                              ) : (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {list.map((sub: string) => {
-                                    const on = pk.subjects.includes(sub);
-                                    return (
-                                      <span
-                                        key={sub}
-                                        className={`px-2 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 ${on ? 'bg-orange-600 border-orange-600 text-white' : 'bg-white border-slate-200 text-slate-700'}`}
-                                      >
-                                        {on ? <Check className="w-3 h-3" /> : null}{sub}
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )
-                  ) : centreProgrammeObjs.length > 0 && viewProgrammes.length > 0 ? (
-                    // Batch 120 view: the programme tracks sit above their
-                    // subject registries. Tapping a track shows the subjects
-                    // the student registered for it; facilities without exam
-                    // programmes keep the flat list below.
+                {/* Batch 308: the Registered Subjects card is gone from the
+                    exam-programmes flow. The exam-programmes picker above is
+                    the only surface that adds or removes subjects: tap a
+                    subject to pick it, tap again to remove it, compulsory
+                    subjects stay locked. While editing nothing renders below;
+                    in view mode the saved picks still show beneath the
+                    programme chips. Facilities without exam programmes keep
+                    the legacy subject popup. */}
+                {acadEditing && centreProgrammeObjs.length > 0 ? null : centreProgrammeObjs.length > 0 && viewProgrammes.length > 0 ? (
+                  <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
+                    {/* Batch 120 view: the programme tracks sit above their
+                        subject registries. Tapping a track shows the subjects
+                        the student registered for it; facilities without exam
+                        programmes keep the flat list below. */}
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap gap-1.5">
                         {viewProgrammes.map((name) => {
@@ -1787,7 +1970,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         );
                       })()}
                     </div>
+                  </div>
                   ) : (
+                  <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5">
+                    <div>
+                      <p className="text-sm font-black text-slate-900">Registered Subjects</p>
+                      <p className="text-[11px] text-slate-500 font-medium">
+                        {registeredNames.length === 0 ? 'None registered yet' : `${registeredNames.length} registered`}
+                      </p>
+                    </div>
                     <>
                       {acadEditing && selectableCentreSubjects.length > 0 && (
                         <div className="flex justify-end">
@@ -1821,8 +2012,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                         </div>
                       )}
                     </>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 {subjectsModal}
 
@@ -1869,11 +2060,11 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   ) : null}
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-1 col-span-2">
                     <span className="text-[10px] text-slate-400 font-semibold block uppercase">Department</span>
-                    {acadEditing ? (
+                    {acadEditing && centreProgrammeObjs.length === 0 ? (
                       <>
                         <ModernSelect
                           value={acadDeptDraft}
-                          onChange={(val: string) => setAcadDeptDraft(val)}
+                          onChange={(val: string) => changeAcadDept(val)}
                           options={[
                             { value: '', label: 'Not set yet' },
                             { value: 'Science', label: 'Science' },
@@ -1886,6 +2077,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                           General subjects are open to everyone; your department's subjects show once you pick it.
                         </p>
                       </>
+                    ) : acadEditing ? (
+                      <span className="font-bold text-slate-900 block leading-tight">{acadDeptDraft || '\u2014'}</span>
                     ) : (
                       <span className="font-bold text-slate-900 block leading-tight">{student.department || '\u2014'}</span>
                     )}
@@ -1900,10 +2093,17 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   ) : null}
                 </div>
 
+                {acadEditing && academicShortfallNotes.length > 0 && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 space-y-1">
+                    {academicShortfallNotes.map((note: string, i: number) => (
+                      <p key={i} className="text-xs font-bold text-rose-700 leading-relaxed">{note}</p>
+                    ))}
+                  </div>
+                )}
                 <div className="pt-1">
                   <button
                     type="button"
-                    disabled={savingAcad}
+                    disabled={savingAcad || (acadEditing && academicShortfallNotes.length > 0)}
                     onClick={() => {
                       if (!acadEditing) { setAcadEditing(true); return; }
                       handleSaveAcademic().then(() => setAcadEditing(false));
@@ -1941,7 +2141,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   const studentInitials = student.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || '?';
                   const cardPhoto = realAvatar(student.avatar);
                   const cardInfo = cardProgrammeOf(student, centreProgrammeObjs.map((p) => p.name));
-                  const chips = cardInfo.subjects;
+                  const cardGroups = cardProgrammeGroups(student, centreProgrammeObjs.map((p) => p.name));
                   const session = settings.academicSession || '';
                   return (
                     <div
@@ -1982,16 +2182,22 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                           </div>
                         </div>
 
-                        {chips.length > 0 && (
+                        {cardGroups.some((g) => g.subjects.length > 0) && (
                           <div className="mt-3">
                             <p className="text-[9px] text-[#EAB308] tracking-[0.15em] font-semibold mb-1.5 text-left px-1">REGISTERED SUBJECTS</p>
-                            <div className="flex flex-wrap justify-center gap-1.5">
-                              {chips.slice(0, 4).map((sub) => (
-                                <span key={sub} className="px-2.5 py-1 rounded-full bg-[#EAB308]/15 text-[10px] font-bold text-[#FDE68A]">{sub}</span>
+                            <div className="space-y-2">
+                              {cardGroups.filter((g) => g.subjects.length > 0).map((g) => (
+                                <div key={g.programme || g.subjects[0]}>
+                                  {cardGroups.filter((h) => h.subjects.length > 0).length > 1 && g.programme && (
+                                    <p className="text-[9px] font-black text-white/95 text-left px-1 mb-1">{g.programme}</p>
+                                  )}
+                                  <div className="flex flex-wrap justify-center gap-1">
+                                    {g.subjects.map((sub) => (
+                                      <span key={sub} className="px-2 py-0.5 rounded-full bg-[#EAB308]/15 text-[9px] font-bold text-[#FDE68A]">{sub}</span>
+                                    ))}
+                                  </div>
+                                </div>
                               ))}
-                              {chips.length > 4 && (
-                                <span className="px-2.5 py-1 rounded-full bg-[#EAB308]/15 text-[10px] font-bold text-[#FDE68A]">+{chips.length - 4} more</span>
-                              )}
                             </div>
                           </div>
                         )}

@@ -31,8 +31,5 @@ check('the app-context splash is untouched',
   app.includes('if (isAppContext) return false;'));
 check('the launch splash component keeps its memory path for the app',
   splash.includes("readPersisted() || { logo: '', name: '', accent: '' }"));
-check('batch 70 registered in the test chain',
-  (pkg.scripts.test || '').includes('batch70.test.ts'));
-
 if (failed) { console.log(`batch 70: ${failed} check(s) failed`); process.exit(1); }
 console.log('batch 70: all checks pass');

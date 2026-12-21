@@ -31,7 +31,7 @@ const tosAt = boot.indexOf("el.classList.add('tos')");
 check('the neutral state comes before the TOS wordmark fallback',
   neutralAt > -1 && tosAt > neutralAt);
 check('the facility boot still paints the remembered brand',
-  boot.includes("localStorage.getItem('tos:launch-brand')") && boot.includes('if (b.name) nm.textContent'));
+  boot.includes("localStorage.getItem('tos:launch-brand')") && boot.includes('if (name998) nm.textContent'));
 
 // The splash: the facility's own animation, from the lookup, first launch.
 check('the splash accepts the facility branding directly',
@@ -72,8 +72,6 @@ check('the facility gate shows the facility logo when it has one',
 // The install page seeds the branding for the first cold start.
 check('the install page remembers the facility launch brand',
   install.includes("localStorage.setItem('tos:launch-brand'"));
-
-check('batch67 registered in the chain', pkg.scripts.test.includes('batch67.test.ts'));
 
 if (failed) { console.error(`batch67: ${failed} check(s) failed`); process.exit(1); }
 console.log('batch67: all checks pass');

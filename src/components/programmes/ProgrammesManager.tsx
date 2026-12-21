@@ -33,6 +33,7 @@ import { ExamProgrammesFeesTab } from './ExamProgrammesFeesTab';
 import { ExamTypeTab } from './ExamTypeTab';
 import { FeePackagesModal } from './FeePackagesModal';
 import { ArchivedProgrammesTab } from './ArchivedProgrammesTab';
+import { normalizeAdminRole } from '../../lib/roleAccess';
 
 type ProgrammeSubsection =
   | 'Exam Type'
@@ -41,8 +42,11 @@ type ProgrammeSubsection =
   | 'Archived Exam Programs';
 
 export const ProgrammesManager: React.FC = () => {
-  const { programmes, subjects: allSubjects, addProgramme, updateProgramme, students, settings, updateSettings, addToast, seatsSummary, refreshSeatsSummary, activeCentreId } = useApp();
+  const { programmes, subjects: allSubjects, addProgramme, updateProgramme, students, settings, updateSettings, addToast, seatsSummary, refreshSeatsSummary, activeCentreId, activeUser } = useApp();
 
+  // Batch 219: fee packages and programme deletion sit behind Super-Admin-only
+  // server routes, so other roles never see those doors at all.
+  const superOnly = normalizeAdminRole(activeUser?.role) === 'Super Admin';
   const [activeSubsection, setActiveSubsection] = useState<ProgrammeSubsection>('Exam Programmes');
   // BATCH 114: the exam dropdown is the facility's own allowlist, not free
   // text. The server /api/centre/exam-allowlist returns the exams the facility
@@ -308,6 +312,7 @@ export const ProgrammesManager: React.FC = () => {
             <Plus className="w-3.5 h-3.5" />
             <span>Add Exam Programs</span>
           </button>
+          {superOnly && (
           <button
             onClick={() => setShowPackagesModal(true)}
             className="px-4 py-2 text-xs font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-lg shadow-sm transition-all flex items-center space-x-1.5"
@@ -315,6 +320,7 @@ export const ProgrammesManager: React.FC = () => {
             <Tag className="w-3.5 h-3.5" />
             <span>Fee Packages</span>
           </button>
+          )}
         </div>
       </div>
 
@@ -807,7 +813,7 @@ export const ProgrammesManager: React.FC = () => {
                         Keep it
                       </button>
                     </div>
-                  ) : (
+                  ) : superOnly ? (
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteProg(true)}
@@ -816,6 +822,8 @@ export const ProgrammesManager: React.FC = () => {
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Delete programme</span>
                     </button>
+                  ) : (
+                    <span />
                   )
                 ) : (
                   <span />

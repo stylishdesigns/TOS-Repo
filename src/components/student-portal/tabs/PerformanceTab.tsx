@@ -101,7 +101,18 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({
 
   return (
     <div className="space-y-4 px-4 py-3 max-w-lg mx-auto">
-      {studentResults.length === 0 ? null : (
+      {studentResults.length === 0 ? (
+        /* BATCH 1011: an empty performance section answers instead of going
+           blank. A student who has not sat any assessment yet reads why the
+           section is empty and what fills it, instead of a silent gap that
+           looks like a loading failure. */
+        <div className="rounded-2xl border border-slate-200 bg-white px-6 py-10 text-center">
+          <p className="text-base font-extrabold text-slate-900">No performance yet</p>
+          <p className="mt-1.5 text-sm font-medium text-slate-500">
+            Take your first assessment and your performance will show here.
+          </p>
+        </div>
+      ) : (
         <>
           {/* Period Control (segmented control: Last 8 | This Term | All Time) */}
           <PeriodControl value={period} onChange={setPeriod} />

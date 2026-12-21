@@ -34,6 +34,7 @@ interface Summary {
   dailySubjects?: Record<string, Record<string, { answered: number; correct: number }>>;
   recent: Array<{
     at: string;
+    sessionId?: string;
     examType?: string;
     subject?: string;
     topic?: string;
@@ -134,6 +135,24 @@ function collectSubjects(s: Summary): SubjectRow[] {
   return rows.sort((a, b) => b.answered - a.answered);
 }
 
+// Batch 967: a short when-label for a stored attempt.
+function whenLabel(at: string | number): string {
+  try {
+    const d = new Date(at);
+    if (Number.isNaN(d.getTime())) return '';
+    const day = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
+    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const now = new Date();
+    if (day(d) === day(now)) return `Today ${time}`;
+    const yest = new Date(now);
+    yest.setDate(yest.getDate() - 1);
+    if (day(d) === day(yest)) return `Yesterday ${time}`;
+    return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  } catch {
+    return '';
+  }
+}
+
 const WEEKDAY_LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 interface PracticeAnalyticsProps {
@@ -201,15 +220,21 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
 
   // Latest stored session for a subject+topic that actually carries the
   // student's answers (sessions saved before batch 168 carry none).
-  const reviewFor = useCallback((subject: string, topic: string): PracticeReviewRequest | null => {
-    const s = String(subject || '').trim().toLowerCase();
-    const tp = String(topic || '').trim().toLowerCase();
+  const reviewFor = useCallback((subject: string, topic: string, sessionId?: string): PracticeReviewRequest | null => {
     const list = (summary?.recent || []) as any[];
-    const hit = list.find((r) => r
-      && String(r.subject || '').trim().toLowerCase() === s
-      && String(r.topic || '').trim().toLowerCase() === tp
-      && r.answers && typeof r.answers === 'object'
-      && Object.keys(r.answers).length > 0);
+    const hasAnswers = (r: any) => r && r.answers && typeof r.answers === 'object' && Object.keys(r.answers).length > 0;
+    // Batch 967: a history row names its own attempt, so the stored session
+    // with that exact id wins; the subject+topic scan stays as the fallback.
+    let hit: any;
+    if (sessionId) hit = list.find((r) => String(r.sessionId || '') === sessionId && hasAnswers(r));
+    if (!hit) {
+      const s = String(subject || '').trim().toLowerCase();
+      const tp = String(topic || '').trim().toLowerCase();
+      hit = list.find((r) => r
+        && String(r.subject || '').trim().toLowerCase() === s
+        && String(r.topic || '').trim().toLowerCase() === tp
+        && hasAnswers(r));
+    }
     if (!hit) return null;
     return {
       sessionId: String(hit.sessionId || ''),
@@ -221,6 +246,9 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
       correct: typeof hit.correct === 'number' ? hit.correct : undefined,
       at: typeof hit.at === 'number' ? hit.at : undefined,
       answers: hit.answers as Record<string, string>,
+      essayAnswers: hit.essayAnswers && typeof hit.essayAnswers === 'object' ? (hit.essayAnswers as Record<string, string>) : undefined,
+      essayMarks: hit.essayMarks && typeof hit.essayMarks === 'object' ? (hit.essayMarks as Record<string, number>) : undefined,
+      essayMaxMarks: typeof hit.essayMaxMarks === 'number' ? hit.essayMaxMarks : undefined,
     };
   }, [summary]);
 
@@ -293,10 +321,8 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
     }
     const topics = collectTopics(summary);
     const scored = topics.map((r) => ({ ...r, accuracy: pct(r.correct, r.answered) }));
-    const needsWork = scored
-      .filter((r) => r.answered >= 5 && r.accuracy < 100)
-      .sort((a, b) => a.accuracy - b.accuracy || b.answered - a.answered)
-      .slice(0, 5);
+    // Batch 967: the weak-topics list is gone. The Worth another look card
+    // is the attempt history (view.recent), every attempt whatever the score.
     const doingWell = scored
       .filter((r) => r.answered >= 5)
       .sort((a, b) => b.accuracy - a.accuracy || b.answered - a.answered)
@@ -313,7 +339,6 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
       accuracy: pct(totals.correct, totals.answered),
       weekPractised,
       streak,
-      needsWork,
       doingWell,
       subjectRows,
       weekStrip,
@@ -405,22 +430,25 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
         )}
       </div>
 
-      {/* Needs work: lowest-accuracy topics with enough answers */}
-      {view.needsWork.length > 0 && (
-        <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-needs-work">
+      {/* Batch 967: the card is the attempt history. Every stored practice
+          attempt shows, whatever the score; the card rides the five most
+          recent (the server keeps the last 20). */}
+      {view.recent.length > 0 && (
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-history">
           <h4 className="text-sm font-extrabold text-slate-900">Worth another look</h4>
           <div className="space-y-2">
-            {view.needsWork.map((r) => {
-              const rowKey = `${r.subject}__${r.topic}`;
+            {view.recent.map((r) => {
+              const rowKey = `${r.sessionId || r.at}__${r.subject}__${r.topic}`;
               const open = openRow === rowKey;
-              const rec = reviewFor(r.subject, r.topic);
+              const rec = reviewFor(r.subject || '', r.topic || '', r.sessionId);
+              const when = whenLabel(r.at);
               return (
                 <div key={rowKey} className="bg-slate-50 rounded-2xl px-3 py-2.5 space-y-2">
                   <div className="flex items-center gap-3">
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-bold text-slate-900 truncate">{r.topic}</p>
+                      <p className="text-sm font-bold text-slate-900 truncate">{r.topic || 'Practice'}</p>
                       <p className="text-xs text-slate-500 font-medium truncate">
-                        {r.subject} · {r.correct} of {r.answered} correct
+                        {r.subject || 'Practice'} · {r.correct || 0} of {r.answered || 0} correct{when ? ` · ${when}` : ''}
                       </p>
                     </div>
                     {/* Batch 171: while the row's dropdown is open the
@@ -429,8 +457,8 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
                     {!open ? (
                       <button
                         type="button"
-                        onClick={() => startTopic(r.subject, r.topic)}
-                        className="shrink-0 h-11 px-3.5 rounded-full bg-orange-600 text-white text-xs font-extrabold shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
+                        onClick={() => startTopic(r.subject || '', r.topic || '')}
+                        className="shrink-0 h-11 px-3.5 rounded-full bg-white border border-[#E2E8F0] text-[#0F172A] text-xs font-extrabold active:scale-[0.98] transition-transform cursor-pointer"
                       >
                         Practise this
                       </button>
@@ -455,13 +483,13 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
                         disabled={!rec}
                         title={rec ? 'Review what you did in this practice' : 'Reviews start from your next practice'}
                         onClick={() => { if (rec) onReviewPractice?.(rec); }}
-                        className="flex-1 h-10 rounded-full bg-[var(--brand,#0F172A)] text-[var(--on-brand,#fff)] text-xs font-extrabold shadow-sm active:scale-[0.98] transition-transform cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="flex-1 h-10 rounded-full bg-white border border-[#E2E8F0] text-[#0F172A] text-xs font-extrabold active:scale-[0.98] transition-transform cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         Review
                       </button>
                       <button
                         type="button"
-                        onClick={() => startTopic(r.subject, r.topic)}
+                        onClick={() => startTopic(r.subject || '', r.topic || '')}
                         className="flex-1 h-10 rounded-full bg-white border border-[#E2E8F0] text-[#0F172A] text-xs font-extrabold cursor-pointer hover:border-[#CBD5E1]"
                       >
                         Practise this

@@ -2,8 +2,12 @@ import express from "express";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminDb, adminAuth } from "./firebaseAdmin";
 import { FieldValue } from "firebase-admin/firestore";
-import { buildCounters, examCandidateKeys, mapKey } from "./questionBankLibrary";
+import { buildCounters, enrichFields, examCandidateKeys, mapKey } from "./questionBankLibrary";
+import { readCacheDrop } from "./readCache";
 import { BULK_MAX_ITEMS, bulkPairKey, dedupeBulkItems, planBulkPairs, validateBulkItems } from "../lib/qbBulk";
+import { planEssayTopics } from "../lib/qbEssay";
+import { seedEssaysForTopic, seedMcqsForTopic } from "./questionBankRoutes";
+import { validateEssayBlock } from "./aiClient";
 
 /**
  * Fo database proxy (read-only, phase 1).
@@ -650,11 +654,28 @@ export function registerFoDbProxy(app: express.Express): void {
   // skipped (skipMode:"any" also skips subjects holding only mock
   // questions), exams must be registered and MCQ-or-both, and the practice
   // counters are recounted after a confirmed write.
+  // BATCH 408: the door now serves the mock bank too with kind:"mock".
+  // Mock items carry no year or difficulty, essay items are accepted for
+  // exams whose question types allow essays, the plan skips subjects that
+  // already hold mock questions (their practice counts never block), and the
+  // recount targets the mock stream alone.
+  // batch 409: skipMode:"none" opts into appending into subjects that
+  // already hold questions, so a one-topic top-up can land in a seeded
+  // subject; the default still protects seeded subjects.
   app.post("/api/internal/fs/qb-bulk-insert", async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const confirmed = body.confirm === "BULK-INSERT";
-    const skipMode: "practice" | "any" = body.skipMode === "any" ? "any" : "practice";
+    const skipModeRaw = String(body.skipMode ?? "").trim().toLowerCase();
+    const skipMode: "practice" | "any" | "none" =
+      skipModeRaw === "any" || skipModeRaw === "none" ? (skipModeRaw as "any" | "none") : "practice";
     const doRecount = body.recount !== false;
+    // Batch 408: which bank the payload targets. Absent reads as practice so
+    // older callers keep working.
+    const kindRaw = String(body.kind ?? "practice").trim().toLowerCase();
+    const kind: "practice" | "mock" = kindRaw === "mock" ? "mock" : "practice";
+    if (kindRaw !== "practice" && kindRaw !== "mock") {
+      return reject(res, 400, "kind is practice or mock only.");
+    }
     try {
       if (!Array.isArray(body.items) || body.items.length === 0) {
         return reject(res, 400, "items array is required.");
@@ -662,7 +683,7 @@ export function registerFoDbProxy(app: express.Express): void {
       if (body.items.length > BULK_MAX_ITEMS) {
         return reject(res, 400, `Too many items (${body.items.length}); split the payload into chunks of ${BULK_MAX_ITEMS} or fewer.`);
       }
-      const { valid, errors } = validateBulkItems(body.items);
+      const { valid, errors } = validateBulkItems(body.items, kind);
       if (errors.length > 0) {
         return res.json({
           ok: false, errors: errors.slice(0, 50), errorCount: errors.length, validCount: valid.length,
@@ -672,22 +693,31 @@ export function registerFoDbProxy(app: express.Express): void {
       const { unique, duplicates } = dedupeBulkItems(valid);
 
       // Registry: every exam in the payload must be registered and able to
-      // hold objective questions, the same rule the console validator applies.
+      // hold the question types it is receiving, the same rule the console
+      // validator applies (batch 408: per type, not MCQ-only).
       const examSnap = await adminDb.collection("examTypes").get();
       const wanted = Array.from(new Set(unique.map((q) => q.examType)));
       for (const key of wanted) {
+        // The legacy shared pool tag serves WAEC and NECO from one bank; it
+        // is not a registered exam programme of its own.
+        if (key === "waec_neco") continue;
         const hit = examSnap.docs.find((d) => mapKey((d.data() as any)?.name || d.id) === key);
         if (!hit) return reject(res, 400, `Exam "${key}" is not registered. Register it under Exams first.`);
         const qt = String((hit.data() as any)?.questionType || "mcq").trim().toLowerCase();
-        if (qt === "theory") return reject(res, 400, `${key} is set to theory questions only. Switch it to MCQ or Both in Question types first.`);
+        if (qt === "theory" && unique.some((q) => q.examType === key && q.type === "mcq")) {
+          return reject(res, 400, `${key} is set to theory questions only. Switch it to MCQ or Both in Question types first.`);
+        }
+        if (qt === "mcq" && unique.some((q) => q.examType === key && q.type === "essay")) {
+          return reject(res, 400, `${key} is set to objective questions only. Switch it to Both in Question types before inserting essay questions.`);
+        }
       }
 
       // Existing questions per subject, one single-field examType query per
       // exam (no composite index needed), paged, with soft-removed questions
       // excluded so a trashed subject is treated as empty.
-      const existing: Record<string, { practice: number; any: number }> = {};
+      const existing: Record<string, { practice: number; any: number; mock: number }> = {};
       for (const key of wanted) {
-        const counts = new Map<string, { practice: number; any: number }>();
+        const counts = new Map<string, { practice: number; any: number; mock: number }>();
         let cursor: any = undefined;
         for (let page = 0; page < 20; page += 1) {
           let q: any = adminDb.collection("qbQuestions").where("examType", "==", key).orderBy("__name__").limit(500);
@@ -699,9 +729,10 @@ export function registerFoDbProxy(app: express.Express): void {
             if (String(data.status || "") === "removed") continue;
             const subject = String(data.subject || "").trim().toLowerCase();
             if (!subject) continue;
-            const entry = counts.get(subject) || { practice: 0, any: 0 };
+            const entry = counts.get(subject) || { practice: 0, any: 0, mock: 0 };
             entry.any += 1;
             if (String(data.kind || "practice") === "practice") entry.practice += 1;
+            if (String(data.kind || "practice") === "mock") entry.mock += 1;
             counts.set(subject, entry);
           }
           if (snap.size < 500) break;
@@ -709,13 +740,15 @@ export function registerFoDbProxy(app: express.Express): void {
         for (const [subject, entry] of counts) existing[`${key}||${subject}`] = entry;
       }
 
-      const plan = planBulkPairs(unique, existing, skipMode);
+      const plan = planBulkPairs(unique, existing, skipMode, kind);
       if (!confirmed) {
         console.log(`[fo-db-proxy] qb-bulk-insert preview: ${plan.wouldInsert} question(s) across ${plan.pairs.length} pair(s), ${plan.skippedPairs} pair(s) skipped`);
         return res.json({
           ok: true, dryRun: true, skipMode, payloadDuplicates: duplicates,
           pairs: plan.pairs, wouldInsert: plan.wouldInsert, skippedPairs: plan.skippedPairs,
-          note: 'Dry run: nothing written. Call again with confirm:"BULK-INSERT" to insert these as drafts and recount the practice counters.',
+          note: kind === 'mock'
+            ? 'Dry run: nothing written. Call again with confirm:"BULK-INSERT" to insert these as drafts and recount the mock counters.'
+            : 'Dry run: nothing written. Call again with confirm:"BULK-INSERT" to insert these as drafts and recount the practice counters.',
         });
       }
       const now = new Date().toISOString();
@@ -727,26 +760,50 @@ export function registerFoDbProxy(app: express.Express): void {
         const pair = plan.pairs.find((p) => p.key === bulkPairKey(item.examType, item.subject));
         if (!pair || pair.skipped) continue;
         if (ops >= 400) await flush();
-        batch.set(adminDb.collection("qbQuestions").doc(), {
-          kind: "practice", examType: item.examType, subject: item.subject, topic: item.topic,
-          klass: item.klass, difficulty: item.difficulty, year: item.year,
-          text: item.text, options: item.options, correct: item.correct,
-          explanation: item.explanation, imageLink: item.imageLink,
-          status: "draft", createdBy: "fo-db-proxy", createdAt: now, updatedAt: now,
-        });
+        if (item.type === "essay") {
+          batch.set(adminDb.collection("qbQuestions").doc(), {
+            kind, examType: item.examType, subject: item.subject, topic: item.topic,
+            klass: item.klass, type: "essay", difficulty: item.difficulty, year: item.year,
+            text: item.text, options: [], correct: "",
+            explanation: item.explanation, imageLink: item.imageLink,
+            markingGuide: item.markingGuide, marks: item.marks,
+            // Batch 340: the optional data table and stem group ride the item.
+            table: item.table ?? null, stemGroup: item.stemGroup || '',
+            // Batch 336: bulk inserts now carry the derived fields the topic
+            // drawers and search need (subject/topic keys, tokens, paths,
+            // hash), the same fields the console backfill writes, so an
+            // inserted topic never opens as an empty drawer again.
+            ...enrichFields({ kind, examType: item.examType, subject: item.subject, topic: item.topic, year: item.year, text: item.text, correct: "" }),
+            status: "draft", createdBy: "fo-db-proxy", createdAt: now, updatedAt: now,
+          });
+        } else {
+          batch.set(adminDb.collection("qbQuestions").doc(), {
+            kind, examType: item.examType, subject: item.subject, topic: item.topic,
+            klass: item.klass, type: "mcq", difficulty: item.difficulty, year: item.year,
+            text: item.text, options: item.options, correct: item.correct,
+            explanation: item.explanation, imageLink: item.imageLink,
+            // Batch 340: the optional data table and stem group ride the item.
+            table: item.table ?? null, stemGroup: item.stemGroup || '',
+            // Batch 336: the derived fields ride with every inserted question.
+            ...enrichFields({ kind, examType: item.examType, subject: item.subject, topic: item.topic, year: item.year, text: item.text, correct: item.correct }),
+            status: "draft", createdBy: "fo-db-proxy", createdAt: now, updatedAt: now,
+          });
+        }
         ops += 1;
         inserted += 1;
       }
       if (ops > 0) await flush();
+      readCacheDrop('qb:');
 
-      // Recount the practice stream only; the mock stream is untouched.
+      // Recount the stream the payload targeted only; the other stream is
+      // untouched.
       let recounted = false;
       if (inserted > 0 && doRecount) {
-        const [computed] = await buildCounters("practice");
+        const [computed] = await buildCounters(kind);
         batch = adminDb.batch();
         ops = 0;
-        batch.set(adminDb.collection("qbCounts").doc("practice"), {
-          kind: "practice", total: computed.total, byStatus: computed.byStatus,
+        batch.set(adminDb.collection("qbCounts").doc(kind), {
+          kind, total: computed.total, byStatus: computed.byStatus,
           changed: computed.changed, byExamType: computed.byExamType,
           subjects: Object.fromEntries(computed.subjects.map((s: any) => [s.key, { total: s.total, label: s.label }])),
           setup: { backfilled: true, recounted: true, updatedAt: now },
@@ -755,11 +812,11 @@ export function registerFoDbProxy(app: express.Express): void {
         ops += 1;
         for (const s of computed.subjects) {
           if (ops >= 400) await flush();
-          const ref = adminDb.collection("qbCounts").doc(`practice__s__${s.key}`);
+          const ref = adminDb.collection("qbCounts").doc(`${kind}__s__${s.key}`);
           const byTopic: Record<string, unknown> = {};
           for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
           batch.set(ref, {
-            kind: "practice", subjectKey: s.key, label: s.label, total: s.total,
+            kind, subjectKey: s.key, label: s.label, total: s.total,
             byStatus: s.byStatus, byExamType: s.byExamType, byTopic, byYear: s.byYear, updatedAt: now,
           });
           ops += 1;
@@ -767,11 +824,79 @@ export function registerFoDbProxy(app: express.Express): void {
         await batch.commit();
         recounted = true;
       }
-      console.log(`[fo-db-proxy] qb-bulk-insert: inserted ${inserted} draft question(s), recounted=${recounted}`);
+      console.log(`[fo-db-proxy] qb-bulk-insert(${kind}): inserted ${inserted} draft question(s), recounted=${recounted}`);
       res.json({ ok: true, inserted, duplicates, recounted, pairs: plan.pairs, wouldInsert: plan.wouldInsert, skippedPairs: plan.skippedPairs });
     } catch (err: any) {
       console.error("[fo-db-proxy] qb-bulk-insert failed:", err?.message || err);
       reject(res, 500, "The bulk insert failed on the server.");
+    }
+  });
+
+  // BATCH 336: Fo backfill door. The console's own backfill route sits
+  // behind TOS staff auth, and the Fo bulk insert marks setup backfilled as
+  // part of its recount, so a bank filled through the Fo door could never
+  // re-run the one-time setup and its topic drawers read empty. This door
+  // mirrors that route: it adds the derived subject/topic keys, search
+  // tokens, paths and content hash to every question of the kind missing
+  // them, in bounded chunks. It writes derived fields only and never
+  // touches question content; confirm:"QB-BACKFILL" is required.
+  app.post("/api/internal/fs/qb-backfill", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (body.confirm !== "QB-BACKFILL") {
+      return reject(res, 400, 'Confirm with confirm:"QB-BACKFILL".');
+    }
+    const kindRaw = String(body.kind ?? "practice").trim().toLowerCase();
+    if (kindRaw !== "practice" && kindRaw !== "mock") {
+      return reject(res, 400, "kind is practice or mock only.");
+    }
+    const maxDocs = typeof body.maxDocs === "number" && body.maxDocs >= 1
+      ? Math.min(Math.floor(body.maxDocs), 400)
+      : 400;
+    const PAGE = 200;
+    const cursorId = typeof body.cursor === "string" && body.cursor ? body.cursor : null;
+    try {
+      const collected: { ref: any; data: Record<string, unknown> }[] = [];
+      let reachedEnd = false;
+      let cursor: string | null = cursorId;
+      for (let page = 0; page < 60 && collected.length < maxDocs && !reachedEnd; page += 1) {
+        let q: any = adminDb.collection("qbQuestions").orderBy("__name__").limit(PAGE);
+        if (cursor) q = q.startAfter(adminDb.collection("qbQuestions").doc(cursor));
+        const snap = await q.get();
+        if (snap.empty) { reachedEnd = true; break; }
+        for (const s of snap.docs) {
+          cursor = s.id;
+          const d = s.data() as Record<string, unknown>;
+          if (String(d.kind || "practice") !== kindRaw) continue;
+          const tokens = Array.isArray(d.tokens) ? (d.tokens as unknown[]).length : 0;
+          const paths = Array.isArray(d.paths) ? (d.paths as unknown[]).length : 0;
+          const missing = !d.subjectKey || !d.topicKey || tokens === 0 || paths === 0 || !d.hash;
+          if (!missing) continue;
+          collected.push({
+            ref: s.ref,
+            data: enrichFields({ kind: d.kind, examType: d.examType, subject: d.subject, topic: d.topic, year: d.year, text: d.text, correct: d.correct }),
+          });
+          if (collected.length >= maxDocs) break;
+        }
+        if (snap.size < PAGE) reachedEnd = true;
+      }
+      if (collected.length > 0) {
+        const batch = adminDb.batch();
+        collected.forEach((c) => batch.update(c.ref, c.data));
+        await batch.commit();
+      }
+      readCacheDrop("qb:");
+      const done = reachedEnd && collected.length < maxDocs;
+      if (done) {
+        await adminDb.collection("qbCounts").doc(kindRaw).set(
+          { setup: { backfilled: true, recounted: true, updatedAt: new Date().toISOString() } },
+          { merge: true },
+        );
+      }
+      console.log(`[fo-db-proxy] qb-backfill(${kindRaw}): enriched ${collected.length} question(s), done=${done}`);
+      res.json({ ok: true, updated: collected.length, nextCursor: done ? null : cursor, done });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] qb-backfill failed:", err?.message || err);
+      reject(res, 500, "The backfill failed on the server.");
     }
   });
 
@@ -784,6 +909,164 @@ export function registerFoDbProxy(app: express.Express): void {
   // list already carries, keeps the entry's position and department, stores
   // the new name uppercase like the rest of the list, and touches nothing
   // else in the document.
+  // Batch 281: Fo essay-seed door. Mirrors qb-bulk-insert's role for the
+  // essay pool: the owner's assistant triggers the same AI essay seeding the
+  // console's staff route runs, one topic per call, full write (no dry-run
+  // step), drafts land in the bank tagged practice AND assessments for the
+  // console review and the next publish. listTopics returns the WAEC/NECO
+  // subject/topic pairs with their essay and MCQ counts so a full run can be
+  // planned and paced.
+  app.post("/api/internal/fs/qb-essay-seed", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    try {
+      if (body.listTopics === true) {
+        const docs: Record<string, unknown>[] = [];
+        let cursor: any = undefined;
+        for (let page = 0; page < 20; page += 1) {
+          let q: any = adminDb.collection("qbQuestions").where("examType", "==", "waec_neco").orderBy("__name__").limit(500);
+          if (cursor) q = q.startAfter(cursor);
+          const snap = await q.get();
+          cursor = snap.size ? snap.docs[snap.docs.length - 1] : undefined;
+          for (const d of snap.docs) docs.push(d.data() as Record<string, unknown>);
+          if (snap.size < 500) break;
+        }
+        const topicPairs = planEssayTopics(docs);
+        console.log(`[fo-db-proxy] qb-essay-seed topics: ${topicPairs.length} pair(s), ${topicPairs.reduce((n, p) => n + p.essays, 0)} existing essay(s)`);
+        return res.json({ ok: true, topics: topicPairs });
+      }
+      // Batch 285: the door can take finished essay blocks from the caller
+      // (the Fo-authored path); without them it seeds through the shared AI
+      // client exactly as the library's staff route does.
+      const suppliedBlocks = Array.isArray(body.blocks)
+        ? (body.blocks as unknown[]).filter((b): b is string => typeof b === "string" && b.trim().length > 0).slice(0, 40)
+        : [];
+      const out = await seedEssaysForTopic({
+        subject: String(body.subject ?? ""),
+        topic: String(body.topic ?? ""),
+        askCount: Number(body.count) || 10,
+        skipExisting: body.skipExisting !== false,
+        actor: { uid: "fo-internal", email: "" },
+        ...(suppliedBlocks.length ? { suppliedBlocks } : {}),
+      });
+      console.log(`[fo-db-proxy] qb-essay-seed ${String(body.subject ?? "")} / ${String(body.topic ?? "")}: created ${out.created}, existing ${out.existing}${out.skipped ? " (skipped)" : ""}`);
+      return res.json(out);
+    } catch (error: any) {
+      console.error("[fo-db-proxy] qb-essay-seed failed:", error?.message || error);
+      return reject(res, error?.status || 500, error?.message || "Essay seeding failed.");
+    }
+  });
+
+  // Batch 977: Fo MCQ-seed door. The same pattern as qb-essay-seed for the
+  // objective pool: one topic per call, easier questions first, years
+  // 2007-2016 easy / 2017-2026 hard. The preview door exists so the
+  // assistant can read what the generator wrote before any draft lands.
+  app.post("/api/internal/fs/qb-mcq-seed", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    try {
+      if (body.listTopics === true) {
+        const docs: Record<string, unknown>[] = [];
+        let cursor: any = undefined;
+        for (let page = 0; page < 20; page += 1) {
+          let q: any = adminDb.collection("qbQuestions").where("examType", "==", "waec_neco").orderBy("__name__").limit(500);
+          if (cursor) q = q.startAfter(cursor);
+          const snap = await q.get();
+          cursor = snap.size ? snap.docs[snap.docs.length - 1] : undefined;
+          for (const d of snap.docs) docs.push(d.data() as Record<string, unknown>);
+          if (snap.size < 500) break;
+        }
+        const topicPairs = planEssayTopics(docs);
+        console.log(`[fo-db-proxy] qb-mcq-seed topics: ${topicPairs.length} pair(s), ${topicPairs.reduce((n, p) => n + p.mcqs, 0)} existing MCQ(s)`);
+        return res.json({ ok: true, topics: topicPairs });
+      }
+      const out = await seedMcqsForTopic({
+        subject: String(body.subject ?? ""),
+        topic: String(body.topic ?? ""),
+        askCount: Number(body.count) || 20,
+        skipExisting: body.skipExisting !== false,
+        dryRun: body.dryRun === true,
+        actor: { uid: "fo-internal", email: "" },
+      });
+      console.log(`[fo-db-proxy] qb-mcq-seed ${String(body.subject ?? "")} / ${String(body.topic ?? "")}: created ${out.created}, existing ${out.existing}${out.skipped ? " (skipped)" : ""}${out.dryRun ? " (dry run)" : ""}`);
+      return res.json(out);
+    } catch (error: any) {
+      console.error("[fo-db-proxy] qb-mcq-seed failed:", error?.message || error);
+      return reject(res, error?.status || 500, error?.message || "MCQ seeding failed.");
+    }
+  });
+
+  // Batch 289: the essay-bank rewrite. The owner ruled the essay block
+  // format stemless (no instruction line before part a) with sub-points
+  // randomized across parts and one total mark per question, so every stored
+  // block is re-authored and updated in place. qb-essay-list pages the
+  // WAEC/NECO essay pool back out with ids; qb-essay-rewrite takes up to 40
+  // {id, block} pairs, validates each block, and rewrites text +
+  // markingGuide on those exact docs (never creates).
+  app.post("/api/internal/fs/qb-essay-list", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    try {
+      const pageSize = Math.min(500, Math.max(1, Math.floor(Number(body.pageSize) || 500)));
+      let q: any = adminDb.collection("qbQuestions").where("examType", "==", "waec_neco").orderBy("__name__").limit(pageSize);
+      if (typeof body.pageToken === "string" && body.pageToken.trim()) q = q.startAfter(body.pageToken.trim());
+      const snap = await q.get();
+      const items: Record<string, unknown>[] = [];
+      snap.forEach((d: any) => {
+        const v = (d.data() || {}) as Record<string, unknown>;
+        if (String(v.type || "") !== "essay") return;
+        items.push({
+          id: d.id,
+          subject: String(v.subject || ""),
+          topic: String(v.topic || ""),
+          text: String(v.text || ""),
+          markingGuide: String(v.markingGuide || ""),
+          marks: v.marks ?? null,
+        });
+      });
+      const lastId = snap.size ? String(snap.docs[snap.docs.length - 1].id) : "";
+      console.log(`[fo-db-proxy] qb-essay-list: page ${items.length} essay(s), token ${snap.size === pageSize ? lastId : "(end)"}`);
+      return res.json({ ok: true, items, nextPageToken: snap.size === pageSize ? lastId : "" });
+    } catch (error: any) {
+      console.error("[fo-db-proxy] qb-essay-list failed:", error?.message || error);
+      return reject(res, error?.status || 500, error?.message || "Essay listing failed.");
+    }
+  });
+
+  app.post("/api/internal/fs/qb-essay-rewrite", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    try {
+      const raw = Array.isArray(body.rewrites) ? body.rewrites : null;
+      if (!raw || raw.length === 0) return reject(res, 400, "No rewrites were sent.");
+      if (raw.length > 40) return reject(res, 400, "A rewrite batch carries at most 40 essays.");
+      const stripAnswers = (block: string): string =>
+        block.split("\n").filter((l) => !/^\s*answer\s*:/i.test(l)).join("\n").trim();
+      const stripLeadingNumber = (t: string): string => t.replace(/^\s*\d+\s*[.:)]\s*/, "");
+      const batch = adminDb.batch();
+      let updated = 0;
+      const errors: string[] = [];
+      for (const item of raw) {
+        const it = (item || {}) as Record<string, unknown>;
+        const id = String(it.id || "").trim();
+        const block = String(it.block || "");
+        if (!id || !block.trim()) { errors.push(`${id || "(no id)"}: missing id or block`); continue; }
+        const check = validateEssayBlock(block);
+        if (!check.valid) { errors.push(`${id}: ${check.reason || "invalid block"}`); continue; }
+        const studentText = stripLeadingNumber(stripAnswers(block)).replace(/\n{3,}/g, "\n\n").trim();
+        const markingGuide = stripLeadingNumber(block).replace(/\n{3,}/g, "\n\n").trim();
+        batch.update(adminDb.collection("qbQuestions").doc(id), {
+          text: studentText,
+          markingGuide,
+          updatedAt: new Date().toISOString(),
+        });
+        updated += 1;
+      }
+      if (updated > 0) await batch.commit();
+      console.log(`[fo-db-proxy] qb-essay-rewrite: ${updated} updated, ${errors.length} rejected`);
+      return res.json({ ok: true, updated, errors });
+    } catch (error: any) {
+      console.error("[fo-db-proxy] qb-essay-rewrite failed:", error?.message || error);
+      return reject(res, error?.status || 500, error?.message || "Essay rewrite failed.");
+    }
+  });
+
   app.post("/api/internal/fs/exam-rename-subject", async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const examId = typeof body.examId === "string" ? body.examId.trim() : "";
@@ -888,9 +1171,10 @@ export function registerFoDbProxy(app: express.Express): void {
         (Array.isArray(d.options) ? d.options : []).forEach((o: any) => {
           if (o && typeof o.key === "string") opts[o.key.toUpperCase()] = String(o.text ?? "");
         });
-        return {
+        const row: any = {
           id: s.id,
           examType: String(d.examType || "jamb"),
+          use: String(d.use || "both"),
           subject: String(d.subject || ""),
           klass: String(d.klass || ""),
           topic: String(d.topic || ""),
@@ -901,7 +1185,30 @@ export function registerFoDbProxy(app: express.Express): void {
           correct: String(d.correct || ""),
           explanation: String(d.explanation || ""),
           imageLink: String(d.imageLink || ""),
+          // Batch 1005: the door publish now carries the essay fields the
+          // console publish always wrote, so essays keep their type, marking
+          // guide and marks in the student file (parity with the live bank).
+          type: String(d.type || "mcq"),
+          markingGuide: String(d.markingGuide || ""),
+          marks: d.marks ?? null,
+          // Batch 340: the published file carries the optional table and the
+          // shared stem id so practice and mocks render them.
+          table: d.table ?? null,
+          stemGroup: String(d.stemGroup || ""),
         };
+        // Batch 1005: empty filler fields no longer ride the published file.
+        // At ~21,000 live questions the pure padding (about 115 bytes per row)
+        // pushed the practice bank past Cloudinary's 10 MB free-plan file cap.
+        // Every reader reads these with truthy checks or String(x || ""), so a
+        // missing key behaves exactly like an empty value; real content is
+        // never stripped.
+        for (const k of ["klass", "explanation", "imageLink", "markingGuide", "stemGroup"]) {
+          if (!String(row[k] || "")) delete row[k];
+        }
+        if (row.year == null) delete row.year;
+        if (row.marks == null) delete row.marks;
+        if (row.table == null) delete row.table;
+        return row;
       });
       const bySubject: Record<string, number> = {};
       questionsOut.forEach((q: any) => { bySubject[q.subject] = (bySubject[q.subject] || 0) + 1; });
@@ -1043,6 +1350,100 @@ export function registerFoDbProxy(app: express.Express): void {
     }
   });
 
+  // Repair op (2026-12-21, user-approved): finish the stamp pass of an
+  // interrupted qb-publish-practice run. When the publish route dies between
+  // the file upload and the end of its stamp loop (as v55's run did), the
+  // published file is complete but some of that version's drafts are still
+  // status:"draft" in the database, and because their updatedAt predates the
+  // version's currentPublishedAt the next publish scan never re-detects
+  // them. This op stamps exactly those stragglers (kind-matched drafts whose
+  // last edit is not after the current version's publish time) into the
+  // CURRENT version with the same fields the publish stamp writes, then
+  // recounts qbCounts the same way. Drafts edited after the publish stay
+  // drafts: they are genuinely pending changes, not stragglers. Dry run
+  // first; confirm:"STAMP-REPAIR" writes.
+  app.post("/api/internal/fs/qb-stamp-repair", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const confirmed = body.confirm === "STAMP-REPAIR";
+    try {
+      const kindRaw = String(body.kind ?? "practice").trim().toLowerCase();
+      if (kindRaw !== "practice" && kindRaw !== "mock") {
+        return reject(res, 400, "kind is practice or mock only.");
+      }
+      const metaDoc = await adminDb.collection("qbMeta").doc(kindRaw).get();
+      const md = (metaDoc.exists ? metaDoc.data() : ({} as Record<string, unknown>)) as any;
+      const currentVersion = Number(md?.currentVersion) || 0;
+      const currentPublishedAt = md?.currentPublishedAt ? String(md.currentPublishedAt) : "";
+      if (!currentVersion || !currentPublishedAt) {
+        return reject(res, 400, "No published version to repair against.");
+      }
+      const stragglers: any[] = [];
+      let cursor: any = undefined;
+      for (;;) {
+        let page: any = adminDb.collection("qbQuestions")
+          .where("kind", "==", kindRaw)
+          .where("status", "==", "draft")
+          .orderBy("__name__")
+          .limit(500);
+        if (cursor) page = page.startAfter(cursor);
+        const snap = await page.get();
+        if (!snap.empty) {
+          for (const s of snap.docs) {
+            const d = s.data() as any;
+            if (String(d.updatedAt || "") <= currentPublishedAt) stragglers.push(s);
+          }
+        }
+        if (snap.empty || snap.size < 500) break;
+        cursor = snap.docs[snap.docs.length - 1];
+      }
+      if (!confirmed) {
+        return res.json({
+          ok: true, dryRun: true, kind: kindRaw, currentVersion, currentPublishedAt,
+          stragglers: stragglers.length,
+          note: 'Dry run: nothing written. Call again with confirm:"STAMP-REPAIR" to stamp these drafts into the current version.',
+        });
+      }
+      const stampRefs = stragglers.map((s: any) => s.ref);
+      const CHUNK = 450;
+      for (let i = 0; i < stampRefs.length; i += CHUNK) {
+        const b = adminDb.batch();
+        for (const r of stampRefs.slice(i, i + CHUNK)) {
+          b.update(r, { status: "published", publishedVersion: currentVersion, publishedAt: currentPublishedAt });
+        }
+        await b.commit();
+      }
+      const now = new Date().toISOString();
+      const [computed] = await buildCounters(kindRaw);
+      let batch = adminDb.batch();
+      batch.set(adminDb.collection("qbCounts").doc(kindRaw), {
+        kind: kindRaw, total: computed.total, byStatus: computed.byStatus,
+        changed: computed.changed, byExamType: computed.byExamType,
+        subjects: Object.fromEntries(computed.subjects.map((s: any) => [s.key, { total: s.total, label: s.label }])),
+        setup: { backfilled: true, recounted: true, updatedAt: now },
+        updatedAt: now,
+      });
+      let opsCount = 1;
+      for (const s of computed.subjects) {
+        if (opsCount >= 400) { await batch.commit(); batch = adminDb.batch(); opsCount = 0; }
+        const ref = adminDb.collection("qbCounts").doc(`${kindRaw}__s__${s.key}`);
+        const byTopic: Record<string, any> = {};
+        for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
+        batch.set(ref, {
+          kind: kindRaw, subjectKey: s.key, label: s.label, total: s.total,
+          byStatus: s.byStatus, byExamType: s.byExamType,
+          byTopic, byYear: s.byYear, updatedAt: now,
+        });
+        opsCount += 1;
+      }
+      await batch.commit();
+      console.log(`[fo-db-proxy] qb-stamp-repair: kind ${kindRaw}, stamped ${stampRefs.length} straggler drafts into version ${currentVersion}`);
+      res.json({ ok: true, kind: kindRaw, version: currentVersion, stamped: stampRefs.length });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] qb-stamp-repair failed:", err?.message || err);
+      reject(res, 500, err?.message || "The stamp repair failed on the server.");
+    }
+  });
+
   // Batch 165: rename a student's picked subjects to the bank's registry
   // names (user-requested 2026-12-04: the test student's "English Language"
   // and "Accounting" picks must resolve to the JAMB bank's "Use of English"
@@ -1111,6 +1512,94 @@ export function registerFoDbProxy(app: express.Express): void {
     } catch (err: any) {
       console.error("[fo-db-proxy] student-rename-picks failed:", err?.message || err);
       reject(res, 500, "The pick rename failed on the server.");
+    }
+  });
+  // 17. Scheduled-mock purge (user-approved in chat, 2026-12-18): the cycle
+  //     rule leaves no schedule beyond the active cycle, and the mocks the
+  //     old sliding sweep already froze for 21-31 December must be wiped.
+  //     Deletes every draft or scheduled mock document in the date range
+  //     together with its frozen paper and key, and destroys the private
+  //     paper file. Guardrails: exact confirm string; ISO date range capped
+  //     at 62 days; a live, closed, released or archived mock is NEVER
+  //     touched (it is reported as skipped); the whole deletion is recorded
+  //     in one auditLogs entry.
+  app.post("/api/internal/fs/mock-purge-range", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+    const from = String(body.from || "");
+    const to = String(body.to || "");
+    if (String(body.confirm || "") !== "WIPE-SCHEDULED-MOCKS") {
+      return reject(res, 400, 'Call with confirm:"WIPE-SCHEDULED-MOCKS".');
+    }
+    if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
+      return reject(res, 400, "from and to must be YYYY-MM-DD dates.");
+    }
+    const fromT = Date.parse(from + "T00:00:00Z");
+    const toT = Date.parse(to + "T00:00:00Z");
+    if (!Number.isFinite(fromT) || !Number.isFinite(toT) || toT < fromT || toT - fromT > 62 * 86400000) {
+      return reject(res, 400, "The date range is invalid or longer than 62 days.");
+    }
+    try {
+      const snap = await adminDb.collection("mocks")
+        .where("date", ">=", from)
+        .where("date", "<=", to)
+        .get();
+      const deletable: string[] = [];
+      const skipped: Array<{ id: string; status: string }> = [];
+      for (const d of snap.docs) {
+        const m = d.data() as any;
+        const status = String(m.status || "");
+        if (status !== "draft" && status !== "scheduled") {
+          skipped.push({ id: d.id, status });
+          continue;
+        }
+        deletable.push(d.id);
+      }
+      for (let i = 0; i < deletable.length; i += 100) {
+        const files = adminDb.batch();
+        for (const id of deletable.slice(i, i + 100)) {
+          files.delete(adminDb.collection("mocks").doc(id));
+          files.delete(adminDb.collection("mockPapers").doc(id));
+          files.delete(adminDb.collection("mockKeys").doc(id));
+        }
+        await files.commit();
+      }
+      let papersDestroyed = 0;
+      const cloud = String(process.env.CLOUDINARY_CLOUD_NAME || "");
+      const apiKey = String(process.env.CLOUDINARY_API_KEY || "");
+      const apiSecret = String(process.env.CLOUDINARY_API_SECRET || "");
+      if (cloud && apiKey && apiSecret) {
+        for (const id of deletable) {
+          try {
+            const publicId = "tos/mock-papers/" + id;
+            const timestamp = Math.floor(Date.now() / 1000);
+            const toSign = "public_id=" + publicId + "&timestamp=" + timestamp + apiSecret;
+            const signature = createHash("sha1").update(toSign).digest("hex");
+            const form = new FormData();
+            form.append("public_id", publicId);
+            form.append("timestamp", String(timestamp));
+            form.append("api_key", apiKey);
+            form.append("signature", signature);
+            const resp = await fetch("https://api.cloudinary.com/v1_1/" + cloud + "/raw/destroy", { method: "POST", body: form });
+            const data = (await resp.json().catch(() => null)) as any;
+            if (data && (data.result === "deleted" || data.result === "not found")) papersDestroyed += 1;
+          } catch { /* the paper file may be gone already; the wipe stands */ }
+        }
+      }
+      await adminDb.collection("auditLogs").add({
+        area: "fo-db-proxy",
+        action: "mock-purge-range",
+        from,
+        to,
+        deletedIds: deletable,
+        skipped,
+        at: new Date().toISOString(),
+      });
+      console.log("[fo-db-proxy] mock-purge-range " + from + ".." + to + ": " + deletable.length + " deleted, " + skipped.length + " skipped");
+      res.json({ ok: true, deleted: deletable.length, deletedIds: deletable, skipped, papersDestroyed });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] mock-purge-range failed:", err?.message || err);
+      reject(res, 500, "The mock purge failed on the server.");
     }
   });
 }

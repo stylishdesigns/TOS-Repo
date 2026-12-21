@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, ChevronUp, ChevronDown, X, Plus, Trash2, Pencil } from 'lucide-react';
 import { PlannerActivity } from '../../types';
 import { useScrollLock } from '../../hooks/useScrollLock';
@@ -57,6 +57,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [addError, setAddError] = useState('');
   useScrollLock(isOpen);
+
+  // Batch 321: every open starts fresh on the full month. The day a student
+  // was reading when they last closed the planner (and any half-written
+  // reminder form) must not come back up when they tap the planner again.
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedDate(null);
+    resetForm();
+    setExpandedId(null);
+    setConfirmDelete(null);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -180,7 +191,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </button>
             <button
               onClick={onClose}
-              className="w-9 h-9 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-md hover:bg-rose-600 transition-colors"
+              className="w-9 h-9 rounded-full bg-white text-slate-500 border border-slate-200 shadow-md flex items-center justify-center hover:bg-slate-100 transition-colors"
               title="Close planner"
             >
               <X className="w-4.5 h-4.5" />
@@ -381,6 +392,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   // Month grid: compact cells; a day with activity shows a pulsing dot and
   // its first activity under the date, quiet days stay plain.
   // ------------------------------------------------------------------
+  // Batch 914: past days grey out but stay tappable - every day still
+  // opens its popup with the details on it; only new reminders stay blocked.
   const renderDays = () => {
     const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
     const cells: React.ReactNode[] = [];
@@ -392,6 +405,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       const dayActs = byDate[dateStr] || [];
       const first = dayActs[0];
       const isToday = todayKey === dateStr;
+      const isPastDay = dateStr < todayKey;
       // The dot blinks only while the day still has reminders waiting to
       // fire (today's that have not come due yet, or any future day's).
       // Classes never blink, and once a day's reminders are all removed the
@@ -411,6 +425,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           className={`min-h-[58px] rounded-xl border p-1.5 flex flex-col items-start text-left transition-colors ${
             isToday
               ? 'bg-orange-50/70 border-orange-300'
+              : isPastDay
+              ? 'bg-slate-100/70 border-slate-200/40 hover:bg-slate-100'
               : dayActs.length
               ? 'bg-white border-slate-200/90 hover:border-orange-300'
               : 'bg-white border-slate-200/60 hover:bg-slate-50'
@@ -418,7 +434,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         >
           <span
             className={`text-[11px] font-black leading-none mb-1 ${
-              isToday ? 'w-5 h-5 rounded-full bg-orange-600 text-white flex items-center justify-center' : 'text-slate-700'
+              isToday ? 'w-5 h-5 rounded-full bg-orange-600 text-white flex items-center justify-center' : isPastDay ? 'text-slate-400' : 'text-slate-700'
             }`}
           >
             {d}
@@ -429,7 +445,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 {hasPendingReminder && <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-500 opacity-60" />}
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-orange-500" />
               </span>
-              <span className="text-[7.5px] font-bold text-slate-500 leading-tight w-full truncate">
+              <span className={`text-[7.5px] font-bold ${isPastDay ? 'text-slate-400' : 'text-slate-500'} leading-tight w-full truncate`}>
                 {first.time ? `${first.time} ` : ''}
                 {first.title}
               </span>
@@ -456,7 +472,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-md hover:bg-rose-600 transition-colors"
+            className="w-9 h-9 rounded-full bg-white text-slate-500 border border-slate-200 shadow-md flex items-center justify-center hover:bg-slate-100 transition-colors"
             title="Close planner"
           >
             <X className="w-4.5 h-4.5" />

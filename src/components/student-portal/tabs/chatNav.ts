@@ -42,6 +42,22 @@ export function splitGroupsAndChannels<T extends ChatNavGroup>(
 }
 
 /**
+ * Unread across the caller's PERSONAL chats only: one-to-one threads. Groups,
+ * subject rooms, announcements and channels never count, so the badge on the
+ * hub says exactly what a direct message is owed.
+ */
+export function personalUnread(
+  all: readonly { unread?: number; kind?: string; locked?: boolean }[],
+): number {
+  let total = 0;
+  for (const g of all) {
+    if (g.kind !== 'personal' || g.locked) continue;
+    total += Math.max(0, g.unread || 0);
+  }
+  return total;
+}
+
+/**
  * Total unread for the orb badge. Locked groups count 0 (the server already
  * sends unread 0 for locked groups; the guard keeps the badge honest if a
  * stale cached copy disagrees).

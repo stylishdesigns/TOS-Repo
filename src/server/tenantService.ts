@@ -1,5 +1,6 @@
+import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb, adminAuth } from './firebaseAdmin';
-import { reconcileSeatOrder, renumberSeatsForCentre, migrateToLeadTier, SEAT_FLOOR } from './seatDays';
+import { reconcileSeatOrder, renumberSeatsForCentre, migrateToLeadTier, SEAT_FLOOR, readSeatConfig, paidSeatTotalFrom } from './seatDays';
 import { ensurePlansV2, ensurePlansV3, ensurePlansV4Prices } from './seatUpgrades';
 import {
   Centre,
@@ -26,6 +27,8 @@ import {
   reconcileFreeSeats,
   facilityTier,
   freezeSeatRunMs,
+  findLockedSeatForStudent,
+  reopenExpiredSeatForStudent,
 } from './seatDays';
 
 /** The facility's free-seat allocation: a per-facility override wins, else
@@ -148,50 +151,34 @@ export async function getPlatformPlan(planId: string): Promise<PlatformPlan> {
 // SUBSCRIPTION STATUS (Step 8): one source of truth.
 // ============================================================================
 
-export type EffectiveStatus = 'trial' | 'pending_payment' | 'active' | 'overdue' | 'suspended';
+// Batch 1006: the paid-through clock is retired. A facility's own payment is
+// for seats only and every seat already carries its own expiry, so the date a
+// payment was recorded is evidence, never a countdown. A facility is now
+// either active or suspended; what it pays per seat comes from the plan it
+// chose (billing.planId), which the TOS console and the facility's own portal
+// both write directly. Overdue and Awaiting payment no longer exist, and no
+// sweep may suspend a facility over a date.
+export type EffectiveStatus = 'active' | 'suspended';
 
 /**
- * Single subscription-status function.
- * Suspended when staff suspend, or after the trial (or paid period) ends plus
- * trialGraceDays with no recorded payment. When a centre has no billing
- * document yet (legacy data), the centre's own status field is used verbatim
- * so existing centres behave exactly as before.
+ * Single subscription-status function. Suspended only when the facility was
+ * suspended (staff action or a legacy sweep record); every other facility is
+ * active. When a centre has no billing document yet (legacy data), the
+ * centre's own status field decides.
  */
 export function effectiveStatus(
   centre: Centre | null,
   billing: CentreBilling | null,
-  platformConfig: PlatformConfigGlobal | null,
-  now: Date = new Date()
+  _platformConfig?: unknown,
+  _now?: Date
 ): EffectiveStatus {
   if (!billing) {
     // No billing document: fall back to the status stored on the centre.
     const s = centre?.status;
     if (s === 'suspended' || s === 'closed') return 'suspended';
-    if (s === 'overdue') return 'overdue';
-    if (s === 'trial') return 'trial';
     return 'active';
   }
-  if (centre?.status === 'suspended') return 'suspended';
-
-  const graceMs = Math.max(0, platformConfig?.trialGraceDays ?? 0) * 24 * 60 * 60 * 1000;
-  const t = now.getTime();
-
-  const paidThrough = billing.paidThrough ? new Date(billing.paidThrough) : null;
-  if (paidThrough && !isNaN(paidThrough.getTime())) {
-    if (paidThrough.getTime() >= t) return 'active';
-    return paidThrough.getTime() + graceMs >= t ? 'overdue' : 'suspended';
-  }
-
-  if (billing.skippedTrial) return 'pending_payment';
-
-  // Batch 92: the free trial no longer exists in the product (removed in
-  // batch 26), so a trial date left on a billing document is leftover data.
-  // It must never drive a status again: no 'trial' label, and never 'overdue'
-  // or 'suspended'. Leftover trial data keeps the centre open as awaiting
-  // payment, exactly like a lead that has not upgraded yet, so the billing
-  // sweep can never suspend a lead on leftover trial data. The trial-leftover
-  // repair (provisioning.ts) clears the dead fields for good.
-  return 'pending_payment';
+  return centre?.status === 'suspended' ? 'suspended' : 'active';
 }
 
 // ============================================================================
@@ -559,7 +546,7 @@ export function seatCapFor(
   if (billing && Number(billing.seatCap) > 0 && (!plan || Number(billing.seatCap) !== Number(plan.seatCap))) {
     return Math.max(Number(billing.seatCap), SEAT_FLOOR);
   }
-  if (status === 'trial' && plan?.trialSeatCap) return plan.trialSeatCap;
+  // Batch 1006: the trial-cap branch is gone with the paid-through clock.
   return Math.max(Number(billing?.seatCap ?? plan?.seatCap ?? 0), SEAT_FLOOR);
 }
 
@@ -733,12 +720,54 @@ export async function enterCentreService(params: {
       `This facility's access is currently inactive. Please contact the facility administration.`
     );
   }
+  // Batch 327: a student or tutor of a branch that went inactive is stopped
+  // here, at the door, on both fresh sign-in and session resume.
+  await assertBranchOpenFor(centreId, centre, membership.role, uid);
 
   await resetRateLimit(rateLimitKey);
 
   const entitlements = await getCentreEntitlements(centreId);
 
   return { centreId, centre, role: membership.role, entitlements };
+}
+
+// ============================================================================
+// BRANCH GATE (batch 327)
+// ============================================================================
+
+// Batch 327: when branch creation is off for a facility, the facility runs on
+// its main branch alone. Any other branch goes inactive — never deleted — and
+// its students and tutors cannot sign in until the grant returns; they are
+// told to contact the admin of their facility. The main branch (the oldest,
+// created when the facility activated branches) and every facility-level
+// account (owner, admin, secretary, finance) stay open. Every lookup here is
+// fail-open: a failed read must never lock a member out of their facility.
+async function assertBranchOpenFor(centreId: string, centre: any, role: string, uid: string): Promise<void> {
+  if (role !== 'student' && role !== 'tutor') return;
+  if (!centre || (centre as any).branchCreation === true) return;
+  let blocked = false;
+  try {
+    const coll = role === 'student' ? 'students' : 'tutors';
+    const rec = await adminDb.collection(coll).doc(uid).get();
+    const branchId = String((rec.data() as any)?.branchId || '');
+    if (branchId) {
+      const bs = await adminDb.collection('branches').where('centreId', '==', centreId).get();
+      if (!bs.empty) {
+        let mainId = '';
+        let mainT = Number.POSITIVE_INFINITY;
+        bs.forEach((d) => {
+          const t = Number(d.get('createdAt') || 0) || Number.POSITIVE_INFINITY;
+          if (t < mainT) { mainT = t; mainId = d.id; }
+        });
+        if (mainId && branchId !== mainId) blocked = true;
+      }
+    }
+  } catch {
+    blocked = false; // a lookup failure is never an access ruling
+  }
+  if (blocked) {
+    throw httpError(403, 'Your branch is currently inactive. Please contact the admin of your facility to get back in.');
+  }
 }
 
 // ============================================================================
@@ -782,6 +811,9 @@ export async function validateActiveCentreService(params: {
       `This facility's access is currently inactive. Please contact the facility administration.`
     );
   }
+  // Batch 327: a student or tutor of a branch that went inactive is stopped
+  // here, at the door, on both fresh sign-in and session resume.
+  await assertBranchOpenFor(centreId, centre, membership.role, uid);
 
   const entitlements = await getCentreEntitlements(centreId);
   return { centre, role: membership.role, entitlements };
@@ -839,6 +871,10 @@ export async function listUserCentresService(params: {
     const memberships = await listActiveMembershipsForUser(uid, userEmail);
     for (const m of memberships) {
       const centre = await getCentreDoc(m.centreId);
+      // Batch 330: a branch centre belongs to its facility. The facility
+      // picker lists the facility, never its branches; staff reach the
+      // branch through the branch switcher instead.
+      if ((centre as any)?.isBranch) continue;
       results.push({
         centreId: m.centreId,
         role: m.role,
@@ -977,11 +1013,9 @@ export async function joinCentreService(params: {
   const config = await getPlatformConfig();
   const status = effectiveStatus(centre, billing, config);
 
-  if (status === 'suspended' || status === 'pending_payment') {
-    throw httpError(403, `This facility (${centre.name}) is currently not accepting new students.`);
-  }
-  if (status === 'overdue' && !params.tos) {
-    // Overdue centres are owner/TOS territory until payment is recorded.
+  // Batch 1006: only a suspended facility stops accepting new students; the
+  // paid-through clock no longer exists.
+  if (status === 'suspended') {
     throw httpError(403, `This facility (${centre.name}) is currently not accepting new students.`);
   }
 
@@ -1014,7 +1048,7 @@ export async function joinCentreService(params: {
         : centre;
       const freshBilling = billingDoc.exists ? (billingDoc.data() as CentreBilling) : billing;
       const freshStatus = effectiveStatus(freshCentre, freshBilling, config);
-      if (freshStatus === 'suspended' || freshStatus === 'pending_payment') {
+      if (freshStatus === 'suspended') {
         throw httpError(403, `This facility (${freshCentre.name}) is currently not accepting new students.`);
       }
 
@@ -1073,6 +1107,9 @@ async function activateStudentTransactional(params: {
   caller: Caller;
   studentUid: string;
   centreId: string;
+  /** BATCH 1007: the seat the payment restore just reopened for this
+   *  student; it wins over the draw when it is open. */
+  preferredSeatId?: string;
 }): Promise<{ used: number; cap: number; seatNo?: number; seatRemaining?: number }> {
   const { caller, studentUid, centreId } = params;
 
@@ -1095,7 +1132,24 @@ async function activateStudentTransactional(params: {
     /* the sweep also locks expired seats */
   }
   const freeUnlocked = await freeSeatsUnlockedFor(centreId, billing, config);
-  const drawn = await drawFreeSeatForCentre(centreId, new Date(), { freeSeatsUnlocked: freeUnlocked });
+  let drawn = await drawFreeSeatForCentre(centreId, new Date(), { freeSeatsUnlocked: freeUnlocked });
+  // BATCH 1007: the payment restore passes the student's reopened seat, so
+  // they return to their own paid seat rather than drawing whichever open
+  // paid seat happens to rank first.
+  if (params.preferredSeatId) {
+    const preferredSnap = await adminDb
+      .collection('centreSeats')
+      .doc(params.preferredSeatId)
+      .get()
+      .catch(() => null);
+    const preferred = (preferredSnap?.data() ?? null) as Record<string, any> | null;
+    if (preferred && String(preferred.status || '') === 'available') {
+      const { remaining } = seatUsage(preferred as any, new Date());
+      if (remaining > 0) {
+        drawn = { id: params.preferredSeatId, seatNo: Number(preferred.seatNo || 0), remaining };
+      }
+    }
+  }
   if (!drawn) {
     throw httpError(
       409,
@@ -1234,6 +1288,115 @@ export async function activateStudentService(params: {
   return { success: true, used: result.used, cap: result.cap };
 }
 
+/** Shared disable path (batch 933): the admin Access switch and the daily fee
+ *  sweep's overdue lock land in the same transaction, so the seat banks with
+ *  its remaining days, the active-student counter stays exact and the portal
+ *  banner shows however access was switched off. Returns whether the student
+ *  was actually active (a second switch-off is a no-op) and the active count
+ *  read before the transaction. */
+async function disableStudentAccessCore(params: {
+  studentUid: string;
+  centreId: string;
+  auditAction: string;
+  actorUid: string;
+  extraMembershipFields?: Record<string, any>;
+  auditExtra?: Record<string, any>;
+}): Promise<{ wasActive: boolean; usedBefore: number }> {
+  const { studentUid, centreId } = params;
+  const membershipId = `${studentUid}__${centreId}`;
+  const nowIso = new Date().toISOString();
+  const billing = await getBillingDoc(centreId);
+  const preSeedCount = await countActiveStudents(centreId);
+
+  // BATCH 956: the paid-seat day length is read before the transaction so
+  // banking matches what the sweep and the seats panel show.
+  const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
+  const wasActive = await adminDb.runTransaction(async (tx) => {
+    const memRef = adminDb.collection('memberships').doc(membershipId);
+    const billingRef = adminDb.collection('centreBilling').doc(centreId);
+    const memDoc = await tx.get(memRef);
+    if (!memDoc.exists) throw httpError(404, 'Student membership not found.');
+    const wasActive = memDoc.data()?.status === 'active';
+    const seatId = String((memDoc.data() as any)?.seatId || '');
+    // BATCH 954: Firestore requires every read in a transaction to happen
+    // before the first write. The old shape wrote the membership first and
+    // read the seat afterwards, which threw for any student holding a seat
+    // and skipped both the sweep's overdue lock and the admin Access switch
+    // on the same path. All reads now come first; the writes follow.
+    const billingDoc = await tx.get(billingRef);
+    const seatRef = seatId ? adminDb.collection('centreSeats').doc(seatId) : null;
+    const seatDoc = seatRef ? await tx.get(seatRef) : null;
+    tx.set(
+      memRef,
+      {
+        status: 'disabled',
+        seatId: '',
+        seatNo: 0,
+        lastAccessToggledAt: nowIso,
+        updatedAt: nowIso,
+        ...(params.extraMembershipFields || {}),
+      },
+      { merge: true }
+    );
+    if (wasActive) {
+      const used = billingDoc.data()?.activeStudentCount ?? preSeedCount;
+      tx.set(billingRef, { activeStudentCount: Math.max(0, used - 1) }, { merge: true });
+    }
+    // Live stamp for the student portal's banner; the server-side gate on
+    // every student endpoint is requireMembership itself.
+    tx.set(
+      adminDb.collection('students').doc(studentUid),
+      { accessStatus: 'off' },
+      { merge: true }
+    );
+    // Seat-days: switching a student off freezes their used days on the seat
+    // and returns the seat, with its remaining days, to the facility's pool.
+    if (wasActive && seatRef && seatDoc && seatDoc.exists) {
+      const seat = seatDoc.data() as any;
+      const { daysUsed } = seatUsage(seat, new Date(), seatPaidDays);
+      const history: any[] = Array.isArray(seat.history) ? seat.history.slice(-50) : [];
+      history.push({
+        uid: studentUid,
+        name: String(seat.studentName || ''),
+        from: seat.assignedAt || seat.startedAt || null,
+        to: nowIso,
+        reason: 'switched off',
+      });
+      tx.set(
+        seatRef,
+        {
+          status: 'available',
+          startedAt: null,
+          studentUid: '',
+          studentName: '',
+          assignedAt: null,
+          daysUsedBase: daysUsed,
+          history,
+          freedAt: nowIso,
+        },
+        { merge: true }
+      );
+    }
+    return wasActive;
+  });
+
+  try {
+    await adminDb.collection('auditLogs').add({
+      actorUid: params.actorUid,
+      centreId,
+      action: params.auditAction,
+      studentUid,
+      at: nowIso,
+      ...(params.auditExtra || {}),
+    });
+  } catch (err) {
+    console.error('[tenantService] Could not write audit log:', err?.message || err);
+  }
+
+  const usedBefore = billing?.activeStudentCount ?? preSeedCount;
+  return { wasActive, usedBefore };
+}
+
 export async function toggleStudentAccessService(params: {
   actorUid: string;
   actorEmail: string;
@@ -1251,90 +1414,32 @@ export async function toggleStudentAccessService(params: {
   const { actorUid, studentUid, centreId, active } = params;
   await verifyAdminOrOwner(caller, centreId);
 
-  const membershipId = `${studentUid}__${centreId}`;
   const nowIso = new Date().toISOString();
 
   if (!active) {
-    // Disabling needs no cap check, but the counter must stay exact.
-    const billing = await getBillingDoc(centreId);
-    const preSeedCount = await countActiveStudents(centreId);
-
-    const wasActive = await adminDb.runTransaction(async (tx) => {
-      const memRef = adminDb.collection('memberships').doc(membershipId);
-      const billingRef = adminDb.collection('centreBilling').doc(centreId);
-      const [memDoc, billingDoc] = await Promise.all([tx.get(memRef), tx.get(billingRef)]);
-      if (!memDoc.exists) throw httpError(404, 'Student membership not found.');
-      const wasActive = memDoc.data()?.status === 'active';
-      const seatId = String((memDoc.data() as any)?.seatId || '');
-      tx.set(
-        memRef,
-        { status: 'disabled', seatId: '', seatNo: 0, lastAccessToggledAt: nowIso, updatedAt: nowIso },
-        { merge: true }
-      );
-      if (wasActive) {
-        const used = billingDoc.data()?.activeStudentCount ?? preSeedCount;
-        tx.set(billingRef, { activeStudentCount: Math.max(0, used - 1) }, { merge: true });
-      }
-      // Live stamp for the student portal's banner; the server-side gate on
-      // every student endpoint is requireMembership itself.
-      tx.set(
-        adminDb.collection('students').doc(studentUid),
-        { accessStatus: 'off' },
-        { merge: true }
-      );
-      // Seat-days: switching a student off freezes their used days on the seat
-      // and returns the seat, with its remaining days, to the facility's pool.
-      if (wasActive && seatId) {
-        const seatRef = adminDb.collection('centreSeats').doc(seatId);
-        const seatDoc = await tx.get(seatRef);
-        if (seatDoc.exists) {
-          const seat = seatDoc.data() as any;
-          const { daysUsed } = seatUsage(seat, new Date());
-          const history: any[] = Array.isArray(seat.history) ? seat.history.slice(-50) : [];
-          history.push({
-            uid: studentUid,
-            name: String(seat.studentName || ''),
-            from: seat.assignedAt || seat.startedAt || null,
-            to: nowIso,
-            reason: 'switched off',
-          });
-          tx.set(
-            seatRef,
-            {
-              status: 'available',
-              startedAt: null,
-              studentUid: '',
-              studentName: '',
-              assignedAt: null,
-              daysUsedBase: daysUsed,
-              history,
-              freedAt: nowIso,
-            },
-            { merge: true }
-          );
-        }
-      }
-      return wasActive;
+    // Disabling needs no cap check, but the counter must stay exact. A
+    // manual switch also clears any overdue fee lock stamp: the admin has
+    // taken over this student's access (BATCH 933).
+    const { wasActive, usedBefore } = await disableStudentAccessCore({
+      studentUid,
+      centreId,
+      auditAction: 'STUDENT_ACCESS_DISABLED',
+      actorUid,
+      extraMembershipFields: { overdueLock: FieldValue.delete() },
     });
-
-    try {
-      await adminDb.collection('auditLogs').add({
-        actorUid,
-        centreId,
-        action: 'STUDENT_ACCESS_DISABLED',
-        studentUid,
-        at: nowIso,
-      });
-    } catch (err) {
-      console.error('[tenantService] Could not write audit log:', err?.message || err);
-    }
-
-    const used = billing?.activeStudentCount ?? preSeedCount;
-    return { success: true, active: false, used: wasActive ? Math.max(0, used - 1) : used };
+    return { success: true, active: false, used: wasActive ? Math.max(0, usedBefore - 1) : usedBefore };
   }
 
   // Enabling goes through the transactional activation (cap + swap limit).
   const result = await activateStudentTransactional({ caller, studentUid, centreId });
+
+  // BATCH 933: a manual switch-on also clears any overdue fee lock stamp.
+  try {
+    await adminDb.collection('memberships').doc(`${studentUid}__${centreId}`).set(
+      { overdueLock: FieldValue.delete() },
+      { merge: true }
+    );
+  } catch { /* the stamp clear is best effort */ }
 
   try {
     await adminDb.collection('auditLogs').add({
@@ -1351,6 +1456,142 @@ export async function toggleStudentAccessService(params: {
   return { success: true, active: true, used: result.used, cap: result.cap };
 }
 
+
+// ============================================================================
+// OVERDUE FEE LOCK (batch 933): the daily fee sweep pauses a student whose
+// due date passed while they still owe, and a confirmed payment window that
+// covers today brings them back on by itself. The admin Access switch always
+// wins: switching a student off or on by hand clears the lock stamp.
+// ============================================================================
+
+/** Called by the fee sweep: switch a still-owing student's access off a day
+ *  after their due date. Same disable transaction as the Access switch (seat
+ *  banked, counter exact, portal banner), plus an overdueLock stamp on the
+ *  membership so the automatic restore knows this lock was the sweep's and
+ *  never the admin's. */
+export async function lockStudentAccessForOverdue(params: {
+  studentUid: string;
+  centreId: string;
+  ownerUid: string;
+  due?: string;
+  studentName: string;
+}): Promise<{ locked: boolean; reason?: string }> {
+  try {
+    const memRef = adminDb.collection('memberships').doc(`${params.studentUid}__${params.centreId}`);
+    const mem = await memRef.get();
+    if (!mem.exists) return { locked: false, reason: 'membership not found' };
+    if (String((mem.data() as any)?.status || '') !== 'active') {
+      return { locked: false, reason: 'already off' };
+    }
+    const { wasActive } = await disableStudentAccessCore({
+      studentUid: params.studentUid,
+      centreId: params.centreId,
+      auditAction: 'STUDENT_ACCESS_AUTO_LOCKED',
+      actorUid: params.ownerUid,
+      extraMembershipFields: {
+        // BATCH 956: a lock with no due date is the no-record pause: the
+        // student has no confirmed payment window at all.
+        overdueLock: params.due
+          ? { due: params.due, at: new Date().toISOString(), reason: 'fee_overdue' }
+          : { at: new Date().toISOString(), reason: 'no_record' },
+      },
+      auditExtra: {
+        ...(params.due ? { due: params.due } : { noRecord: true }),
+        studentName: params.studentName,
+        auto: true,
+      },
+    });
+    return { locked: wasActive };
+  } catch (e: any) {
+    return { locked: false, reason: e?.message || 'lock failed' };
+  }
+}
+
+/** Called when a payment window is confirmed: clear an overdue fee lock the
+ *  moment the confirmed window covers today. Restores ONLY the sweep's own
+ *  locks (the overdueLock stamp must be present and access must be off); a
+ *  disable the admin made by hand is never undone here. Best effort: a
+ *  failed restore never fails the payment confirm, and the reason comes
+ *  back so the sweep can retry or the admin can act. */
+export async function releaseOverdueLock(params: {
+  studentUid: string;
+  centreId: string;
+  actorUid: string;
+  actorEmail: string;
+  newDue: string;
+  tos?: boolean;
+}): Promise<{ restored: boolean; reason?: string }> {
+  const today = new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
+  try {
+    const memRef = adminDb.collection('memberships').doc(`${params.studentUid}__${params.centreId}`);
+    const mem = await memRef.get();
+    const data = (mem.data() || {}) as Record<string, any>;
+    const status = String(data.status || '');
+    if (status === 'active') {
+      // Stale stamp: the student is already back on. Clear it quietly.
+      if (data.overdueLock) await memRef.set({ overdueLock: FieldValue.delete() }, { merge: true });
+      return { restored: false, reason: 'already active' };
+    }
+    if (!mem.exists || status !== 'disabled') return { restored: false, reason: 'not switched off' };
+    if (!data.overdueLock) return { restored: false, reason: 'not an overdue lock' };
+    if (!(String(params.newDue || '') >= today)) {
+      return { restored: false, reason: 'the confirmed window does not cover today' };
+    }
+    const caller: Caller = {
+      uid: params.actorUid,
+      email: params.actorEmail,
+      tos: Boolean(params.tos),
+      claims: {},
+    };
+    // BATCH 1007: the payment renews the student's own expired seat first,
+    // so the paid-first activation puts them back on a PAID seat (their old
+    // one) instead of drawing a free seat while paid seats wait. Best
+    // effort: a failed reopen never blocks the restore.
+    const reopenedSeat = await reopenExpiredSeatForStudent(params.centreId, params.studentUid).catch(() => null);
+    await activateStudentTransactional({
+      caller,
+      studentUid: params.studentUid,
+      centreId: params.centreId,
+      preferredSeatId: reopenedSeat?.id,
+    });
+    await memRef.set({ overdueLock: FieldValue.delete() }, { merge: true });
+    try {
+      await adminDb.collection('auditLogs').add({
+        actorUid: params.actorUid,
+        actorEmail: params.actorEmail,
+        centreId: params.centreId,
+        action: 'STUDENT_ACCESS_AUTO_RESTORED',
+        studentUid: params.studentUid,
+        due: params.newDue,
+        at: new Date().toISOString(),
+      });
+    } catch { /* the audit write is best effort */ }
+    return { restored: true };
+  } catch (e: any) {
+    return { restored: false, reason: e?.message || 'restore failed' };
+  }
+}
+
+
+/** BATCH 1007: can this student be seated in this facility right now? True
+ *  when they already hold access, when their own expired seat waits locked
+ *  (a payment reopens it), or when any seat is drawable (paid first, then
+ *  free). The payment gate refuses a record or confirm that could not seat
+ *  the student. An unexpected failure never blocks a payment: the gate
+ *  fails open. */
+export async function studentSeatAvailable(centreId: string, studentUid: string): Promise<boolean> {
+  try {
+    const mem = await adminDb.collection('memberships').doc(`${studentUid}__${centreId}`).get();
+    if (String((mem.data() as any)?.status || '') === 'active') return true;
+    if (await findLockedSeatForStudent(centreId, studentUid)) return true;
+    const billing = await getBillingDoc(centreId);
+    const config = await getPlatformConfig();
+    const freeUnlocked = await freeSeatsUnlockedFor(centreId, billing, config);
+    return Boolean(await drawFreeSeatForCentre(centreId, new Date(), { freeSeatsUnlocked: freeUnlocked }));
+  } catch {
+    return true;
+  }
+}
 
 // ============================================================================
 // SEAT SWITCHES AND SEAT ASSIGNMENT (batch 20: the pool is hands-on)
@@ -1405,12 +1646,16 @@ export async function setSeatSwitchService(params: {
   const now = new Date();
   const nowIso = now.toISOString();
 
+  // BATCH 956: the paid-seat day length is live from the platform config, so
+  // the lock message and the remaining-days math match what the sweep uses.
+  const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
+
   if (seat.status === 'locked') {
-    const { daysUsed } = seatUsage(seat, now);
+    const { daysUsed } = seatUsage(seat, now, seatPaidDays);
     if (params.active) {
       throw httpError(
         409,
-        `Seat ${seat.seatNo} completed its ${Number(seat.daysTotal || 30)} days and is locked. A new payment reopens it.`
+        `Seat ${seat.seatNo} completed its ${seatPaidDays} days and is locked. A new payment reopens it.`
       );
     }
     return { success: true, seatNo: Number(seat.seatNo || 0), status: 'locked', daysUsed, remaining: 0 };
@@ -1434,7 +1679,7 @@ export async function setSeatSwitchService(params: {
   if (!params.active) {
     const uid = String(seat.studentUid || '');
     const name = String(seat.studentName || '');
-    const { daysUsed } = isFreeSeat ? { daysUsed: 0 } : seatUsage(seat, now);
+    const { daysUsed } = isFreeSeat ? { daysUsed: 0 } : seatUsage(seat, now, seatPaidDays);
     await adminDb.runTransaction(async (tx) => {
       const history: any[] = Array.isArray(seat.history) ? seat.history.slice(-50) : [];
       // Firestore requires every read inside a transaction to run before the
@@ -1495,7 +1740,7 @@ export async function setSeatSwitchService(params: {
       seatNo: Number(seat.seatNo || 0),
       status: 'available',
       daysUsed,
-      remaining: Math.max(0, Number(seat.daysTotal || 30) - daysUsed),
+      remaining: Math.max(0, seatPaidDays - daysUsed),
       detachedStudent: uid ? name || uid : undefined,
     };
   }
@@ -1516,7 +1761,7 @@ export async function setSeatSwitchService(params: {
     { merge: true }
   );
   const fresh = (await seatRef.get()).data() as any;
-  const { daysUsed, remaining } = seatUsage(fresh, now);
+  const { daysUsed, remaining } = seatUsage(fresh, now, seatPaidDays);
   try {
     await adminDb.collection('auditLogs').add({
       actorUid: params.actorUid,
@@ -1664,7 +1909,8 @@ export async function assignStudentToSeatService(params: {
   }
 
   const fresh = (await seatRef.get()).data() as any;
-  const { daysUsed, remaining } = seatUsage(fresh, new Date());
+  const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
+  const { daysUsed, remaining } = seatUsage(fresh, new Date(), seatPaidDays);
   return { success: true, seatNo: Number(seat.seatNo || 0), daysUsed, remaining };
 }
 
@@ -1738,16 +1984,18 @@ export async function getSeatsSummaryService(centreId: string): Promise<CentreSe
     await lockExpiredSeatsForCentre(centreId, { centreName: centre?.name || '' });
     const seatDocs = await listSeats(centreId);
     const now = new Date();
+    // BATCH 956: the panel's day counts follow the platform's paid-seat length.
+    const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
     const seatByUid = new Map<string, { seatNo: number; remaining: number }>();
     seats = seatDocs.map((d) => {
       const s = d.data() as any;
-      const { daysUsed, remaining } = seatUsage(s, now);
+      const { daysUsed, remaining } = seatUsage(s, now, seatPaidDays);
       const summary: SeatSummary = {
         id: d.id,
         seatNo: Number(s.seatNo || 0),
         status: (s.status || 'available') as SeatStatus,
         kind: seatKind(s),
-        daysTotal: Number(s.daysTotal || 30),
+        daysTotal: seatKind(s) === 'paid' ? seatPaidDays : Number(s.daysTotal || 30),
         daysUsed,
         remaining,
         startedAt: s.startedAt || null,

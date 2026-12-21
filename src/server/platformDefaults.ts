@@ -85,6 +85,12 @@ export const STARTING_CONFIG = {
   paidSeatsUnlimited: false,
   freeSeatsGeneral: 5,
   paidSeatMinimum: 5,
+  // BATCH 956: how many days every paid seat runs before it locks. Live from
+  // the platform config so the console setting governs all paid seats at
+  // once, which is what makes an end-to-end seat-expiry test possible: set
+  // it to 1 and any paid seat that has run a full day locks on the next
+  // sweep. A payment reopens the seat with fresh days at this length.
+  paidSeatDays: 30,
 };
 
 export interface SeedResult {

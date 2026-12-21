@@ -28,10 +28,14 @@ import { ModernSelect } from '../ui/ModernSelect';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import { PaySetupFields, emptyPaySetup, formatPayInfo, PaySetupState } from '../staff/PaySetupFields';
 import { EditStaffDetailsModal } from '../staff/EditStaffDetails';
+import { normalizeAdminRole } from '../../lib/roleAccess';
 
 export const TutorsManager: React.FC = () => {
-  const { tutors, programmes, subjects: allSubjects, deleteTutor, toggleTutorSuspend, settings, addToast, getTutorRatingStats, classRatings, activeCentreId } = useApp();
+  const { tutors, programmes, subjects: allSubjects, deleteTutor, toggleTutorSuspend, settings, addToast, getTutorRatingStats, classRatings, activeCentreId, activeUser } = useApp();
 
+  // Batch 219: inviting tutors and editing their details/pay sit behind
+  // Super-Admin-only server routes, so other roles never see those doors.
+  const superOnly = normalizeAdminRole(activeUser?.role) === 'Super Admin';
   const [activeFilter, setActiveFilter] = useState<'All' | 'Active' | 'Invited' | 'Suspended'>('All');
   const [search, setSearch] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -190,6 +194,7 @@ export const TutorsManager: React.FC = () => {
         </div>
 
         <div className="flex items-center space-x-4">
+          {superOnly && (
           <button
             onClick={() => setShowAddModal(true)}
             className="px-4 py-2 text-xs font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm transition-all flex items-center space-x-1.5 self-start sm:self-auto"
@@ -197,6 +202,7 @@ export const TutorsManager: React.FC = () => {
             <Plus className="w-4 h-4" />
             <span>Add Tutor</span>
           </button>
+          )}
         </div>
       </div>
 
@@ -292,9 +298,13 @@ export const TutorsManager: React.FC = () => {
                   >
                     <td className="py-3.5 px-5">
                       <div className="flex items-center space-x-3">
-                        <div className="w-8 h-8 rounded-lg bg-orange-100 text-orange-600 font-bold text-xs flex items-center justify-center shrink-0">
-                          {initials}
-                        </div>
+                        {tutor.avatar ? (
+                          <img src={tutor.avatar} alt={tutor.name} className="w-8 h-8 rounded-lg object-cover shrink-0" referrerPolicy="no-referrer" />
+                        ) : (
+                          <div className="w-8 h-8 rounded-lg bg-orange-100 text-orange-600 font-bold text-xs flex items-center justify-center shrink-0">
+                            {initials}
+                          </div>
+                        )}
                         <div>
                           <p className="font-bold text-slate-900">{tutor.name}</p>
                           <p className="text-[11px] text-slate-400">{tutor.email}</p>
@@ -387,7 +397,7 @@ export const TutorsManager: React.FC = () => {
       </div>
 
       {/* Modal: Add Tutor */}
-      {showAddModal && (
+      {superOnly && showAddModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -656,6 +666,7 @@ export const TutorsManager: React.FC = () => {
                   <span className="text-slate-400 text-[10px] uppercase font-bold tracking-wider">Pay</span>
                   <p className="font-semibold text-slate-800 truncate">{formatPayInfo(selectedTutor, true)}</p>
                 </div>
+                {superOnly && (
                 <button
                   type="button"
                   onClick={() => setPayEdit(selectedTutor)}
@@ -664,6 +675,7 @@ export const TutorsManager: React.FC = () => {
                   <Pencil className="w-3 h-3" />
                   <span>Edit Details</span>
                 </button>
+                )}
               </div>
 
               {selectedTutor.status === 'Invited' && (
@@ -721,7 +733,7 @@ export const TutorsManager: React.FC = () => {
         </div>
       )}
 
-      {payEdit && (
+      {superOnly && payEdit && (
         <EditStaffDetailsModal
           staffDoc={payEdit}
           collection="tutors"

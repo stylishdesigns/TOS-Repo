@@ -3,6 +3,7 @@ import { initialsAvatar } from '../../../lib/avatar';
 import { useApp } from '../../../context/AppContext';
 import { Student, TimetableSlot } from '../../../types';
 import { resolveStudentFee } from '../../../lib/fees';
+import { formatDateLong, nextPaymentDue } from '../../../lib/paymentDates';
 import { useProgrammePackages } from '../../../lib/programmePackages';
 import { PWAInstallButton } from '../../pwa/PWAInstallButton';
 import studentHeroAvatar from '../../../assets/images/regenerated_image_1789369642757.jpg';
@@ -30,6 +31,24 @@ import { CalendarView } from '../../common/CalendarView';
 import { dayNameFromDate, localDateKey, slotsToActivities } from '../../../lib/planner';
 import { ClassRatingSheet } from './classes/ClassRatingSheet';
 
+// Batch 224: parseTo24H moved to module scope. The slot helpers above it
+// (isFinished / isInSession / isNextUp / slotEndTime) call it, and the
+// unratedFinishedPile useMemo runs during render before this const used to
+// initialise, so any student whose timetable carries a dated class crashed the
+// portal with "Cannot access 'parseTo24H' before initialization" (the
+// minified 'Ue' on the crash screen). A hoisted module function has no
+// temporal-dead-zone ordering hazard.
+function parseTo24H(timeStr: string): string {
+  if (!timeStr) return "00:00";
+  const cleaned = timeStr.trim().toUpperCase();
+  if (!cleaned.includes('AM') && !cleaned.includes('PM')) return cleaned;
+  const [time, modifier] = cleaned.split(' ');
+  let [hours, minutes] = time.split(':').map(Number);
+  if (modifier === 'PM' && hours < 12) hours += 12;
+  if (modifier === 'AM' && hours === 12) hours = 0;
+  return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
+}
+
 interface HomeTabProps {
   student: Student;
   onNavigateTab: (tab: 'home' | 'timetable' | 'cbt' | 'results' | 'more' | 'profile' | 'assessment') => void;
@@ -38,7 +57,7 @@ interface HomeTabProps {
 
 export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   // Attendance & Clock logic
-  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, classRatings, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName, programmes, exams } = useApp();
+  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, classRatings, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName, programmes, exams, payments } = useApp();
   const [showAttendanceInfo, setShowAttendanceInfo] = React.useState(false);
   const [showCalendar, setShowCalendar] = React.useState(false);
 
@@ -52,6 +71,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   const packages = useProgrammePackages(student.centreId);
   const liveFee = resolveStudentFee(student, programmes || [], packages);
   const liveBalance = Math.max(0, liveFee - Number(student.paidAmount || 0));
+
+  // Batch 1010: the owing student's next payment due date, read the same way
+  // the More screen's statement reads it: the expiry of the facility's most
+  // recently confirmed payment window. No confirmed window yet means there is
+  // no due date to show.
+  const studentPayments = payments.filter(
+    (p: any) => p.studentId === student.id || p.studentName === student.name
+  );
+  const nextDueISO = nextPaymentDue(studentPayments);
 
   const [currentTime, setCurrentTime] = React.useState(new Date());
 
@@ -91,6 +119,23 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   const currentHour = currentTime.getHours();
   const timeGreeting =
     currentHour < 12 ? 'Good morning' : currentHour < 17 ? 'Good afternoon' : 'Good evening';
+
+  // Batch 282: the greeting card shows EVERY exam programme the student
+  // registered for, not just the primary one. The batch 115 programmes
+  // array carries one entry per programme (primary first); legacy students
+  // without the array fall back to programmeName. Deduped
+  // case-insensitively so a shared-pool record never repeats a name.
+  const greetingProgrammes: string[] = (() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const p of student.programmes || []) {
+      const name = String(p.programmeName || '').trim();
+      const key = name.toUpperCase();
+      if (name && !seen.has(key)) { seen.add(key); out.push(name); }
+    }
+    if (!out.length && student.programmeName) out.push(String(student.programmeName).trim());
+    return out;
+  })();
 
   // Days left to national exams (JAMB UTME 2026 approx April 19)
   const now = new Date();
@@ -175,8 +220,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
     return getLocalDateTime(slot.date, parseTo24H(parts[1]));
   };
 
-  const unratedFinishedToday = React.useMemo(() => {
-    return todayClasses
+  // Batch 908: the pile is no longer today-only. Every finished class the
+  // student has not rated stays here until they rate it - Monday's unrated
+  // class is still waiting on Saturday, newest class first. Dated slots are
+  // matched by date (past dates included); undated recurring slots keep the
+  // today-only rule because their slot id repeats every week, so a past
+  // occurrence cannot be told apart from the next one.
+  const unratedFinishedPile = React.useMemo(() => {
+    return activeTimetable
+      .filter((s) => (s.date ? s.date <= todayStr : s.day === todayName))
       .filter((s) => {
         const end = slotEndTime(s);
         return !!end && currentTime.getTime() > end.getTime();
@@ -184,7 +236,16 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
       .filter((s) => typeof ratingsMap[s.id] !== 'number')
       .sort((a, b) => (slotEndTime(b)?.getTime() || 0) - (slotEndTime(a)?.getTime() || 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [todayClasses, ratingsMap, currentTime]);
+  }, [activeTimetable, todayStr, todayName, ratingsMap, currentTime]);
+
+  // Batch 908: past-day rows carry the day they belong to, so the student
+  // can tell Monday's class from Tuesday's in the pile.
+  const pileDayLabel = (slot: TimetableSlot): string => {
+    const endLabel = `Ended ${formatClockLabel(parseTo24H((slot.time || '').split(' - ')[1] || ''))}`;
+    if (!slot.date || slot.date === todayStr) return endLabel;
+    const weekday = daysOfWeek[new Date(`${slot.date}T00:00:00`).getDay()] || slot.day || 'Earlier';
+    return `${weekday} · ${endLabel}`;
+  };
 
   const formatClockLabel = (t24: string): string => {
     const [h, m] = t24.split(':').map(Number);
@@ -239,18 +300,6 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
     return Math.min(100, Math.round((checked.size / expected) * 100));
   }, [attendanceLogs, student.id, student.createdAt, currentUid, timetable]);
 
-  const parseTo24H = (timeStr: string) => {
-    if (!timeStr) return "00:00";
-    const cleaned = timeStr.trim().toUpperCase();
-    if (!cleaned.includes('AM') && !cleaned.includes('PM')) return cleaned;
-    
-    const [time, modifier] = cleaned.split(' ');
-    let [hours, minutes] = time.split(':').map(Number);
-    if (modifier === 'PM' && hours < 12) hours += 12;
-    if (modifier === 'AM' && hours === 12) hours = 0;
-    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
-  };
-
   // Helper to parse AM/PM time to minutes from midnight
   const parseTimeToMinutes = (timeStr: string) => {
     const time24 = parseTo24H(timeStr);
@@ -290,6 +339,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   const isClosingTime = currentMinutes >= closingMinutes;
   // Once closing time has passed, a student who never checked in can no
   // longer check in (or check out): the day's attendance is settled.
+  // Batch 277: restored per the owner - Check Out does NOT close with
+  // closing time; it OPENS at closing time (batch 274 had both go dead).
   const afterClosing = !clockedInAt && isClosingTime;
   // Check-in is locked until the facility's sign-in (resumption) time arrives:
   // the button reads closed, not open, before that moment.
@@ -311,6 +362,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
 
 
   const handleClockInAction = () => {
+    // After the facility's closing time the day is settled: no route to
+    // this handler (the button or the running-late nudge) may check in.
+    if (afterClosing) return;
     clockIn(student.id);
   };
 
@@ -321,43 +375,46 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   return (
     <div className="space-y-4 px-4 py-3">
       {/* 1. Student Hero Welcome Card */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-[#0F172A] text-white p-5 shadow-lg border border-slate-700/60">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-[#0F172A] text-white shadow-lg border border-slate-700/60">
         <div className="absolute top-0 right-0 w-36 h-36 bg-orange-500/15 rounded-full blur-2xl pointer-events-none" />
         <div className="absolute bottom-0 left-10 w-24 h-24 bg-amber-500/10 rounded-full blur-xl pointer-events-none" />
 
-        <div className="relative z-10 flex items-start justify-between gap-3">
-          <div className="flex items-center space-x-3.5">
-            <div className="relative">
-              <img
-                src={studentAvatar}
-                alt={student.name}
-                className="w-14 h-14 rounded-2xl object-cover border-2 border-orange-500/70 shadow-md"
-              />
-              <span className="absolute -bottom-1 -right-1 w-4 h-4 bg-emerald-500 border-2 border-slate-900 rounded-full flex items-center justify-center">
-                <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
-              </span>
-            </div>
-            <div>
-              <div className="flex items-center space-x-1.5">
-                <span className="text-xs text-orange-400 font-semibold">{timeGreeting},</span>
-              </div>
+        {/* Batch 230: the profile photo is a proper circle now (the old tall
+            strip cropped every picture like a zoom) and every line of text
+            sits centred; the programme tag closes the card at the bottom
+            centre. */}
+        <div className="relative z-10 flex items-center gap-5 px-5 py-5">
+          <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full overflow-hidden border-2 border-orange-500/70 bg-slate-800">
+            <img
+              src={studentAvatar}
+              alt={student.name}
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+            <span className="absolute bottom-0.5 right-0.5 w-4 h-4 bg-emerald-500 border-2 border-slate-900 rounded-full flex items-center justify-center">
+              <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
+            </span>
+          </div>
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="text-center">
+              <span className="text-xs text-orange-400 font-semibold">{timeGreeting},</span>
               <h2 className="text-lg font-black tracking-tight text-white line-clamp-1">
                 {student.name}
               </h2>
-              <p className="text-[10px] font-bold text-slate-400 mt-0.5 flex items-center gap-1">
+              <p className="text-[10px] font-bold text-slate-400 mt-0.5 flex items-center justify-center gap-1">
                 <Calendar className="w-3 h-3 text-orange-400" />
                 <span>Day: {dateStr}</span>
               </p>
             </div>
-          </div>
-
-        </div>
-
-        {/* Programme Banner Pill */}
-        <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
-          <div className="flex items-center space-x-1.5 text-slate-300">
-            <BookOpen className="w-3.5 h-3.5 text-orange-400" />
-            <span className="font-semibold">{student.programmeName}</span>
+            <div className="mt-auto pt-4 flex justify-center">
+              <div className="flex flex-wrap justify-center gap-1.5 max-w-full">
+                {greetingProgrammes.map((greetName: string) => (
+                  <div key={greetName} className="inline-flex items-center space-x-1.5 text-slate-300 text-xs bg-white/5 border border-white/10 rounded-full px-3 py-1">
+                    <BookOpen className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                    <span className="font-semibold truncate max-w-[9rem]">{greetName}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -391,11 +448,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
           </div>
         )}
 
-        {openToday && isRunningLate && (
-          <button
-            type="button"
-            onClick={handleClockInAction}
-            className="w-full flex items-center gap-3 text-left p-3 rounded-xl bg-amber-50 border border-amber-200 mb-3 cursor-pointer hover:bg-amber-100/70 transition-colors"
+        {openToday && isRunningLate && !beforeResumption && !afterClosing && (
+          <div
+            className="w-full flex items-center gap-3 text-left p-3 rounded-xl bg-amber-50 border border-amber-200 mb-3"
           >
             <span className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center shrink-0">
               <Clock className="w-4 h-4 text-amber-600" />
@@ -403,13 +458,13 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
             <span className="flex-1 min-w-0">
               <span className="block text-[11px] font-black text-amber-900 leading-tight">You haven't checked in yet</span>
               <span className="block text-[10px] text-amber-700 font-medium leading-snug mt-0.5">
-                It's past the late gate, {attendanceSettings.lateArrivalTime || '08:30 AM'}. Tap to check in.
+                It's past the late gate, {attendanceSettings.lateArrivalTime || '08:30 AM'}. Use the Check In button below.
               </span>
             </span>
             <span className="shrink-0 px-2.5 py-1 rounded-full bg-amber-100 border border-amber-200 text-[9px] font-black uppercase tracking-wider text-amber-700">
               Running late
             </span>
-          </button>
+          </div>
         )}
 
         {openToday && isLate && !clockedOutAt && (
@@ -499,20 +554,21 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
           </div>
         )}
 
-        {/* Batch 184: finished classes stack up here until each tutor is
-            rated; a rated class leaves the pile on its own. */}
-        {unratedFinishedToday.length > 0 && (
+        {/* Batch 184/908: finished classes stack up here until each tutor is
+            rated, past days included; a rated class leaves the pile on its
+            own, and Monday's class no longer vanishes on Tuesday. */}
+        {unratedFinishedPile.length > 0 && (
           <div className="mt-4 pt-3 border-t border-slate-100">
             <div className="flex items-center gap-1.5 mb-2.5">
               <Star className="w-3.5 h-3.5 fill-orange-600 text-orange-600" />
               <h5 className="text-[10px] font-black text-slate-900 uppercase tracking-wider">
-                {unratedFinishedToday.length === 1
+                {unratedFinishedPile.length === 1
                   ? 'Rate your last class'
-                  : `Rate your ${unratedFinishedToday.length} finished classes`}
+                  : `Rate your ${unratedFinishedPile.length} finished classes`}
               </h5>
             </div>
             <div className="space-y-2">
-              {unratedFinishedToday.map((slot) => (
+              {unratedFinishedPile.map((slot) => (
                 <button
                   key={slot.id}
                   type="button"
@@ -520,11 +576,16 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
                   className="w-full flex items-center justify-between gap-3 p-2.5 rounded-xl bg-orange-50 border border-orange-100 hover:bg-orange-100/70 transition-colors cursor-pointer active:scale-[0.99] text-left"
                 >
                   <span className="min-w-0">
-                    <span className="block text-[11px] font-black text-slate-900 truncate leading-tight">
-                      {slot.subject}{slot.topic ? ` · ${slot.topic}` : ''}
+                    <span className="block text-[11px] font-black text-slate-900 break-words leading-tight">
+                      {slot.subject}
                     </span>
+                    {slot.topic && (
+                      <span className="block text-[10px] font-bold text-slate-600 break-words leading-snug mt-0.5">
+                        {slot.topic}
+                      </span>
+                    )}
                     <span className="block text-[10px] text-slate-500 font-medium mt-0.5">
-                      Ended {formatClockLabel(parseTo24H((slot.time || '').split(' - ')[1] || ''))} • {slot.tutorName || 'Your tutor'}
+                      {pileDayLabel(slot)} • {slot.tutorName || 'Your tutor'}
                     </span>
                   </span>
                   <span className="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-orange-200 text-orange-700 font-extrabold text-[11px] flex items-center gap-1.5 shadow-2xs">
@@ -608,6 +669,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
                 : `${settings.currencySymbol}0 (Paid)`}
             </div>
             <div className="text-xs font-semibold text-slate-500 mt-0.5">Tuition Account</div>
+            {liveBalance > 0 && nextDueISO && (
+              <div className="text-[10px] font-semibold text-amber-700 mt-1">Due {formatDateLong(nextDueISO)}</div>
+            )}
           </div>
         </button>
 
@@ -644,7 +708,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
               <Laptop className="w-5 h-5 text-orange-600" />
               <span>Launch CBT</span>
             </div>
-            <p className="text-xs text-orange-800/80 font-medium">Timed exam simulations</p>
+            <p className="text-xs text-orange-800/80 font-medium">Mock</p>
           </div>
           <ArrowRight className="w-4 h-4 text-orange-600 group-hover:translate-x-1 transition-transform shrink-0 ml-1" />
         </button>
@@ -665,7 +729,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
                 <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-black uppercase tracking-widest animate-pulse">Live</span>
               )}
             </div>
-            <p className="text-xs text-slate-600 font-medium truncate">
+            <p className="text-xs text-slate-600 font-medium">
               {homeAssessment
                 ? homeAssessment.state === 'live'
                   ? `Now: ${(homeAssessment.exam.subjects || []).join(' • ') || homeAssessment.exam.title}`
@@ -723,7 +787,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
                           ● In-Session
                         </span>
                       ) : finished ? (
-                        <span className="inline-flex items-center px-2 py-1 rounded-full text-[9px] font-black uppercase bg-slate-200 text-slate-600 border border-slate-300">
+                        <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase text-slate-600">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                           Completed
                         </span>
                       ) : isNextUp(slot.time, slot.date) ? (

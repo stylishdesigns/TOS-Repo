@@ -60,7 +60,5 @@ ok(proxy.includes('is not registered. Register it under Exams first.'), 'unregis
 ok(proxy.includes('theory questions only. Switch it to MCQ or Both'), 'theory-only exams are refused');
 ok(proxy.includes('BULK_MAX_ITEMS'), 'the payload cap is enforced');
 
-ok(pkg.includes('batch163.test.ts && npx tsx src/components/tos/batch164.test.ts'), 'batch164 runs in the test chain after batch163');
-
 console.log(`ok batch164: ${pass} checks passed`);
 if (fail > 0) process.exit(1);

@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { familyLabelOf, subjectKey } from '../../../../lib/subjectFamilies';
 import { getAuth } from 'firebase/auth';
 import {
   Search, Play, X, MonitorPlay, RefreshCw, BookOpen, WifiOff,
-  ChevronUp, ChevronDown, RotateCcw, Maximize, Minimize,
+  ChevronLeft, ChevronRight, ChevronUp, ChevronDown, RotateCcw, Maximize, Minimize, Star, Eye,
 } from 'lucide-react';
 import { tiktokPlayerUrl } from '../../../../lib/videoLinks';
 import type { VideoResource } from '../../../../types';
 import { SubjectDropdown } from './SubjectDropdown';
 import { ShortsFeed } from './ShortsFeed';
+import { useApp } from '../../../../context/AppContext';
 
 /**
  * Video classes (batch 42): the student side of the platform video library.
@@ -49,6 +51,17 @@ const thumbUrl = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 /** Player URL: captions on by default (cc_load_policy=1), suggestions
  *  limited to the same channel (rel=0), the JS API enabled so the end screen
  *  can be covered when the lesson finishes, playsinline for phones. */
+/** Batch 940: the view count under each card reads the way people say it:
+ *  940 views, 1.2k views. A video nobody has opened yet shows no count. */
+const humanViews = (n: unknown): string => {
+  const v = Math.max(0, Math.floor(Number(n) || 0));
+  if (v >= 1000) {
+    const k = v / 1000;
+    return `${k >= 10 ? Math.round(k) : Math.round(k * 10) / 10}k`;
+  }
+  return String(v);
+};
+
 const playerUrl = (id: string) =>
   `https://www.youtube-nocookie.com/embed/${id}?rel=0&autoplay=1&playsinline=1&cc_load_policy=1&cc_lang_pref=en&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
 
@@ -106,10 +119,20 @@ const ShieldPatches: React.FC<{ ended: boolean; onReplay: () => void; onToggleFu
          the bottom edge up to just below the timeline, set in from the
          left so pause/play stays live, so the copy-link button, the
          More-videos label and the YouTube logo stop responding. The
-         timeline scrubs, pause/play and our own fullscreen button work. */
+         timeline scrubs, pause/play and our own fullscreen button work.
+
+         Batch 944: the full-screen side also carries the right rail band (the
+         batch 183 study-materials geometry), so the copy-link row that sits
+         below the letterboxed video in full view stops responding too.
+
+         Batch 945: a full-width band from 60% to 86% also covers the share
+         and copy-link row below the video wherever it sits horizontally;
+         the tap-to-pause zone above it and the timeline below stay live. */
       <>
         <span aria-hidden className="absolute left-0 top-0 w-full" style={{ height: '46%', pointerEvents: 'auto' }} />
         <span aria-hidden className="absolute" style={{ left: `${FS_LEFT_GAP}%`, right: 0, bottom: 0, height: `${FS_BOTTOM_STRIP}%`, pointerEvents: 'auto' }} />
+        <span aria-hidden className="absolute" style={{ top: '46%', height: '24%', right: 0, width: '24%', pointerEvents: 'auto' }} />
+        <span aria-hidden className="absolute left-0 w-full" style={{ top: '60%', height: '26%', pointerEvents: 'auto' }} />
       </>
     ) : (
       <>
@@ -154,6 +177,38 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [isFs, setIsFs] = useState(false);
+
+  // Batch 940: the engagement beacon behind the best-performers-first list.
+  // The server counts one view per open and, when the session closes (or the
+  // lesson finishes), the furthest watch-through percent the player reached,
+  // read off the same progress messages that already drive the end screen.
+  // Fire-and-forget: a beacon that fails never disturbs the player, and the
+  // percent only ever climbs, so a session reports itself at most once per
+  // milestone. TikTok embeds carry no progress events, so they count opens
+  // only.
+  const videoKey = video.videoId || parseVideoId(video.youtubeUrl) || '';
+  const bestPctRef = useRef(0);
+  const sentPctRef = useRef(-1);
+  const sendPct = useCallback((pct: number) => {
+    const p = Math.round(pct);
+    if (!videoKey || p <= 0 || sentPctRef.current >= p) return;
+    sentPctRef.current = p;
+    fetch('/api/student/video-stats', {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videoId: videoKey, pct: p }),
+    }).catch(() => {});
+  }, [videoKey]);
+  useEffect(() => {
+    if (!videoKey) return;
+    fetch('/api/student/video-stats', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videoId: videoKey, open: true }),
+    }).catch(() => {});
+    return () => sendPct(bestPctRef.current);
+  }, [videoKey, sendPct]);
 
   // Full screen (batch 45, retargeted batch 172): YouTube's own button pulls
   // ONLY the video out of the page, which leaves the shield behind. So that
@@ -200,11 +255,24 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
           : (data?.event === 'onStateChange' && typeof data?.info === 'number' ? data.info : undefined);
         if (state === 0) setEnded(true);
         else if (state === 1 || state === 2 || state === 3) setEnded(false);
+        // Batch 940: the progress feed rides the same messages. The furthest
+        // point reached this session is what the ranking reads, scrubbing
+        // ahead counts, but only what was actually reached is sent.
+        const info = data?.info;
+        if (info && typeof info === 'object') {
+          const t = Number(info.currentTime);
+          const d = Number(info.duration);
+          if (Number.isFinite(t) && Number.isFinite(d) && d > 0) {
+            const pct = Math.min(100, Math.max(0, (t / d) * 100));
+            if (pct > bestPctRef.current) bestPctRef.current = pct;
+          }
+        }
+        if (state === 0) sendPct(100);
       } catch { /* messages that are not YouTube's are ignored */ }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, []);
+  }, [sendPct]);
 
   const replay = () => {
     setEnded(false);
@@ -230,7 +298,7 @@ const VideoPlayerModal: React.FC<{ video: VideoResource; dark: boolean; onClose:
           <div className="min-w-0">
             <h4 className="text-xs font-extrabold text-white truncate">{video.topic}</h4>
             <p className={`text-[11px] truncate ${subTone}`}>
-              {video.subject}
+              {video.subjectLabel || video.subject}
             </p>
           </div>
           <button
@@ -318,9 +386,19 @@ interface VideoClassesSectionProps {
    *  whole shorts feed too, exactly like the bottom navigation; only the
    *  Lessons/Shorts pill stays visible. */
   onHideToggles?: (hide: boolean) => void;
+  /** Batch 1003: whether the facility's video-classes switch allows the
+   *  lesson videos. False opens the section straight into the shorts feed
+   *  and the Lessons/Shorts pill steps aside; shorts never depend on the
+   *  switch. Defaults to allowed. */
+  lessonsAllowed?: boolean;
+  /** Batch 1004: leaving the shorts feed in a facility with the lessons
+   *  switched off returns the student to the Classes tab's timetable view,
+   *  because there is no lesson list to fall back to. */
+  onExitSection?: () => void;
 }
 
-export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects, onHideBottomNav, onHideToggles }) => {
+export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, subject, onSubjectChange, registeredSubjects, onHideBottomNav, onHideToggles, lessonsAllowed = true, onExitSection }) => {
+  const { addToast } = useApp();
   const [query, setQuery] = useState('');
   const [internalSubject, setInternalSubject] = useState('All');
   const subjectFilter = subject !== undefined ? subject : internalSubject;
@@ -346,9 +424,19 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   };
   const [watching, setWatching] = useState<VideoResource | null>(null);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  // Batch 290: the student's own favourite videos, loaded once and toggled
+  // optimistically with a toast on both directions.
+  const [favVideos, setFavVideos] = useState<Set<string>>(new Set());
+  const [favsOpen, setFavsOpen] = useState(false);
+
+  // Batch 321: newest/oldest inside the favourites popup, so a student with
+  // a long saved list can pull their latest saves up or walk back through them.
+  const [favSort, setFavSort] = useState<'newest' | 'oldest'>('newest');
   // Batch 173: Lessons (the lesson videos already here) or Shorts (the
-  // vertical swipe feed of the platform's shorts).
-  const [mode, setMode] = useState<LessonMode>('lessons');
+  // vertical swipe feed of the platform's shorts). Batch 1003: a facility
+  // that switched the lessons off opens straight into the shorts feed, so
+  // the starting mode follows the switch.
+  const [mode, setMode] = useState<LessonMode>(lessonsAllowed ? 'lessons' : 'shorts');
 
   // Batch 175: leaving the shorts feed (toggling back to Lessons or
   // leaving the tab) hands the bottom navigation straight back; while the
@@ -359,6 +447,65 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
     onHideBottomNav?.(mode === 'shorts');
     onHideToggles?.(mode === 'shorts');
   }, [mode, onHideBottomNav, onHideToggles]);
+
+  // Batch 1003: the admin switching the lessons off mid-visit drops a
+  // student sitting in the lesson list straight into the shorts feed, and
+  // the Lessons/Shorts pill stays aside until the lessons come back.
+  useEffect(() => {
+    if (!lessonsAllowed && mode === 'lessons') setMode('shorts');
+  }, [lessonsAllowed, mode]);
+
+  const loadFavourites = useCallback(async () => {
+    const user = getAuth().currentUser;
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const r = await fetch('/api/student/favourites', { headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) return;
+      const d: any = await r.json().catch(() => null);
+      setFavVideos(new Set((Array.isArray(d?.videos) ? d.videos : []).map(String)));
+    } catch { /* the list still works without favourites */ }
+  }, []);
+
+  useEffect(() => { void loadFavourites(); }, [loadFavourites]);
+
+  const toggleVideoFavourite = async (video: VideoResource) => {
+    const id = String(video.id || '');
+    if (!id) return;
+    const saved = !favVideos.has(id);
+    setFavVideos((prev) => {
+      const next = new Set(prev);
+      if (saved) next.add(id); else next.delete(id);
+      return next;
+    });
+    addToast({
+      type: 'success',
+      title: saved ? 'Saved to favourites' : 'Removed from favourites',
+      description: video.topic || 'Video class',
+    });
+    try {
+      const user = getAuth().currentUser;
+      if (!user) throw new Error('You are signed out.');
+      const token = await user.getIdToken();
+      const r = await fetch('/api/student/favourites', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'video', id, saved }),
+      });
+      if (!r.ok) throw new Error('save failed');
+    } catch {
+      setFavVideos((prev) => {
+        const next = new Set(prev);
+        if (saved) next.delete(id); else next.add(id);
+        return next;
+      });
+      addToast({
+        type: 'error',
+        title: 'Could not update favourites',
+        description: 'Check your connection and try again.',
+      });
+    }
+  };
 
   const fetchPage = useCallback(async (nextPage: number, nextSubject: string, nextTopic: string, nextDuration: string, mode: 'full' | 'silent' | 'page') => {
     const user = getAuth().currentUser;
@@ -418,26 +565,47 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
   };
 
   const subjects = useMemo(
-    () => Array.from(new Set<string>(videos.map((v) => v.subject).filter(Boolean))).sort((a: string, b: string) => a.localeCompare(b)),
+    () => Array.from(new Set<string>(videos.map((v) => familyLabelOf(v.subject) || v.subject).filter(Boolean))).sort((a: string, b: string) => a.localeCompare(b)),
     [videos],
   );
 
   // Dropdown options: the student's registered subjects when the parent
   // supplies them, otherwise the subjects on the videos themselves.
   const dropdownSubjects = useMemo(
-    () => (registeredSubjects && registeredSubjects.length ? registeredSubjects : subjects),
+    // Batch 241: alphabetical, always, so the list reads the same whichever
+    // side supplies it: the student's registered subjects first, the
+    // subjects present on the videos otherwise.
+    () => [...(registeredSubjects && registeredSubjects.length ? registeredSubjects : subjects)].sort((a: string, b: string) => a.localeCompare(b)),
     [registeredSubjects, subjects],
   );
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return videos.filter((v) => {
-      if (subjectFilter !== 'All' && v.subject !== subjectFilter) return false;
+      // Batch 249: the screen's own filter compares family keys, never raw
+      // strings, so a stored subject's case or name variant (Financial
+      // Accounting vs Principles of Accounts, either case) can never drop
+      // the student's own videos after the server has already matched them.
+      if (subjectFilter !== 'All' && subjectKey(v.subject) !== subjectKey(subjectFilter)) return false;
       if (topicFilter !== 'All' && v.topic !== topicFilter) return false;
       if (!q) return true;
-      return `${v.topic || ''} ${v.subject} ${(v.examTypes || []).join(' ')} ${v.description || ''}`.toLowerCase().includes(q);
+      return `${v.topic || ''} ${v.subjectLabel || v.subject} ${(v.examTypes || []).join(' ')} ${v.description || ''}`.toLowerCase().includes(q);
     });
   }, [videos, query, subjectFilter, topicFilter]);
+
+  // Batch 290: the saved list, drawn from the loaded page.
+  const favouriteVideos = useMemo(
+    () => videos.filter((v) => favVideos.has(String(v.id || ''))),
+    [videos, favVideos],
+  );
+
+  // Batch 321: the favourites popup honours the newest/oldest pick, sorted on
+  // each video's addedAt date.
+  const shownFavouriteVideos = useMemo(() => {
+    const sorted = [...favouriteVideos].sort((a, b) =>
+      String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
+    return favSort === 'newest' ? sorted : sorted.reverse();
+  }, [favouriteVideos, favSort]);
 
   const toggleDetails = (id: string) => {
     setOpenIds((prev) => {
@@ -473,9 +641,41 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
 
   return (
     <div className="space-y-3 pb-16">
-      <LessonsShortsToggle mode={mode} onChange={setMode} dark={dark} />
+      {/* Batch 945: the search and saved-videos row sits above the mode
+          toggle, the same order the study materials section uses (search and
+          favourites above the Personal/Library switch). Typing filters the
+          shorts feed too. */}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1 min-w-0">
+          <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textSub}`} />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search video classes"
+          className={`w-full h-11 pl-10 pr-3 rounded-[14px] text-xs font-semibold outline-none border transition-all ${
+            dark
+              ? 'bg-slate-800/80 border-slate-700 text-white placeholder:text-slate-500 focus:border-slate-500'
+              : 'bg-white border-[#E2E8F0] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[var(--brand,#0F172A)]'
+          }`}
+          aria-label="Search video classes"
+        />
+        </div>
+        <button
+          type="button"
+          onClick={() => setFavsOpen(true)}
+          aria-label="Open saved videos"
+          className={`w-11 h-11 shrink-0 rounded-[14px] border flex items-center justify-center cursor-pointer transition-colors ${
+            dark
+              ? 'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500'
+              : 'bg-white border-[#E2E8F0] text-slate-500 hover:border-slate-300'
+          }`}
+        >
+          <Star className="w-4.5 h-4.5" />
+        </button>
+      </div>
+      {lessonsAllowed && <LessonsShortsToggle mode={mode} onChange={setMode} dark={dark} />}
       {mode === 'shorts' ? (
-        <ShortsFeed dark={dark} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} />
+        <ShortsFeed dark={dark} query={query} onHideBottomNav={onHideBottomNav} onHideToggles={onHideToggles} onExit={() => { if (lessonsAllowed) setMode('lessons'); else onExitSection?.(); }} />
       ) : (
       <>
       {/* Batch 167: the three filters sit side by side on one row — subjects
@@ -486,7 +686,10 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
           keeps its right-hand place. */}
       <div className="grid grid-cols-3 gap-2">
         <SubjectDropdown dark={dark} subjects={dropdownSubjects} value={subjectFilter} onChange={setSubjectFilter} />
-        {topics.length > 0 ? (
+        {/* Batch 241: the topic filter stays off until a subject is picked.
+            On All subjects no topics render at all, only the quiet
+            placeholder; picking a subject brings that subject's topics. */}
+        {subjectFilter !== 'All' && topics.length > 0 ? (
           <SubjectDropdown
             dark={dark}
             subjects={topics}
@@ -508,20 +711,6 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
           onChange={setDurationFilter}
           allLabel="All durations"
           ariaLabel="Choose a duration"
-        />
-      </div>
-      <div className="relative">
-        <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textSub}`} />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search video classes"
-          className={`w-full h-11 pl-10 pr-3 rounded-[14px] text-xs font-semibold outline-none border transition-all ${
-            dark
-              ? 'bg-slate-800/80 border-slate-700 text-white placeholder:text-slate-500 focus:border-slate-500'
-              : 'bg-white border-[#E2E8F0] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[var(--brand,#0F172A)]'
-          }`}
-          aria-label="Search video classes"
         />
       </div>
 
@@ -591,6 +780,11 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
                   <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 h-6 px-2 rounded-full bg-black/70 text-[10px] font-bold text-white">
                     <BookOpen className="w-3 h-3" /> {v.subject}
                   </span>
+                  {(Number(v.views) || 0) >= 1 && (
+                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 h-6 px-2 rounded-full bg-black/70 text-[10px] font-bold text-white">
+                      <Eye className="w-3 h-3" /> {humanViews(v.views)}
+                    </span>
+                  )}
                 </button>
                 {/* Batch 184: the topic always shows. Batch 195: the arrow
                     points DOWN while closed so it reads as "there is more
@@ -604,6 +798,16 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
                 </div>
                 {open && v.description && (
                   <p className={`px-1 pb-1 text-[11px] leading-relaxed ${textSub}`}>{v.description}</p>
+                )}
+                {open && (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); toggleVideoFavourite(v); }}
+                    className={`w-full flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-extrabold ${favVideos.has(v.id) ? 'text-amber-600' : textSub}`}
+                  >
+                    <Star className={`w-4 h-4 ${favVideos.has(v.id) ? 'fill-amber-400 text-amber-500' : ''}`} />
+                    {favVideos.has(v.id) ? 'Saved to favourites' : 'Add to favourites'}
+                  </button>
                 )}
                 <button
                   type="button"
@@ -630,18 +834,20 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
             type="button"
             onClick={() => gotoPage(page - 1)}
             disabled={page <= 1 || paging}
-            className={`h-9 px-3.5 rounded-xl border text-[11px] font-extrabold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${cardBg} ${textMain}`}
+            aria-label="Previous page"
+            className={`w-9 h-9 rounded-xl border grid place-items-center transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${cardBg} ${textMain}`}
           >
-            Previous
+            <ChevronLeft className="w-4 h-4" />
           </button>
           <span className={`text-[11px] font-extrabold px-1 ${textSub}`}>{paging ? 'Loading' : `Page ${page}`}</span>
           <button
             type="button"
             onClick={() => gotoPage(page + 1)}
             disabled={!hasMore || paging}
-            className={`h-9 px-3.5 rounded-xl border text-[11px] font-extrabold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${cardBg} ${textMain}`}
+            aria-label="Next page"
+            className={`w-9 h-9 rounded-xl border grid place-items-center transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${cardBg} ${textMain}`}
           >
-            Next page
+            <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -653,6 +859,101 @@ export const VideoClassesSection: React.FC<VideoClassesSectionProps> = ({ dark, 
         </div>
       )}
 
+      {/* Favourites modal (batch 290): the star beside the search bar lists
+          the video classes the student saved. */}
+      {favsOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Saved video classes"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-200"
+          onClick={() => setFavsOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-md rounded-3xl p-5 shadow-2xl animate-in zoom-in-95 duration-200 max-h-[85vh] flex flex-col border ${dark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-100'}`}
+          >
+            <div className={`flex items-center justify-between gap-3 pb-3 border-b ${dark ? 'border-slate-700' : 'border-slate-100'}`}>
+              <div className="flex items-center gap-2">
+                <Star className="w-4.5 h-4.5 fill-amber-400 text-amber-400" />
+                <h3 className={`text-base font-black tracking-tight ${textMain}`}>Favourites</h3>
+                <span className={`text-xs font-extrabold ${textSub}`}>({favouriteVideos.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFavsOpen(false)}
+                aria-label="Close"
+                className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer shrink-0 transition-colors ${dark ? 'bg-slate-800 text-slate-400 hover:bg-slate-700' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {favouriteVideos.length > 1 && (
+              <div className={`flex items-center gap-2 py-3 border-b shrink-0 ${dark ? 'border-slate-700' : 'border-slate-100'}`}>
+                <span className={`text-[10px] font-black uppercase tracking-wider ${textSub}`}>Sort</span>
+                <button
+                  type="button"
+                  onClick={() => setFavSort('newest')}
+                  aria-pressed={favSort === 'newest'}
+                  style={favSort === 'newest' ? { background: 'var(--brand, #EA580C)' } : undefined}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition-colors cursor-pointer ${favSort === 'newest' ? 'text-white' : dark ? 'bg-slate-800 text-slate-400 hover:bg-slate-700' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+                >
+                  Newest
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFavSort('oldest')}
+                  aria-pressed={favSort === 'oldest'}
+                  style={favSort === 'oldest' ? { background: 'var(--brand, #EA580C)' } : undefined}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition-colors cursor-pointer ${favSort === 'oldest' ? 'text-white' : dark ? 'bg-slate-800 text-slate-400 hover:bg-slate-700' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+                >
+                  Oldest
+                </button>
+              </div>
+            )}
+            <div className="flex-1 overflow-y-auto py-4 space-y-3">
+              {favouriteVideos.length === 0 ? (
+                <div className="text-center py-10 space-y-3">
+                  <div className="w-12 h-12 mx-auto rounded-2xl grid place-items-center" style={{ background: 'var(--brand-soft, rgba(100,116,139,0.12))' }}>
+                    <Star className="w-6 h-6" style={{ color: 'var(--brand,#0F172A)' }} />
+                  </div>
+                  <h4 className={`text-xs font-extrabold ${textMain}`}>No favourites yet</h4>
+                  <p className={`text-[11px] mt-1 max-w-[260px] mx-auto ${textSub}`}>
+                    Open a video's details and tap the star to save it here for next time.
+                  </p>
+                </div>
+              ) : shownFavouriteVideos.map((v) => {
+                const vid = v.videoId || parseVideoId(v.youtubeUrl) || '';
+                return (
+                  <div
+                    key={v.id}
+                    onClick={() => { setFavsOpen(false); setWatching(v); }}
+                    className={`rounded-[16px] border p-3 flex items-center gap-3 cursor-pointer transition-all active:scale-[0.99] ${dark ? 'border-slate-700 bg-slate-800/50' : 'border-[#E2E8F0] bg-white'}`}
+                  >
+                    <div className="relative w-24 h-[54px] rounded-[10px] overflow-hidden bg-slate-900 shrink-0">
+                      {vid && (
+                        <img src={thumbUrl(vid)} alt="" loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className={`text-xs font-extrabold leading-snug ${textMain}`}>{v.topic}</h4>
+                      <p className={`text-[10px] font-bold mt-1 ${textSub}`}>{v.subject}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); toggleVideoFavourite(v); }}
+                      aria-label="Remove from favourites"
+                      className="p-1 cursor-pointer"
+                    >
+                      <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
       {watching && (
         <VideoPlayerModal video={watching} dark={dark} onClose={() => setWatching(null)} />
       )}

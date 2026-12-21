@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAuth } from 'firebase/auth';
-import { GraduationCap, RefreshCw, MonitorPlay, RotateCcw } from 'lucide-react';
+import { GraduationCap, RefreshCw, MonitorPlay, RotateCcw, ArrowLeft } from 'lucide-react';
 import { tiktokPlayerUrl } from '../../../../lib/videoLinks';
 import type { VideoResource } from '../../../../types';
 
@@ -64,8 +64,8 @@ const hashStr = (s: string) => {
   return h >>> 0;
 };
 
-export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: boolean) => void; onHideToggles?: (hide: boolean) => void }> = ({ dark, onHideBottomNav, onHideToggles }) => {
-  const [shorts, setShorts] = useState<VideoResource[]>(cache || []);
+export const ShortsFeed: React.FC<{ dark: boolean; query?: string; onHideBottomNav?: (hide: boolean) => void; onHideToggles?: (hide: boolean) => void; onExit?: () => void }> = ({ dark, query = '', onHideBottomNav, onHideToggles, onExit }) => {
+  const [allShorts, setAllShorts] = useState<VideoResource[]>(cache || []);
   const [loading, setLoading] = useState(!cache);
   const [err, setErr] = useState('');
   const [active, setActive] = useState(0);
@@ -75,6 +75,20 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastEndedAt = useRef(0);
   const activeRef = useRef(0);
+
+  // Batch 945: the search box above the mode toggle filters the feed too,
+  // the way the lessons list and the study materials search do.
+  const shorts = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return allShorts;
+    return allShorts.filter((v) => `${v.topic || ''} ${v.subject || ''} ${v.title || ''}`.toLowerCase().includes(q));
+  }, [allShorts, query]);
+
+  // A new query restarts the feed from the top.
+  useEffect(() => {
+    setActive(0);
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [query]);
 
   const load = useCallback(async () => {
     const user = getAuth().currentUser;
@@ -94,7 +108,7 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
       const seed = daySeed();
       const ordered = list.slice().sort((a, b) => hashStr(seed + a.id) - hashStr(seed + b.id));
       cache = ordered;
-      setShorts(ordered);
+      setAllShorts(ordered);
       setErr('');
     } catch (e: any) {
       setErr(e?.message || 'Could not load the shorts. Pull down to retry.');
@@ -204,9 +218,25 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
   const textMain = dark ? 'text-white' : 'text-[#0F172A]';
   const textSub = dark ? 'text-slate-400' : 'text-[#64748B]';
 
+  // Batch 1004: the way out. The feed holds the Classes tab's switch row and
+  // the bottom navigation while it plays, and a facility with the lessons
+  // switched off has no Lessons pill to leave by, so the feed carries its own
+  // back control in every state it renders.
+  const backRow = onExit ? (
+    <button
+      type="button"
+      onClick={onExit}
+      aria-label="Back"
+      className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[12px] border text-[11px] font-extrabold cursor-pointer active:scale-95 transition-transform ${dark ? 'bg-slate-800/80 border-slate-700 text-slate-200' : 'bg-white border-[#E2E8F0] text-[#0F172A]'}`}
+    >
+      <ArrowLeft className="w-4 h-4" /> Back
+    </button>
+  ) : null;
+
   if (loading) {
     return (
       <div className="space-y-3">
+        {backRow}
         <div className={`relative rounded-[24px] overflow-hidden ${cardBg}`} style={{ height: '78vh', minHeight: 480 }}>
           <div className="absolute inset-0 grid place-items-center">
             <div className="w-10 h-10 rounded-2xl animate-pulse" style={{ background: 'var(--brand-soft, rgba(100,116,139,0.2))' }} />
@@ -218,6 +248,8 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
 
   if (err) {
     return (
+      <div className="space-y-2">
+        {backRow}
       <div className={`rounded-[20px] border px-4 py-4 text-center ${cardBg}`}>
         <RefreshCw className={`w-5 h-5 mx-auto mb-2 ${textSub}`} />
         <p className={`text-xs font-bold ${textMain}`}>{err}</p>
@@ -228,11 +260,14 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
           Try again
         </button>
       </div>
+      </div>
     );
   }
 
   if (!shorts.length) {
     return (
+      <div className="space-y-2">
+        {backRow}
       <div className={`rounded-[20px] border px-4 py-10 text-center ${cardBg}`}>
         <div className="w-12 h-12 mx-auto rounded-2xl grid place-items-center mb-3" style={{ background: 'var(--brand-soft, rgba(100,116,139,0.12))' }}>
           <MonitorPlay className="w-6 h-6" style={{ color: 'var(--brand,#0F172A)' }} />
@@ -241,6 +276,7 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
         <p className={`text-[11px] mt-1 max-w-[260px] mx-auto ${textSub}`}>
           Your learning resources will show video lessons here as soon as they are added. Check back soon.
         </p>
+      </div>
       </div>
     );
   }
@@ -281,6 +317,19 @@ export const ShortsFeed: React.FC<{ dark: boolean; onHideBottomNav?: (hide: bool
           );
         })}
       </div>
+      {/* Batch 1004: the back chip rides the covered top band (40% of the
+          feed), above the shield and the iframe, so it is tappable no matter
+          what the player is doing underneath. */}
+      {onExit && (
+        <button
+          type="button"
+          onClick={onExit}
+          aria-label="Back"
+          className="absolute left-3 top-3 z-30 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/70 text-white text-[11px] font-extrabold shadow-lg cursor-pointer active:scale-95 transition-transform"
+        >
+          <ArrowLeft className="w-4 h-4" /> Back
+        </button>
+      )}
       {ended && (
         <div className="absolute inset-0 z-20 grid place-items-center pointer-events-none" style={{ background: 'rgba(2, 6, 23, 0.55)' }}>
           <div className="inline-flex items-center gap-2 h-10 px-4 rounded-2xl bg-white text-[#0F172A] text-xs font-extrabold shadow-xl pointer-events-none">

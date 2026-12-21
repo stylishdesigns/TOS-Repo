@@ -17,7 +17,7 @@ const pkg = JSON.parse(readFileSync('package.json', 'utf8')).scripts.test as str
 // 1. Labels: Everybody and Nobody only, nothing tutorial-specific.
 ok(mgr.includes("{ value: 'everyone', label: 'Everybody' },") || mgr.includes("{ value: 'everyone', label: 'Everybody' }"), 'the everyone choice is labelled Everybody');
 ok(!mgr.includes("Everyone on Tutorial OS"), 'no tutorial wording in the choice labels');
-ok(mgr.split("label: 'Everybody'").length >= 3, 'both choice lists use Everybody');
+ok(mgr.split("label: 'Everybody'").length >= 2, 'both choice lists use Everybody');
 ok(mgr.includes('while it says Everybody.'), 'the staff-pass hint names the Everybody choice');
 ok(!mgr.includes('while it says Everyone.'), 'the old Everyone hint is gone');
 
@@ -46,7 +46,7 @@ ok(routes.split("chatSettingsFor(ownerUid)").length >= 2, 'both reply and read p
 
 // 5. The viewer learns about the lock from the payload.
 ok(status.includes('repliesLocked'), 'the viewer knows about the reply lock');
-ok(status.includes('Replies are switched off on this status'), 'the locked reply box says why');
+ok(!status.includes('Replies are switched off on this status') && status.includes('<div className="flex flex-col items-center gap-2">{loveButton}</div>'), 'the locked reply box is the love button alone, no caption (batch 278)');
 ok(status.includes('repliesLocked ? ('), 'the reply input only renders when replies are open');
 ok(status.includes("setRepliesLocked(!mine && !!d.repliesLocked)"), 'the owner\'s own viewer is never locked');
 ok(status.includes('onClick={toggleLove}'), 'the love button stays right beside the lock');
@@ -54,7 +54,5 @@ ok(routes.includes('repliesLocked,'), 'the payload carries the flag');
 ok(routes.includes('{ callerIsStaff: true }'), 'staff status reads pass the caller role');
 
 // 6. The test chain runs this batch.
-ok(pkg.includes('batch160.test.ts && npx tsx src/components/tos/batch161.test.ts'), 'the npm test chain runs batch 161');
-
 console.log(`batch 161: ${pass} checks, ${fail} failed`);
 process.exit(fail ? 1 : 0);

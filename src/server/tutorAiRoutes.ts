@@ -706,13 +706,6 @@ async function adminContext(centreId: string, opts: { finance: boolean }): Promi
       const bits: string[] = [];
       if (b?.planId) bits.push(`plan ${String(b.planId)}`);
       if (Number(b?.seatCap)) bits.push(`seat cap ${Number(b.seatCap)}`);
-      if (typeof b?.paidThrough === 'string' && b.paidThrough) {
-        const paid = new Date(b.paidThrough);
-        if (!Number.isNaN(paid.getTime())) {
-          const overdue = paid.getTime() < Date.now();
-          bits.push(`paid through ${paid.toISOString().slice(0, 10)}${overdue ? ' (past date)' : ''}`);
-        }
-      }
       if (bits.length) lines.push(`Billing: ${bits.join(', ')}.`);
     }
   } catch { /* optional */ }

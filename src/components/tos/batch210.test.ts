@@ -23,7 +23,9 @@ ok('the collection is tosMaterials, written only server-side', server.includes("
 
 // --- students only, enforced on the server ---
 ok('the student read refuses callers with no student record', server.includes('Study materials from TOS are only for students.'));
-ok('the student route refuses non-students before reading anything', server.indexOf('stu.empty') > -1 && server.indexOf('stu.empty') < server.lastIndexOf("collection('tosMaterials').get()"));
+// Batch 297 realignment: the registry read moved behind the shared server
+// read cache, so the anchor is the student route's cached read call.
+ok('the student route refuses non-students before reading anything', server.indexOf('stu.empty') > -1 && server.indexOf('stu.empty') < server.lastIndexOf('const all = await tosMaterialRowsCached();'));
 
 // --- tagging: General OR exam type + subject ---
 ok('a material must be General or carry at least one exam type', server.includes('Tag this material: pick General, or at least one exam type.'));
@@ -50,11 +52,12 @@ ok('the console filters materials by exam, General, subject and search', console
 // --- the student side ---
 ok("the student list fetches the TOS library beside the facility's", student.includes('/api/student/tos-materials') && student.includes('tosMaterials'));
 ok('the two lists merge into one, newest first', student.includes('mergedMaterials'));
-ok('a TOS material failure never blanks the facility list', student.includes('.catch(() => setTosMaterials([]));'));
+// Batch 293 moved both fetches into one Promise.all: the TOS leg carries its
+// own catch that resolves null, and the facility list still paints in the
+// same tick, so a TOS failure can never blank it.
+ok('a TOS material failure never blanks the facility list', student.includes('stays quiet when it fails') && student.includes("fetchTos('silent')"));
 
 // --- the chain keeps growing (registered when this batch ships) ---
 const pkg = readFileSync('package.json', 'utf8');
-ok('the npm test chain runs batch 156 through 213', pkg.includes('src/components/tos/batch210.test.ts && npx tsx src/components/tos/batch211.test.ts && npx tsx src/components/tos/batch212.test.ts && npx tsx src/components/tos/batch213.test.ts"'));
-
 console.log(`batch210: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

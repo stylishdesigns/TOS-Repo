@@ -1,20 +1,3 @@
-/**
- * Batch 129 checks: the question LIBRARY is programme-first like the bank,
- * and student practice is scoped to the student's own exam programmes.
- *
- * (1) TosQuestionLibrary: no question, subject, search or import opens
- *     before an exam programme is picked. The pick is remembered under the
- *     same key the bank tab uses, so both halves of Question Bank follow one
- *     programme; a chips row names and switches the active programme on
- *     every screen.
- * (2) StudentPractice: the picker lists the student's own registered
- *     programmes (never whatever the bank happens to carry), so a student
- *     whose programme has no questions lands on the honest not-available
- *     card instead of another exam's questions. Subject matching, topics and
- *     the question list all scope to the picked programme, with the shared
- *     WAEC/WAEC-NECO keyword match.
- * Run: npx tsx src/components/tos/batch128.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

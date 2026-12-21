@@ -22,8 +22,14 @@ export const ExamProgrammesFeesTab: React.FC = () => {
   const [regFee, setRegFee] = useState<number>(5000);
   const [mockFee, setMockFee] = useState<number>(5000);
 
+  // Batch 936 user ruling: a programme the facility removed (archived in
+  // settings) shows up NOWHERE again, the exam programme fee settings
+  // included. Only live programmes list here.
+  const liveProgrammes = (programmes as any[]).filter(
+    (prog: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String(prog?.status || ''))
+  );
   // Compute metrics per programme
-  const programmeFeeData = programmes.map((prog) => {
+  const programmeFeeData = liveProgrammes.map((prog) => {
     const seatActiveOf = (s: Student) => {
       const access = seatsSummary?.studentAccess?.[s.uid || s.id];
       return access ? access.status === 'active' : s.status !== 'Suspended';

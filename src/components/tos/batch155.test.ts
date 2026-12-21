@@ -40,7 +40,7 @@ ok('the daily post cap is gone entirely', !server.includes('consumePostRateLimit
 ok('the settings PUT no longer demands APPLY', !server.includes('Type APPLY to confirm'));
 
 // 5. The student screen: posting closed shows nothing; the practice lock keeps its composer.
-ok('a channel with posting off renders no composer', chatTab.includes(') : !canPost ? null : ('));
+ok('a channel with posting off renders no composer', chatTab.includes('canPost && !resp?.locked ? ('));
 ok('the blocked composer stays for locked students', /value="" disabled placeholder="Type a message"/.test(chatTab));
 
 // 6. This file is registered in the npm test chain.

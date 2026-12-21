@@ -4,6 +4,9 @@ import { Calculator as CalculatorIcon, Delete, X } from 'lucide-react';
 // Batch 170: calculation subjects get a floating calculator during a practice
 // session. The button sits at the bottom right of the screen and the panel
 // opens above it, so it never blocks the question or the submit button.
+// Batch 981: the mock exam lifts the button above its Next button with the
+// bottomClass prop, and the keypad carries the basic exam symbols: root,
+// square, pi and percent, on the mock and the practice side alike.
 
 const CALC_SUBJECT_RE =
   /math|account|physic|chem|econom|commerce|book.?keep|further/i;
@@ -19,8 +22,9 @@ export function calcEvaluate(raw: string): number | null {
     .replace(/×/g, '*')
     .replace(/÷/g, '/')
     .replace(/−/g, '-')
+    .replace(/²/g, '^2')
     .replace(/\s+/g, '');
-  if (!s || !/^[0-9+\-*/().^]+$/.test(s)) return null;
+  if (!s || !/^[0-9+\-*/().^√π%]+$/.test(s)) return null;
   let i = 0;
   const peek = () => s[i];
 
@@ -47,7 +51,7 @@ export function calcEvaluate(raw: string): number | null {
         if (r === null) return null;
         if (c === '/' && r === 0) return null;
         v = c === '*' ? v * r : v / r;
-      } else if (c === '(') {
+      } else if (c === '(' || c === 'π' || c === '√') {
         // Implicit multiplication: 2(3+4) reads as 2*(3+4).
         const r = parsePower();
         if (r === null) return null;
@@ -71,6 +75,14 @@ export function calcEvaluate(raw: string): number | null {
   }
 
   function parseUnary(): number | null {
+    // Batch 981: the root binds like a unary sign: √9 reads as 3 and a
+    // negative root shows the error rather than a silent NaN.
+    if (peek() === '√') {
+      i++;
+      const v = parseUnary();
+      if (v === null || v < 0) return null;
+      return Math.sqrt(v);
+    }
     if (peek() === '-') {
       i++;
       const v = parseUnary();
@@ -84,6 +96,14 @@ export function calcEvaluate(raw: string): number | null {
   }
 
   function parseAtom(): number | null {
+    // Batch 981: pi is an atom of its own, and a percent rides the number or
+    // the pi before it: 50% reads as 0.5.
+    if (peek() === 'π') {
+      i++;
+      let v = Math.PI;
+      if (peek() === '%') { i++; v = v / 100; }
+      return v;
+    }
     if (peek() === '(') {
       i++;
       const v = parseExpr();
@@ -94,7 +114,9 @@ export function calcEvaluate(raw: string): number | null {
     const m = /^[0-9]*\.?[0-9]+/.exec(s.slice(i));
     if (!m) return null;
     i += m[0].length;
-    return parseFloat(m[0]);
+    let v = parseFloat(m[0]);
+    if (peek() === '%') { i++; v = v / 100; }
+    return v;
   }
 
   const v = parseExpr();
@@ -109,13 +131,14 @@ function fmt(n: number): string {
 
 const KEYS: string[][] = [
   ['C', '(', ')', 'del'],
+  ['√', 'x²', 'π', '%'],
   ['7', '8', '9', '÷'],
   ['4', '5', '6', '×'],
   ['1', '2', '3', '−'],
   ['0', '.', '^', '+'],
 ];
 
-export const PracticeCalculator: React.FC = () => {
+export const PracticeCalculator: React.FC<{ bottomClass?: string }> = ({ bottomClass = 'bottom-6' }) => {
   const [open, setOpen] = useState(false);
   const [expr, setExpr] = useState('');
   const [settled, setSettled] = useState(false);
@@ -156,7 +179,7 @@ export const PracticeCalculator: React.FC = () => {
   };
 
   return (
-    <div className="fixed right-4 bottom-6 z-40" data-testid="practice-calculator">
+    <div className={`fixed right-4 ${bottomClass} z-40`} data-testid="practice-calculator">
       {open ? (
         <div className="absolute bottom-16 right-0 w-64 bg-white rounded-3xl border border-slate-200 shadow-xl p-4 space-y-3">
           <div className="flex items-center justify-between">

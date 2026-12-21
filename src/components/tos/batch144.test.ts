@@ -1,15 +1,3 @@
-/**
- * Batch 144 checks: More-tab polish + per-facility policy.
- * 1: personal-details and change-password submit buttons use the facility
- *    colour (bg-orange-600, recoloured by the brandVars layer), not slate.
- * 2: every student MoreTab bottom-sheet header is sticky, so the title and
- *    close button stay visible while the sheet scrolls.
- * 3: tutor portal profile sheet header stays sticky (regression guard).
- * 4: per-facility policy: the Centre type carries facilityPolicy, the server
- *    route saves it, the shared default lives in lib/facilityPolicy, the
- *    student More tab falls back to it, and the facility console edits it.
- * Run: npx tsx src/components/tos/batch144.test.ts
- */
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -65,7 +53,7 @@ ok(lib.includes('export function policyBlocks'), 'policyBlocks splitter exists')
 ok(more.includes('policyBlocks(activeCentre?.facilityPolicy || DEFAULT_FACILITY_POLICY)'),
   'student More tab renders the saved policy with the default fallback');
 ok(sv.includes('>Facility policy</h3>'), 'facility console has the policy card');
-ok(sv.includes("'Save policy'"), 'policy card has a Save button');
+ok(!sv.includes("'Save policy'"), 'per-card policy Save button removed (batch 217: the one Save button saves it)');
 ok(sv.includes('DEFAULT_FACILITY_POLICY'), 'policy editor seeds with the shared default');
 
 console.log(`batch144: ${passed} passed, 0 failed`);

@@ -103,7 +103,6 @@ export const EmailVerificationGate: React.FC<{
               value={code}
               onChange={(e) => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }}
               onKeyDown={(e) => { if (e.key === 'Enter') handleVerify(); }}
-              placeholder="000000"
               className="w-full text-center text-2xl font-black tracking-[0.4em] text-slate-900 bg-slate-50 border-2 border-slate-200 rounded-2xl px-4 py-3.5 outline-none focus:border-slate-400 transition-colors"
             />
             {error && <p className="mt-2 text-xs font-semibold text-rose-600 text-center">{error}</p>}

@@ -38,20 +38,34 @@ export interface TenantSettings {
   paymentReminders?: import('./lib/feeReminders').FeeReminderSettings | null;
 }
 
+// Batch 324: a branch follows the owner's 14 Dec 2026 design: its own name,
+// address, logo and accent colour, and its own plan (every new branch starts
+// on the free plan). Logo and accent are never inherited from the facility,
+// so branding never mixes. Legacy fields stay optional: old documents and the
+// public website still read them.
 export interface Branch {
   id: string;
   centreId?: string;
   name: string;
-  state: string;
   address: string;
-  phone: string;
-  coordinator: string;
-  studentCount: number;
-  code?: string;
+  /** The branch's own logo (shrunk data URL). Never inherited. */
+  logoUrl?: string;
+  /** The branch's own accent colour. Never inherited. */
+  accent?: string;
+  /** The branch's own plan; every new branch starts on the free plan. */
+  plan?: string;
+  /** Batch 330: the branch's own facility id. A switch re-enters the app
+   * through it, so every list, cache and screen rebuilds inside the branch. */
+  branchCentreId?: string;
+  createdAt?: number;
+  // Legacy fields, kept optional for old documents and the public website.
+  state?: string;
   city?: string;
+  phone?: string;
   email?: string;
-  directorName?: string;
-  capacity?: number;
+  code?: string;
+  coordinator?: string;
+  studentCount?: number;
 }
 
 export interface CMSContent {
@@ -323,6 +337,9 @@ export interface VideoResource {
   topic: string;
   description?: string;
   examTypes: string[];
+  /** Batch 249: the slashed label for subjects exam bodies name two ways
+   *  ("Financial Accounting / Principles of Accounts"); empty otherwise. */
+  subjectLabel?: string;
   youtubeUrl: string;
   videoId: string;
   addedAt: string;
@@ -534,6 +551,10 @@ export interface AdminUser {
   bankAccountNumber?: string;
   temporaryPassword?: string;
   hasChangedPassword?: boolean;
+  // Batch 283: the admin's profile picture. avatar is the field the chat and
+  // status name resolvers read; photoUrl keeps the settings screen's own state.
+  avatar?: string;
+  photoUrl?: string;
 }
 
 export interface ActivityLog {
@@ -590,6 +611,9 @@ export interface CBTExam {
   scorePerQuestion?: number;
   essayMarksPerQuestion?: number;
   essayTotalMarks?: number;
+  // Batch 1008: the acquisition mode the exam was built with (AI, Bank or
+  // Paste), so reopening the editor restores the same mode.
+  acquisitionMode?: 'Paste' | 'AI' | 'Bank';
 }
 
 export interface SubjectEntry {
@@ -629,6 +653,8 @@ export interface Centre {
   createdAt: string;
   accessCode?: string;
   facilityPolicy?: string; // batch 143: the facility's own policy text, shown in the student More tab
+  /** Batch 325: branch creation is granted per facility by the TOS admin only, on the facility's request. Server-side flag: the facility's dashboard follows it live. */
+  branchCreation?: boolean;
 }
 
 export interface CentreBilling {
@@ -770,8 +796,6 @@ export interface CentreChatSettings {
   muteDayOptions: number[];
   /** Cap for generic chat attachments (video, PDF, anything a photo is not), stored in MB. */
   filesMaxMb: number;
-  /** Everyone in the centre can privately chat each other by default; the centre admin can turn it off. */
-  studentsCanChatStudents: boolean;
   updatedAt?: string | null;
 }
 

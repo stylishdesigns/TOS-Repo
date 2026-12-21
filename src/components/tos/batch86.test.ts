@@ -1,6 +1,7 @@
 // Batch 86: four user changes.
 // 1. The Security and Password tab no longer offers two-factor authentication.
-// 2. The subject name field saves uppercase, however the admin types it.
+// 2. Batch 300: the manual add form is gone, so the subject-name field,
+//    its uppercase handling and its placeholder are all removed.
 // 3. A staff record whose password was already settled shows Active in the
 //    staff directory, and first login flips a still-Invited record server-side.
 // 4. The announcement form no longer carries an image upload.
@@ -16,9 +17,9 @@ check('two-factor is gone from the Security and Password tab', !settings.include
 check('the password update form still stands', settings.includes('Update Password'));
 
 const subjects = readFileSync(`${root}/src/components/academics/SubjectsManager.tsx`, 'utf8');
-check('the subject name field uppercases as the admin types', subjects.includes("name: e.target.value.toUpperCase()"));
-check('the saved subject name is uppercase', (subjects.match(/name: formData\.name\.trim\(\)\.toUpperCase\(\),/g) || []).length === 2);
-check('the example placeholder is uppercase', subjects.includes('e.g. FURTHER MATHEMATICS'));
+check('the subject name field is gone', !subjects.includes("name: e.target.value.toUpperCase()"));
+check('the saved subject name is gone', !subjects.includes('formData.name.trim()'));
+check('the example placeholder is gone', !subjects.includes('e.g. FURTHER MATHEMATICS'));
 
 const announcements = readFileSync(`${root}/src/components/communications/AnnouncementsManager.tsx`, 'utf8');
 check('the announcement form has no image upload', !announcements.includes('announcement-image-upload') && !announcements.includes('Upload Image'));

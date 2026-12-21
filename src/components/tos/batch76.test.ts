@@ -51,7 +51,10 @@ check('welcome page still falls back to the default image', read('src/components
 // 2. Branded password errors.
 check('friendlyAuthError exists and is shared', auth.includes('export const friendlyAuthError = (err: any, fallback: string)'));
 check('new-password errors use it, never raw Firebase text', read('src/components/auth/FirstLoginPasswordChange.tsx').includes("setError(friendlyAuthError(err, 'Could not set your password. Please try again.'))"));
-check('reset-email errors use it', auth.includes("setError(friendlyAuthError(err, 'Could not send the reset email. Try again in a moment.'))"));
+// Batch 311: the portal card's Firebase reset link is gone; its OTP flow
+// surfaces the route's app-voice messages directly, so this check now
+// asserts the new send-code fallback speaks the app's voice.
+check("reset-code errors speak the app's voice", auth.includes("err?.message || 'Could not send the code. Try again in a moment.'"));
 check('no raw err.message left in the password flows', !auth.includes("err.message || 'Failed to update password.'") && !auth.includes("err.message || 'Could not send reset email.'"));
 check('the forced-change overlay uses it too', overlay.includes('import { friendlyAuthError } from') && overlay.includes('setPasswordError(friendlyAuthError(err,'));
 
