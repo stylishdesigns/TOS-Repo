@@ -6,9 +6,12 @@
 // an automation-owned doc always reads "Live <title>", a manual mock keeps
 // its own title exactly as stored.
 
-// The stored title without the old automation word.
+// The stored title without the automation words. Batch 1010: the freeze step
+// used to write the display title ("Live JAMB mock") into scheduled docs, so
+// some carry a leading "Live "; stripping it here keeps those reading
+// "Live X mock" once instead of "Live Live X mock".
 export function cleanMockTitle(t: unknown): string {
-  return String(t || '').replace(/^\s*automated\s+/i, '').trim();
+  return String(t || '').replace(/^\s*automated\s+/i, '').replace(/^\s*live\s+/i, '').trim();
 }
 
 // Whether a mock was made by the automation: the automation flag, the

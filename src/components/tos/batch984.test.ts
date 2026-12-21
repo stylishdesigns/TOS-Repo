@@ -73,7 +73,7 @@ ok(routes.includes("import { liveMockTitle } from '../lib/mockTitles';"), 'the m
 ok(routes.includes('title: liveMockTitle(m) || \'Mock\',') && routes.includes('title: liveMockTitle(mock) || \'Mock\','), 'the admin section and paper titles read Live');
 ok(!routes.includes('admin screens keep the stored wording'), 'the old admin-keeps-Automated comment is gone');
 const mRoutes = read('src/server/mockRoutes.ts');
-ok(mRoutes.includes("import { liveMockTitle } from '../lib/mockTitles';"), 'the programme board import the title rule');
+ok(mRoutes.includes("import { cleanMockTitle, isAutomatedMockDoc, liveMockTitle } from '../lib/mockTitles';"), 'the programme board import the title rule');
 ok(mRoutes.includes('mockTitle: liveMockTitle(mockData),'), 'the programme leaderboard reads Live');
 
 const mirror = read('src/components/academics/AdminCbtMockTab.tsx');

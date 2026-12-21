@@ -3,6 +3,7 @@ import { initialsAvatar } from '../../../lib/avatar';
 import { useApp } from '../../../context/AppContext';
 import { Student, TimetableSlot } from '../../../types';
 import { resolveStudentFee } from '../../../lib/fees';
+import { formatDateLong, nextPaymentDue } from '../../../lib/paymentDates';
 import { useProgrammePackages } from '../../../lib/programmePackages';
 import { PWAInstallButton } from '../../pwa/PWAInstallButton';
 import studentHeroAvatar from '../../../assets/images/regenerated_image_1789369642757.jpg';
@@ -56,7 +57,7 @@ interface HomeTabProps {
 
 export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   // Attendance & Clock logic
-  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, classRatings, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName, programmes, exams } = useApp();
+  const { settings, timetable, announcements, results, attendanceSettings, attendanceLogs, classRatings, clockIn, clockOut, plannerReminders, addPlannerReminder, removePlannerReminder, updatePlannerReminder, centreName, programmes, exams, payments } = useApp();
   const [showAttendanceInfo, setShowAttendanceInfo] = React.useState(false);
   const [showCalendar, setShowCalendar] = React.useState(false);
 
@@ -70,6 +71,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   const packages = useProgrammePackages(student.centreId);
   const liveFee = resolveStudentFee(student, programmes || [], packages);
   const liveBalance = Math.max(0, liveFee - Number(student.paidAmount || 0));
+
+  // Batch 1010: the owing student's next payment due date, read the same way
+  // the More screen's statement reads it: the expiry of the facility's most
+  // recently confirmed payment window. No confirmed window yet means there is
+  // no due date to show.
+  const studentPayments = payments.filter(
+    (p: any) => p.studentId === student.id || p.studentName === student.name
+  );
+  const nextDueISO = nextPaymentDue(studentPayments);
 
   const [currentTime, setCurrentTime] = React.useState(new Date());
 
@@ -659,6 +669,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
                 : `${settings.currencySymbol}0 (Paid)`}
             </div>
             <div className="text-xs font-semibold text-slate-500 mt-0.5">Tuition Account</div>
+            {liveBalance > 0 && nextDueISO && (
+              <div className="text-[10px] font-semibold text-amber-700 mt-1">Due {formatDateLong(nextDueISO)}</div>
+            )}
           </div>
         </button>
 

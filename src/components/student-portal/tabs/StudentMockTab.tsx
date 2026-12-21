@@ -2179,7 +2179,7 @@ export const StudentMockTab: React.FC<{
                       {(Array.isArray((dayInfo as any).yours) && (dayInfo as any).yours.length) ? (dayInfo as any).yours.map((s: string, i: number) => `${s} · ${(((dayInfo as any).yoursQuestions || [])[i] ?? '?')} questions`).join(' · ') : 'None of your subjects that day'}
                       {' · '}{dayInfo.mock.durationMinutes || '?'} min
                     </p>
-                    <p className="text-sm font-bold text-slate-500">Come back on the day to take it.</p>
+                    
                   </div>
                 )}
                 {(!Array.isArray((dayInfo as any).pastResults) || (dayInfo as any).pastResults.length === 0) && dayInfo.state === 'submitted' && dayInfo.released && dayInfo.result && (

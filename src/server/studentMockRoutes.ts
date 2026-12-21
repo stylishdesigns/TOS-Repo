@@ -1200,6 +1200,60 @@ async function dayStatus(
       });
     }
 
+    // Batch 1010: an upcoming day answers with the scheduled subject list the
+    // student's calendar card shows. The day's own subjects (the WAEC/NECO
+    // cycle grid reads the days the sweep never stamped) narrowed to the
+    // student's registered subjects, each with its question count. Batch 936:
+    // when none of the day's subjects are theirs, the empty list IS the
+    // answer. Nothing here writes.
+    let upcomingSubjects: string[] = [];
+    let upcomingQuestions: number[] = [];
+    if (state === 'upcoming' && m) {
+      let daySubs: string[] = dayMockSubjects(m, date);
+      if (daySubs.length === 0 && (m.automated === true || String(m.questionSource || '') === 'automation')
+        && examMatchesProgramme(String(m.examType || ''), 'waec_neco')) {
+        try {
+          const autoSnap = await adminDb.collection('mockAutomation').doc('global').get();
+          const auto = autoSnap.exists ? normalizeAutomationSettings(autoSnap.data()) : DEFAULT_AUTOMATION_SETTINGS;
+          const wn = (auto as any).waecNeco || {};
+          const anchor = String(wn.anchorMonday || '');
+          if (wn.enabled === true && /^\d{4}-\d{2}-\d{2}$/.test(anchor)) {
+            const cyc = cycleForDate(anchor, date);
+            if (!cyc.isRestDay) {
+              const waecEntry = (await loadExamRegistry()).find((e: any) => String(e?.key || '') === 'waec');
+              const waecSubjects = (Array.isArray(waecEntry?.subjects) ? (waecEntry as any).subjects as unknown[] : [])
+                .map((s: unknown) => {
+                  if (typeof s === 'string') return { name: String(s), departments: [] as string[] };
+                  const o = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+                  const name = String((o as any).name || '');
+                  const departments = Array.isArray((o as any).departments)
+                    ? ((o as any).departments as unknown[]).map(String)
+                    : ((o as any).department ? [String((o as any).department)] : []);
+                  return { name, departments };
+                })
+                .filter((s) => String(s.name || '').trim().length > 0);
+              const grid = buildCycleGrid(
+                waecSubjects,
+                anchor,
+                Math.max(0, cyc.cycleIndex),
+                Number(wn.salt) || 0,
+                Array.isArray(wn.majors)
+                  ? (wn.majors as unknown[]).map((x) => String(x || '')).filter(Boolean)
+                  : DEFAULT_AUTOMATION_SETTINGS.waecNeco.majors.slice(),
+              );
+              const dayObj: any = grid.days[cyc.dayIndex];
+              if (dayObj && !dayObj.rest) daySubs = (dayObj.subjects || []).map((s: any) => String(s.name || '')).filter(Boolean);
+            }
+          }
+        } catch (gridError: any) {
+          console.error('[student-mock] day-status cycle grid unavailable:', gridError?.message || gridError);
+        }
+      }
+      const mineSet = registeredMockSubjects(m, ctx.programmes).map((x) => normSubject(x));
+      upcomingSubjects = daySubs.filter((x) => mineSet.includes(normSubject(x)));
+      upcomingQuestions = upcomingSubjects.map((x) => selectedQuestionCount(m, [x]));
+    }
+
     const body = {
       ok: true,
       date,
@@ -1227,6 +1281,10 @@ async function dayStatus(
       releaseAt,
       // Batch 925: the past day lists every result taken that day.
       ...(past ? { pastResults } : {}),
+      // Batch 1010: the upcoming day carries the scheduled subjects the
+      // calendar card shows, so the mock page answers with them instead of
+      // "come back on the day".
+      ...(state === 'upcoming' ? { yours: upcomingSubjects, yoursQuestions: upcomingQuestions } : {}),
     };
     if (statusCache.size >= STATUS_CACHE_MAX) statusCache.clear();
     statusCache.set(cacheKey, { at: Date.now(), body });

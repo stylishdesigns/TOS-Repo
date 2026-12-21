@@ -1,7 +1,7 @@
 import express from 'express';
 import { FieldValue, WriteBatch } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
-import { liveMockTitle } from '../lib/mockTitles';
+import { cleanMockTitle, isAutomatedMockDoc, liveMockTitle } from '../lib/mockTitles';
 import { Caller, httpError } from './tenantService';
 import * as crypto from 'crypto';
 // Batch 315: the registry's compulsory subject pins gate every mock save.
@@ -1030,7 +1030,12 @@ export async function freezeScheduledMock(mock: any, caller: { uid: string }): P
       id: childId,
       examType: mock.examType,
       examQuestionType: mock.examQuestionType || null,
-      title: liveMockTitle(mock),
+      // Batch 1010: the frozen doc stores the CLEAN title for an automation
+      // draft. This used to write the display title ("Live JAMB mock"), and
+      // every later read prepended "Live " again, so the title read
+      // "Live Live JAMB mock" on the student's day card. liveMockTitle stays
+      // the read-side rule.
+      title: isAutomatedMockDoc(mock) ? cleanMockTitle(mock.title) : String(mock.title || ''),
       date: d,
       dates,
       // Batch 405: multi-day mocks link their days by group id (the

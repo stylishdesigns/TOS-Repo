@@ -73,7 +73,7 @@ ok(admin.includes("isRest={(d) => { const gd = gridDayFor(d) as any; if (gd && g
 // 5. The horizon moved.
 ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes('Full month \u00b7 your subjects'), 'batch 955 reads the new title');
 ok(readFileSync('src/components/tos/batch936.test.ts', 'utf8').includes('Full month \u00b7 your subjects'), 'batch 936 reads the new title');
-ok(readFileSync('src/components/tos/chainState.test.ts', 'utf8').includes('const NEWEST = 1009;'), 'the horizon stands at 963');
+ok(readFileSync('src/components/tos/chainState.test.ts', 'utf8').includes('const NEWEST = 1010;'), 'the horizon stands at 963');
 
 console.log(`batch957: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }
