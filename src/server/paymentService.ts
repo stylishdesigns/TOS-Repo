@@ -48,6 +48,29 @@ export async function loadPaymentActor(db: Firestore, caller: PaymentCaller): Pr
 const tosOverride = (caller: PaymentCaller, actor: PaymentActor) =>
   caller.tos === true && !actor.callerCentreId;
 
+/** BATCH 1007: the refusal both payment paths carry when the facility has no
+ *  seat for the student (the user's ruling: never take a payment the
+ *  facility cannot seat). */
+const NO_SEAT_MESSAGE =
+  'This payment cannot be recorded because there are no seats available in this facility. Get more seats first.';
+
+/** BATCH 1007: resolve the seat gate. Production resolves the real checker
+ *  lazily so the module import stays off the unit-test path (the batch 342
+ *  pattern); the unit tests inject a stub through input.seatCheck instead.
+ *  An unexpected failure never blocks a payment: the gate fails open. */
+const resolveSeatCheck = async (
+  input: { seatCheck?: (centreId: string, studentId: string) => Promise<boolean> }
+): Promise<(centreId: string, studentId: string) => Promise<boolean>> =>
+  input.seatCheck ??
+  (async (centreId: string, studentId: string) => {
+    try {
+      const m = await import('./tenantService');
+      return await m.studentSeatAvailable(centreId, studentId);
+    } catch {
+      return true;
+    }
+  });
+
 const receiptNumber = () =>
   `REC-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -79,6 +102,13 @@ export interface SubmitPaymentInput {
     newDue: string;
     tos: boolean;
   }) => Promise<{ restored: boolean }>;
+  /**
+   * BATCH 1007: test seam for the seat gate (the batch 342 pattern). When
+   * set, the record and confirm paths call this instead of the real
+   * checker, so the unit tests exercise the gate without the live Admin
+   * SDK. Production routes never send it.
+   */
+  seatCheck?: (centreId: string, studentId: string) => Promise<boolean>;
 }
 
 const isISODate = (v: unknown): v is string =>
@@ -99,6 +129,19 @@ export async function submitPayment(
   // BATCH 969: the facility the payment landed on, captured from the student
   // record inside the transaction, so the post-record release can name it.
   let recordedCentreId = '';
+
+  // BATCH 1007: a payment the facility cannot seat is refused before it
+  // lands. The admin record path seats the student at once (the restore
+  // reopens their expired seat or draws one), so an empty pool would leave a
+  // paid student unseated. Platform staff are exempt: the console's
+  // record-payment is what tops the pool. Student-submitted claims still
+  // record as Pending; the confirm gate covers them.
+  if (isAdminCaller && !tosOverride(caller, actor) && callerCentreId) {
+    const seatCheck = await resolveSeatCheck(input);
+    if (!(await seatCheck(callerCentreId, studentId))) {
+      throw new PaymentError(409, NO_SEAT_MESSAGE);
+    }
+  }
 
   const result = await db.runTransaction(async (tx) => {
     const studentRef = db.collection('students').doc(studentId);
@@ -452,6 +495,13 @@ export interface DecidePaymentInput {
     newDue: string;
     tos: boolean;
   }) => Promise<{ restored: boolean }>;
+  /**
+   * BATCH 1007: test seam for the seat gate (the batch 342 pattern). When
+   * set, the record and confirm paths call this instead of the real
+   * checker, so the unit tests exercise the gate without the live Admin
+   * SDK. Production routes never send it.
+   */
+  seatCheck?: (centreId: string, studentId: string) => Promise<boolean>;
 }
 
 /** Admin: confirm or reject a pending claim, exactly once. */
@@ -496,6 +546,17 @@ export async function decidePayment(
     // The caller must share a centre with BOTH the payment and the student.
     assertCentreAccess({ tos: override, callerCentreId, recordCentreId: paymentCentreId });
     assertCentreAccess({ tos: override, callerCentreId, recordCentreId: studentCentreId });
+
+    // BATCH 1007: the same gate the record path carries. A confirmed payment
+    // seats the student at once, so an empty pool refuses the confirm until
+    // seats exist; rejections stay allowed. Platform staff are exempt; the
+    // gate fails open on error.
+    if (action !== 'reject' && !override && studentCentreId) {
+      const seatCheck = await resolveSeatCheck(input);
+      if (!(await seatCheck(studentCentreId, String(p.studentId || '')))) {
+        throw new PaymentError(409, NO_SEAT_MESSAGE);
+      }
+    }
 
     if (action === 'reject') {
       const rejection: Record<string, any> = {

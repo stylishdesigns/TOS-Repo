@@ -695,10 +695,11 @@ export async function lockExpiredSeatsForCentre(
   return locked;
 }
 
-/** Where a newly switched-on student goes. Batch 22: an unlocked free seat
- *  wins first (it never burns a day, lowest number on a tie), then the banked
- *  paid seat with the most days left (lowest number on a tie). Null when the
- *  pool has nothing to give. */
+/** Where a newly switched-on student goes. BATCH 1007 (the user's ruling):
+ *  a paid seat wins first whenever one is open (the banked paid seat with
+ *  the most days left, lowest number on a tie), and only when no paid seat
+ *  is open does an unlocked free seat take over (lowest number). Null when
+ *  the pool has nothing to give. The name keeps batch 22's for history. */
 export async function drawFreeSeatForCentre(
   centreId: string,
   now: Date = new Date(),
@@ -728,7 +729,63 @@ export async function drawFreeSeatForCentre(
       bestBanked = { id: doc.id, seatNo, remaining };
     }
   }
-  return bestFree || bestBanked;
+  return bestBanked || bestFree;
+}
+
+
+/** BATCH 1007: the locked seat this student's expiry left behind, if any.
+ *  The lock pass detaches the holder but keeps the seat's history, so the
+ *  seat whose last history entry carries this student is the one they
+ *  expired from. Null when none. */
+export async function findLockedSeatForStudent(
+  centreId: string,
+  studentUid: string
+): Promise<{ id: string; seatNo: number } | null> {
+  const snap = await adminDb
+    .collection('centreSeats')
+    .where('centreId', '==', centreId)
+    .where('status', '==', 'locked')
+    .get();
+  for (const doc of snap.docs) {
+    const data = doc.data() as Record<string, any>;
+    const history = Array.isArray(data.history) ? data.history : [];
+    const last = history[history.length - 1];
+    if (last && String(last.uid || '') === studentUid) {
+      return { id: doc.id, seatNo: Number(data.seatNo || 0) };
+    }
+  }
+  return null;
+}
+
+/** BATCH 1007: a payment renews the student's own expired seat. Locked seats
+ *  are paid by construction, so reopening the holder's old seat stays inside
+ *  the batch 163 rule (only a payment refills a pool): this runs only on the
+ *  payment restore path, renews the seat at the platform's current paid-seat
+ *  length, and clears the AI marker exactly as provisionSeats does. Returns
+ *  the reopened seat, or null when the student has no locked seat. */
+export async function reopenExpiredSeatForStudent(
+  centreId: string,
+  studentUid: string
+): Promise<{ id: string; seatNo: number } | null> {
+  const seat = await findLockedSeatForStudent(centreId, studentUid);
+  if (!seat) return null;
+  const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
+  const nowIso = new Date().toISOString();
+  await adminDb.collection('centreSeats').doc(seat.id).update({
+    status: 'available' as SeatStatus,
+    daysTotal: seatPaidDays,
+    daysUsedBase: 0,
+    runMs: 0,
+    startedAt: null,
+    studentUid: '',
+    studentName: '',
+    assignedAt: null,
+    // Batch 162: a payment renews the seat's AI credits.
+    aiCreditsSeedToken: '',
+    reopenedAt: nowIso,
+    expiryNoticeSentAt: null,
+  });
+  return seat;
 }
 
 /** A payment tops the pool: locked seats reopen with a fresh 30 days first,

@@ -27,6 +27,8 @@ import {
   reconcileFreeSeats,
   facilityTier,
   freezeSeatRunMs,
+  findLockedSeatForStudent,
+  reopenExpiredSeatForStudent,
 } from './seatDays';
 
 /** The facility's free-seat allocation: a per-facility override wins, else
@@ -1105,6 +1107,9 @@ async function activateStudentTransactional(params: {
   caller: Caller;
   studentUid: string;
   centreId: string;
+  /** BATCH 1007: the seat the payment restore just reopened for this
+   *  student; it wins over the draw when it is open. */
+  preferredSeatId?: string;
 }): Promise<{ used: number; cap: number; seatNo?: number; seatRemaining?: number }> {
   const { caller, studentUid, centreId } = params;
 
@@ -1127,7 +1132,24 @@ async function activateStudentTransactional(params: {
     /* the sweep also locks expired seats */
   }
   const freeUnlocked = await freeSeatsUnlockedFor(centreId, billing, config);
-  const drawn = await drawFreeSeatForCentre(centreId, new Date(), { freeSeatsUnlocked: freeUnlocked });
+  let drawn = await drawFreeSeatForCentre(centreId, new Date(), { freeSeatsUnlocked: freeUnlocked });
+  // BATCH 1007: the payment restore passes the student's reopened seat, so
+  // they return to their own paid seat rather than drawing whichever open
+  // paid seat happens to rank first.
+  if (params.preferredSeatId) {
+    const preferredSnap = await adminDb
+      .collection('centreSeats')
+      .doc(params.preferredSeatId)
+      .get()
+      .catch(() => null);
+    const preferred = (preferredSnap?.data() ?? null) as Record<string, any> | null;
+    if (preferred && String(preferred.status || '') === 'available') {
+      const { remaining } = seatUsage(preferred as any, new Date());
+      if (remaining > 0) {
+        drawn = { id: params.preferredSeatId, seatNo: Number(preferred.seatNo || 0), remaining };
+      }
+    }
+  }
   if (!drawn) {
     throw httpError(
       409,
@@ -1521,7 +1543,17 @@ export async function releaseOverdueLock(params: {
       tos: Boolean(params.tos),
       claims: {},
     };
-    await activateStudentTransactional({ caller, studentUid: params.studentUid, centreId: params.centreId });
+    // BATCH 1007: the payment renews the student's own expired seat first,
+    // so the paid-first activation puts them back on a PAID seat (their old
+    // one) instead of drawing a free seat while paid seats wait. Best
+    // effort: a failed reopen never blocks the restore.
+    const reopenedSeat = await reopenExpiredSeatForStudent(params.centreId, params.studentUid).catch(() => null);
+    await activateStudentTransactional({
+      caller,
+      studentUid: params.studentUid,
+      centreId: params.centreId,
+      preferredSeatId: reopenedSeat?.id,
+    });
     await memRef.set({ overdueLock: FieldValue.delete() }, { merge: true });
     try {
       await adminDb.collection('auditLogs').add({
@@ -1540,6 +1572,26 @@ export async function releaseOverdueLock(params: {
   }
 }
 
+
+/** BATCH 1007: can this student be seated in this facility right now? True
+ *  when they already hold access, when their own expired seat waits locked
+ *  (a payment reopens it), or when any seat is drawable (paid first, then
+ *  free). The payment gate refuses a record or confirm that could not seat
+ *  the student. An unexpected failure never blocks a payment: the gate
+ *  fails open. */
+export async function studentSeatAvailable(centreId: string, studentUid: string): Promise<boolean> {
+  try {
+    const mem = await adminDb.collection('memberships').doc(`${studentUid}__${centreId}`).get();
+    if (String((mem.data() as any)?.status || '') === 'active') return true;
+    if (await findLockedSeatForStudent(centreId, studentUid)) return true;
+    const billing = await getBillingDoc(centreId);
+    const config = await getPlatformConfig();
+    const freeUnlocked = await freeSeatsUnlockedFor(centreId, billing, config);
+    return Boolean(await drawFreeSeatForCentre(centreId, new Date(), { freeSeatsUnlocked: freeUnlocked }));
+  } catch {
+    return true;
+  }
+}
 
 // ============================================================================
 // SEAT SWITCHES AND SEAT ASSIGNMENT (batch 20: the pool is hands-on)
