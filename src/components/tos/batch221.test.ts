@@ -42,7 +42,7 @@ ok(appctx.includes('stableStringify(prev) === stableStringify(myTutorData)'),
   'the guard compares the record content, not its identity');
 ok(!appctx.includes('setActiveTutor(myTutorData);'), 'no bare activeTutor swap is left behind');
 ok(appctx.includes('if (user && !isAdmin)'), 'the sync still runs only for non-admins');
-ok(appctx.includes('}, [user, isAdmin, activeTutor, activeCentreId]);'),
+ok(appctx.includes('}, [user, isAdmin, activeTutor, activeCentreId, platformStaff]);'),
   'the listeners effect keeps its dependency array');
 
 // 2. The firebase tab-manager change from batch 219 stays in place

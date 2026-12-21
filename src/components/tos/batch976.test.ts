@@ -33,9 +33,9 @@ ok(!tm.includes('scores, answers and the leaderboard show then too.'), 'the long
 ok(!tm.includes('leaderboard show then.`'), 'the fixed release reads short too');
 
 // ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1011;'), 'the chain horizon records batch 976');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1012.test.ts')), 'no batch number beyond 1011 exists yet');
-ok(read('src/components/tos/batch975.test.ts').includes('NEWEST = 1011'), 'the previous batch rides the new horizon');
+ok(chainState.includes('const NEWEST = 1012;'), 'the chain horizon records batch 976');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1013.test.ts')), 'no batch number beyond 1012 exists yet');
+ok(read('src/components/tos/batch975.test.ts').includes('NEWEST = 1012'), 'the previous batch rides the new horizon');
 
 console.log(`batch976: ${pass} passed, ${fails.length} failed`);
 fails.forEach((f) => console.log('  FAIL', f));

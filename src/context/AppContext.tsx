@@ -1281,6 +1281,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [user, setUser] = useState<User | null>(firebaseAuth.currentUser);
   const [isAdmin, setIsAdmin] = useState(false);
+  // Batch 1012: the signed-in account is TOS platform staff (the server-stamped
+  // `tos` claim). Facility staff-directory listeners and the admins email
+  // fallback never apply to this account, so they are skipped instead of
+  // firing reads the security rules refuse.
+  const [platformStaff, setPlatformStaff] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
 
   // Safety timeout for auth loading to prevent stuck loading screen in case of connectivity issues.
@@ -1339,12 +1344,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           
           let adminData = adminDoc.exists() ? adminDoc.data() : null;
 
-          if (!isAdminUser && u.email) {
-            const qAdmin = query(collection(db, 'admins'), where('email', '==', u.email));
-            const adminSnap = await withTimeout(getDocs(qAdmin), 12000);
-            if (!adminSnap.empty) {
-              isAdminUser = true;
-              adminData = adminSnap.docs[0].data();
+          // Batch 1012: platform staff carry the server-stamped `tos` claim
+          // instead of an admins record, so the email fallback below could
+          // only come back denied for them. Read the claim once and skip it.
+          let platformStaff = false;
+          try {
+            const idResult = await withTimeout(u.getIdTokenResult(), 12000);
+            platformStaff = idResult.claims?.tos === true;
+          } catch {
+            /* a failed claim read changes nothing: the checks below still run */
+          }
+          setPlatformStaff(platformStaff);
+
+          if (!isAdminUser && u.email && !platformStaff) {
+            try {
+              const qAdmin = query(collection(db, 'admins'), where('email', '==', u.email));
+              const adminSnap = await withTimeout(getDocs(qAdmin), 12000);
+              if (!adminSnap.empty) {
+                isAdminUser = true;
+                adminData = adminSnap.docs[0].data();
+              }
+            } catch {
+              /* Batch 1012: denied or unreachable — this account has no admins
+                 record reachable this way, so the answer is simply "not a
+                 facility admin"; the console stays quiet. */
             }
           }
 
@@ -1495,6 +1518,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       } else {
         setIsAdmin(false);
+        setPlatformStaff(false);
         setAuthMethod(null);
         setIsAuthLoading(false);
       }
@@ -2604,7 +2628,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, (error) => handleFirestoreError(error, OperationType.GET, 'admissions')) : () => {};
 
     // Tutors listener
-    const unsubTutors = onSnapshot(centreQuery('tutors'), (snapshot) => {
+    // Batch 1012: platform staff never use the facility staff directory, and
+    // a wide tutors read can only come back denied for an account with no
+    // facility record, so the listener is not attached for them.
+    const unsubTutors = platformStaff ? () => {} : onSnapshot(centreQuery('tutors'), (snapshot) => {
       // Batch 86: a staff record whose password was already settled shows as
       // Active in the directory, even when its stored status still reads
       // Invited (older records never had the status flipped at first login).
@@ -2635,7 +2662,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, (error) => handleFirestoreError(error, OperationType.GET, 'tutors'));
 
     // Admins listener
-    const unsubAdmins = onSnapshot(centreQuery('admins'), (snapshot) => {
+    // Batch 1012: the staff-directory listener. Platform staff read admins
+    // through the server routes, so attaching it here only produced the
+    // "Missing or insufficient permissions" line in the console at load.
+    const unsubAdmins = platformStaff ? () => {} : onSnapshot(centreQuery('admins'), (snapshot) => {
       const data = snapshot.docs.map(doc => {
         const raw = doc.data();
         return {
@@ -2897,7 +2927,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubClassRatings();
       unsubStudyMaterials?.();
     };
-  }, [user, isAdmin, activeTutor, activeCentreId]); // Re-subscribes per active centre so reads stay scoped to it
+  }, [user, isAdmin, activeTutor, activeCentreId, platformStaff]); // Re-subscribes per active centre so reads stay scoped to it
 
   // Non-admin fee records: a signed-in student loads only the payment records
   // attached to their own student record, never the centre's list.
