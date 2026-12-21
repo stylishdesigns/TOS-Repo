@@ -152,7 +152,6 @@ export async function runAutomationCycleSweep(opts: { budgetMs?: number } = {}):
       return { name, departments };
     })
     .filter((s) => s.name.trim().length > 0);
-  const pools = await readWaecNecoPools();
   const today = lagosToday();
   const anchor = settings.waecNeco.anchorMonday;
   // Batch 958: the sweep rides the cycle window itself, never a sliding
@@ -173,6 +172,38 @@ export async function runAutomationCycleSweep(opts: { budgetMs?: number } = {}):
     }
     return g;
   };
+  // Batch 1016: the full-bank read below only pays for itself when some
+  // day in the running cycle still needs building. Check the cheap state
+  // first: every writable day's two programme mocks read straight from
+  // MOCKS, and when each one already stands where the calendar can see it,
+  // the sweep stands down for this hour without touching the question
+  // pools. A day that cannot be built yet is never marked complete, so the
+  // retry-next-hour walk keeps its footing.
+  let cycleComplete = true;
+  for (let date = today > winStart ? today : winStart; date <= winLast && cycleComplete; date = addDaysYmd(date, 1)) {
+    const cyc = cycleForDate(anchor, date);
+    if (cyc.isRestDay) continue;
+    const grid = gridFor(cyc.cycleIndex);
+    const day = grid.days[cyc.dayIndex];
+    if (!day || day.rest || day.subjects.length < 1) continue;
+    for (const programme of ['waec', 'neco'] as const) {
+      const id = programmeMockIdFor(date, programme);
+      try {
+        const snap = await adminDb.collection(MOCKS).doc(id).get();
+        if (!snap.exists) { cycleComplete = false; break; }
+        const verdict = decideSlotDoc((snap.data() || {}) as Record<string, unknown>, date, programme, { rebuildStaleMatched: true });
+        if (verdict.action !== 'skip') { cycleComplete = false; break; }
+      } catch {
+        cycleComplete = false;
+        break;
+      }
+    }
+  }
+  if (cycleComplete) {
+    result.note = 'The running cycle is already planned; nothing to build this hour.';
+    return result;
+  }
+  const pools = await readWaecNecoPools();
   for (let date = today > winStart ? today : winStart; date <= winLast; date = addDaysYmd(date, 1)) {
     if (opts.budgetMs && Date.now() - started > opts.budgetMs) {
       result.note = 'The run reached its time budget; the next sweep continues where it stopped.';

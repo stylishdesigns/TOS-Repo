@@ -65,6 +65,16 @@ export async function runCheckInReminderSweep(opts: { limit?: number } = {}): Pr
       const resumption = parseTimeToMinutes(String(s.resumptionTime || '08:00 AM'));
       if (resumption <= 0 || nowMinutes < resumption) continue; // not check-in time yet
 
+      // Batch 1016: once a centre's day pass has nothing left to send, a
+      // day marker stands in for the hourly re-read. Later runs of the same
+      // day read two cheap documents instead of the whole student roll and
+      // the attendance log again; the first pass of the day works exactly
+      // as before, and a new day starts fresh because the marker carries
+      // the date.
+      const doneRef = adminDb.collection('reminderSends').doc(`checkin-done-${centreId}-${dateKey}`);
+      const doneSnap = await doneRef.get();
+      if (doneSnap.exists) continue; // this centre's day pass already finished
+
       const centreName = String((c.data() as any)?.name || 'Your facility');
 
       const [stuSnap, logSnap] = await Promise.all([
@@ -77,6 +87,7 @@ export async function runCheckInReminderSweep(opts: { limit?: number } = {}): Pr
         if (v.clockInAt) checkedIn.add(String(v.studentId || ''));
       }
 
+      const remindedBefore = out.reminded;
       for (const stu of stuSnap.docs) {
         if (out.reminded >= limit) return out;
         const v = stu.data() as any;
@@ -120,6 +131,17 @@ export async function runCheckInReminderSweep(opts: { limit?: number } = {}): Pr
           out.pushed += 1;
         } catch (e) {
           out.reasons.push(`push for ${uid}: ${(e as Error).message}`);
+        }
+      }
+
+      // Batch 1016: a pass that created no new reminders has nothing left
+      // to do for this centre today; the marker lets the next hour skip
+      // the roll and the attendance log entirely.
+      if (out.reminded === remindedBefore) {
+        try {
+          await doneRef.set({ centreId, date: dateKey, createdAt: Date.now() });
+        } catch (e) {
+          out.reasons.push(`day marker for ${centreId}: ${(e as Error).message}`);
         }
       }
     } catch (e) {
