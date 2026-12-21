@@ -19,9 +19,9 @@ const read = (p: string) => readFileSync(p, 'utf8');
 
 // the chain rides forward
 const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('const NEWEST = 1015;'), 'the chain horizon records batch 1011');
+ok(chain.includes('const NEWEST = 1016;'), 'the chain horizon records batch 1011');
 ok(existsSync('src/components/tos/batch1010.test.ts'), 'batch 1010 is on the chain');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1016.test.ts')), 'no batch number beyond 1015 exists yet');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1017.test.ts')), 'no batch number beyond 1016 exists yet');
 
 // the empty performance section answers instead of going blank
 const perf = read('src/components/student-portal/tabs/PerformanceTab.tsx');
