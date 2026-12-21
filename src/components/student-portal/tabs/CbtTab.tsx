@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ModernSelect } from '../../ui/ModernSelect';
 import { useApp } from '../../../context/AppContext';
 import { Student, CBTExam, QuizQuestion, StudentResult, EssayPart, EssaySubPart } from '../../../types';
-import { CalculatorModal } from '../CalculatorModal';
+import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';
 import { StudentMockTab } from './StudentMockTab';
 import { EssayQuestion } from '../../common/EssayQuestion';
 import { flattenEssayAnswers, getEssayStructure } from '../../../utils/essay';
@@ -12,7 +12,6 @@ import confetti from 'canvas-confetti';
 import {
   Laptop,
   Clock,
-  Calculator,
   Bookmark,
   ChevronLeft,
   ChevronRight,
@@ -99,7 +98,6 @@ export const CbtTab: React.FC<CbtTabProps> = ({
   const [flaggedQuestions, setFlaggedQuestions] = useState<Record<number, boolean>>({});
   const [timeLeft, setTimeLeft] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
-  const [showCalculator, setShowCalculator] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -564,6 +562,10 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     };
   };
 
+  // Batch 1013: the assessment paper carries the practice calculator for
+  // calculation subjects, the same gate the mock uses.
+  const assessmentCalc = Boolean(selectedExam?.subjects?.some((s) => isCalculationSubject(s)));
+
   const renderModals = () => (
     <>
       {/* Result Metrics Modal - Official Slip Style */}
@@ -697,7 +699,6 @@ export const CbtTab: React.FC<CbtTabProps> = ({
         </div>
       )}
 
-      {showCalculator && <CalculatorModal isOpen={showCalculator} onClose={() => setShowCalculator(false)} />}
       
       {showSubmitModal && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
@@ -1049,7 +1050,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     const pct = total > 0 ? Math.round((score / total) * 100) : 0;
 
     return (
-      <div className="fixed inset-0 z-50 bg-white text-slate-900 flex flex-col overflow-y-auto pb-32 animate-in fade-in duration-300">
+      <div className="fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col overflow-y-auto pb-32 animate-in fade-in duration-300">
         {renderModals()}
         <div className="max-w-3xl mx-auto w-full p-4 space-y-6">
           <div className="bg-slate-900/80 rounded-3xl p-6 text-white text-center shadow-2xl border border-slate-800 space-y-4">
@@ -1101,7 +1102,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
           </div>
 
           <div className="space-y-4">
-            <h3 className="text-xs font-black uppercase tracking-widest text-slate-900 px-1 flex items-center gap-2">
+            <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 px-1 flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-orange-600" />
               Explanations & Corrections
             </h3>
@@ -1156,9 +1157,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
                         </span>
                       </div>
                       {q.options && typeof q.correctAnswer === 'number' && q.options[q.correctAnswer] && (
-                        <p className="text-xs sm:text-sm text-emerald-300 font-bold pl-6">
-                          {typeof q.options[q.correctAnswer] === 'string' ? q.options[q.correctAnswer].replace(/^(?:\(?[A-Da-d]\)?[.):-]?)\s+/, '').trim() : q.options[q.correctAnswer]}
-                        </p>
+                        <MathText text={cleanOptionText(q.options[q.correctAnswer])} className="text-xs sm:text-sm text-emerald-300 font-bold pl-6" />
                       )}
                       {q.explanation && (
                         <div className="pt-2 border-t border-white/10 space-y-1">
@@ -1364,9 +1363,6 @@ export const CbtTab: React.FC<CbtTabProps> = ({
           </h2>
         </div>
         <div className="flex items-center space-x-3">
-          <button onClick={() => setShowCalculator(true)} className="p-2 rounded-xl bg-white/5 text-slate-400 hover:text-white transition-colors">
-            <Calculator className="w-4 h-4" />
-          </button>
           {!isReviewMode && (
             <div className="flex items-center space-x-1.5 px-3 py-1.5 bg-white/5 rounded-xl font-mono text-xs font-black border border-white/10 text-amber-400">
               <Clock className="w-4 h-4" />
@@ -1504,6 +1500,9 @@ export const CbtTab: React.FC<CbtTabProps> = ({
           {currentIndex === selectedExam.questionCount - 1 ? (isReviewMode ? 'Exit Review' : 'FINISH') : 'Next Question'}
         </button>
       </div>
+
+      {/* Batch 1013: the assessment calculator floats above the exam bar like the mock's. */}
+      {assessmentCalc ? <PracticeCalculator bottomClass="bottom-24" /> : null}
 
     </div>
   );

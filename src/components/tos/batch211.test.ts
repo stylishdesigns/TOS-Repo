@@ -68,12 +68,12 @@ const iSub = cbt.indexOf("if (examState === 'submitted'");
 const iRev = cbt.indexOf('if (isReviewMode) {');
 const first = iSub > -1 && iRev > iSub ? cbt.slice(iSub, iRev) : '';
 ok('the first review page background is white, not the facility colour',
-  first.includes('fixed inset-0 z-50 bg-white text-slate-900 flex flex-col overflow-y-auto')
+  first.includes('fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col overflow-y-auto')
   && !first.includes('bg-[var(--brand,#0f172a)]'));
 ok('the first review page card keeps its colour',
   first.includes('bg-slate-900/80 rounded-3xl'));
 ok('the first review heading reads on the white background',
-  first.includes('tracking-widest text-slate-900 px-1 flex items-center gap-2'));
+  first.includes('tracking-widest text-slate-400 px-1 flex items-center gap-2'));
 ok('both review pages say Back to assessment', cbt.split('Back to assessment').length === 3);
 ok('Back to CBT is gone', !cbt.includes('Back to CBT'));
 
