@@ -312,3 +312,32 @@ export const subjectShortfallNote = (programmeName: string, picked: number): str
   const label = String(programmeName || '').trim() || 'This programme';
   return `${label} needs at least ${min} subject${min === 1 ? '' : 's'} in your combination. You have picked ${count} — add ${min - count} more.`;
 };
+
+
+/** BATCH 1017: the subjects a student is actually registered for. The saved
+ *  exam-programme combinations are the truth the academic details editor
+ *  writes; the flat legacy subjects list is only the fallback for records
+ *  that carry no programmes. Assessment visibility reads this, so a subject
+ *  dropped from the combination stops showing its assessments immediately
+ *  and a subject the combination never held never shows one. Matching is
+ *  case-insensitive on purpose: subject names are compared by uppercased
+ *  name everywhere in the app. */
+export const effectiveStudentSubjects = (student: any): string[] => {
+  const programmes = Array.isArray(student?.programmes) ? student.programmes : [];
+  const union: string[] = [];
+  for (const p of programmes) {
+    const subs = Array.isArray(p?.subjects) ? p.subjects : [];
+    for (const sub of subs) {
+      const v = String(sub || '').trim();
+      if (v && !union.some((u) => u.toUpperCase() === v.toUpperCase())) union.push(v);
+    }
+  }
+  if (union.length > 0) return union;
+  const flat = Array.isArray(student?.subjects) ? student.subjects : [];
+  const out: string[] = [];
+  for (const sub of flat) {
+    const v = String(sub || '').trim();
+    if (v && !out.some((u) => u.toUpperCase() === v.toUpperCase())) out.push(v);
+  }
+  return out;
+};

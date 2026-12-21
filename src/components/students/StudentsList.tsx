@@ -58,6 +58,22 @@ export const StudentsList: React.FC = () => {
   const compulsoryForProgramme = (name: string) => registryCompulsory.get(String(name || '').trim().toUpperCase()) || [];
   const isCompulsorySubject = (examName: string, sub: string) =>
     compulsoryForProgramme(examName).some((n: string) => n.toUpperCase() === String(sub || '').trim().toUpperCase());
+  // BATCH 1017: the registry's compulsory subjects must actually sit in the
+  // pick, not just light the chip. A programme ticked before the registry
+  // loaded seeded none, so the compulsory chip showed checked while the
+  // shortfall count missed it and the save refused with a note the student
+  // could not satisfy. Sync them in whenever the registry lands; a
+  // compulsory subject can never be unticked, so this only ever adds what
+  // was missing.
+  useEffect(() => {
+    setProgrammePicks((prev) => prev.map((x) => {
+      const comp = compulsoryForProgramme(x.programmeName);
+      if (comp.length === 0) return x;
+      const missing = comp.filter((c) => !x.subjects.some((sub) => String(sub).trim().toUpperCase() === String(c).trim().toUpperCase()));
+      return missing.length === 0 ? x : { ...x, subjects: [...x.subjects, ...missing] };
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registryCompulsory]);
   // BATCH 116: the facility's fee packages price a multi-programme student.
   const packages = useProgrammePackages(activeCentreId);
   // Batch 94: the enrolment form matches the sign-up flow's branded controls,

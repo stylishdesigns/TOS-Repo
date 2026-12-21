@@ -4,6 +4,7 @@ import { useApp } from '../../../context/AppContext';
 import { Student, TimetableSlot } from '../../../types';
 import { resolveStudentFee } from '../../../lib/fees';
 import { formatDateLong, nextPaymentDue } from '../../../lib/paymentDates';
+import { effectiveStudentSubjects } from '../../../lib/examSubjects';
 import { useProgrammePackages } from '../../../lib/programmePackages';
 import { PWAInstallButton } from '../../pwa/PWAInstallButton';
 import studentHeroAvatar from '../../../assets/images/regenerated_image_1789369642757.jpg';
@@ -93,14 +94,19 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
   // the student's department and subjects. A live assessment wins, then the
   // next one to start, then the most recent finished one.
   const myExams = React.useMemo(() => {
+    // BATCH 1017: the card reads the student's current subject combination —
+    // the saved exam-programme subjects, the legacy flat list only as
+    // fallback — matched case-insensitively, the same strict rule the
+    // assessments screen reads.
+    const registeredSubjects = effectiveStudentSubjects(student);
     return (exams || []).filter((ex: any) => {
       const matchesDept = !ex.department || ex.department === 'All' ||
         String(ex.department).toLowerCase() === (student.department || '').toLowerCase();
-      const matchesSubjects = (ex.subjects || []).some((sub: string) => (student.subjects || []).includes(sub));
+      const matchesSubjects = (ex.subjects || []).some((sub: string) => registeredSubjects.some((rs: string) => String(rs).trim().toUpperCase() === String(sub).trim().toUpperCase()));
       const mappedFreq = (ex.frequency === 'General' || ex.frequency === 'Daily' || ex.frequency === 'Weekly') ? 'General' : 'Mock';
       return matchesDept && matchesSubjects && mappedFreq === 'General';
     });
-  }, [exams, student.department, student.subjects]);
+  }, [exams, student]);
 
   const homeAssessment = React.useMemo(() => {
     const nowMs = currentTime.getTime();

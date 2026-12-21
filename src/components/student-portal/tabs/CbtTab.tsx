@@ -9,6 +9,7 @@ import { flattenEssayAnswers, getEssayStructure } from '../../../utils/essay';
 import { gradeAllEssays } from '../../../utils/essayGrading';
 import { MathText, cleanOptionText } from '../../common/MathText';
 import confetti from 'canvas-confetti';
+import { effectiveStudentSubjects } from '../../../lib/examSubjects';
 import {
   Laptop,
   Clock,
@@ -190,6 +191,14 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     setArchivePage(1);
   }, [showArchive, selectedWeek, activeFrequency]);
 
+  // BATCH 1017: assessment visibility reads the student's current subject
+  // combination — the saved exam-programme subjects, falling back to the
+  // legacy flat list only when the record carries no programmes — matched
+  // case-insensitively. A subject dropped from the combination stops showing
+  // its assessments immediately, and a subject the combination never held
+  // never shows one. Strict, with no stale window.
+  const registeredSubjects = effectiveStudentSubjects(student);
+
   // Batch 314: the subjects-only ruling is enforced on the assessments
   // screen at last. An assessment shows only when the department matches
   // AND the student picked at least one of its subjects (batch 211's
@@ -200,7 +209,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     const matchesDept = !ex.department || ex.department === 'All' ||
                        String(ex.department).toLowerCase() === (student.department || '').toLowerCase();
     
-    const matchesSubjects = ex.subjects.some(sub => (student.subjects || []).includes(sub));
+    const matchesSubjects = (ex.subjects || []).some((sub: string) => registeredSubjects.some((rs: string) => String(rs).trim().toUpperCase() === String(sub).trim().toUpperCase()));
     
     const examStart = ex.startTime ? new Date(ex.startTime) : new Date(0);
     const examEnd = ex.endTime ? new Date(ex.endTime) : new Date(9999, 11, 31);
@@ -283,7 +292,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
   const allArchiveExams = exams.filter(ex => {
     const matchesDept = !ex.department || ex.department === 'All' ||
                        String(ex.department).toLowerCase() === (student.department || '').toLowerCase();
-    const matchesSubjects = ex.subjects.some(sub => (student.subjects || []).includes(sub));
+    const matchesSubjects = (ex.subjects || []).some((sub: string) => registeredSubjects.some((rs: string) => String(rs).trim().toUpperCase() === String(sub).trim().toUpperCase()));
     const examStart = ex.startTime ? new Date(ex.startTime) : new Date(0);
     const examEnd = ex.endTime ? new Date(ex.endTime) : new Date(9999, 11, 31);
     const isPast = currentTime.getTime() > examEnd.getTime();

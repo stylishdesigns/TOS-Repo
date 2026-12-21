@@ -693,7 +693,12 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       const has = x.subjects.includes(sub);
       if (has && isCompulsorySubject(name, sub)) return x;
       if (has) return { ...x, subjects: x.subjects.filter((s) => s !== sub) };
-      if (cap > 0 && x.subjects.length >= cap) return x;
+      // BATCH 1017: the cap counts the subjects that survive the save's
+      // cleanup, never the raw picks, so a chip that shows checked but drops
+      // from the shortfall count can no longer silently eat the exam's last
+      // slot and dead-end the student.
+      const keptCount = keptAcadSubjects(name, x.subjects).length;
+      if (cap > 0 && keptCount >= cap) return x;
       return { ...x, subjects: [...x.subjects, sub] };
     }));
   };
@@ -707,10 +712,14 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const changeAcadDept = (val: string) => {
     if (val === acadDeptDraft) { setAcadDeptDraft(val); return; }
     setAcadDeptDraft(val);
-    setAcadPicks((prev) => prev.map((x) => ({
-      ...x,
-      subjects: x.subjects.filter((s) => isCompulsorySubject(x.programmeName, s)),
-    })));
+    setAcadPicks((prev) => prev.map((x) => {
+      const kept = x.subjects.filter((s) => isCompulsorySubject(x.programmeName, s));
+      // BATCH 1017: the registry's compulsory names are re-added here, so the
+      // reset is deterministic even when the registry landed after the picks
+      // were made and the old filter would have stripped everything.
+      const missing = compulsoryForExam(x.programmeName).filter((c) => !kept.some((k) => String(k).trim().toUpperCase() === String(c).trim().toUpperCase()));
+      return { ...x, subjects: [...kept, ...missing] };
+    }));
   };
   // BATCH 1011: the combination a save writes can no longer carry a previous
   // department's subjects. Every pick keeps its compulsory subjects and the
@@ -723,11 +732,45 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     if (!found) return true;
     return departmentAllows(found.departments || found.department, String(acadDeptDraft || '').trim());
   };
+  // BATCH 1017: the exam registry is what the picker lists subjects from, so
+  // a subject the registry allows under the department being saved survives
+  // the save's cleanup even when the facility's stored record for that name
+  // says otherwise. Before this, one picked subject could sit checked in the
+  // picker yet drop out of the shortfall count, and with the cap counting raw
+  // picks the student was stuck: a full-looking combination and a note still
+  // demanding one more, with no tap able to fix it.
+  const registryAllowsUnderDraft = (programmeName: string, sub: string): boolean => {
+    const list = examRegistrySubjects[String(programmeName || '').trim().toUpperCase()] || [];
+    const found = list.find((s: any) => String(s?.name || '').trim().toUpperCase() === String(sub || '').trim().toUpperCase());
+    if (!found) return false;
+    return departmentAllows(found.departments || found.department, String(acadDeptDraft || '').trim());
+  };
+  // The subjects of a pick that survive the save's cleanup: compulsory,
+  // allowed by the facility's own record, or allowed by the exam registry —
+  // the same set the picker lets the student tap. The cap, the selected
+  // counter and the shortfall note all read this set, so what the student
+  // sees and what the count says can never split apart again.
+  const keptAcadSubjects = (programmeName: string, subjects: string[]): string[] =>
+    (subjects || []).filter((s) => isCompulsorySubject(programmeName, s) || allowedUnderAcadDept(s) || registryAllowsUnderDraft(programmeName, s));
   const sanitizeAcadPicks = (picks: typeof acadPicks) =>
-    picks.map((x) => ({
-      ...x,
-      subjects: x.subjects.filter((s) => isCompulsorySubject(x.programmeName, s) || allowedUnderAcadDept(s)),
+    picks.map((x) => ({ ...x, subjects: keptAcadSubjects(x.programmeName, x.subjects) }));
+  // BATCH 1017: the registry's compulsory subjects must actually sit in the
+  // pick, not just light the chip. A programme ticked before the registry
+  // loaded seeded none, so the compulsory chip rendered checked (compulsory
+  // chips always render on) while the count missed it — the student saw every
+  // subject ticked and the note still demanding one more, and the chip can
+  // never be unticked. Sync them in whenever the registry lands; a
+  // compulsory subject can never be unticked, so this only ever adds what
+  // was missing.
+  useEffect(() => {
+    setAcadPicks((prev) => prev.map((x) => {
+      const comp = compulsoryForExam(x.programmeName);
+      if (comp.length === 0) return x;
+      const missing = comp.filter((c) => !x.subjects.some((sub) => String(sub).trim().toUpperCase() === String(c).trim().toUpperCase()));
+      return missing.length === 0 ? x : { ...x, subjects: [...x.subjects, ...missing] };
     }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [examRegistrySubjects]);
   const [savingAcad, setSavingAcad] = useState(false);
   // Batch 107: academic details are read-only until Edit, the same pattern as
   // personal details.
@@ -1886,7 +1929,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                                   <div className="flex items-center justify-between mb-1.5">
                                     <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Pick your subjects</span>
                                     <span className="text-[10px] font-bold text-slate-400 shrink-0">
-                                      {cap > 0 ? `${pick ? pick.subjects.length : 0} / ${cap} selected` : `${pick ? pick.subjects.length : 0} selected`}
+                                      {cap > 0 ? `${pick ? keptAcadSubjects(p.name, pick.subjects).length : 0} / ${cap} selected` : `${pick ? keptAcadSubjects(p.name, pick.subjects).length : 0} selected`}
                                     </span>
                                   </div>
                                   <div className="flex flex-wrap gap-1.5">
