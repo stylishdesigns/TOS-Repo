@@ -83,6 +83,10 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 // The native datetime-local field and its OK button are gone: a month grid
 // plus hour and minute selects, every tap applies at once, and the pop closes
 // by tapping outside. Styled like the rest of the app, never the browser's.
+// Batch 1009: the hour and minute sit BESIDE the day grid on the right, never
+// under it, and tapping a day no longer silently stamps 08:00. A day picked
+// with no chosen time stays date-only and reads "time not set", so publish
+// can refuse an assessment whose window has no real start and end times.
 const AppDateTimePicker: React.FC<{
   label: string;
   value: string;
@@ -90,12 +94,15 @@ const AppDateTimePicker: React.FC<{
 }> = ({ label, value, onChange }) => {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
-  const parsed = value ? new Date(value) : null;
-  const valid = !!parsed && !isNaN(parsed.getTime());
+  const datePart = (value || '').split('T')[0] || '';
+  const dateBits = datePart.split('-').map(Number);
+  const valid = dateBits.length === 3 && dateBits.every((n) => Number.isFinite(n) && n > 0);
+  const hasTime = !!(value && value.includes('T'));
+  const parsed = hasTime && value ? new Date(value) : null;
   const [view, setView] = useState<Date>(() => new Date());
   useEffect(() => {
     if (!open) return;
-    const d = valid ? parsed! : new Date();
+    const d = valid ? new Date(dateBits[0], dateBits[1] - 1, dateBits[2]) : new Date();
     setView(new Date(d.getFullYear(), d.getMonth(), 1));
     const onDoc = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
@@ -109,14 +116,14 @@ const AppDateTimePicker: React.FC<{
   const totalDays = new Date(year, month + 1, 0).getDate();
   const startDay = new Date(year, month, 1).getDay();
   const dayLabels = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-  const selDay = valid ? parsed!.getDate() : null;
-  const selMonth = valid ? parsed!.getMonth() : null;
-  const selYear = valid ? parsed!.getFullYear() : null;
-  const selHour = valid ? parsed!.getHours() : null;
-  const selMin = valid ? parsed!.getMinutes() : null;
+  const selDay = valid ? dateBits[2] : null;
+  const selMonth = valid ? dateBits[1] : null;
+  const selYear = valid ? dateBits[0] : null;
+  const selHour = hasTime && parsed ? parsed.getHours() : null;
+  const selMin = hasTime && parsed ? parsed.getMinutes() : null;
   const minuteOptions = Array.from(new Set([0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, ...(selMin !== null ? [selMin] : [])])).sort((a, b) => a - b);
   const dayForTime = () => {
-    if (selDay !== null && selMonth !== null && selYear !== null) return `${selYear}-${pad2(selMonth + 1)}-${pad2(selDay)}`;
+    if (selDay !== null && selMonth !== null && selYear !== null) return `${selYear}-${pad2(selMonth)}-${pad2(selDay)}`;
     const now = new Date();
     const d = now.getFullYear() === year && now.getMonth() === month ? now.getDate() : 1;
     return `${year}-${pad2(month + 1)}-${pad2(d)}`;
@@ -125,10 +132,19 @@ const AppDateTimePicker: React.FC<{
   // window can only start today or later, so the day grid floors at today.
   const dayPast = (d: number) =>
     new Date(year, month, d) < new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
-  const pickDay = (d: number) => onChange(`${year}-${pad2(month + 1)}-${pad2(d)}T${pad2(selHour ?? 8)}:${pad2(selMin ?? 0)}`);
+  // Batch 1009: a day tap keeps an already-chosen time; with none chosen it
+  // stores the date alone - no hidden 08:00 the admin never set.
+  const pickDay = (d: number) => onChange(
+    selHour !== null && selMin !== null
+      ? `${year}-${pad2(month + 1)}-${pad2(d)}T${pad2(selHour)}:${pad2(selMin)}`
+      : `${year}-${pad2(month + 1)}-${pad2(d)}`
+  );
   const pickTime = (h: number, m: number) => onChange(`${dayForTime()}T${pad2(h)}:${pad2(m)}`);
-  const shown = valid
-    ? `${parsed!.toLocaleDateString('en-NG', { day: '2-digit', month: 'short', year: 'numeric' })} · ${parsed!.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', hour12: true })}`
+  const shownDate = valid
+    ? new Date(selYear!, selMonth! - 1, selDay!).toLocaleDateString('en-NG', { day: '2-digit', month: 'short', year: 'numeric' })
+    : '';
+  const shownTime = parsed
+    ? parsed.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', hour12: true })
     : '';
   return (
     <div className="flex flex-col relative" ref={wrapRef}>
@@ -138,11 +154,14 @@ const AppDateTimePicker: React.FC<{
         onClick={() => setOpen((o) => !o)}
         className={`w-full flex items-center justify-between gap-2 bg-slate-50 border rounded-xl px-4 py-3 text-left transition-all ${open ? 'border-orange-500 bg-white' : 'border-slate-200 hover:border-orange-300'}`}
       >
-        <span className={`text-[11px] font-bold truncate ${valid ? 'text-slate-900' : 'text-slate-400'}`}>{shown || 'Pick a date and time'}</span>
+        <span className={`text-[11px] font-bold truncate ${valid ? 'text-slate-900' : 'text-slate-400'}`}>
+          {shownDate ? `${shownDate}${shownTime ? ` \u00b7 ${shownTime}` : ''}` : 'Pick a date and time'}
+          {valid && !shownTime && <span className="text-orange-600"> \u00b7 time not set</span>}
+        </span>
         <CalendarDays className="w-4 h-4 text-orange-600 shrink-0" />
       </button>
       {open && (
-        <div className="absolute z-30 top-full mt-1.5 left-0 w-72 max-w-[85vw] bg-white border border-slate-200 rounded-2xl shadow-xl p-3 space-y-2">
+        <div className="absolute z-30 top-full mt-1.5 left-0 w-[20rem] max-w-[92vw] bg-white border border-slate-200 rounded-2xl shadow-xl p-3 space-y-2">
           <div className="flex items-center justify-between">
             <button type="button" onClick={() => setView(new Date(year, month - 1, 1))} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Previous month">
               <ChevronLeft className="w-4 h-4" />
@@ -152,59 +171,67 @@ const AppDateTimePicker: React.FC<{
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
-          <div className="grid grid-cols-7 gap-0.5">
-            {dayLabels.map((d, i) => (
-              <span key={`l${i}`} className="text-center text-[9px] font-bold text-slate-400">{d}</span>
-            ))}
-            {Array.from({ length: startDay }).map((_, i) => (
-              <span key={`b${i}`} />
-            ))}
-            {Array.from({ length: totalDays }).map((_, i) => {
-              const d = i + 1;
-              const isSel = selDay === d && selMonth === month && selYear === year;
-              const past = dayPast(d);
-              return (
-                <button
-                  key={d}
-                  type="button"
-                  disabled={past}
-                  onClick={() => pickDay(d)}
-                  className={`h-7 rounded-lg text-[10px] font-bold transition-colors ${isSel ? 'bg-orange-600 text-white' : past ? 'text-slate-300 cursor-not-allowed' : 'text-slate-700 hover:bg-orange-50'}`}
-                >
-                  {d}
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex items-center gap-2 pt-1.5 border-t border-slate-100">
-            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <select
-              value={selHour === null ? '' : selHour}
-              onChange={(e) => pickTime(Number(e.target.value), selMin ?? 0)}
-              className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-[10px] font-bold text-slate-800 outline-none focus:border-orange-500"
-            >
-              <option value="" disabled>Hour</option>
-              {Array.from({ length: 24 }).map((_, h) => (
-                <option key={h} value={h}>{pad2(h)}</option>
-              ))}
-            </select>
-            <select
-              value={selMin === null ? '' : selMin}
-              onChange={(e) => pickTime(selHour ?? 8, Number(e.target.value))}
-              className="w-16 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-[10px] font-bold text-slate-800 outline-none focus:border-orange-500"
-            >
-              <option value="" disabled>Min</option>
-              {minuteOptions.map((m) => (
-                <option key={m} value={m}>{pad2(m)}</option>
-              ))}
-            </select>
+          {/* Batch 1009: calendar on the left, time on the right - the hour
+              and minute can no longer hide below the day grid. */}
+          <div className="flex gap-2">
+            <div className="flex-1">
+              <div className="grid grid-cols-7 gap-0.5">
+                {dayLabels.map((d, i) => (
+                  <span key={`l${i}`} className="text-center text-[9px] font-bold text-slate-400">{d}</span>
+                ))}
+                {Array.from({ length: startDay }).map((_, i) => (
+                  <span key={`b${i}`} />
+                ))}
+                {Array.from({ length: totalDays }).map((_, i) => {
+                  const d = i + 1;
+                  const isSel = selDay === d && selMonth === month + 1 && selYear === year;
+                  const past = dayPast(d);
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      disabled={past}
+                      onClick={() => pickDay(d)}
+                      className={`h-7 rounded-lg text-[10px] font-bold transition-colors ${isSel ? 'bg-orange-600 text-white' : past ? 'text-slate-300 cursor-not-allowed' : 'text-slate-700 hover:bg-orange-50'}`}
+                    >
+                      {d}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="w-[5.5rem] shrink-0 flex flex-col gap-1.5 border-l border-slate-100 pl-2 pt-4">
+              <span className="flex items-center gap-1 text-[8px] font-black uppercase tracking-widest text-slate-400"><Clock className="w-3 h-3" />Time</span>
+              <select
+                value={selHour === null ? '' : selHour}
+                onChange={(e) => pickTime(Number(e.target.value), selMin ?? 0)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-1.5 text-[10px] font-bold text-slate-800 outline-none focus:border-orange-500"
+              >
+                <option value="" disabled>Hour</option>
+                {Array.from({ length: 24 }).map((_, h) => (
+                  <option key={h} value={h}>{pad2(h)}</option>
+                ))}
+              </select>
+              <select
+                value={selMin === null ? '' : selMin}
+                onChange={(e) => pickTime(selHour ?? 8, Number(e.target.value))}
+                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-1.5 text-[10px] font-bold text-slate-800 outline-none focus:border-orange-500"
+              >
+                <option value="" disabled>Min</option>
+                {minuteOptions.map((m) => (
+                  <option key={m} value={m}>{pad2(m)}</option>
+                ))}
+              </select>
+              {valid && !hasTime && (
+                <span className="text-[8px] font-bold text-orange-600 leading-tight">Pick hour + min</span>
+              )}
+            </div>
           </div>
         </div>
       )}
     </div>
   );
 };
-
 // Batch 222: the archive date picker defaults to the CURRENT week instead of
 // "All Calendar Dates". Same Monday-start week and en-GB label shape the
 // generateWeeks dropdown uses, so the default always matches one of its
@@ -943,11 +970,15 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
       const essayCount = finalQuestions.filter(q => q.type === 'Essay').length;
       const totalEssayMarks = setupData.essayMarksPerQuestion || 20;
 
-      if (!setupData.startTime || !setupData.endTime) {
+      // Batch 1009: a window date without a chosen time used to publish an
+      // assessment whose start and end were the same hidden 08:00 moment, so
+      // students met an exam that had already ended. Publishing refuses until
+      // both windows carry a real hour and minute, and the toast says why.
+      if (!setupData.startTime || !setupData.endTime || !setupData.startTime.includes('T') || !setupData.endTime.includes('T')) {
         addToast({ 
           type: 'error', 
-          title: 'Missing Window', 
-          description: 'Please select both a Start and End Window for this assessment.' 
+          title: 'Cannot publish yet', 
+          description: 'Both windows need a start time and an end time, not just dates. Open each window picker, choose the hour and minute beside the calendar, then publish.' 
         });
         setIsSaving(false);
         return;

@@ -30,9 +30,9 @@ ok(tm.includes("I've read the rules, start"), 'the rules-sheet label stays');
 ok(tm.includes("${starting ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}"), 'the disabled look rides the resume button too');
 
 // ---- 3. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1008;'), 'the chain horizon records batch 980');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1009.test.ts')), 'no batch number beyond 1008 exists yet');
-ok(read('src/components/tos/batch978.test.ts').includes('NEWEST = 1008'), 'the previous batch rides the new horizon');
+ok(chainState.includes('const NEWEST = 1009;'), 'the chain horizon records batch 980');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1010.test.ts')), 'no batch number beyond 1009 exists yet');
+ok(read('src/components/tos/batch978.test.ts').includes('NEWEST = 1009'), 'the previous batch rides the new horizon');
 
 console.log(`batch980: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 fails.forEach((m) => console.log(`  FAIL: ${m}`));

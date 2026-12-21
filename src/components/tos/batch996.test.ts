@@ -38,7 +38,7 @@ ok(manager.includes("isAdmin && group.kind !== 'personal' && group.kind !== 'tos
 ok(manager.includes('{audienceLabel(group.audience)}</span>'), 'the header chip carries the audience label');
 ok(manager.includes("return a === 'tutors' ? 'For tutors only' : a === 'students' ? 'For students only' : 'For everyone';"), 'the label keeps its three audiences');
 
-ok(chainState.includes('const NEWEST = 1008;'), 'the horizon stands at 997');
+ok(chainState.includes('const NEWEST = 1009;'), 'the horizon stands at 997');
 
 if (fails.length) { console.error(`batch996: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch996: ${pass} checks passed`);
