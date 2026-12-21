@@ -16,9 +16,9 @@ const read = (p: string) => readFileSync(p, 'utf8');
 
 // the chain rides forward
 const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('const NEWEST = 1013;'), 'the chain horizon records batch 1012');
+ok(chain.includes('const NEWEST = 1014;'), 'the chain horizon records batch 1012');
 ok(existsSync('src/components/tos/batch1011.test.ts'), 'batch 1011 is on the chain');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1014.test.ts')), 'no batch number beyond 1013 exists yet');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1015.test.ts')), 'no batch number beyond 1014 exists yet');
 
 // the boot knows the account is platform staff before it asks Firestore
 const ctx = read('src/context/AppContext.tsx');

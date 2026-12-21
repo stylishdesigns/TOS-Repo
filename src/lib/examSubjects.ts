@@ -273,3 +273,42 @@ export const compulsorySubjectNames = (subjects: unknown): Set<string> => {
   }
   return set;
 };
+
+/**
+ * Batch 1014: the minimum subject combination a student must hold before
+ * their academic details save. The ruled numbers: JAMB needs 4 subjects,
+ * WAEC and NECO need 9 each (the shared WAEC/NECO programme takes the same
+ * 9). A programme whose exam has no minimum on file yet is ungated (0)
+ * until its number is set.
+ */
+export const PROGRAMME_SUBJECT_MINIMUMS: Record<string, number> = {
+  jamb: 4,
+  waec: 9,
+  neco: 9,
+  waec_neco: 9,
+};
+
+/** The minimum for a programme name: a custom-registered "JAMB 5 Months"
+ *  still matches JAMB, WASSCE counts as WAEC, and a WAEC+NECO programme
+ *  answers for both. Unknown programmes return 0 (no minimum yet). */
+export const programmeSubjectMinimum = (programmeName: string): number => {
+  const name = String(programmeName || '').trim().toLowerCase();
+  if (!name) return 0;
+  const has = (k: string) => name.includes(k);
+  if (has('jamb')) return PROGRAMME_SUBJECT_MINIMUMS.jamb;
+  if (has('waec') && has('neco')) return PROGRAMME_SUBJECT_MINIMUMS.waec_neco;
+  if (has('waec') || has('wassce')) return PROGRAMME_SUBJECT_MINIMUMS.waec;
+  if (has('neco')) return PROGRAMME_SUBJECT_MINIMUMS.neco;
+  return 0;
+};
+
+/** The note that tells a student why the save stands: the programme is
+ *  short of its minimum and how many subjects to add. Null when the count
+ *  is fine or the programme carries no minimum. */
+export const subjectShortfallNote = (programmeName: string, picked: number): string | null => {
+  const min = programmeSubjectMinimum(programmeName);
+  const count = Math.max(0, Number(picked) || 0);
+  if (min <= 0 || count >= min) return null;
+  const label = String(programmeName || '').trim() || 'This programme';
+  return `${label} needs at least ${min} subject${min === 1 ? '' : 's'} in your combination. You have picked ${count} — add ${min - count} more.`;
+};

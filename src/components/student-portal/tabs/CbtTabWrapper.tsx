@@ -152,6 +152,7 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
           <StudentPractice
             student={student}
             active={practiceView === 'practice'}
+            initialSubject={cbtSubjectFilter}
             onHideBottomNav={(hide) => {
               // Hold the PWA auto-reload while a practice session is up.
               try { sessionStorage.setItem('tos:defer-pwa-reload', hide ? '1' : '0'); } catch {}

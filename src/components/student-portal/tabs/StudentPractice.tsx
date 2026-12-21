@@ -264,6 +264,9 @@ interface StudentPracticeProps {
   // opens it on the review screen here.
   reviewRequest?: PracticeReviewRequest | null;
   onReviewOpened?: () => void;
+  // Batch 1014: a FocusCard practice button hands the subject in view over,
+  // so the practice setup opens with that subject already picked.
+  initialSubject?: string | null;
   // Batch 970: the done screen's top action restarts the session, matching
   // the bottom button, so the analytics flip prop is gone.
 }
@@ -369,7 +372,7 @@ const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boole
   </div>
 );
 
-export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, active, onHideBottomNav, onSessionActiveChange, reviewRequest, onReviewOpened }) => {
+export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, active, onHideBottomNav, onSessionActiveChange, reviewRequest, onReviewOpened, initialSubject }) => {
   const { activeCentre } = useApp();
   const { user } = useFirebase();
   const [screen, setScreen] = useState<Screen>('loading');
@@ -379,10 +382,16 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
 
   // Filters
   const [pipeline, setPipeline] = useState<string>('all');
-  const [subject, setSubject] = useState<string>('all');
+  // Batch 1014: the FocusCard handoff preselects the subject; a later
+  // handoff with a different subject re-picks it while the screen stays mounted.
+  const [subject, setSubject] = useState<string>(initialSubject || 'all');
   const [year, setYear] = useState<string>('all');
   const [topic, setTopic] = useState<string>('all');
   const [difficulty, setDifficulty] = useState<string>('all');
+  useEffect(() => {
+    if (initialSubject) setSubject(initialSubject);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSubject]);
   const [length, setLength] = useState<string>('10');
   const [feedbackMode, setFeedbackMode] = useState<'instant' | 'end'>('instant');
   const [wrongOnly, setWrongOnly] = useState(false);

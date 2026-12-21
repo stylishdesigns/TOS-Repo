@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { subjectDepartments, subjectTagLabel } from '../../../lib/examSubjects';
+import { subjectDepartments, subjectTagLabel, programmeSubjectMinimum, subjectShortfallNote } from '../../../lib/examSubjects';
 import { createPortal } from 'react-dom';
 import { initialsAvatar } from '../../../lib/avatar';
 import { nextPaymentDue, formatDateLong } from '../../../lib/paymentDates';
@@ -811,6 +811,19 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [acadPicks, centreSubjects, acadDeptDraft]
   );
+  // Batch 1014: a subject combination short of its programme's minimum holds
+  // the save. JAMB needs 4 subjects, WAEC and NECO need 9; every short
+  // programme is listed so the student knows exactly what to add. When the
+  // facility has no registered subjects to pick from the save stands instead
+  // of trapping the student (the batch 1011 relaxation).
+  const academicShortfalls = useMemo(
+    () => (sanitizedAcadPicks || [])
+      .map((x: any) => ({ name: String(x.programmeName || ''), note: subjectShortfallNote(x.programmeName, (x.subjects || []).length) }))
+      .filter((x: any) => x.note),
+    [sanitizedAcadPicks]
+  );
+  const academicShortfallNotes =
+    selectableCentreSubjects.length === 0 ? [] : academicShortfalls.map((x: any) => x.note);
   const academicDirty =
     (acadDeptDraft || '') !== (student.department || '') ||
     (acadTrackDraft || '') !== (programmeTrackLabel || '') ||
@@ -836,6 +849,17 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         type: 'error',
         title: 'Pick Your New Subjects',
         description: 'You changed your department. Pick the subjects for it, then save.',
+      });
+      return;
+    }
+    // Batch 1014: the save refuses a subject combination below the
+    // programme's minimum and says why, so the student adds the missing
+    // subjects instead of saving a combination the exam cannot use.
+    if (academicShortfallNotes.length > 0) {
+      addToast({
+        type: 'error',
+        title: 'Add More Subjects',
+        description: academicShortfallNotes[0],
       });
       return;
     }
@@ -2069,10 +2093,17 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                   ) : null}
                 </div>
 
+                {acadEditing && academicShortfallNotes.length > 0 && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 space-y-1">
+                    {academicShortfallNotes.map((note: string, i: number) => (
+                      <p key={i} className="text-xs font-bold text-rose-700 leading-relaxed">{note}</p>
+                    ))}
+                  </div>
+                )}
                 <div className="pt-1">
                   <button
                     type="button"
-                    disabled={savingAcad}
+                    disabled={savingAcad || (acadEditing && academicShortfallNotes.length > 0)}
                     onClick={() => {
                       if (!acadEditing) { setAcadEditing(true); return; }
                       handleSaveAcademic().then(() => setAcadEditing(false));

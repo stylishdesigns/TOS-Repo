@@ -1336,17 +1336,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAuthMethod(isGoogle ? 'google' : 'password');
 
         try {
-          // Centre-admin access comes from the admins/{uid} document only
-          // (Prompt D): the old hard-coded platform-email shortcut is gone.
-          // Platform (TOS) access is the server-stamped `tos` claim instead.
-          const adminDoc = await withTimeout(getDoc(doc(db, 'admins', u.uid)), 12000);
-          let isAdminUser = adminDoc.exists();
-          
-          let adminData = adminDoc.exists() ? adminDoc.data() : null;
-
-          // Batch 1012: platform staff carry the server-stamped `tos` claim
-          // instead of an admins record, so the email fallback below could
-          // only come back denied for them. Read the claim once and skip it.
+          // Batch 1014: the `tos` claim is read BEFORE the admins/{uid}
+          // document, so a platform login never touches that document at
+          // all: its access rides the claim, and the read that could only
+          // come back denied is gone. Centre-admin access still comes from
+          // the admins/{uid} document only (Prompt D); the old hard-coded
+          // platform-email shortcut stays gone.
           let platformStaff = false;
           try {
             const idResult = await withTimeout(u.getIdTokenResult(), 12000);
@@ -1355,6 +1350,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             /* a failed claim read changes nothing: the checks below still run */
           }
           setPlatformStaff(platformStaff);
+
+          const adminDoc = platformStaff ? null : await withTimeout(getDoc(doc(db, 'admins', u.uid)), 12000);
+          let isAdminUser = Boolean(adminDoc?.exists());
+          let adminData = adminDoc && adminDoc.exists() ? adminDoc.data() : null;
 
           if (!isAdminUser && u.email && !platformStaff) {
             try {

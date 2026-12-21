@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { registryDepartmentMap, subjectDepartments } from '../../lib/examSubjects';
+import { registryDepartmentMap, subjectDepartments, subjectShortfallNote } from '../../lib/examSubjects';
 import {  resolveStudentFee, resolveStudentBalance, isFeeCleared, seatFeeBalance, studentMatchesProgramme, resolveStudentProgrammeNames } from '../../lib/fees';
 import { useProgrammePackages } from '../../lib/programmePackages';
 import { Student } from '../../types';
@@ -264,6 +264,13 @@ export const StudentsList: React.FC = () => {
     // needs at least one of its subjects picked.
     if (programmePicks.length === 0) { fail('Tick at least one exam programme.'); return; }
     if (programmePicks.some((pk) => pk.subjects.length === 0)) { fail('Pick at least one subject for every ticked programme.'); return; }
+    // Batch 1014: every ticked programme holds its minimum subject
+    // combination (JAMB 4, WAEC and NECO 9). A short combination refuses
+    // the save and says exactly what to add.
+    for (const pk of programmePicks) {
+      const note = subjectShortfallNote(pk.programmeName, pk.subjects.length);
+      if (note) { fail(note); return; }
+    }
     if (!formData.courseOfStudy) { fail('Choose the intended course.'); return; }
     if (enrolling) return;
     setEnrolling(true);

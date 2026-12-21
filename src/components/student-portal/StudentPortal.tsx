@@ -960,6 +960,18 @@ export const StudentPortal: React.FC = () => {
                   if (filterSubject) {
                     setCbtSubjectFilter(filterSubject);
                   }
+                  if (tab === 'practice') {
+                    // Batch 1014: the performance FocusCard's practice button
+                    // lands on the CBT practice page with the subject already
+                    // filtered, never a blank tab ('practice' is not a tab).
+                    setCbtSubPage('practice');
+                    setPracticeView('practice');
+                    try {
+                      sessionStorage.setItem('EXCELLENCE_student_cbt_subpage', 'practice');
+                    } catch {}
+                    setActiveTab('cbt');
+                    return;
+                  }
                   if (tab === 'cbt') {
                     setCbtSubPage('mock');
                     setActiveTab('cbt');

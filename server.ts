@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { resolveLiveProgrammePicks } from "./src/lib/programmeGate";
 import { resolveStudentFee } from "./src/lib/fees";
+import { programmeSubjectMinimum } from "./src/lib/examSubjects";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminAuth, adminDb, adminCredentialSource, projectId, databaseId } from "./src/server/firebaseAdmin";
 import { requireAdminRole } from "./src/server/adminRoles";
@@ -795,6 +796,19 @@ async function startServer() {
             : [],
         }))
         .filter((p: any) => p.programmeName);
+
+      // Batch 1014: the minimum subject combination stands on the server too,
+      // the same rule the student's forms hold: JAMB needs 4 subjects, WAEC
+      // and NECO need 9. A short combination refuses the save and says why.
+      for (const p of programmesInput) {
+        const min = programmeSubjectMinimum(p.programmeName);
+        if (min > 0 && p.subjects.length < min) {
+          throw new PaymentError(
+            400,
+            `${p.programmeName} needs at least ${min} subject${min === 1 ? "" : "s"} in your combination. You have picked ${p.subjects.length} — add ${min - p.subjects.length} more.`,
+          );
+        }
+      }
 
       const wantsProgramme = programmesInput.length > 0 || !!programmeName;
       let centreProgrammes: Record<string, any>[] = [];

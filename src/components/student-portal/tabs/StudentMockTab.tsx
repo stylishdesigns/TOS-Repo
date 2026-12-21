@@ -5,6 +5,7 @@ import {
   CalendarX2, X, Send, Medal, BookOpen, PencilLine, UserPlus, Loader2 } from 'lucide-react';
 import { api } from '../../tos/tosShared';
 import { initialsAvatar } from '../../../lib/avatar';
+import { subjectTileFor } from '../../../lib/subjectTile';
 // Batch 316: the per-question clock's shared math (one definition, two
 // readers: the phone and the server routes agree on every rule).
 import { PqState, pqAdvance, pqCatchUp, PQ_BLINK_FRACTION } from '../../../lib/mockTimer';
@@ -1259,7 +1260,19 @@ const MockTimetableCalendar: React.FC<{
                   <p className={`text-sm font-black ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                     {r.label} <span className="text-slate-400 font-bold">•</span> <span className={`font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>closes {ttClock(r.closes.hour, r.closes.minute)}</span>
                   </p>
-                  <p className={`text-xs mt-0.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{(r.yours || []).join(', ') || 'None of your subjects that day'}</p>
+                  {/* Batch 1014: the day's subjects, numbered in vertical order
+                      with each subject's icon, on scheduled days too. */}
+                  <div className="mt-1.5 space-y-1">
+                    {(r.yours || r.subjects || []).length > 0 ? (r.yours || r.subjects).map((s: string, si: number) => (
+                      <div key={`${s}${si}`} className="flex items-center gap-2">
+                        <span className={`w-4 h-4 rounded text-[9px] font-black flex items-center justify-center shrink-0 ${dark ? 'bg-slate-700 text-slate-200' : 'bg-slate-900 text-white'}`}>{si + 1}</span>
+                        <img src={subjectTileFor(s)} alt="" className="w-5 h-5 rounded-md shrink-0 bg-white" />
+                        <span className={`text-xs font-bold min-w-0 truncate ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{s}</span>
+                      </div>
+                    )) : (
+                      <p className={`text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>None of your subjects that day</p>
+                    )}
+                  </div>
                   {picked <= today && (() => {
                     const line = calResultLine(r, releaseClock);
                     if (!line) return null;
@@ -1967,9 +1980,22 @@ export const StudentMockTab: React.FC<{
                             </span>
                           )}
                         </div>
-                        <p className="text-sm text-slate-500 mt-1">
-                          {selectables.length ? selectables.map((s: any) => `${s.subject} · ${s.questions} questions`).join(' · ') : (status.mock?.subjects?.length ? status.mock.subjects.join(' · ') : 'All subjects')}
-                          {' · '}{status.mock?.durationMinutes || '?'} min
+                        {/* Batch 1014: the day's papers, numbered in vertical order,
+                            each with its subject icon and question count. */}
+                        <div className="mt-2 rounded-2xl border-2 border-slate-100 bg-slate-50/70 divide-y divide-slate-100">
+                          {((selectables.length ? selectables : (status.mock?.subjects || []).map((s: string) => ({ subject: s, questions: 0 }))) as Array<{ subject: string; questions: number }>).map((s, i) => (
+                            <div key={`${s.subject}${i}`} className="flex items-center gap-3 px-3 py-2.5">
+                              <span className="w-6 h-6 rounded-lg bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shrink-0">{i + 1}</span>
+                              <img src={subjectTileFor(s.subject)} alt="" className="w-8 h-8 rounded-xl shrink-0 border border-slate-100 bg-white" />
+                              <span className="text-sm font-black text-slate-900 flex-1 min-w-0 leading-tight">{s.subject}</span>
+                              {s.questions > 0 && (
+                                <span className="text-[11px] font-black text-slate-500 shrink-0 uppercase tracking-wide">{s.questions} questions</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                        <p className="text-xs font-bold text-slate-400 mt-1.5">
+                          {status.mock?.durationMinutes || '?'} min · {(selectables.length ? selectables : (status.mock?.subjects || []).map((s: string) => ({ subject: s, questions: 0 }))).length} subject{(selectables.length ? selectables : (status.mock?.subjects || []).map((s: string) => ({ subject: s, questions: 0 }))).length === 1 ? '' : 's'}
                         </p>
                       </div>
                       {status.opensAt && new Date(status.opensAt).getTime() > Date.now() ? (

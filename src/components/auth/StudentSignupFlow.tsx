@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { departmentOpensSubject } from '../../lib/examSubjects';
+import { departmentOpensSubject, programmeSubjectMinimum, subjectShortfallNote } from '../../lib/examSubjects';
 import {
   User, GraduationCap, KeyRound, ArrowRight, ArrowLeft, CheckCircle2, ShieldCheck,
   Eye, EyeOff, Check, X,
@@ -350,7 +350,10 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
   })();
 
   const academicOk =
-    form.examToRegister && form.department && form.selectedSubjects.length > 0 && form.courseOfStudy;
+    form.examToRegister && form.department && form.selectedSubjects.length > 0 && form.courseOfStudy &&
+    // Batch 1014: the exam programme's minimum subject combination is part
+    // of being ready to continue, so a short combination holds the step.
+    (!programmeSubjectMinimum(form.examToRegister) || form.selectedSubjects.length >= programmeSubjectMinimum(form.examToRegister));
 
   const pwRules = [
     { label: 'At least 8 characters', ok: form.password.length >= 8 },
@@ -398,6 +401,9 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
       if (!form.examToRegister) { setError('Choose the exam you are registering for.'); return; }
       if (!form.department) { setError('Choose your department to see your subjects.'); return; }
       if (form.selectedSubjects.length === 0) { setError('Pick at least one subject to register.'); return; }
+      // Batch 1014: a short subject combination stops the step and says why.
+      const shortNote = subjectShortfallNote(form.examToRegister, form.selectedSubjects.length);
+      if (shortNote) { setError(shortNote); return; }
       if (!form.courseOfStudy) { setError('Choose your intended course.'); return; }
       setFormStep(3);
     }
@@ -535,6 +541,9 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
     if (!form.examToRegister) { setError('Choose the exam you are registering for.'); return; }
     if (!form.department) { setError('Choose your department to see your subjects.'); return; }
     if (form.selectedSubjects.length === 0) { setError('Pick at least one subject to register.'); return; }
+    // Batch 1014: the save refuses a short subject combination and says why.
+    const saveShortNote = subjectShortfallNote(form.examToRegister, form.selectedSubjects.length);
+    if (saveShortNote) { setError(saveShortNote); return; }
     if (!form.courseOfStudy) { setError('Choose your intended course.'); return; }
     if (usernameValue && !usernameSelf && usernameStatus !== 'available') { setError('Still checking that username. Try again in a second.'); return; }
     setBusy(true);
@@ -971,6 +980,12 @@ export const StudentSignupFlow: React.FC<StudentSignupFlowProps> = ({
                       Choose your department to see the subjects you can register.
                     </p>
                   )}
+                  {/* Batch 1014: the combination minimum, stated while picking. */}
+                  {form.examToRegister && programmeSubjectMinimum(form.examToRegister) > 0 && form.selectedSubjects.length < programmeSubjectMinimum(form.examToRegister) ? (
+                    <p className="text-[11px] font-bold text-orange-600 mt-2 leading-relaxed">
+                      {form.examToRegister} needs at least {programmeSubjectMinimum(form.examToRegister)} subjects. You have picked {form.selectedSubjects.length} so far — add {programmeSubjectMinimum(form.examToRegister) - form.selectedSubjects.length} more to continue.
+                    </p>
+                  ) : null}
             </div>
             <div className="mb-4">
               <label className={labelCls}>Intended course</label>
