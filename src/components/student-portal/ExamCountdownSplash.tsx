@@ -160,6 +160,9 @@ export const ExamCountdownSplash: React.FC<Props> = ({ programmes, enabled, audi
           <p className="text-sm font-black uppercase tracking-[0.2em]" style={{ color: accent }}>
             {centreName || 'Your facility'}
           </p>
+          {/* Batch 1008: the splash says what it is, so the animation is never
+              mistaken for any other digital display. */}
+          <h2 className="mt-1 text-2xl sm:text-3xl font-black tracking-tight">Examination Countdown</h2>
         </div>
         <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
           {moves.map((m, i) => (

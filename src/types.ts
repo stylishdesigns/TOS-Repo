@@ -611,6 +611,9 @@ export interface CBTExam {
   scorePerQuestion?: number;
   essayMarksPerQuestion?: number;
   essayTotalMarks?: number;
+  // Batch 1008: the acquisition mode the exam was built with (AI, Bank or
+  // Paste), so reopening the editor restores the same mode.
+  acquisitionMode?: 'Paste' | 'AI' | 'Bank';
 }
 
 export interface SubjectEntry {

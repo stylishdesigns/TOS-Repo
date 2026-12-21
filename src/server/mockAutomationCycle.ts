@@ -12,6 +12,7 @@
 // scheduler sweep both call the same pass. A day the bank cannot fill is
 // reported and retried the next hour; nothing is written half-built.
 import { adminDb } from './firebaseAdmin';
+import type { Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { httpError } from './tenantService';
 import {
   addDaysYmd, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS,
@@ -27,7 +28,28 @@ import { programmeMockIdFor } from './examProgrammeGate';
 import { decideSlotDoc } from '../lib/mockAutomationSlotStamp';
 
 const QB_QUESTIONS = 'qbQuestions';
-const QB_SCAN_CAP = 2000; // same windowed-read ceiling the bank uses
+
+/**
+ * BATCH 1008: walk any bank query in windows of 1,000 with cursor pages
+ * instead of one fixed-size read, so a growing bank never trips a scan
+ * ceiling and the reads stay bounded per page. The walk covers the whole
+ * pool: the windows exist to keep every single read small, not to cap how
+ * much of the bank the cycle may see.
+ */
+export async function scanAllDocs(q: Query): Promise<QueryDocumentSnapshot[]> {
+  const out: QueryDocumentSnapshot[] = [];
+  let cursor: QueryDocumentSnapshot | null = null;
+  for (;;) {
+    let page = q.limit(1000);
+    if (cursor) page = page.startAfter(cursor);
+    const snap = await page.get();
+    if (snap.empty) break;
+    out.push(...snap.docs);
+    if (snap.size < 1000) break;
+    cursor = snap.docs[snap.docs.length - 1];
+  }
+  return out;
+}
 const MOCK_AUTOMATION = 'mockAutomation';
 
 interface CyclePoolRow {
@@ -37,15 +59,18 @@ interface CyclePoolRow {
 }
 
 /**
- * One scan of the WAEC/NECO bank: for every subject, how many published
+ * One walk of the WAEC/NECO bank: for every subject, how many published
  * mock-bank MCQs and published practice essays it holds. The plan caps at
- * these numbers, so the whole cycle is planned from a single read.
+ * these numbers, so the whole cycle is planned from this one walk, taken
+ * a page at a time so the bank may grow past any fixed read size.
  */
 export async function readWaecNecoPools(): Promise<Record<string, { mcq: number; essay: number }>> {
-  const snap = await adminDb.collection(QB_QUESTIONS).where('examType', '==', 'waec_neco').get();
-  if (snap.size > 5000) throw httpError(413, 'The WAEC/NECO bank has grown past the pool scan ceiling; trim or split it.');
+  // BATCH 1008: the bank outgrew the old single-read ceiling and the cycle
+  // pass refused to run at all. The scan now walks the bank in pages, so it
+  // works at any size and only the per-page read stays small.
+  const docs = await scanAllDocs(adminDb.collection(QB_QUESTIONS).where('examType', '==', 'waec_neco'));
   const pools: Record<string, { mcq: number; essay: number }> = {};
-  for (const d of snap.docs) {
+  for (const d of docs) {
     const v = d.data() as Record<string, unknown>;
     const subject = String(v.subject || '').trim();
     if (!subject) continue;
@@ -66,14 +91,14 @@ export async function readWaecNecoPools(): Promise<Record<string, { mcq: number;
 // bank instead of repeating it.
 export async function pickCycleMockMcq(subject: string, count: number, examKeys: string[], dayKey: string): Promise<{ paper: PaperQuestion[]; key: KeyItem[] }> {
   if (count < 1) return { paper: [], key: [] };
-  const snap = await adminDb.collection(QB_QUESTIONS)
+  // BATCH 1008: the draw walks the subject pool in pages instead of one
+  // capped read, so a subject's mock bank may grow past any fixed size.
+  const docs = await scanAllDocs(adminDb.collection(QB_QUESTIONS)
     .where('kind', '==', 'mock')
     .where('status', '==', 'published')
     .where('subject', '==', subject)
-    .where('examType', 'in', examKeys.slice(0, 10))
-    .get();
-  const eligible = snap.docs.filter((d) => String((d.data() as Record<string, unknown>).type || 'mcq') !== 'essay');
-  if (eligible.length > QB_SCAN_CAP) throw httpError(413, `Too many mock questions for "${subject}" to pick from; trim the bank.`);
+    .where('examType', 'in', examKeys.slice(0, 10)));
+  const eligible = docs.filter((d) => String((d.data() as Record<string, unknown>).type || 'mcq') !== 'essay');
   if (eligible.length < count) {
     throw httpError(409, `Not enough published WAEC/NECO questions for "${subject}": ${eligible.length} available, ${count} needed. The day builds once the bank has more.`);
   }

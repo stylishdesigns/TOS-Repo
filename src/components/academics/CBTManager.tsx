@@ -980,6 +980,8 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
         scorePerQuestion: Number(setupData.scorePerQuestion) || 1,
         essayMarksPerQuestion: setupData.essayMarksPerQuestion,
         essayTotalMarks: (setupData.mode === 'Essay' || setupData.mode === 'Both') ? totalEssayMarks : 0,
+        // Batch 1008: the mode on screen at publish is the one the exam records.
+        acquisitionMode: setupData.questionInputMode,
       };
 
       const examPayload = JSON.parse(JSON.stringify(examData)) as Record<string, any>;
@@ -1045,6 +1047,9 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
   };
 
   const handleOpenEdit = (exam: CBTExam) => {
+    // Batch 1008: the editor reopens in the acquisition mode the exam was
+    // built with; legacy exams without the stamp read as Paste.
+    const savedMode: 'Paste' | 'AI' | 'Bank' = exam.acquisitionMode || 'Paste';
     const prog = programmes.find(p => p.name === exam.title.split(' - ')[0]);
     const subIds = allSubjects.filter(s => exam.subjects.includes(s.name)).map(s => s.id);
     
@@ -1063,7 +1068,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
       duration: exam.durationMinutes || 60,
       startTime: exam.startTime || '',
       endTime: exam.endTime || '',
-      questionInputMode: 'Paste',
+      questionInputMode: savedMode,
       scorePerQuestion: Number(exam.scorePerQuestion) || 1,
       essayMarksPerQuestion: exam.essayMarksPerQuestion || 20,
       essayTotalMarks: exam.essayTotalMarks || (exam.questions.filter(q => !q.options || q.options.length === 0).length * (exam.scorePerQuestion || 1)),
@@ -1083,6 +1088,21 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
     } else {
       // Reconstruct pasted text if questions exist
       if (exam.questions.length > 0) {
+      if (savedMode === 'AI') {
+        // Batch 1008: AI-built exams reopen with their questions in the AI
+        // review; nothing is faked back into pasted text.
+        setGeneratedQuestions(exam.questions);
+        setPastedText('');
+        setPasteQ([]);
+      }
+      if (savedMode === 'Bank') {
+        // Batch 1008: bank-built exams reopen with the bank preview loaded.
+        setBankQ(exam.questions);
+        setPastedText('');
+        setPasteQ([]);
+      }
+      if (savedMode === 'Paste') {
+        // Reconstruct pasted text if questions exist
         const text = exam.questions.map(q => {
           if (exam.mode === 'MCQ') {
             return `Q: ${q.question}\n${q.options.map((o, i) => `${String.fromCharCode(65+i)}: ${o}`).join('\n')}\nAnswer: ${String.fromCharCode(65+q.correctAnswer)}\nExplanation: ${q.explanation}`;
@@ -1092,6 +1112,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
         }).join('\n\n');
         setPastedText(text);
         setPasteQ(exam.questions);
+      }
       }
     }
     
