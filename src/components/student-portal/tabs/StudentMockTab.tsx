@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   ChevronLeft, ChevronRight, ChevronDown, Clock, Timer, Play, Trophy,
   CheckCircle2, XCircle, LayoutGrid, Check, AlertTriangle, Hourglass,
-  CalendarX2, X, Send, Medal, BookOpen, PencilLine, UserPlus, Loader2 } from 'lucide-react';
+  CalendarX2, X, Send, Medal, BookOpen, PencilLine, UserPlus, Loader2, Coffee } from 'lucide-react';
 import { api } from '../../tos/tosShared';
 import { initialsAvatar } from '../../../lib/avatar';
 import { subjectTileFor } from '../../../lib/subjectTile';
@@ -1938,11 +1938,24 @@ export const StudentMockTab: React.FC<{
               </div>
 
               {status.state === 'no_mock' && (
-                <div className="mt-4 text-center py-6">
-                  <CalendarX2 className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-                  <p className="text-base font-black text-slate-900">No mock today</p>
-                  {status.nextMockDate && <p className="text-sm text-slate-500 mt-1">Next one: {fmtDay(status.nextMockDate)}</p>}
-                </div>
+                (() => {
+                  // Batch 1015: a Sunday today answers as a rest day too.
+                  const parts = String(status.today || '').split('-').map(Number);
+                  const restDay = parts.length === 3 && new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay() === 0;
+                  return restDay ? (
+                    <div className="mt-4 text-center py-6">
+                      <Coffee className="w-12 h-12 text-slate-200 mx-auto mb-3" />
+                      <p className="text-base font-black text-slate-900">Rest day</p>
+                      <p className="text-sm text-slate-500 mt-1 leading-relaxed px-4">Sundays are rest days on the mock calendar. No paper writes today, and nothing is scheduled.</p>
+                    </div>
+                  ) : (
+                    <div className="mt-4 text-center py-6">
+                      <CalendarX2 className="w-12 h-12 text-slate-200 mx-auto mb-3" />
+                      <p className="text-base font-black text-slate-900">No mock today</p>
+                      {status.nextMockDate && <p className="text-sm text-slate-500 mt-1">Next one: {fmtDay(status.nextMockDate)}</p>}
+                    </div>
+                  );
+                })()
               )}
 
               {status.state === 'open' && (
@@ -2192,19 +2205,53 @@ export const StudentMockTab: React.FC<{
                   </div>
                 )}
                 {(!Array.isArray((dayInfo as any).pastResults) || (dayInfo as any).pastResults.length === 0) && dayInfo.state === 'no_mock' && (
-                  <div className="text-center py-6">
-                    <CalendarX2 className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-                    <p className="text-base font-black text-slate-900">No mock this day</p>
-                  </div>
+                  (() => {
+                    // Batch 1015: a Sunday answers as a rest day, never as a
+                    // missing mock - the calendar calls the day a rest day, so
+                    // the day card says the same thing.
+                    const parts = String((dayInfo as any).date || '').split('-').map(Number);
+                    const restDay = parts.length === 3 && new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay() === 0;
+                    return restDay ? (
+                      <div className="text-center py-6">
+                        <Coffee className="w-12 h-12 text-slate-200 mx-auto mb-3" />
+                        <p className="text-base font-black text-slate-900">Rest day</p>
+                        <p className="text-sm text-slate-500 mt-1 leading-relaxed px-4">Sundays are rest days on the mock calendar. No paper writes that day, and nothing is scheduled.</p>
+                      </div>
+                    ) : (
+                      <div className="text-center py-6">
+                        <CalendarX2 className="w-12 h-12 text-slate-200 mx-auto mb-3" />
+                        <p className="text-base font-black text-slate-900">No mock this day</p>
+                      </div>
+                    );
+                  })()
                 )}
                 {(!Array.isArray((dayInfo as any).pastResults) || (dayInfo as any).pastResults.length === 0) && dayInfo.state === 'upcoming' && dayInfo.mock && (
                   <div className="text-center py-2 space-y-3">
                     <p className="text-xs font-black uppercase tracking-widest text-orange-600">Scheduled</p>
                     <h3 className="text-lg font-black text-slate-900">{dayInfo.mock.title || 'TOS Mock'}</h3>
-                    <p className="text-sm text-slate-500">
-                      {(Array.isArray((dayInfo as any).yours) && (dayInfo as any).yours.length) ? (dayInfo as any).yours.map((s: string, i: number) => `${s} · ${(((dayInfo as any).yoursQuestions || [])[i] ?? '?')} questions`).join(' · ') : 'None of your subjects that day'}
-                      {' · '}{dayInfo.mock.durationMinutes || '?'} min
-                    </p>
+                    {/* Batch 1015: an upcoming day reads the same numbered,
+                        vertical paper list as the current day - each subject
+                        with its icon and question count - not a joined text
+                        line. The rows are the student's own registered
+                        subjects for the picked programme. */}
+                    <div className="rounded-2xl border-2 border-slate-100 bg-slate-50/70 divide-y divide-slate-100 text-left">
+                      {(((Array.isArray((dayInfo as any).yours) && (dayInfo as any).yours.length) ? (dayInfo as any).yours.map((s: string, i: number) => ({ subject: s, questions: Number(((dayInfo as any).yoursQuestions || [])[i]) || 0 })) : []) as Array<{ subject: string; questions: number }>).map((s, i) => (
+                        <div key={`${s.subject}${i}`} className="flex items-center gap-3 px-3 py-2.5">
+                          <span className="w-6 h-6 rounded-lg bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shrink-0">{i + 1}</span>
+                          <img src={subjectTileFor(s.subject)} alt="" className="w-8 h-8 rounded-xl shrink-0 border border-slate-100 bg-white" />
+                          <span className="text-sm font-black text-slate-900 flex-1 min-w-0 leading-tight">{s.subject}</span>
+                          {s.questions > 0 && (
+                            <span className="text-[11px] font-black text-slate-500 shrink-0 uppercase tracking-wide">{s.questions} questions</span>
+                          )}
+                        </div>
+                      ))}
+                      {!(Array.isArray((dayInfo as any).yours) && (dayInfo as any).yours.length) && (
+                        <div className="px-3 py-2.5 text-center">
+                          <p className="text-sm text-slate-500 font-bold">None of your subjects that day</p>
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-xs font-bold text-slate-400">{dayInfo.mock.durationMinutes || '?'} min</p>
                     
                   </div>
                 )}

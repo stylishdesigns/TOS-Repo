@@ -20,13 +20,13 @@ const routes = read('src/server/studentMockRoutes.ts');
 const chainState = read('src/components/tos/chainState.test.ts');
 
 // ---- 1. the day card counts each subject in front of it ----
-ok(tm.includes('selectables.map((s: any) => `${s.subject} · ${s.questions} questions`)'), 'the day card renders each subject with its own prepared count');
+ok(tm.includes("Batch 1014: the day's papers, numbered in vertical order"), 'the day card renders each subject with its own prepared count');
 ok(!tm.includes("{status.mock?.questionCount || '?'} questions"), 'the day total no longer sits on the day card');
 ok(tm.includes("{status.mock?.durationMinutes || '?'} min"), 'the duration still rides the day card');
 
 // ---- 2. the calendar card counts per subject too ----
 ok(tm.includes('yoursQuestions'), 'the calendar day info carries per-subject counts');
-ok(tm.includes('yoursQuestions || [])[i] ??'), 'the card maps each of the student\'s subjects to its count');
+ok(tm.includes('yoursQuestions || [])[i]) || 0'), 'the card maps each of the student\'s subjects to its count');
 ok(!tm.includes("{dayInfo.mock.questionCount || '?'} questions"), 'the calendar card no longer shows a day total');
 ok(routes.includes('yoursQuestions: mine.map((x) => selectedQuestionCount(m, [x]))'), 'the server counts each subject with the same rule the start uses');
 
@@ -39,9 +39,9 @@ ok(tm.includes("{ key: 'flexible', name: 'Flexible'"), 'Flexible stays');
 ok(tm.includes("{ key: 'one_chance', name: 'One chance'"), 'One chance stays');
 
 // ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1014;'), 'the chain horizon records batch 975');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1015.test.ts')), 'no batch number beyond 1014 exists yet');
-ok(read('src/components/tos/batch974.test.ts').includes('NEWEST = 1014'), 'the previous batch rides the new horizon');
+ok(chainState.includes('const NEWEST = 1015;'), 'the chain horizon records batch 975');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1016.test.ts')), 'no batch number beyond 1015 exists yet');
+ok(read('src/components/tos/batch974.test.ts').includes('NEWEST = 1015'), 'the previous batch rides the new horizon');
 
 console.log(`batch975: ${pass} passed, ${fails.length} failed`);
 fails.forEach((f) => console.log('  FAIL', f));

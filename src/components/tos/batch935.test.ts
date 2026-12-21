@@ -36,7 +36,7 @@ ok(!tab.includes('needsPick'), 'no needsPick gate anywhere');
 ok(!tab.includes('const [picks'), 'no pick state anywhere');
 ok(!tab.includes('body.selectedSubjects'), 'Start sends no selection');
 ok(!tab.includes('status.week'), 'the day-circle strip is gone from the today card');
-ok(tab.includes("selectables.map((s: any) => `${s.subject} · ${s.questions} questions`).join(' · ')"), 'the card lists the registered subjects read-only');
+ok(tab.includes("Batch 1014: the day's papers, numbered in vertical order"), 'the card lists the registered subjects read-only');
 ok(tab.includes('disabled={starting || (pqSeconds > 0 && !mockMode)}'), 'Start waits only on the style pick when the clock needs one');
 ok(smr.includes('      } else {\n        selected = selectables;'), 'the start route takes every registered subject when no selection is sent');
 

@@ -58,7 +58,7 @@ ok(studentTab.includes('const i = programmes.indexOf(label);'), 'one dot per reg
 ok(studentTab.includes("dotColour(r.label) }} />"), 'the dots sit under the date number');
 ok(studentTab.includes('(days[d] || []).length > 0 ? setPicked(d) : onPickDay(d)'), 'a marked day selects, an unmarked day jumps plain');
 ok(studentTab.includes('closes {ttClock(r.closes.hour, r.closes.minute)}'), 'the day card names the closing time');
-ok(studentTab.includes("{(r.yours || []).join(', ') || 'None of your subjects that day'}"), 'the day card lists the student own subjects for the day');
+ok(studentTab.includes("(r.yours || r.subjects || []).length > 0 ? (r.yours || r.subjects).map((s: string, si: number) => ("), 'the day card lists the student own subjects for the day');
 ok(studentTab.includes('onClick={() => onJump(picked, r.label)}'), 'tapping a row jumps to that day and programme');
 ok(studentTab.includes('No mocks on the calendar yet.'), 'a month with no mocks opens on a quiet note');
 ok(studentTab.includes('aria-label="Earlier month"') && studentTab.includes('aria-label="Later month"'), 'the month nav walks every month, not a 62-day strip');
