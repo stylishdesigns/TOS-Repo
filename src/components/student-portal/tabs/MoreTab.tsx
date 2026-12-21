@@ -456,17 +456,28 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const saveSubjects = async () => {
     setSavingSubjects(true);
     try {
+      // BATCH 1011: a saved subject can no longer ride in from another
+      // department. The picker only offers General subjects and the
+      // student's own department's; anything else the record carried drops
+      // here instead of being written straight back.
+      const cleanedSubjects = Array.from(draftSubjects as Set<string>)
+        .filter((s) => {
+          const found = centreSubjects.find(
+            (sub) => sub.name.trim().toLowerCase() === String(s).trim().toLowerCase()
+          );
+          if (!found) return true;
+          return departmentAllows(found.departments || found.department, student.department || '');
+        })
+        .sort((a, b) => a.localeCompare(b));
       await updateStudent(
         student.id,
-        {
-          subjects: Array.from(draftSubjects as Set<string>).sort((a, b) => a.localeCompare(b)),
-        },
+        { subjects: cleanedSubjects },
         { silent: true }
       );
       addToast({
         type: 'success',
         title: 'Registered Subjects Updated',
-        description: `${draftSubjects.size} subject${draftSubjects.size === 1 ? '' : 's'} saved to your record.`,
+        description: `${cleanedSubjects.length} subject${cleanedSubjects.length === 1 ? '' : 's'} saved to your record.`,
       });
       setShowSubjectsEditor(false);
     } catch (e) {
@@ -701,6 +712,22 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
       subjects: x.subjects.filter((s) => isCompulsorySubject(x.programmeName, s)),
     })));
   };
+  // BATCH 1011: the combination a save writes can no longer carry a previous
+  // department's subjects. Every pick keeps its compulsory subjects and the
+  // subjects the department being saved allows; anything else drops. Names
+  // outside the facility's subject registry stay untouched.
+  const allowedUnderAcadDept = (name: string): boolean => {
+    const found = centreSubjects.find(
+      (sub) => sub.name.trim().toLowerCase() === String(name).trim().toLowerCase()
+    );
+    if (!found) return true;
+    return departmentAllows(found.departments || found.department, String(acadDeptDraft || '').trim());
+  };
+  const sanitizeAcadPicks = (picks: typeof acadPicks) =>
+    picks.map((x) => ({
+      ...x,
+      subjects: x.subjects.filter((s) => isCompulsorySubject(x.programmeName, s) || allowedUnderAcadDept(s)),
+    }));
   const [savingAcad, setSavingAcad] = useState(false);
   // Batch 107: academic details are read-only until Edit, the same pattern as
   // personal details.
@@ -742,14 +769,23 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         ? [{ programmeId: '', programmeName: programmeTrackLabel, subjects: (student.subjects || []).map(String) }]
         : [];
   };
+  // BATCH 1011: a live student update no longer clobbers an edit in progress.
+  // The students list streams, so any write to any student record hands this
+  // effect a fresh programmes/subjects reference; the effect then re-seeded
+  // the editor straight from the saved record, silently undoing
+  // changeAcadDept's reset mid-edit and bringing the previous department's
+  // subjects back while the student was still choosing. While the editor is
+  // open in edit mode the draft stands; the modal-close reset (batch 127)
+  // and the save path below keep the draft honest.
   useEffect(() => {
+    if (acadEditing) return;
     setAcadDeptDraft(student.department || '');
     setAcadTrackDraft(programmeTrackLabel || '');
     const picks = baseAcadPicks();
     setAcadPicks(picks);
     setAcadPicksBase(JSON.stringify(picks));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [student.id, student.department, student.programmeName, student.programmes, student.subjects, centreProgrammeNames]);
+  }, [student.id, student.department, student.programmeName, student.programmes, student.subjects, centreProgrammeNames, acadEditing]);
   // BATCH 127: leaving the academic details modal without saving discards the
   // whole edit session: edit mode closes and every draft resets to the
   // stored record, so reopening always shows
@@ -767,17 +803,47 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
     prevAcadModalRef.current = activeModal;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeModal]);
+  // BATCH 1011: a stored combination carrying a previous department's
+  // subjects lights the Save button too. Saving is what cleans it, so a
+  // legacy carry-over clears on the next save even when nothing else changed.
+  const sanitizedAcadPicks = useMemo(
+    () => sanitizeAcadPicks(acadPicks),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [acadPicks, centreSubjects, acadDeptDraft]
+  );
   const academicDirty =
     (acadDeptDraft || '') !== (student.department || '') ||
     (acadTrackDraft || '') !== (programmeTrackLabel || '') ||
-    acadPicksJson !== acadPicksBase;
+    acadPicksJson !== acadPicksBase ||
+    JSON.stringify(sanitizedAcadPicks) !== acadPicksJson;
   const handleSaveAcademic = async () => {
     if (savingAcad || !academicDirty) return;
+    // BATCH 1011: a department change refuses to save until the student has
+    // picked at least one subject for the new department. Batch 939's reset
+    // leaves only the compulsory set, and saving straight away would store
+    // exactly that half-state. When the department has no registered
+    // subjects to pick from, the save stands instead of trapping the
+    // student.
+    const deptChanged = String(acadDeptDraft || '') !== String(student.department || '');
+    const cleaned = sanitizedAcadPicks;
+    if (
+      deptChanged &&
+      selectableCentreSubjects.length > 0 &&
+      cleaned.some((x) => x.subjects.every((s) => isCompulsorySubject(x.programmeName, s)))
+    ) {
+      setAcadPicks(cleaned);
+      addToast({
+        type: 'error',
+        title: 'Pick Your New Subjects',
+        description: 'You changed your department. Pick the subjects for it, then save.',
+      });
+      return;
+    }
     setSavingAcad(true);
     try {
       const d: any = await api('/api/student/programme-fee', {
         method: 'POST',
-        body: { department: acadDeptDraft, programmes: acadPicks },
+        body: { department: acadDeptDraft, programmes: cleaned },
       });
       const patch: any = {
         department: (d.department || acadDeptDraft) as any,
@@ -799,12 +865,25 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
         patch.paymentStatus = d.paymentStatus;
       }
       await updateStudent(student.id, patch, { silent: true });
+      // BATCH 1011: the draft now equals what was saved. The streamed record
+      // no longer re-seeds a live edit, so the dirty pair syncs here and the
+      // Save button settles instead of staying lit for a second post.
+      setAcadPicks(cleaned);
+      setAcadPicksBase(JSON.stringify(cleaned));
+      const removedCount = acadPicks.reduce(
+        (n, x, i) => n + Math.max(0, x.subjects.length - (cleaned[i]?.subjects.length ?? x.subjects.length)),
+        0
+      );
       addToast({
         type: 'success',
         title: 'Academic Details Saved',
-        description: d.feeApplied
-          ? `Programme track set. Your fee is now ${settings.currencySymbol}${Number(d.totalFee || 0).toLocaleString()} for this track.`
-          : 'Your department and programme track are saved.',
+        description:
+          (d.feeApplied
+            ? `Programme track set. Your fee is now ${settings.currencySymbol}${Number(d.totalFee || 0).toLocaleString()} for this track.`
+            : 'Your department and programme track are saved.') +
+          (removedCount > 0
+            ? ` ${removedCount} subject${removedCount === 1 ? '' : 's'} from the other department were removed.`
+            : ''),
       });
     } catch (err: any) {
       addToast({ type: 'error', title: 'Not Saved', description: err?.message || 'Could not save your academic details.' });

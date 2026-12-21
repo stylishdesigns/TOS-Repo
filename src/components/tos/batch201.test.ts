@@ -20,7 +20,7 @@ const chatTab = readFileSync(join('src', 'components', 'student-portal', 'tabs',
 ok('the performance tab no longer imports the empty-state component', !perf.includes("from './performance/EmptyState'"));
 ok('the performance tab no longer renders the empty-state component', !perf.includes('<EmptyState'));
 ok('the empty-state component file is gone', !existsSync(join('src', 'components', 'student-portal', 'tabs', 'performance', 'EmptyState.tsx')));
-ok('a student with no results sees nothing on the page', perf.includes('studentResults.length === 0 ? null : ('));
+ok('a student with no results sees the empty state, not a blank page', perf.includes('No performance yet'));
 ok("the 'What you will see here' preview is gone from the page", !perf.includes('What you will see here'));
 
 // the fan dims the rest of the bottom nav

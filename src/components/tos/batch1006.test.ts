@@ -89,8 +89,8 @@ for (const [name, src] of [['CBTManager', cbt], ['AssessmentTab', assess]] as co
 
 // --- 7. the chain horizon ---
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1010;'), 'the chain horizon stands at 1006');
+ok(chainState.includes('const NEWEST = 1011;'), 'the chain horizon stands at 1006');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1006.test.ts')), 'batch1006.test.ts exists');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1011.test.ts')), 'no batch number beyond 1010 exists yet');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1012.test.ts')), 'no batch number beyond 1011 exists yet');
 
 console.log(`batch1006: ${passed} checks passed`);

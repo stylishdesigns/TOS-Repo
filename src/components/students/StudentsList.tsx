@@ -932,7 +932,17 @@ export const StudentsList: React.FC = () => {
               <ModernSelect
                 label="Department *"
                 value={formData.department}
-                onChange={(val) => setFormData((f) => ({ ...f, department: val as 'Science' | 'Commercial' | 'Arts', subjects: f.subjects.filter((sub) => subjectsFor(val).includes(sub)) }))}
+                onChange={(val) => {
+                  setFormData((f) => ({ ...f, department: val as 'Science' | 'Commercial' | 'Arts' }));
+                  // BATCH 1011: switching department resets the subject picks
+                  // to the compulsory set, the same rule the student's own
+                  // editor follows (batch 939). The old filter over
+                  // formData.subjects was a no-op: the picks array owns the
+                  // subjects and the sync effect rewrites the flat list from
+                  // it, so the previous department's subjects rode into the
+                  // new department untouched.
+                  setProgrammePicks((prev) => prev.map((x) => ({ ...x, subjects: x.subjects.filter((s) => isCompulsorySubject(x.programmeName, s)) })));
+                }}
                 options={[
                   { value: 'Science', label: 'Science' },
                   { value: 'Commercial', label: 'Commercial' },

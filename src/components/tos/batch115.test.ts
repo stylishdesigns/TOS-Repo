@@ -80,7 +80,7 @@ function check(name: string, cond: boolean) {
   check('moretab: centre programmes carry subject pools', mt.includes('setCentreProgrammeObjs('));
   check('moretab: tick toggles', mt.includes('const toggleAcadProgramme =') && mt.includes('const toggleAcadSubject ='));
   check('moretab: dirty covers the picks', mt.includes('acadPicksJson !== acadPicksBase'));
-  check('moretab: save sends the picks', mt.includes('programmes: acadPicks }'));
+  check('moretab: save sends the picks', mt.includes('programmes: cleaned }'));
   check('moretab: patch carries programmes and the union', mt.includes('patch.programmes = d.programmes;'));
   check('moretab: the editor tiles out the multi picker', mt.includes('acadEditing && centreProgrammeObjs.length > 0'));
   check('moretab: read-only view lists every programme', mt.includes("acadPicks.map((pk) => pk.programmeName).filter(Boolean).join"));
