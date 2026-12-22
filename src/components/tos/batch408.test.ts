@@ -86,7 +86,8 @@ ok(proxy.includes('markingGuide: item.markingGuide, marks: item.marks,'), 'essay
 ok(proxy.includes('await buildCounters(kind)'), 'the recount targets the stream the payload aimed at');
 ok(proxy.includes('`${kind}__s__${s.key}`'), 'the recount writes per-subject counters for the right stream');
 const mocks = readFileSync('src/server/mockRoutes.ts', 'utf8');
-ok(mocks.includes("String((d.data() as Record<string, unknown>).type || 'mcq') !== 'essay'"), 'the paper draw skips essay questions');
+const pool = readFileSync('src/server/practiceBankPool.ts', 'utf8');
+ok(pool.includes("String(v.type || 'mcq') !== 'essay'"), 'the paper draw skips essay questions');
 ok(mocks.includes('Hand-picked ids stay tied to the MCQ part; the essay part draws from the practice bank.'), 'a hand-picked essay id is refused plainly');
 const lib = readFileSync('src/components/tos/TosQuestionLibrary.tsx', 'utf8');
 ok(lib.includes("kind, type: 'essay', examType: examPick,"), 'the library essay form writes into the shelf it is open in');

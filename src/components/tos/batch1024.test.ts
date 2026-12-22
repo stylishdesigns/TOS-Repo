@@ -42,7 +42,7 @@ ok(readFileSync('src/components/student-portal/tabs/CbtTab.tsx', 'utf8').include
 // 5. chain
 ok(chainState.includes('const NEWEST = 1031;'), 'the chain horizon records batch 1024');
 ok(existsSync('src/components/tos/batch1024.test.ts'), 'the batch 1024 test file exists');
-ok(!existsSync('src/components/tos/batch1027.test.ts'), 'no batch 1027 test file exists yet');
+ok(!existsSync('src/components/tos/batch1030.test.ts'), 'no batch 1030 test file exists yet');
 
 console.log(`batch1024: ${pass.length} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { fails.forEach(f => console.log('  FAIL ' + f)); process.exit(1); }

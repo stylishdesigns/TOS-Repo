@@ -35,8 +35,8 @@ ok(!tm.includes('TOS set {pqSeconds} seconds for every question'), 'the TOS-set 
 ok(!tm.includes('Classic keeps the single countdown'), 'no countdown explainer rides the picker');
 ok(tm.includes('Pick your mock style'), 'the style picker itself stays');
 ok(tm.includes("{ key: 'classic', name: 'Classic'"), 'Classic stays');
-ok(tm.includes("{ key: 'flexible', name: 'Flexible'"), 'Flexible stays');
-ok(tm.includes("{ key: 'one_chance', name: 'One chance'"), 'One chance stays');
+ok(!tm.includes("key: 'flexible'"), 'Flexible stays gone');
+ok(tm.includes("{ key: 'one_chance', name: 'Sprint'"), 'One chance stays as Sprint');
 
 // ---- 4. the chain rides the new horizon ----
 ok(chainState.includes('const NEWEST = 1031;'), 'the chain horizon records batch 975');

@@ -155,7 +155,9 @@ interface Pointer {
 
 type Screen = 'loading' | 'noBank' | 'error' | 'home' | 'session' | 'done' | 'review';
 
-const CACHE_KEY = 'TOS_practice_bank_cache';
+// Batch 1032: the cache key gains a salt so every device re-reads the bank
+// once after the subject-fold fix instead of serving a pre-fold v56 copy.
+const CACHE_KEY = 'TOS_practice_bank_cache_b1032';
 /** Centre-named key from the first build; cleaned up on the next load. */
 const LEGACY_CACHE_KEY = 'EXCELLENCE_practice_bank_cache';
 
@@ -164,6 +166,50 @@ function pipelineLabel(examType: string): string {
   if (examType === 'jamb') return 'JAMB';
   if (examType === 'waec_neco') return 'WAEC / NECO';
   return examType.toUpperCase();
+}
+
+// Batch 1032: the published bank carried the same subject under two
+// spellings (an old generated run wrote its subjects in block capitals,
+// the real banks use Title Case), so the practice picker listed both and
+// the stale single-topic run served beside the real bank. Every subject
+// now folds onto the variant carrying the most questions (the real bank
+// always wins), and a question whose own subject string is an all-capitals
+// variant of another spelling is dropped from student practice entirely:
+// the old generated run stops serving without touching any stored data.
+// An all-caps subject with no other spelling keeps serving, since it is
+// the only content that subject has (FRENCH, BOOK KEEPING and the like).
+const isAllCapsSubject = (name: string): boolean =>
+  name.length > 2 && name === name.toUpperCase() && /[A-Z]/.test(name);
+
+function foldSubjectVariants(rows: BankQuestion[]): BankQuestion[] {
+  const groups = new Map<string, BankQuestion[]>();
+  rows.forEach((row) => {
+    const key = String(row.subject || '').trim().toLowerCase();
+    if (!key) return;
+    const list = groups.get(key);
+    if (list) list.push(row);
+    else groups.set(key, [row]);
+  });
+  const out: BankQuestion[] = [];
+  groups.forEach((list) => {
+    const counts = new Map<string, number>();
+    list.forEach((row) => {
+      const s = String(row.subject || '').trim();
+      counts.set(s, (counts.get(s) || 0) + 1);
+    });
+    const variants = Array.from(counts.entries());
+    if (variants.length <= 1) { out.push(...list); return; }
+    const real = variants.filter(([name]) => !isAllCapsSubject(name)).sort((a, b) => b[1] - a[1])[0];
+    const biggest = variants.slice().sort((a, b) => b[1] - a[1])[0];
+    const canonical = (real || biggest)[0];
+    list.forEach((row) => {
+      const s = String(row.subject || '').trim();
+      if (s === canonical) out.push(row);
+      else if (isAllCapsSubject(s)) return;
+      else { row.subject = canonical; out.push(row); }
+    });
+  });
+  return out;
 }
 
 
@@ -390,6 +436,12 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
   const [year, setYear] = useState<string>('all');
   const [topic, setTopic] = useState<string>('all');
   const [difficulty, setDifficulty] = useState<string>('all');
+  // Batch 1032: the MCQ/Essay pick the agreed design called for. It appears
+  // only AFTER the subject is picked, above the topic search, and only for
+  // exam programmes that offer both MCQ and essay (the WAEC/NECO family;
+  // JAMB stays objective-only). Switching the pick clears the topic.
+  const [qKind, setQKind] = useState<'mcq' | 'essay'>('mcq');
+  const offersBothKinds = pipeline !== 'all' && ['waec', 'neco', 'waec_neco'].includes(pipeline);
   useEffect(() => {
     if (initialSubject) setSubject(initialSubject);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -457,6 +509,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
       const payload = await fetchPublishedBankPayload(pointer);
       if (!payload) throw new Error('unexpected bank payload');
       const clean = payload as unknown as BankPayload;
+      clean.questions = foldSubjectVariants(clean.questions);
       writeCache(clean);
       setBank(clean);
       setScreen('home');
@@ -570,16 +623,30 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     return [{ value: 'all', label: 'All years' }, ...Array.from(set).sort((a, b) => b - a).map((y) => ({ value: String(y), label: String(y) }))];
   }, [questions]);
 
+  // Batch 1032: what the picked subject's pool carries, kind-agnostic, so
+  // the MCQ/Essay chips read availability from the whole pool and never
+  // hide themselves once a kind is picked.
+  const subjectPoolKinds = useMemo(() => {
+    let essays = 0, mcqs = 0;
+    questions.forEach((row) => {
+      if (subject !== 'all' && row.subject !== subject) return;
+      if (pipeline !== 'all' && !examMatchesStudent(row.examType, pipeline)) return;
+      if (isEssayRow(row)) essays++; else mcqs++;
+    });
+    return { essays, mcqs };
+  }, [questions, subject, pipeline]);
+
   const topicChoices = useMemo(() => {
     const set = new Set<string>();
     questions.forEach((q) => {
       if (!q.topic) return;
       if (q.subject !== subject) return;
       if (pipeline !== 'all' && !examMatchesStudent(q.examType, pipeline)) return;
+      if (qKind === 'essay' ? !isEssayRow(q) : isEssayRow(q)) return;
       set.add(q.topic);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [questions, subject, pipeline]);
+  }, [questions, subject, pipeline, qKind]);
 
   const difficultyOptions = useMemo(() => {
     const set = new Set<string>();
@@ -594,8 +661,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     if (year !== 'all' && String(q.year) !== year) return false;
     if (topic !== 'all' && q.topic !== topic) return false;
     if (difficulty !== 'all' && q.difficulty !== difficulty) return false;
+    if (qKind === 'essay' && !isEssayRow(q)) return false;
+    if (qKind === 'mcq' && isEssayRow(q)) return false;
     return true;
-  }), [questions, pipeline, subject, year, topic, difficulty]);
+  }), [questions, pipeline, subject, year, topic, difficulty, qKind]);
 
   // Batch 344 -> 962: a passage topic picked on its own still runs whole
   // passages only, and it opens at its whole bank; the count dropdown is
@@ -696,6 +765,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         const payload = await fetchPublishedBankPayload(pointer);
         if (!payload) return;
         const clean = payload as unknown as BankPayload;
+      clean.questions = foldSubjectVariants(clean.questions);
         writeCache(clean);
         if (!alive) return;
         setBank(clean);
@@ -1880,7 +1950,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
               <button
                 key={sub}
                 type="button"
-                onClick={() => { setSubject(sub); setTopic('all'); setStep(3); }}
+                onClick={() => { setSubject(sub); setTopic('all'); setQKind('mcq'); setStep(3); }}
                 className="w-full min-h-[60px] rounded-2xl border-2 border-[#E2E8F0] bg-white px-4 py-4 flex items-center justify-between text-left hover:border-orange-600 transition-all cursor-pointer"
               >
                 <span className="text-base font-extrabold text-[#0F172A]">{sub}</span>
@@ -1912,6 +1982,20 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
           {stepHeader('Choose a topic', subject === 'all' ? 'What do you want to practise?' : subject, () => setStep(2))}
           {progressBar}
+          {offersBothKinds && subjectPoolKinds.essays > 0 && subjectPoolKinds.mcqs > 0 ? (
+            <div className="flex gap-2">
+              {([['mcq', 'MCQ'], ['essay', 'Essay']] as const).map(([kindKey, kindLabel]) => (
+                <button
+                  key={kindKey}
+                  type="button"
+                  onClick={() => { if (qKind !== kindKey) { setQKind(kindKey); setTopic('all'); } }}
+                  className={`h-10 px-4 rounded-2xl border-2 text-sm font-bold transition-all cursor-pointer ${qKind === kindKey ? 'border-orange-600 bg-orange-50 text-orange-700' : 'border-[#E2E8F0] bg-white text-slate-500'}`}
+                >
+                  {kindLabel}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
