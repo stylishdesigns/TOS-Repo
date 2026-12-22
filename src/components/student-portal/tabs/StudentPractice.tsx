@@ -1651,8 +1651,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
   // -------------------------------------------------------------------- done
   if (screen === 'done') {
     const pct = score.total ? Math.round((score.correct / score.total) * 100) : 0;
-    // Batch 288: essays never count as wrong. They sort after the objective
-    // rows and show their AI marks on their own card.
+    // Batch 1044 (user-ruled): the review reads in question order. Essays
+    // no longer sort after the objective rows; every row sits at its own
+    // number.
     const reviewRows = session
       .map((sq, i) => {
         const essay = isEssayRow(sq);
@@ -1664,10 +1665,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
           ok: essay ? null : (Boolean(answers[sq.id]) && answers[sq.id] === sq.correct),
         };
       })
-      .sort((a, b) => ((a.essay ? 2 : (a.ok ? 1 : 0)) - (b.essay ? 2 : (b.ok ? 1 : 0))) || a.i - b.i);
-    // Batch 963: the done screen always shows the full review list, wrong
-    // rows sorted first; the wrong-only filter lives on the analytics
-    // review screen only.
+      .sort((a, b) => a.i - b.i);
+    // Batch 963: the done screen always shows the full review list;
+    // batch 1042 took the wrong-only filter away and batch 1044 put the
+    // rows in question order.
     const visibleRows = reviewRows;
     // Batch 340: passage questions in the review show their pinned passage.
     const passageById = passageReviewMapOf(passageSplits);
@@ -1733,7 +1734,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         {/* Batch 1035 (user ruled): while marking runs the card takes the marks' slot with rotating stages */}
         {essayMarking ? <EssayMarkingCard /> : null}
 
-        {/* Review rows: wrong first */}
+        {/* Review rows: question order */}
         <div className="space-y-2.5">
           {visibleRows.map(({ q: sq, i, essay }) => essay ? (
             <EssayDoneRow key={sq.id} sq={sq} i={i} answer={essayAnswers[sq.id] || {}} grade={essayGrades[sq.id]} marking={essayMarking} marksEach={PRACTICE_ESSAY_MARKS} programme={pipeline} />
@@ -1793,10 +1794,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     });
     const foundRows = rows.filter((r) => !r.missing);
     const missingCount = rows.length - foundRows.length;
-    // Batch 963's done-screen order holds here too: the wrong ones first,
-    // then the unanswered, then the correct ones.
-    const rankOf = (r: { ok: boolean; unanswered: boolean }) => (r.ok ? 2 : r.unanswered ? 1 : 0);
-    const ordered = [...foundRows].sort((a, b) => rankOf(a) - rankOf(b) || a.i - b.i);
+    // Batch 1044 (user-ruled): the review reads in question order, not
+    // wrong-first.
+    const ordered = [...foundRows].sort((a, b) => a.i - b.i);
     const visibleRows = ordered;
     // Batch 340: passage questions in the stored review show their passage.
     const passageById = passageReviewMapOf(buildPassageSplits(foundRows.map((r) => r.q) as BankQuestion[]));
@@ -1812,6 +1812,12 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
       } catch { /* an unparsable stored answer still shows its raw text */ }
       return { q, qid, parts, marks: rec.essayMarks ? rec.essayMarks[qid] : undefined, grade: rec.essayGrades ? rec.essayGrades[qid] : undefined, max: rec.essayMaxMarks, idx };
     });
+    // Batch 1044 (user-ruled): a pure essay session's top card carries the
+    // total mark the AI actually awarded, not a question count.
+    const essayOnly = essayReviewRows.length > 0 && Object.keys(stored).length === 0;
+    const essayAwarded = essayReviewRows.reduce((sum, r) => sum + (typeof r.marks === 'number' ? r.marks : 0), 0);
+    const essayMaxTotal = essayReviewRows.length * (Number(rec.essayMaxMarks) || 10);
+    const essayPct = essayMaxTotal ? Math.round((essayAwarded / essayMaxTotal) * 100) : 0;
     const shownCorrect = typeof rec.correct === 'number' ? rec.correct : foundRows.filter((r) => r.ok).length;
     const shownAnswered = typeof rec.answered === 'number' ? rec.answered : rows.length;
     const pctShown = shownAnswered ? Math.round((shownCorrect / shownAnswered) * 100) : 0;
@@ -1843,10 +1849,21 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         </div>
 
         <div className="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-sm text-center space-y-2">
-          <p className={`text-5xl font-black tracking-tight ${
-            pctShown >= 70 ? 'text-emerald-600' : pctShown >= 50 ? 'text-orange-600' : 'text-red-600'
-          }`}>{shownCorrect}</p>
-          <p className="text-sm font-bold text-slate-500">{shownCorrect} of {shownAnswered} correct</p>
+          {essayOnly ? (
+            <>
+              <p className={`text-5xl font-black tracking-tight ${
+                essayMaxTotal ? (essayPct >= 70 ? 'text-emerald-600' : essayPct >= 50 ? 'text-orange-600' : 'text-red-600') : 'text-slate-400'
+              }`}>{essayAwarded}</p>
+              <p className="text-sm font-bold text-slate-500">marks awarded</p>
+            </>
+          ) : (
+            <>
+              <p className={`text-5xl font-black tracking-tight ${
+                pctShown >= 70 ? 'text-emerald-600' : pctShown >= 50 ? 'text-orange-600' : 'text-red-600'
+              }`}>{shownCorrect}</p>
+              <p className="text-sm font-bold text-slate-500">{shownCorrect} of {shownAnswered} correct</p>
+            </>
+          )}
         </div>
 
         {!hasAnything ? (
@@ -1879,7 +1896,6 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
             </div>
             {essayReviewRows.length > 0 ? (
               <div className="space-y-2.5">
-                <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 px-1">Essays in this practice · marked by AI</p>
                 {essayReviewRows.map(({ q, qid, parts, marks, grade, max, idx }) => (
                   <div key={qid} className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
@@ -2349,10 +2365,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
               <button
                 type="button"
                 onClick={() => chooseKind('mcq')}
-                className="w-full min-h-[56px] rounded-2xl border-2 border-orange-600 bg-orange-50/60 px-4 flex items-center justify-between text-left cursor-pointer"
+                className="w-full min-h-[56px] rounded-2xl border-2 border-[#E2E8F0] bg-white px-4 flex items-center justify-between text-left hover:border-orange-600 transition-all cursor-pointer"
               >
                 <span className="text-base font-extrabold text-[#0F172A]">MCQ</span>
-                <ChevronRight className="w-5 h-5 text-orange-600 shrink-0" />
+                <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
               </button>
               <button
                 type="button"
