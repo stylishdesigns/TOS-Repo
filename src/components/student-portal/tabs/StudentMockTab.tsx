@@ -610,7 +610,10 @@ const MockExam: React.FC<{
 
       {/* Question */}
       <div className="flex-1 px-4 py-5 space-y-4">
-        <div className="flex items-center justify-between">
+        {/* Batch 1031: the question carries its own number beside its
+            subject, so a student always knows which one they are on. */}
+        <div className="flex items-center gap-2">
+          <span className="px-3 py-1.5 rounded-lg bg-orange-600 text-white text-xs font-black">Q {idx + 1}</span>
           <span className="px-3 py-1.5 rounded-lg bg-orange-100 text-orange-600 text-xs font-black uppercase tracking-wide">{q.subject}</span>
         </div>
         {/* Batch 981: a Use of English passage reads like practice: its name
@@ -741,13 +744,16 @@ const MockExam: React.FC<{
                 // the taken questions are gone too.
                 const locked = pq ? i !== pq.index : false;
                 const done = Boolean(a?.choice || (a as any)?.text);
+                // Batch 1031: answered keeps its green tag even when the
+                // clock has taken the question, so the grid always tells
+                // answered from unanswered.
                 return (
                   <button
                     key={i}
                     disabled={locked}
                     title={locked ? (i > pq!.index ? 'Opens when the clock reaches it' : 'Gone with the clock') : undefined}
                     onClick={() => { if (!locked) { go(i); setGrid(false); } }}
-                    className={`min-h-[44px] rounded-xl font-black text-sm ${i === idx ? 'bg-orange-600 text-white' : locked ? 'bg-slate-100 text-slate-300' : done ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
+                    className={`min-h-[44px] rounded-xl font-black text-sm ${i === idx ? 'bg-orange-600 text-white' : done ? 'bg-emerald-100 text-emerald-700' : locked ? 'bg-slate-100 text-slate-300' : 'bg-slate-100 text-slate-500'}`}
                   >
                     {i + 1}
                   </button>

@@ -1219,6 +1219,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
 
         {/* Question */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+          {/* Batch 1031: the question carries its own number. */}
+          <div>
+            <span className="inline-block px-2.5 py-1 rounded-lg bg-orange-600 text-white text-[11px] font-black">Q {qIndex + 1}</span>
+          </div>
           <MathText text={passageInfo ? (passageInfo.stems[q.id] || q.text) : q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />
           {/* Batch 339: the question's own table renders under its text, a
               real table never a text paste. */}
@@ -1325,6 +1329,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
                   // Batch 288: essays answer through text, not a picked key.
                   const answered = hasAnswer(sq);
                   const current = i === qIndex;
+                  // Batch 1031: an answered question always carries its
+                  // green tag, so the list tells answered from unanswered.
                   return (
                     <button
                       key={sq.id}
@@ -1334,12 +1340,12 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
                         current
                           ? 'bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)]'
                           : answered
-                            ? 'bg-slate-100 text-slate-700'
+                            ? 'bg-emerald-100 text-emerald-800'
                             : 'bg-slate-50 text-slate-500 hover:bg-slate-100'
                       }`}
                     >
-                      <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${current ? 'bg-white/25' : answered ? 'bg-emerald-100' : 'border border-slate-300 bg-white'}`}>
-                        {answered ? <CheckCircle2 className={`w-3.5 h-3.5 ${current ? '' : 'text-emerald-600'}`} /> : null}
+                      <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${current ? 'bg-white/25' : answered ? 'bg-emerald-600' : 'border border-slate-300 bg-white'}`}>
+                        {answered ? <CheckCircle2 className={`w-3.5 h-3.5 ${current ? '' : 'text-white'}`} /> : null}
                       </span>
                       <span className="truncate">Question {i + 1}{answered ? '' : ' · not answered'}</span>
                     </button>

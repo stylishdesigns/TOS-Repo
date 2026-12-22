@@ -19,6 +19,7 @@ import {
   lagosToday,
   bumpMockTally,
   readSettings,
+  liveDurationMinutes,
   MockSettings,
   MockSchedule,
   scheduleFromStored,
@@ -1073,13 +1074,15 @@ async function dayStatus(
     // archived or removed still shows on the day it was sat.
     const allowed = usable && (past || (!ctx.mockGate || ctx.mockGate(String(m.examType || ''))))
       && (past || !qProg || examMatchesProgramme(String(m.examType || ''), qProg));
+    const { settings } = await readSettings();
+    // Batch 1031: the day card answers with the settings' live duration.
     const mock = usable && allowed ? {
       id: String(m.id),
       title: liveMockTitle(m),
       examType: String(m.examType || ''),
       subjects: (m.subjects || []).map((x: any) => String(x.subject || x)),
       questionCount: Number(m.questionCount || 0),
-      durationMinutes: Number(m.durationMinutes || 0),
+      durationMinutes: liveDurationMinutes(settings, String(m.examType || ''), m),
       perQuestionSeconds: Math.max(0, Number(m.perQuestionSeconds || 0)),
       status: String(m.status),
     } : null;
@@ -1096,7 +1099,6 @@ async function dayStatus(
       || (a?.releasesAt && Date.now() >= Date.parse(String(a.releasesAt))),
     );
 
-    const { settings } = await readSettings();
     // Batch 401: the mock's own frozen schedule answers first.
     const sched = scheduleFromStored(m?.schedule, settings.releaseHourLagos, settings.releaseMinuteLagos);
     // Batch 317: unfixed programmes release on submit, so no drop time.
@@ -1181,7 +1183,7 @@ async function dayStatus(
           programme: labelFor(examType),
           subjects: (md.subjects || []).map((x: any) => String(x.subject || x)),
           questionCount: Number(md.questionCount || f.attempt.questionCount || 0),
-          durationMinutes: Number(md.durationMinutes || 0),
+          durationMinutes: liveDurationMinutes(settings, examType, md),
           released,
           submittedAt: f.attempt.submittedAt ? String(f.attempt.submittedAt) : null,
           result: released ? {
@@ -1729,14 +1731,20 @@ export function registerStudentMockRoutes(app: express.Express): void {
         .map((d) => d.data() as any)
         .filter((m) => !['cancelled', 'void', 'draft', 'archived'].includes(String(m.status)))
         .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-        .map((m) => ({
+        .map((m) => {
+          // Batch 1031: the programme's total time reads live from
+          // mockSettings, so a settings change lands on the week strip, the
+          // today card and the window maths at once.
+          m.durationMinutes = liveDurationMinutes(settings, String(m.examType || ''), m);
+          return {
           id: m.id, date: m.date, title: liveMockTitle(m), examType: m.examType, status: m.status,
           durationMinutes: m.durationMinutes, subjects: m.subjects, questionCount: m.questionCount,
           // Batch 316: the per-question clock rides the week row so the
           // today card can show the style picker.
           perQuestionSeconds: Math.max(0, Number(m.perQuestionSeconds || 0)),
           schedule: (m as any).schedule || null,
-        }));
+          };
+        });
       // Batch 56: the facility's exam programmes decide which mocks its
       // students see. A centre with none recorded sees everything.
       // Batch 56: the facility's exam programmes decide which mocks its
@@ -2399,7 +2407,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
             title: liveMockTitle(m) || 'Mock',
             examType: String(m.examType || ''),
             status: String(m.status || ''),
-            durationMinutes: Number(m.durationMinutes || 0),
+            durationMinutes: liveDurationMinutes(settings, String(m.examType || ''), m),
             questionCount: Number(m.questionCount || 0),
             subjects: (Array.isArray(m.subjects) ? m.subjects : []).map((s: any) => String(s?.subject || '')),
             // Batch 317: the facility card states the truth too: unfixed
@@ -2704,6 +2712,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
       const mockId = String(mock.id);
       // A mockId in the body is ignored on purpose: the route can only ever
       // open today's mock, so no future or past paper is reachable at all.
+      // Batch 1031: a new attempt opens on the settings' live duration.
+      mock.durationMinutes = liveDurationMinutes(settings, String(mock.examType || ''), mock);
       const durationMs = Number(mock.durationMinutes || 0) * 60 * 1000;
       // Batch 401: the programme's own schedule owns the window. A scheduled
       // mock carries the schedule it froze with; older mocks fall back to the

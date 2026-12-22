@@ -931,6 +931,18 @@ async function destroyPrivatePaper(mockId: string): Promise<boolean> {
 // private paper file, then write the papers, keys and scheduled day
 // documents. The schedule route keeps its own checks (draft only, not in
 // the past); the generator pre-checks and calls this directly.
+// Batch 1031: the programme's total time reads live from mockSettings, so a
+// settings change lands on the student and facility-admin surfaces the moment
+// it saves. The mock's own frozen value only backs the read when the settings
+// carry none.
+export function liveDurationMinutes(settings: MockSettings, examType: string, doc: any): number {
+  const live = isSinglePaperExam(String(examType || ''))
+    ? Number((settings as any)?.waecNeco?.durationMinutes || 0)
+    : Number((settings as any)?.jamb?.durationMinutes || 0);
+  if (Number.isFinite(live) && live > 0) return live;
+  return Number(doc?.durationMinutes || 0);
+}
+
 export async function freezeScheduledMock(mock: any, caller: { uid: string }): Promise<{ ok: true; id: string; questionCount: number; durationMinutes: number; dates: string[] }> {
   const { settings } = await readSettings();
   // JAMB keeps its own settings shape; single-paper exams run the
