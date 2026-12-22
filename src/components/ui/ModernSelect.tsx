@@ -102,14 +102,14 @@ export const ModernSelect: React.FC<ModernSelectProps> = ({
       </button>
 
       {isOpen && (
-        <div className={`absolute z-[100] ${dropUp ? 'bottom-full mb-2 animate-in fade-in slide-in-from-bottom-2' : 'top-full mt-2 animate-in fade-in slide-in-from-top-2'} w-full bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden duration-200 max-h-60 overflow-y-auto`}>
+        <div className={`absolute z-[100] ${dropUp ? 'bottom-full mb-2 animate-in fade-in slide-in-from-bottom-2' : 'top-full mt-2 animate-in fade-in slide-in-from-top-2'} w-full bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden duration-200 max-h-60 overflow-y-auto text-left`}>
           <div className="p-1.5">
             {options.map((option) => (
               <button
                 key={option.value}
                 type="button"
                 onClick={() => handleSelect(option.value)}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 text-sm rounded-xl transition-all ${
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 text-sm text-left rounded-xl transition-all ${
                   isSelected(option.value)
                     ? 'bg-orange-50 text-orange-600 font-black'
                     : 'text-slate-700 hover:bg-slate-50 font-bold'

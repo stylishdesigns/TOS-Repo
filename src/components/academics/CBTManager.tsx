@@ -405,23 +405,44 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
     [exams]
   );
   const bankTopicValue = bankTopics.some((t) => t.topic === setupData.topic) ? (setupData.topic || '') : '';
+  // BATCH 1025: the topic dropdown must never strand. A failed bank fetch
+  // used to mark the subject fetched and leave the dropdown empty forever;
+  // now the failure auto-retries twice before it gives up and reports.
+  const bankRetryCount = useRef(0);
+  const bankSubjectRef = useRef('');
+  bankSubjectRef.current = bankSubjectName;
   const loadBank = () => {
     if (!bankSubjectName) return;
     setBankFetchedSubject(bankSubjectName);
     setBankLoading(true);
     setBankError('');
     loadBankForSubject(bankSubjectName)
-      .then((list) => setBankQuestions(list
-        .filter((q) => (q.use || 'both') !== 'practice')
-        .filter((q) => !programmeName || bankQuestionMatchesExam(q.examType, examKeysForProgramme(programmeName)))))
-      .catch((e: any) => { setBankError(e?.message || 'Could not load the question bank.'); setBankQuestions([]); })
+      .then((list) => {
+        bankRetryCount.current = 0;
+        setBankQuestions(list
+          .filter((q) => (q.use || 'both') !== 'practice')
+          .filter((q) => !programmeName || bankQuestionMatchesExam(q.examType, examKeysForProgramme(programmeName))));
+      })
+      .catch((e: any) => {
+        setBankError(e?.message || 'Could not load the question bank.');
+        setBankQuestions([]);
+        if (bankRetryCount.current < 2) {
+          bankRetryCount.current += 1;
+          const failedSubject = bankSubjectName;
+          window.setTimeout(() => {
+            if (bankSubjectRef.current === failedSubject) loadBank();
+          }, 2000);
+        }
+      })
       .finally(() => setBankLoading(false));
   };
+  // BATCH 1025: the bank preloads as soon as the composer opens with a
+  // subject picked, not only after Bank mode is chosen, so the topic
+  // dropdown is ready the moment it is tapped.
   useEffect(() => {
-    if (setupData.questionInputMode !== 'Bank') return;
     if (!bankSubjectName || bankFetchedSubject === bankSubjectName) return;
     loadBank();
-  }, [setupData.questionInputMode, bankSubjectName, bankFetchedSubject]);
+  }, [bankSubjectName, bankFetchedSubject]);
   
   // State for Mock Exam multi-subject setup
   const [mockSubjectData, setMockSubjectData] = useState<Record<string, { pastedText: string; questions: QuizQuestion[]; ai?: boolean }>>({});
@@ -1954,7 +1975,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                           value={bankTopicValue}
                           onChange={(val) => setSetupData({...setupData, topic: val})}
                           options={[
-                            { value: '', label: bankTopics.length === 0 ? 'No topics in the bank yet...' : 'All bank topics' },
+                            { value: '', label: bankLoading ? 'Loading topics...' : bankTopics.length === 0 ? 'No topics in the bank yet...' : 'All bank topics' },
                             ...bankTopics.map((t) => ({ value: t.topic, label: t.topic }))
                           ]}
                         />

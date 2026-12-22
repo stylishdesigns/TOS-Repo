@@ -43,7 +43,7 @@ ok(centres.includes("planId: '' }"), 'record-payment form: the plan resets after
 ok(centres.includes("{p.planName ? ` · ${p.planName}` : ''}"), 'record-payment form: the console payment rows show the plan');
 
 // 6. The chain horizon stands at 1001.
-ok(chainState.includes('const NEWEST = 1024;'), 'the chain horizon stands at 1003');
+ok(chainState.includes('const NEWEST = 1025;'), 'the chain horizon stands at 1003');
 
 console.log(`batch1001: ${pass} checks passed${fails.length ? `, ${fails.length} FAILED:\n - ` + fails.join('\n - ') : ''}`);
 if (fails.length) process.exit(1);
