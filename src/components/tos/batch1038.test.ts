@@ -33,7 +33,7 @@ ok((ext.match(/readCacheDrop\('centre-by-slug:'\)/g) || []).length === 2, 'logo 
 
 const land = read('src/server/landingAdminRoutes.ts');
 ok(land.includes("import { readCacheDrop } from './readCache';"), 'the landing admin routes import the cache drop');
-ok((land.match(/readCacheDrop\('centre-by-slug:'\)/g) || []).length === 2, 'both landing accent writes drop the launch cache');
+ok((land.match(/readCacheDrop\('centre-by-slug:'\)/g) || []).length === 3, 'the landing, accent and facility-name writes drop the launch cache');
 
 const proxy = read('src/server/foDbProxy.ts');
 ok((proxy.match(/readCacheDrop\('centre-by-slug:'\)/g) || []).length === 1, 'the Fo brand write drops the launch cache');
@@ -41,10 +41,10 @@ ok((proxy.match(/readCacheDrop\('centre-by-slug:'\)/g) || []).length === 1, 'the
 ok(!read('index.html').includes('tos:accent'), 'the boot still remembers no colour on the device');
 
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1045;'), 'the chain horizon records batch 1038');
+ok(chainState.includes('const NEWEST = 1046;'), 'the chain horizon records batch 1038');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1037.test.ts')), 'batch 1037 sits directly below');
 let stale = 0;
-for (let n = 1046; n <= 1049; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
+for (let n = 1047; n <= 1050; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
 ok(stale === 0, `no batch beyond 1041 exists (found ${stale})`);
 
 console.log(`batch1038: ${pass} passed${fails.length ? `, ${fails.length} FAILED:\n - ` + fails.join('\n - ') : ''}`);

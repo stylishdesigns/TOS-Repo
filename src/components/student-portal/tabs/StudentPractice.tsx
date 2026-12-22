@@ -1017,7 +1017,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
   // Fire-and-forget summary send: the results screen never waits for it.
   // Batch 288: the essays the student wrote ride the summary as JSON per
   // question id, and the AI marks join them once marking lands.
-  const sendSessionSummary = (essayResult?: { marks: Record<string, number>; max: number } | null) => {
+  const sendSessionSummary = (essayResult?: { marks: Record<string, number>; max: number; grades?: Record<string, EssayGrade> } | null, gradesOverride?: Record<string, EssayGrade> | null) => {
     if (!user) return;
     const essayOut: Record<string, string> = {};
     Object.entries(essayAnswers).forEach(([qid, parts]) => {
@@ -1027,8 +1027,11 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     });
     // Batch 1040: the AI's per-part grades ride the summary too, so the
     // analytics review shows each part's explanation under its answer.
+    // Batch 1046: the grades arrive as a parameter now - the state read was
+    // stale (marking had only just set it), so the stored summary never
+    // carried them and the review page showed no explanations.
     const gradeOut: Record<string, { got: number; max: number; leaves: Array<{ key: string; got: number; max: number; feedback: string }> }> = {};
-    (Object.entries(essayGrades) as Array<[string, EssayGrade | undefined]>).forEach(([qid, g]) => {
+    (Object.entries(gradesOverride || essayGrades) as Array<[string, EssayGrade | undefined]>).forEach(([qid, g]) => {
       if (!g) return;
       gradeOut[qid] = {
         got: Number(g.got) || 0,
@@ -1081,7 +1084,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
   // Batch 288: AI marks every essay attempt in practice too. The essays are
   // graded out of a flat 10 each, marking runs in the background, and a
   // failure still sends the summary with the written answers intact.
-  const gradeSessionEssays = async (): Promise<{ marks: Record<string, number>; max: number } | null> => {
+  const gradeSessionEssays = async (): Promise<{ marks: Record<string, number>; max: number; grades: Record<string, EssayGrade> } | null> => {
     const essayRows = session.filter(isEssayRow);
     if (essayRows.length === 0) return null;
     setEssayMarking(true);
@@ -1112,7 +1115,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
       });
       setEssayGrades(grades);
       setEssayMarking(false);
-      return { marks, max: essayRows.reduce((sum, sq) => sum + essayMarksOfRow(sq), 0) };
+      return { marks, max: essayRows.reduce((sum, sq) => sum + essayMarksOfRow(sq), 0), grades };
     } catch {
       setEssayMarking(false);
       return null;
@@ -1132,7 +1135,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     setScreen('done');
     void (async () => {
       const essayResult = await gradeSessionEssays();
-      sendSessionSummary(essayResult);
+      sendSessionSummary(essayResult, essayResult?.grades || null);
     })();
   };
 

@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 
 export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode = 'profile' }) => {
-  const { settings, updateSettings, addToast, authMethod, activeUser, activeCentre, updateAdmin, uploadCentreImage, getCentreSessions, revokeCentreSession, getCentreLogo, saveCentreLogo, getCentreWelcomeImage, saveCentreWelcomeImage, activeCentreId, applyBrandAccent, programmes, addProgramme, updateProgramme, subjects, addSubject } = useApp();
+  const { settings, updateSettings, addToast, authMethod, activeUser, activeCentre, renameActiveCentre, updateAdmin, uploadCentreImage, getCentreSessions, revokeCentreSession, getCentreLogo, saveCentreLogo, getCentreWelcomeImage, saveCentreWelcomeImage, activeCentreId, applyBrandAccent, programmes, addProgramme, updateProgramme, subjects, addSubject } = useApp();
 
   const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'sessions'>('profile');
   // Facility mode shows two panels: the facility's identity settings and
@@ -165,6 +165,25 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
       return err?.message || 'The policy could not be saved. Please try again.';
     } finally {
       setPolicyBusy(false);
+    }
+  };
+
+  // Batch 1046: the facility name the portals show lives on the centre
+  // document, not in settings. The one Save button sends a changed name to
+  // the server the same way the accent colour goes, paints it locally at
+  // once, and the live centre listener carries it to every surface.
+  const saveCentreNameSilent = async (): Promise<string | null> => {
+    const wanted = (centreForm.centreName || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const current = String(activeCentre?.name || '').replace(/\s+/g, ' ').trim();
+    if (!wanted || wanted === current) return null;
+    try {
+      const r = await fetch('/api/centre/name', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: wanted }) });
+      const d = await r.json().catch(() => null);
+      if (!r.ok || d?.error) throw new Error(d?.error || 'The facility name could not be saved. Please try again.');
+      renameActiveCentre(String(d?.name || wanted));
+      return null;
+    } catch (err: any) {
+      return err?.message || 'The facility name could not be saved. Please try again.';
     }
   };
 
@@ -545,10 +564,11 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
         emailNotifications: centreForm.emailNotifications,
       }, { silent: true });
 
+      const nameError = await saveCentreNameSilent();
       const accentError = await saveAccentSilent();
       const policyError = await savePolicySilent();
       const progError = await saveExamProgrammes();
-      const firstError = accentError || policyError || progError;
+      const firstError = nameError || accentError || policyError || progError;
       if (firstError) {
         addToast({ type: 'error', title: 'Partly Saved', description: `The facility details saved, but the rest did not: ${firstError}` });
         return;

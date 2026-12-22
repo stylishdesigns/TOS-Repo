@@ -204,6 +204,7 @@ interface ToastMessage {
 interface AppContextType {
   settings: TenantSettings;
   updateSettings: (newSettings: Partial<TenantSettings>, opts?: { silent?: boolean }) => void;
+  renameActiveCentre: (name: string) => void;
   resetToDefaults: () => void;
 
   branches: Branch[];
@@ -1102,6 +1103,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const centreDocRef = doc(db, 'centres', activeCentreId);
     const unsubAccent = onSnapshot(centreDocRef, (snap) => {
       const d = snap.data() as any;
+      // Batch 1046: the facility's own name follows the live centre document
+      // the same way the accent does, so a name saved in settings shows on
+      // every signed-in device with no refresh.
+      const liveName = String(d?.name || '').trim();
+      if (liveName) setActiveCentre((c) => (c && c.id === activeCentreId && c.name !== liveName ? { ...c, name: liveName } : c));
       const a = String(d?.accentColor || '').trim();
       if (/^#[0-9a-fA-F]{6}$/.test(a)) {
         applyBrandAccent(a);
@@ -2229,6 +2235,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {
       handleFirestoreError(e, OperationType.UPDATE, 'your facility settings');
     }
+  };
+
+  // Batch 1046: the facility's name lives on the centre document. The
+  // settings save applies it locally at once; the centre listener carries the
+  // server-side truth to every other signed-in device.
+  const renameActiveCentre = (name: string) => {
+    const clean = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return;
+    setActiveCentre((c) => (c ? { ...c, name: clean } : c));
   };
 
   const resetToDefaults = () => {
@@ -4419,6 +4434,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         settings,
         updateSettings,
+        renameActiveCentre,
         resetToDefaults,
         branches,
         addBranch,

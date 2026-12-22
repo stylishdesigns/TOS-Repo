@@ -338,6 +338,27 @@ export function registerLandingAdminRoutes(app: express.Express): void {
     }
   });
 
+  // Batch 1046: the facility's own name lives on the centre document - the
+  // field every portal surface reads (launch splash, headers, centre-by-slug).
+  // The identity save in settings used to touch only centreSettings, so a
+  // name change never showed anywhere. One route, facility admins, their own
+  // facility only.
+  app.put('/api/centre/name', async (req, res) => {
+    try {
+      const admin = await requireCentreAdmin(req);
+      const name = String((req.body as any)?.name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (!name) return res.status(400).json({ error: 'Send the facility name to save.' });
+      const db = adminDb;
+      await db.collection('centres').doc(admin.centreId).set({ name }, { merge: true });
+      readCacheDrop('centre-by-slug:');
+      res.json({ ok: true, name });
+    } catch (error: any) {
+      console.error('[landing-admin] name save failed:', error?.message || error);
+      const status = statusFor(error);
+      res.status(status).json({ error: status === 500 ? 'Could not save the facility name.' : String(error?.message || 'Unauthorized') });
+    }
+  });
+
   app.post('/api/centre/landing/hero-image', async (req, res) => {
     try {
       await requireCentreAdmin(req);
