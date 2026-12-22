@@ -58,8 +58,8 @@ ok(src('src/components/auth/StudentSignupFlow.tsx').includes('registryCompulsory
 
 // chain guard
 const chain = src('src/components/tos/chainState.test.ts');
-ok(chain.includes('const NEWEST = 1021;'), 'chain NEWEST is 1017');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1022.test.ts')), 'no batch number beyond 1021 exists yet');
+ok(chain.includes('const NEWEST = 1022;'), 'chain NEWEST is 1017');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 
 console.log(`batch1017: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('FAIL:', f)); process.exit(1); }

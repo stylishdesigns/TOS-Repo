@@ -52,7 +52,7 @@ ok(manager.includes("g.unread > 99 ? '99+' : g.unread"), 'the badge caps at 99+'
 ok(manager.includes('const zeroRowUnread = (id: string) => {'), 'opening a chat zeroes its badge at once');
 ok(manager.includes('zeroRowUnread(g.id); setOpenId(g.id);'), 'the row tap drops the badge before the room opens');
 
-ok(chainState.includes('const NEWEST = 1021;'), 'the horizon stands at 999');
+ok(chainState.includes('const NEWEST = 1022;'), 'the horizon stands at 999');
 
 if (fails.length) { console.error(`batch999: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch999: ${pass} checks passed`);

@@ -40,7 +40,7 @@ ok(manager.includes('{audienceLabel(group.audience)}</span>'), 'the header keeps
 const rowChip = manager.indexOf("{audienceLabel(g.audience)}</span>");
 ok(rowChip > 0 && manager.slice(0, rowChip).includes('const GroupsSection'), 'the row chip lives in the groups list');
 
-ok(chainState.includes('const NEWEST = 1021;'), 'the horizon stands at 997');
+ok(chainState.includes('const NEWEST = 1022;'), 'the horizon stands at 997');
 
 if (fails.length) { console.error(`batch997: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch997: ${pass} checks passed`);

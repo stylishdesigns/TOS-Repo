@@ -741,8 +741,8 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
   };
 
   const handleAutoFillPrompt = (subjectId?: string) => {
-    if (!setupData.programmeId || (setupData.frequency !== 'Mock' && setupData.subjectIds.length === 0)) {
-      addToast({ type: 'warning', title: 'Setup Details Needed', description: 'Please select a programme and at least one subject first.' });
+    if (!setupData.programmeId || !setupData.topic || (setupData.frequency !== 'Mock' && setupData.subjectIds.length === 0)) {
+      addToast({ type: 'warning', title: 'Setup Details Needed', description: 'Select your exam programme, subject and topic first, then auto-fill the prompt.' });
       return;
     }
 
@@ -2057,6 +2057,10 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    if (!setupData.programmeId || !setupData.topic || (setupData.frequency !== 'Mock' && setupData.subjectIds.length === 0)) {
+                                      addToast({ type: 'warning', title: 'Setup Details Needed', description: 'Select your exam programme, subject and topic first, then copy the guide.' });
+                                      return;
+                                    }
                                     const selectedProg = programmes.find(p => p.id === setupData.programmeId);
                                     const selectedSubjectNames = allSubjects.filter(s => setupData.subjectIds.includes(s.id)).map(s => s.name).join(', ') || '[Subject]';
                                     const text = `You are a professional CBT question generator. Generate multiple-choice questions based on the subject, topic, class/level, difficulty, and number of questions I provide.
@@ -2121,6 +2125,10 @@ Number of Questions: ${setupData.questionCount}`;
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    if (!setupData.programmeId || !setupData.topic || (setupData.frequency !== 'Mock' && setupData.subjectIds.length === 0)) {
+                                      addToast({ type: 'warning', title: 'Setup Details Needed', description: 'Select your exam programme, subject and topic first, then copy the guide.' });
+                                      return;
+                                    }
                                     const selectedProg = programmes.find(p => p.id === setupData.programmeId);
                                     const selectedSubjectNames = allSubjects.filter(s => setupData.subjectIds.includes(s.id)).map(s => s.name).join(', ') || '[Subject]';
                                     const text = `You are a professional CBT essay question generator. Generate essay questions based on the subject, topic, class/level, difficulty, and number of questions I provide.
