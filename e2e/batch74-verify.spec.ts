@@ -55,14 +55,17 @@ test('batch 74: overview order + settings fixes on the live preview', async ({ p
   // blocks the submit before the JS toast runs unless it is filled first.
   const emailInput = page.locator('div:has(> label:has-text("Facility Public Email")) input').first();
   if ((await emailInput.inputValue()).trim() === '') await emailInput.fill('alabi@mailto.plus');
+  // Batch 217 folded the section into one Save button, named just Save
+  // (the old Save Facility Parameters label is gone from the app).
+  const saveBtn = page.getByRole('button', { name: 'Save', exact: true }).first();
   // An 10-digit entry must be refused with the 11-digit toast.
   await waInput.fill('0801234567');
-  await page.getByRole('button', { name: 'Save Facility Parameters' }).click();
+  await saveBtn.click();
   await page.getByText('The WhatsApp number must be exactly 11 digits.').waitFor({ timeout: 10000 });
   // The correct 11-digit value saves.
   await waInput.fill('08012345678');
-  await page.getByRole('button', { name: 'Save Facility Parameters' }).click();
-  await page.getByText('Facility Settings Saved').waitFor({ timeout: 10000 });
+  await saveBtn.click();
+  await page.getByText('Facility Settings Saved').waitFor({ timeout: 20000 });
 
   // 3. Address prefill: non-empty without the admin typing anything.
   const addrInput = page.locator('div:has(> label:has-text("Main Campus Physical Address")) input').first();

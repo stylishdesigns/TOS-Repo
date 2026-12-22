@@ -216,7 +216,9 @@ test('batch 82: cleanup, remove the test tutor', async ({ page }) => {
   for (const email of CLEANUP_EMAILS) {
     const row = page.locator('tr', { hasText: email }).first();
     if ((await row.count()) === 0) { console.log('CLEANUP_ABSENT', email); continue; }
-    await row.locator('td').first().click();
+    // The row opens its detail modal through its Details button; the row
+    // itself is not clickable any more.
+    await row.getByRole('button', { name: 'Details' }).click();
     const delBtn = page.getByRole('button', { name: 'Delete', exact: true }).first();
     await delBtn.waitFor({ timeout: 30000 });
     await delBtn.click();
