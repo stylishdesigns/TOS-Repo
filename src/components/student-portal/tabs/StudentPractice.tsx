@@ -17,6 +17,7 @@ import { useFirebase } from '../../../context/FirebaseContext';
 import type { Student, QuizQuestion } from '../../../types';
 import { programmePicksOf } from '../../../lib/programmeGate';
 import { examMatchesStudent, examKeyOf } from './classes/utils/practice';
+import { fetchPublishedBankPayload } from '../../../lib/bankLoader';
 import { ModernSelect } from '../../ui/ModernSelect';
 import type { PracticeReviewRequest } from './practiceReview';
 import { gradeAllEssays, type EssayGrade } from '../../../utils/essayGrading';
@@ -146,6 +147,7 @@ const PRACTICE_ESSAY_MARKS = 10;
 interface Pointer {
   version: number;
   fileUrl?: string;
+  files?: Record<string, string> | null;
   publishedAt?: string;
   liveCount?: number;
   subjects?: Record<string, number>;
@@ -452,13 +454,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         setScreen('home');
         return;
       }
-      const bankResp = await fetch(pointer.fileUrl);
-      if (!bankResp.ok) throw new Error(`bank ${bankResp.status}`);
-      const payload = await bankResp.json();
-      if (payload?.format !== 'tos-questionbank' || payload?.kind !== 'practice' || !Array.isArray(payload?.questions)) {
-        throw new Error('unexpected bank payload');
-      }
-      const clean = payload as BankPayload;
+      const payload = await fetchPublishedBankPayload(pointer);
+      if (!payload) throw new Error('unexpected bank payload');
+      const clean = payload as unknown as BankPayload;
       writeCache(clean);
       setBank(clean);
       setScreen('home');
@@ -695,11 +693,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         if (!resp.ok) return;
         const pointer = (await resp.json()) as Pointer;
         if (!pointer.version || !pointer.fileUrl || pointer.version === bank?.version) return;
-        const bankResp = await fetch(pointer.fileUrl);
-        if (!bankResp.ok) return;
-        const payload = await bankResp.json();
-        if (payload?.format !== 'tos-questionbank' || payload?.kind !== 'practice' || !Array.isArray(payload?.questions)) return;
-        const clean = payload as BankPayload;
+        const payload = await fetchPublishedBankPayload(pointer);
+        if (!payload) return;
+        const clean = payload as unknown as BankPayload;
         writeCache(clean);
         if (!alive) return;
         setBank(clean);

@@ -1214,26 +1214,45 @@ export function registerFoDbProxy(app: express.Express): void {
       questionsOut.forEach((q: any) => { bySubject[q.subject] = (bySubject[q.subject] || 0) + 1; });
       const liveByExamType: Record<string, number> = {};
       questionsOut.forEach((q: any) => { liveByExamType[q.examType] = (liveByExamType[q.examType] || 0) + 1; });
-      const payload = {
-        format: "tos-questionbank",
-        kind: "practice",
-        version,
-        publishedAt,
-        count: questionsOut.length,
-        subjects: bySubject,
-        questions: questionsOut,
-      };
-      const bodyText = JSON.stringify(payload);
-      const bodyBytes = Buffer.byteLength(bodyText, "utf8");
-      if (bodyBytes > 9.5 * 1024 * 1024) {
-        return reject(res, 413, `The practice bank file is ${(bodyBytes / 1024 / 1024).toFixed(1)} MB for ${questionsOut.length} questions. Cloudinary's free plan caps one file at 10 MB, so this publish would fail mid-upload. Nothing was uploaded.`);
+      // Batch 1019: the bank publishes one file per exam type. Cloudinary's
+      // free plan caps a single file at 10 MB and the whole bank now passes
+      // it, so each exam type carries its own
+      // questionbank_practice_v{N}_{examType} file. The meta doc keeps
+      // currentFileUrl (the first file) for older readers and gains
+      // currentFiles, the per-type map the pointer serves.
+      const groups: Record<string, any[]> = {};
+      questionsOut.forEach((q: any) => {
+        const et = String(q.examType || "jamb");
+        (groups[et] = groups[et] || []).push(q);
+      });
+      const payloads: Array<{ examType: string; bodyText: string; publicId: string; count: number; bytes: number }> = [];
+      for (const et of Object.keys(groups).sort()) {
+        const group = groups[et];
+        const subjectCounts: Record<string, number> = {};
+        group.forEach((q: any) => { subjectCounts[q.subject] = (subjectCounts[q.subject] || 0) + 1; });
+        const payload = {
+          format: "tos-questionbank",
+          kind: "practice",
+          version,
+          publishedAt,
+          examType: et,
+          count: group.length,
+          subjects: subjectCounts,
+          questions: group,
+        };
+        const bodyText = JSON.stringify(payload);
+        const bodyBytes = Buffer.byteLength(bodyText, "utf8");
+        if (bodyBytes > 9.5 * 1024 * 1024) {
+          return reject(res, 413, `The ${et} practice file is ${(bodyBytes / 1024 / 1024).toFixed(1)} MB for ${group.length} questions. Cloudinary's free plan caps one file at 10 MB, so this publish would fail mid-upload. Nothing was uploaded.`);
+        }
+        // The preset never overwrites: a dead earlier attempt at this version
+        // becomes an orphan, so the retry lands on an r-suffixed name.
+        let publicId = `questionbank_practice_v${version}_${et}`;
+        const targetUrl = `https://res.cloudinary.com/${cloud}/raw/upload/tos/${publicId}.json`;
+        const preexisting = await fetch(targetUrl, { method: "HEAD" }).then((r) => r.ok).catch(() => false);
+        if (preexisting) publicId = `questionbank_practice_v${version}_${et}r`;
+        payloads.push({ examType: et, bodyText, publicId, count: group.length, bytes: bodyBytes });
       }
-      let publicId = `questionbank_practice_v${version}`;
-      const targetUrl = `https://res.cloudinary.com/${cloud}/raw/upload/tos/${publicId}.json`;
-      const preexisting = await fetch(targetUrl, { method: "HEAD" }).then((r) => r.ok).catch(() => false);
-      // The preset never overwrites: a dead earlier attempt at this version
-      // becomes an orphan, so the retry lands on an r-suffixed name.
-      if (preexisting) publicId = `questionbank_practice_v${version}r`;
       if (!confirmed) {
         const preview = Object.entries(bySubject)
           .filter(([, n]) => (n as number) > 0)
@@ -1244,11 +1263,11 @@ export function registerFoDbProxy(app: express.Express): void {
           counts: { added: added.length, edited: edited.length, removed: removed.length, live: questionsOut.length },
           byExamType: liveByExamType,
           subjectPreview: preview,
-          bytes: bodyBytes, publicId, preexisting,
+          files: payloads.map((p) => ({ examType: p.examType, publicId: p.publicId, count: p.count, bytes: p.bytes })),
           note: 'Dry run: nothing written or uploaded. Call again with confirm:"PUBLISH-PRACTICE" to publish.',
         });
       }
-      const uploadOnce = async (pid: string) => {
+      const uploadOnce = async (pid: string, bodyText: string) => {
         const form = new FormData();
         form.append("upload_preset", preset);
         form.append("public_id", pid);
@@ -1262,16 +1281,24 @@ export function registerFoDbProxy(app: express.Express): void {
         }
         return data;
       };
-      const upload = await uploadOnce(publicId);
-      const fileUrl = String(upload.secure_url || "");
-      const verify = await fetch(fileUrl).catch(() => null);
-      if (!verify || !verify.ok) {
-        throw new Error(`The published file was uploaded but the verification read failed (${verify ? verify.status : "no response"}). Nothing was recorded; try publishing again.`);
+      const filesOut: Array<{ examType: string; publicId: string; fileUrl: string; count: number }> = [];
+      for (const p of payloads) {
+        const upload = await uploadOnce(p.publicId, p.bodyText);
+        const fileUrl = String(upload.secure_url || "");
+        const verify = await fetch(fileUrl).catch(() => null);
+        if (!verify || !verify.ok) {
+          throw new Error(`The published ${p.examType} file was uploaded but the verification read failed (${verify ? verify.status : "no response"}). Nothing was recorded; try publishing again.`);
+        }
+        const verifyBody: any = await verify.json().catch(() => null);
+        if (!verifyBody || verifyBody.version !== version || verifyBody.count !== p.count) {
+          throw new Error(`The uploaded ${p.examType} practice file did not round-trip with the expected contents. Nothing was recorded; try publishing again.`);
+        }
+        filesOut.push({ examType: p.examType, publicId: p.publicId, fileUrl, count: p.count });
       }
-      const verifyBody: any = await verify.json().catch(() => null);
-      if (!verifyBody || verifyBody.version !== version || verifyBody.count !== questionsOut.length) {
-        throw new Error("The uploaded practice file did not round-trip with the expected contents. Nothing was recorded; try publishing again.");
-      }
+      const publicId = filesOut[0].publicId;
+      const fileUrl = filesOut[0].fileUrl;
+      const filesMap: Record<string, string> = {};
+      filesOut.forEach((f) => { filesMap[f.examType] = f.fileUrl; });
       const changes = [
         ...added.map((s: any) => ({ subject: String((s.data() as any).subject || ""), action: "added", title: String((s.data() as any).text || "").slice(0, 120) })),
         ...edited.map((s: any) => ({ subject: String((s.data() as any).subject || ""), action: "edited", title: String((s.data() as any).text || "").slice(0, 120) })),
@@ -1291,6 +1318,7 @@ export function registerFoDbProxy(app: express.Express): void {
             publishedByEmail: "Fo (assistant) via fo-db-proxy",
             counts: { added: added.length, edited: edited.length, removed: removed.length, live: questionsOut.length },
             subjects: bySubject,
+            files: filesOut.map((f) => ({ examType: f.examType, publicId: f.publicId, fileUrl: f.fileUrl, count: f.count })),
             changes: changes.slice(0, 300),
             changesTruncated: changes.length > 300,
           });
@@ -1298,6 +1326,7 @@ export function registerFoDbProxy(app: express.Express): void {
             currentVersion: version,
             currentFileUrl: fileUrl,
             currentPublicId: publicId,
+            currentFiles: filesMap,
             currentPublishedAt: publishedAt,
             liveCount: questionsOut.length,
             bySubject,
@@ -1340,7 +1369,7 @@ export function registerFoDbProxy(app: express.Express): void {
       await batch.commit();
       console.log(`[fo-db-proxy] qb-publish-practice: version ${version}, ${questionsOut.length} live questions, added ${added.length}, edited ${edited.length}`);
       res.json({
-        ok: true, version, fileUrl, publicId,
+        ok: true, version, fileUrl, publicId, files: filesMap,
         counts: { added: added.length, edited: edited.length, removed: removed.length, live: questionsOut.length },
         byExamType: liveByExamType,
       });

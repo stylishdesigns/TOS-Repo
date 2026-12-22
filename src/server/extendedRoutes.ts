@@ -3278,6 +3278,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         ? {
             version: Number(d.currentVersion) || 0,
             fileUrl: String(d.currentFileUrl),
+            files: d.currentFiles && typeof d.currentFiles === 'object' ? d.currentFiles : null,
             publishedAt: String(d.currentPublishedAt || ''),
             liveCount: Number(d.liveCount) || 0,
             subjects: d.bySubject && typeof d.bySubject === 'object' ? d.bySubject : {},

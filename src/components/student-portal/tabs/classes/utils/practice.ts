@@ -7,6 +7,7 @@ import {
   where,
   setDoc,
 } from 'firebase/firestore';
+import { fetchPublishedBankPayload } from '../../../../../lib/bankLoader';
 import { db } from '../../../../../firebase';
 
 // ---------------------------------------------------------------------------
@@ -59,19 +60,14 @@ async function loadPublicBankQuestions(): Promise<PublicBankQuestion[] | null> {
         const resp = await fetch('/api/public/questionbank/current?kind=practice');
         if (resp.ok) {
           const pointer = await resp.json();
-          if (pointer?.version && pointer?.fileUrl) {
-            const cached = readCacheBank();
-            if (cached && cached.version === pointer.version && cached.questions) return cached.questions;
-            const bankResp = await fetch(pointer.fileUrl);
-            if (bankResp.ok) {
-              const payload = await bankResp.json();
-              if (payload?.format === 'tos-questionbank' && Array.isArray(payload?.questions)) {
-                try {
-                  localStorage.setItem(PUBLIC_BANK_CACHE_KEY, JSON.stringify({ version: payload.version, savedAt: Date.now(), bank: payload }));
-                } catch { /* storage full: the bank still works for this visit */ }
-                return payload.questions as PublicBankQuestion[];
-              }
-            }
+          const cached = readCacheBank();
+          if (cached && cached.version === pointer?.version && cached.questions) return cached.questions;
+          const payload = await fetchPublishedBankPayload(pointer);
+          if (payload) {
+            try {
+              localStorage.setItem(PUBLIC_BANK_CACHE_KEY, JSON.stringify({ version: payload.version, savedAt: Date.now(), bank: payload }));
+            } catch { /* storage full: the bank still works for this visit */ }
+            return payload.questions as unknown as PublicBankQuestion[];
           }
         }
       } catch { /* offline or the pointer is unreachable: fall through to the cache */ }

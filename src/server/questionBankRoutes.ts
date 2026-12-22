@@ -1253,40 +1253,60 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         ...removed.map((s) => ({ subject: String((s.data() as any).subject || ''), action: 'removed', title: String((s.data() as any).text || '').slice(0, 120) })),
       ];
 
+      // Batch 1019: the practice bank publishes one file per exam type
+      // (questionbank_{kind}_v{N}_{examType}), the same split the door
+      // publish writes. Cloudinary's free plan caps a single file at 10 MB
+      // and the whole bank now passes it, so each exam type carries its own
+      // file. The meta doc keeps currentFileUrl (the first file) for older
+      // readers and gains currentFiles, the per-type map the pointer serves.
       let publicId = '';
       let fileUrl = '';
+      let filesMap: Record<string, string> = {};
+      let filesOut: Array<{ examType: string; publicId: string; fileUrl: string; count: number }> = [];
       if (kind !== 'mock') {
-        const payload = {
-          format: 'tos-questionbank',
-          kind,
-          version,
-          publishedAt,
-          count: questionsOut.length,
-          subjects: bySubject,
-          questions: questionsOut,
-        };
-        const bodyText = JSON.stringify(payload);
-        // Loud failure, never silent truncation: Cloudinary's free plan caps
-        // a raw file at 10 MB. Past that the single-file format cannot carry
-        // the bank; the P3 split format takes over at that scale.
-        const bodyBytes = Buffer.byteLength(bodyText, 'utf8');
-        if (bodyBytes > 9.5 * 1024 * 1024) {
-          throw httpError(413, `The ${kind} bank file is ${(bodyBytes / 1024 / 1024).toFixed(1)} MB for ${questionsOut.length} questions. Cloudinary's free plan caps one file at 10 MB, so this publish would fail mid-upload. Nothing was uploaded. Publish in this size range needs the P3 split format.`);
-        }
+        const groups: Record<string, any[]> = {};
+        questionsOut.forEach((q) => {
+          const et = String((q as any).examType || 'jamb');
+          (groups[et] = groups[et] || []).push(q);
+        });
+        const payloads: Array<{ examType: string; bodyText: string; publicId: string; count: number; bytes: number }> = [];
+        for (const et of Object.keys(groups).sort()) {
+          const group = groups[et];
+          const subjectCounts: Record<string, number> = {};
+          group.forEach((q) => { subjectCounts[(q as any).subject] = (subjectCounts[(q as any).subject] || 0) + 1; });
+          const payload = {
+            format: 'tos-questionbank',
+            kind,
+            version,
+            publishedAt,
+            examType: et,
+            count: group.length,
+            subjects: subjectCounts,
+            questions: group,
+          };
+          const bodyText = JSON.stringify(payload);
+          // Loud failure, never silent truncation: the cap applies per file,
+          // so a single exam type that grows past it fails this publish.
+          const bodyBytes = Buffer.byteLength(bodyText, 'utf8');
+          if (bodyBytes > 9.5 * 1024 * 1024) {
+            throw httpError(413, `The ${et} ${kind} file is ${(bodyBytes / 1024 / 1024).toFixed(1)} MB for ${group.length} questions. Cloudinary's free plan caps one file at 10 MB, so this publish would fail mid-upload. Nothing was uploaded.`);
+          }
 
-        // The preset is unsigned and never overwrites: if a previous publish
-        // attempt died between upload and verification, the target file
-        // already exists and is an orphan of exactly this version, so the
-        // retry lands on a "-r" suffixed name for the same version instead.
-        publicId = `questionbank_${kind}_v${version}`;
-        const targetUrl = `https://res.cloudinary.com/${cloud}/raw/upload/tos/${publicId}.json`;
-        const preexisting = await fetch(targetUrl, { method: 'HEAD' }).then((r) => r.ok).catch(() => false);
-        const uploadOnce = async (pid: string, overwrite: boolean) => {
+          // The preset is unsigned and never overwrites: if a previous publish
+          // attempt died between upload and verification, the target file
+          // already exists and is an orphan of exactly this version, so the
+          // retry lands on a "-r" suffixed name for the same version instead.
+          let etPublicId = `questionbank_${kind}_v${version}_${et}`;
+          const targetUrl = `https://res.cloudinary.com/${cloud}/raw/upload/tos/${etPublicId}.json`;
+          const preexisting = await fetch(targetUrl, { method: 'HEAD' }).then((r) => r.ok).catch(() => false);
+          if (preexisting) etPublicId = `questionbank_${kind}_v${version}_${et}r`;
+          payloads.push({ examType: et, bodyText, publicId: etPublicId, count: group.length, bytes: bodyBytes });
+        }
+        const uploadOnce = async (pid: string, bodyText: string) => {
           const form = new FormData();
           form.append('upload_preset', preset);
           form.append('public_id', pid);
           form.append('folder', 'tos');
-          if (overwrite) form.append('overwrite', 'true');
           form.append('file', new Blob([bodyText], { type: 'application/json' }), `${pid}.json`);
           const resp = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/raw/upload`, { method: 'POST', body: form });
           const data: any = await resp.json().catch(() => null);
@@ -1296,19 +1316,24 @@ export function registerQuestionBankRoutes(app: express.Express): void {
           }
           return data;
         };
-        if (preexisting) publicId = `questionbank_${kind}_v${version}r`;
-        const upload = await uploadOnce(publicId, false);
-        fileUrl = String(upload.secure_url || '');
+        for (const p of payloads) {
+          const upload = await uploadOnce(p.publicId, p.bodyText);
+          const etUrl = String(upload.secure_url || '');
 
-        // Verify the served file before anything is recorded.
-        const verify = await fetch(fileUrl).catch(() => null);
-        if (!verify || !verify.ok) {
-          throw httpError(502, `The published file was uploaded but the verification read failed (${verify ? verify.status : 'no response'}). Nothing was recorded; try publishing again.`);
+          // Verify each served file before anything is recorded.
+          const verify = await fetch(etUrl).catch(() => null);
+          if (!verify || !verify.ok) {
+            throw httpError(502, `The published ${p.examType} file was uploaded but the verification read failed (${verify ? verify.status : 'no response'}). Nothing was recorded; try publishing again.`);
+          }
+          const verifyBody: any = await verify.json().catch(() => null);
+          if (!verifyBody || verifyBody.version !== version || verifyBody.count !== p.count) {
+            throw httpError(502, `The uploaded ${p.examType} ${kind} file did not round-trip with the expected contents. Nothing was recorded; try publishing again.`);
+          }
+          filesOut.push({ examType: p.examType, publicId: p.publicId, fileUrl: etUrl, count: p.count });
         }
-        const verifyBody: any = await verify.json().catch(() => null);
-        if (!verifyBody || verifyBody.version !== version || verifyBody.count !== questionsOut.length) {
-          throw httpError(502, `The uploaded ${kind} file did not round-trip with the expected contents. Nothing was recorded; try publishing again.`);
-        }
+        publicId = filesOut[0].publicId;
+        fileUrl = filesOut[0].fileUrl;
+        filesOut.forEach((f) => { filesMap[f.examType] = f.fileUrl; });
       }
 
       // File verified. Record the version, refresh the meta doc, and stamp
@@ -1329,6 +1354,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
             publishedByEmail: caller.email || '',
             counts: { added: added.length, edited: edited.length, removed: removed.length, live: questionsOut.length },
             subjects: bySubject,
+            files: filesOut.map((f) => ({ examType: f.examType, publicId: f.publicId, fileUrl: f.fileUrl, count: f.count })),
             changes: changes.slice(0, CHANGES_LIST_CAP),
             changesTruncated: changes.length > CHANGES_LIST_CAP,
           });
@@ -1336,6 +1362,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
             currentVersion: version,
             currentFileUrl: fileUrl,
             currentPublicId: publicId,
+            currentFiles: filesMap,
             currentPublishedAt: publishedAt,
             liveCount: questionsOut.length,
             bySubject,
@@ -1383,6 +1410,7 @@ export function registerQuestionBankRoutes(app: express.Express): void {
         ok: true,
         version,
         fileUrl,
+        files: filesMap,
         counts: { added: added.length, edited: edited.length, removed: removed.length, live: questionsOut.length },
         subjects: bySubject,
         reads: { pages, docsRead },

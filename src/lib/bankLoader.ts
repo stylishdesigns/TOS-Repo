@@ -9,7 +9,7 @@ import { drawReadingText, isReadingTextTopic, isUseOfEnglishSubject } from './qb
 
 const PUBLIC_BANK_CACHE_KEY = 'TOS_practice_bank_cache';
 
-interface PublicBankQuestion {
+export interface PublicBankQuestion {
   id?: string;
   examType?: string;
   subject?: string;
@@ -80,19 +80,14 @@ async function loadPublicBankQuestions(): Promise<PublicBankQuestion[] | null> {
         const resp = await fetch('/api/public/questionbank/current?kind=practice');
         if (resp.ok) {
           const pointer = await resp.json();
-          if (pointer?.version && pointer?.fileUrl) {
-            const cached = readCacheBank();
-            if (cached && cached.version === pointer.version && cached.questions) return cached.questions;
-            const bankResp = await fetch(pointer.fileUrl);
-            if (bankResp.ok) {
-              const payload = await bankResp.json();
-              if (payload?.format === 'tos-questionbank' && Array.isArray(payload?.questions)) {
-                try {
-                  localStorage.setItem(PUBLIC_BANK_CACHE_KEY, JSON.stringify({ version: payload.version, savedAt: Date.now(), bank: payload }));
-                } catch { /* storage full: the bank still works for this visit */ }
-                return payload.questions as PublicBankQuestion[];
-              }
-            }
+          const cached = readCacheBank();
+          if (cached && cached.version === pointer?.version && cached.questions) return cached.questions;
+          const payload = await fetchPublishedBankPayload(pointer);
+          if (payload) {
+            try {
+              localStorage.setItem(PUBLIC_BANK_CACHE_KEY, JSON.stringify({ version: payload.version, savedAt: Date.now(), bank: payload }));
+            } catch { /* storage full: the bank still works for this visit */ }
+            return payload.questions;
           }
         }
       } catch { /* offline or the pointer is unreachable: fall through to the cache */ }
@@ -101,6 +96,63 @@ async function loadPublicBankQuestions(): Promise<PublicBankQuestion[] | null> {
     })();
   }
   return publicBankPromise;
+}
+
+// Batch 1019: the published bank ships one file per exam type
+// (questionbank_practice_v{N}_{jamb|waec_neco}). The pointer carries the
+// per-file map; readers merge the files back into one bank, and a publish
+// without the map keeps working through the single fileUrl fallback.
+export interface BankPointer {
+  version?: number;
+  fileUrl?: string;
+  publishedAt?: string;
+  files?: Record<string, string> | null;
+}
+
+export interface PublishedBankPayload {
+  format: string;
+  kind: string;
+  version: number;
+  publishedAt: string;
+  count: number;
+  subjects: Record<string, number>;
+  questions: PublicBankQuestion[];
+}
+
+export async function fetchPublishedBankPayload(pointer: BankPointer | null | undefined): Promise<PublishedBankPayload | null> {
+  if (!pointer?.version) return null;
+  const fileUrls = pointer.files && typeof pointer.files === 'object'
+    ? Object.values(pointer.files).filter((u): u is string => typeof u === 'string' && !!u)
+    : [];
+  const urls = fileUrls.length ? fileUrls : (pointer.fileUrl ? [pointer.fileUrl] : []);
+  if (!urls.length) return null;
+  const reads = await Promise.all(urls.map(async (url) => {
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) return null;
+      const payload = await resp.json().catch(() => null);
+      if (payload?.format !== 'tos-questionbank' || !Array.isArray(payload?.questions)) return null;
+      return payload;
+    } catch { return null; }
+  }));
+  if (reads.some((p) => !p)) return null;
+  const parts: PublicBankQuestion[][] = [];
+  const subjects: Record<string, number> = {};
+  for (const p of reads) {
+    parts.push(p.questions as PublicBankQuestion[]);
+    if (p.subjects && typeof p.subjects === 'object') {
+      Object.entries(p.subjects as Record<string, number>).forEach(([s, n]) => { subjects[s] = (subjects[s] || 0) + (Number(n) || 0); });
+    }
+  }
+  return {
+    format: 'tos-questionbank',
+    kind: 'practice',
+    version: pointer.version,
+    publishedAt: String(pointer.publishedAt || ''),
+    count: parts.reduce((n, p) => n + p.length, 0),
+    subjects,
+    questions: ([] as PublicBankQuestion[]).concat(...parts),
+  };
 }
 
 export async function loadBankForSubject(subject: string): Promise<BankSourceQuestion[]> {

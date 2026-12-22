@@ -52,6 +52,6 @@ ok(strippedFields.every((f) => !stripLine.includes(f)), 'the strip never touches
 const chainState = read('src/components/tos/chainState.test.ts');
 ok(chainState.includes('const NEWEST = 1017;'), 'the chain horizon stands at 1006');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1005.test.ts')), 'batch1005.test.ts exists');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1018.test.ts')), 'no batch number beyond 1017 exists yet');
+ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1019.test.ts')), 'no batch number beyond 1018 exists yet');
 
 console.log(`batch1005: ${passed} checks passed`);
