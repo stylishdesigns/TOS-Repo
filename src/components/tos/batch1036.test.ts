@@ -61,6 +61,18 @@ ok(splash.includes('? String(brandAccent)'), 'LaunchSplash: the live accent stil
 
 // 7. The gate splash holds white, never a remembered colour.
 ok(!gate.includes("b?.accent || '#EA580C'"), 'GateSplash: no remembered colour and no TOS-orange fallback paint');
+
+// Batch 1036 follow-up (the user's launch report Tue 22 Dec ~7 PM WAT): the
+// splash's TOS-mode branch caught every facility door whose colour had not
+// landed yet, so Tutorial OS's own wordmark loading screen appeared between
+// the boot and the live colour. The wordmark now shows only on TOS's own
+// surfaces; a facility splash with no colour yet holds the facility's name
+// and logo on white.
+ok(!splash.includes('tos || !branding.accent'), 'LaunchSplash: the TOS wordmark no longer catches the facility splash before its colour lands');
+ok(splash.includes('if (tos) {'), 'LaunchSplash: the TOS wordmark shows only on TOS surfaces');
+ok(splash.includes("backgroundColor: branding.accent || '#ffffff'"), 'LaunchSplash: a facility splash with no colour yet holds white');
+ok(splash.includes('const dark = !branding.accent || readableOn(branding.accent)'), 'LaunchSplash: no colour yet means dark text and dots on white');
+
 ok(gate.includes('const dark = true;'), 'GateSplash: white background with dark text');
 
 // 8. The chain guards.

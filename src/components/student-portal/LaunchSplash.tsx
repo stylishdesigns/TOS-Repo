@@ -101,7 +101,9 @@ export function LaunchSplash({ tos, plain, neutral, persistOff, facility }: { to
     if ((branding.name || branding.logo) && /^#[0-9a-fA-F]{6}$/.test(branding.accent) && !/^#ea580c$/i.test(branding.accent)) persist(branding);
   }, [branding, tos]);
 
-  const dark = readableOn(branding.accent);
+  // No live colour yet means the splash is white: dark text and dots stay
+  // visible, and the facility's name and logo carry the wait.
+  const dark = !branding.accent || readableOn(branding.accent);
 
   // The facility app's pre-resolution loader (batch 66): on a device that
   // has not met this facility yet nothing is remembered, and the loader
@@ -126,9 +128,11 @@ export function LaunchSplash({ tos, plain, neutral, persistOff, facility }: { to
 
   // TOS mode: Tutorial OS's own surfaces (the TOS console, the landing door)
   // load on TOS's own white style, never on whatever facility this device
-  // last visited. The hooks above stay mounted so the component keeps one
-  // stable hook order whichever mode it renders.
-  if (tos || !branding.accent) {
+  // last visited. A facility door is never TOS mode: while its live colour
+  // is still on the way the splash holds the facility's own name and logo on
+  // white (batch 1036 follow-up) - Tutorial OS's loading screen must never
+  // appear between a facility's boot and its colour.
+  if (tos) {
     return (
       <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-white" role="status" aria-label="Loading">
         <div className="flex items-center gap-2.5">
@@ -153,7 +157,7 @@ export function LaunchSplash({ tos, plain, neutral, persistOff, facility }: { to
   return (
     <div
       className="fixed inset-0 z-[100] flex flex-col items-center justify-center"
-      style={{ backgroundColor: branding.accent }}
+      style={{ backgroundColor: branding.accent || '#ffffff' }}
       role="status"
       aria-label="Loading"
     >
