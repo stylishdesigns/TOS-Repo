@@ -182,7 +182,8 @@ export const AssessmentTab: React.FC<AssessmentTabProps> = ({ tutor, initialView
     programmeId: '',
     subjectIds: [] as string[],
     topic: '',
-    isClasswork: false,
+    // BATCH 1024: classwork is pre-selected so every assessment carries its tag.
+    isClasswork: true,
     isAssignment: false,
     mode: 'MCQ' as 'MCQ' | 'Essay' | 'Both',
     department: 'All' as 'All' | 'Science' | 'Commercial' | 'Arts',
@@ -387,7 +388,8 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
       programmeId: '',
       subjectIds: [],
       topic: '',
-      isClasswork: false,
+      // BATCH 1024: the reset also starts on classwork, never tagless.
+      isClasswork: true,
       isAssignment: false,
       mode: 'MCQ',
       department: 'All',
@@ -772,6 +774,20 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
       return;
     }
 
+// BATCH 1024: every assessment carries its tag. Classwork starts
+    // pre-selected and the pair switches freely, but publishing refuses
+    // while neither is on, so a tagless assessment can never go live.
+    if (!setupData.isClasswork && !setupData.isAssignment) {
+      addToast({
+        type: 'error',
+        title: 'Cannot publish yet',
+        description: 'Pick whether this assessment is Classwork or Assignment before publishing.'
+      });
+      setIsSaving(false);
+      return;
+    }
+
+    // Essay Marks Validation
     const essayCount = finalQuestions.filter(q => q.type === 'Essay').length;
     const totalEssayMarks = setupData.essayMarksPerQuestion || 20;
 
@@ -1576,29 +1592,28 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
               <form onSubmit={handleSaveAssessment} className="space-y-8">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8">
                     <div className="space-y-6">
+{/* BATCH 1024: the tag pair switches freely - tap Assignment to switch, tap Classwork to switch back. */}
 <div className="flex flex-row items-center gap-6 py-2">
-                         <label className={`flex items-center space-x-2.5 cursor-pointer group transition-all ${setupData.isAssignment ? 'opacity-40 grayscale' : 'opacity-100'}`}>
+                         <label className={`flex items-center space-x-2.5 cursor-pointer group transition-all `}>
                             <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${setupData.isClasswork ? 'bg-orange-500 border-orange-500 shadow-md scale-110' : 'border-slate-300 group-hover:border-orange-400'}`}>
                                {setupData.isClasswork && <CheckCircle2 className="w-3.5 h-3.5 text-white" />}
                             </div>
                             <input 
                               type="checkbox" 
                               className="hidden" 
-                              disabled={setupData.isAssignment}
                               checked={setupData.isClasswork}
                               onChange={(e) => setSetupData({...setupData, isClasswork: e.target.checked, isAssignment: false})}
                             />
                             <span className="font-black text-slate-700 uppercase tracking-widest text-[9px]">Classwork</span>
                          </label>
 
-                         <label className={`flex items-center space-x-2.5 cursor-pointer group transition-all ${setupData.isClasswork ? 'opacity-40 grayscale' : 'opacity-100'}`}>
+                         <label className={`flex items-center space-x-2.5 cursor-pointer group transition-all `}>
                             <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${setupData.isAssignment ? 'bg-blue-600 border-blue-600 shadow-md scale-110' : 'border-slate-300 group-hover:border-blue-400'}`}>
                                {setupData.isAssignment && <CheckCircle2 className="w-3.5 h-3.5 text-white" />}
                             </div>
                             <input 
                               type="checkbox" 
                               className="hidden" 
-                              disabled={setupData.isClasswork}
                               checked={setupData.isAssignment}
                               onChange={(e) => setSetupData({...setupData, isAssignment: e.target.checked, isClasswork: false})}
                             />
