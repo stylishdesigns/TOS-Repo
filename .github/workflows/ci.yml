@@ -1,13 +1,15 @@
 name: CI
 
-# Machine-checked builds: each scheduled run exercises the type check,
-# the unit/batch test chain and the Playwright smoke suite against the live
-# preview deploy. A red run means the code must not ship. Runs once a day
-# in the morning so a broken push is caught within hours; a manual run is
-# still possible for a risky batch.
+# Machine-checked builds: every push to netlify-preview-8 exercises the type
+# check, the unit/batch test chain and the Playwright smoke suite against the
+# live preview deploy once it lands. A red run means the code must not ship.
+# No scheduled run: GitHub only schedules workflows on the default branch,
+# which is not the branch that ships. A manual run is still possible for a
+# risky batch.
 on:
-  schedule:
-    - cron: '0 7 * * *'  # 8:00 AM WAT, once daily
+  push:
+    branches:
+      - netlify-preview-8
   workflow_dispatch:
 
 jobs:
@@ -33,8 +35,15 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
-      - name: Wait for the Netlify deploy to settle
-        run: sleep 90
+      - name: Wait for the preview deploy of this push to land
+        run: |
+          PREV=$(curl -s https://deploy-preview-9--tutoriaalos.netlify.app/ | grep -o 'index-[A-Za-z0-9_-]*\.js' | head -1 || true)
+          for i in $(seq 1 24); do
+            sleep 20
+            CUR=$(curl -s https://deploy-preview-9--tutoriaalos.netlify.app/ | grep -o 'index-[A-Za-z0-9_-]*\.js' | head -1 || true)
+            if [ -n "$PREV" ] && [ "$CUR" != "$PREV" ]; then echo "New deploy live: $CUR"; exit 0; fi
+          done
+          echo "No new deploy observed in 8 minutes; continuing against the last live deploy"
 
       - name: E2E smoke tests (live preview deploy)
         run: npx playwright test
