@@ -42,11 +42,11 @@ ok(!sp.includes('absolute top-full mt-2 left-1/2'), 'the old downward panel is g
 ok(sp.includes("${qJump ? 'rotate-90' : '-rotate-90'}"), 'the chevron now points up closed and down open (batch 343)');
 
 // 4. answered rows neutral, current row branded
-ok(sp.includes("? 'bg-slate-100 text-slate-700'"), 'answered rows are neutral slate');
+ok(sp.includes("? 'bg-emerald-100 text-emerald-800'"), 'answered rows are tinted emerald');
 ok(sp.includes("current\n                          ? 'bg-[var(--brand,#0f172a)] text-[var(--on-brand,#fff)]'"), 'the current row carries the facility brand colour');
 ok(!sp.includes("answered\n                            ? 'bg-[var(--brand"), 'answered rows no longer use the facility colour');
-ok(sp.includes("answered ? 'bg-emerald-100'"), 'the answered check circle is tinted emerald');
-ok(sp.includes("'text-emerald-600'}`} /> : null}"), 'the check icon keeps its colour off the current row');
+ok(sp.includes("answered ? 'bg-emerald-600'"), 'the answered check circle is solid emerald');
+ok(sp.includes("'text-white'}`} /> : null}"), 'the check icon is white on the circle, no colour off the current row');
 
 // 5. branded dropdowns
 ok(sp.includes("import { ModernSelect } from '../../ui/ModernSelect';"), 'StudentPractice imports the branded select');
