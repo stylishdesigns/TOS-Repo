@@ -7,6 +7,8 @@
 // stops serving student practice without touching any stored data, and the
 // MCQ/Essay chips appear above the topic search once a subject is picked,
 // only for the WAEC/NECO family, only when the subject's pool carries both.
+// Batch 1033 later moved that pick from chips above the topic search into a
+// pop-up that opens on the topic tap.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -31,16 +33,13 @@ ok(sp.includes('else { row.subject = canonical; out.push(row); }'), 'other spell
 ok(sp.includes('clean.questions = foldSubjectVariants(clean.questions);'), 'the fold runs on every bank load, quiet refresh included');
 ok(sp.includes("'TOS_practice_bank_cache_b1032'"), 'the cache key carries the b1032 salt so no device serves a pre-fold copy');
 
-// The MCQ/Essay pick: above the topic search, WAEC/NECO family only.
+// The MCQ/Essay pick: batch 1033 moved it from chips above the topic search
+// into a pop-up that opens on the topic tap.
 ok(sp.includes("const [qKind, setQKind] = useState<'mcq' | 'essay'>('mcq');"), 'the kind pick exists and opens on MCQ');
-ok(sp.includes("pipeline !== 'all' && ['waec', 'neco', 'waec_neco'].includes(pipeline)"), 'the chips only offer both for the WAEC/NECO family');
-ok(sp.includes('offersBothKinds && subjectPoolKinds.essays > 0 && subjectPoolKinds.mcqs > 0'), 'the chips wait for a subject whose pool carries both kinds');
-ok(sp.indexOf("stepHeader('Choose a topic'") < sp.indexOf("offersBothKinds && subjectPoolKinds.essays"), 'the chips sit above the topic search');
-ok(sp.includes("[['mcq', 'MCQ'], ['essay', 'Essay']]"), 'the chips read MCQ and Essay');
-ok(sp.includes('if (qKind !== kindKey) { setQKind(kindKey); setTopic(\'all\'); }'), 'switching the pick clears the topic');
+ok(sp.includes("pipeline !== 'all' && ['waec', 'neco', 'waec_neco'].includes(pipeline)"), 'the pop-up only offers both for the WAEC/NECO family');
+ok(sp.includes('offersBothKinds && subjectPoolKinds.essays > 0 && subjectPoolKinds.mcqs > 0'), 'the pop-up opens where the pool carries both kinds');
 ok(sp.includes("if (qKind === 'essay' && !isEssayRow(q)) return false;"), 'an essay pick draws essays only');
 ok(sp.includes("if (qKind === 'mcq' && isEssayRow(q)) return false;"), 'an MCQ pick draws objective questions only');
-ok(sp.includes("if (qKind === 'essay' ? !isEssayRow(q) : isEssayRow(q)) return;"), 'the topic list follows the pick');
 ok(sp.includes("setSubject(sub); setTopic('all'); setQKind('mcq'); setStep(3);"), 'a fresh subject opens on MCQ');
 
 console.log(`batch1032: ${pass} checks passed${fails.length ? `, ${fails.length} failed: ${fails.join('; ')}` : ''}`);

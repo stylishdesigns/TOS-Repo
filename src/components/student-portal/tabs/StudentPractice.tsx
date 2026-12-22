@@ -441,6 +441,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
   // exam programmes that offer both MCQ and essay (the WAEC/NECO family;
   // JAMB stays objective-only). Switching the pick clears the topic.
   const [qKind, setQKind] = useState<'mcq' | 'essay'>('mcq');
+  // Batch 1033: the MCQ/Essay choice is a pop-up, not a static toggle. The
+  // student picks the topic first, then the pop-up asks which kind to take;
+  // kindPick holds the topic whose pick is still pending.
+  const [kindPick, setKindPick] = useState<string | null>(null);
   const offersBothKinds = pipeline !== 'all' && ['waec', 'neco', 'waec_neco'].includes(pipeline);
   useEffect(() => {
     if (initialSubject) setSubject(initialSubject);
@@ -617,6 +621,25 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     try { window.location.hash = 'student/more'; } catch {}
   };
 
+  // Batch 1033: a topic tap opens the MCQ/Essay pop-up when both kinds exist
+  // for it, or goes straight to the only kind it carries.
+  const pickTopic = (t: string) => {
+    if (offersBothKinds && subjectPoolKinds.essays > 0 && subjectPoolKinds.mcqs > 0) {
+      const counts = topicKindCounts.get(t);
+      if (!counts || (counts.mcq > 0 && counts.essay > 0)) { setKindPick(t); return; }
+      setQKind(counts.essay > 0 ? 'essay' : 'mcq');
+    }
+    setTopic(t);
+    setStep(4);
+  };
+  const chooseKind = (kind: 'mcq' | 'essay') => {
+    if (kindPick === null) return;
+    setQKind(kind);
+    setTopic(kindPick);
+    setKindPick(null);
+    setStep(4);
+  };
+
   const yearOptions = useMemo(() => {
     const set = new Set<number>();
     questions.forEach((q) => { if (q.year) set.add(q.year); });
@@ -636,17 +659,35 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     return { essays, mcqs };
   }, [questions, subject, pipeline]);
 
+  // Batch 1033: per-topic kind counts over the same pool, so the pop-up only
+  // opens for a topic that carries both kinds; a single-kind topic goes
+  // straight to the only kind it has, no pop-up.
+  const topicKindCounts = useMemo(() => {
+    const map = new Map<string, { mcq: number; essay: number }>();
+    questions.forEach((row) => {
+      if (!row.topic) return;
+      if (subject !== 'all' && row.subject !== subject) return;
+      if (pipeline !== 'all' && !examMatchesStudent(row.examType, pipeline)) return;
+      const counts = map.get(row.topic) || { mcq: 0, essay: 0 };
+      if (isEssayRow(row)) counts.essay += 1; else counts.mcq += 1;
+      map.set(row.topic, counts);
+    });
+    return map;
+  }, [questions, subject, pipeline]);
+
+  // Batch 1033: the topic list is kind-agnostic. The kind is chosen in the
+  // pop-up after a topic is picked, so the list never hides an essay-only or
+  // MCQ-only topic behind whichever kind happens to be active.
   const topicChoices = useMemo(() => {
     const set = new Set<string>();
     questions.forEach((q) => {
       if (!q.topic) return;
       if (q.subject !== subject) return;
       if (pipeline !== 'all' && !examMatchesStudent(q.examType, pipeline)) return;
-      if (qKind === 'essay' ? !isEssayRow(q) : isEssayRow(q)) return;
       set.add(q.topic);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [questions, subject, pipeline, qKind]);
+  }, [questions, subject, pipeline]);
 
   const difficultyOptions = useMemo(() => {
     const set = new Set<string>();
@@ -1967,13 +2008,6 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
               <p className="text-sm text-slate-500 font-medium">No subjects to practise yet.</p>
             ) : null}
           </div>
-          <button
-            type="button"
-            onClick={openProfileSubjects}
-            className="w-full text-left px-1 h-11 flex items-center text-sm font-bold text-orange-700 underline underline-offset-2 cursor-pointer"
-          >
-            Missing a subject? Finish your picks in Academic details
-          </button>
         </div>
       ) : null}
 
@@ -1982,20 +2016,6 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
           {stepHeader('Choose a topic', subject === 'all' ? 'What do you want to practise?' : subject, () => setStep(2))}
           {progressBar}
-          {offersBothKinds && subjectPoolKinds.essays > 0 && subjectPoolKinds.mcqs > 0 ? (
-            <div className="flex gap-2">
-              {([['mcq', 'MCQ'], ['essay', 'Essay']] as const).map(([kindKey, kindLabel]) => (
-                <button
-                  key={kindKey}
-                  type="button"
-                  onClick={() => { if (qKind !== kindKey) { setQKind(kindKey); setTopic('all'); } }}
-                  className={`h-10 px-4 rounded-2xl border-2 text-sm font-bold transition-all cursor-pointer ${qKind === kindKey ? 'border-orange-600 bg-orange-50 text-orange-700' : 'border-[#E2E8F0] bg-white text-slate-500'}`}
-                >
-                  {kindLabel}
-                </button>
-              ))}
-            </div>
-          ) : null}
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -2009,7 +2029,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
           <div className="space-y-2.5">
             <button
               type="button"
-              onClick={() => { setTopic('all'); setStep(4); }}
+              onClick={() => pickTopic('all')}
               className="w-full min-h-[56px] rounded-2xl border-2 border-orange-600 bg-orange-50/60 px-4 py-4 flex items-center justify-between text-left cursor-pointer"
             >
               <span className="text-base font-extrabold text-[#0F172A]">All topics (mixed)</span>
@@ -2021,7 +2041,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
                 <button
                   key={t}
                   type="button"
-                  onClick={() => { setTopic(t); setStep(4); }}
+                  onClick={() => pickTopic(t)}
                   className="w-full min-h-[56px] rounded-2xl border-2 border-[#E2E8F0] bg-white px-4 py-4 flex items-center justify-between text-left hover:border-orange-600 transition-all cursor-pointer"
                 >
                   <span className="text-base font-extrabold text-[#0F172A]">{t}</span>
@@ -2174,6 +2194,46 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
             </div>
           </div>
         </>
+      ) : null}
+      {/* Batch 1033: the MCQ/Essay pop-up. Opens on a topic tap when both
+          kinds exist for that topic; the pick sets the kind and carries the
+          topic straight into the ready step. Backdrop tap or Cancel closes. */}
+      {kindPick !== null ? (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-4" onClick={() => setKindPick(null)}>
+          <div className="w-full max-w-sm bg-white rounded-3xl p-5 border border-slate-200/90 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="space-y-1 text-center">
+              <h3 className="text-lg font-black text-slate-900 tracking-tight">MCQ or Essay?</h3>
+              <p className="text-xs text-slate-500 font-medium">
+                How do you want to practise {kindPick === 'all' ? 'all topics' : kindPick}?
+              </p>
+            </div>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => chooseKind('mcq')}
+                className="w-full min-h-[56px] rounded-2xl border-2 border-orange-600 bg-orange-50/60 px-4 flex items-center justify-between text-left cursor-pointer"
+              >
+                <span className="text-base font-extrabold text-[#0F172A]">MCQ</span>
+                <ChevronRight className="w-5 h-5 text-orange-600 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => chooseKind('essay')}
+                className="w-full min-h-[56px] rounded-2xl border-2 border-[#E2E8F0] bg-white px-4 flex items-center justify-between text-left hover:border-orange-600 transition-all cursor-pointer"
+              >
+                <span className="text-base font-extrabold text-[#0F172A]">Essay</span>
+                <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setKindPick(null)}
+              className="w-full h-10 rounded-2xl bg-slate-100 text-sm font-extrabold text-[#0F172A] cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
       ) : null}
     </div>
   );

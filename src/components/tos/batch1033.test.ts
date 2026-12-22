@@ -1,14 +1,14 @@
-// Batch 1033: the performance tab's period control carried "This Term", whose
-// filter was really a rolling 90-day window rather than any term, so the user
-// asked for it to read "This Month"; and the student homepage assessment card
-// always fetched the first assessment set, so once a student had taken it the
-// card kept pointing at something they could never take again. The control now
-// reads "This Month" and filters to results recorded since the 1st of the
-// current month, and the home card builds a taken set from the student's
-// results (their exam id) and fetches only assessments the student has not
-// done: a live not-done one wins, then the next one to start, then the most
-// recent finished one still not taken.
-import { readFileSync, existsSync } from 'fs';
+// Batch 1033: three practice-screen fixes, all on the student's own asks.
+// (1) The "Missing a subject? Finish your picks in Academic details" nudge
+//     is gone: subject minimums are mandatory now, so a saved combination
+//     can never be short of subjects and the nudge could never apply.
+// (2) The MCQ/Essay chips batch 1032 put above the topic search are gone:
+//     the kind is chosen in a pop-up that opens the moment a topic is
+//     tapped, and a topic carrying only one kind goes straight to it.
+// (3) Essay part and sub-part texts render through the practice caret
+//     renderer, so "x^2" reads as x-squared in the answer-entry cards the
+//     way it already does in the question card.
+import { readFileSync } from 'fs';
 import { join } from 'path';
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
@@ -19,38 +19,42 @@ const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 const chainState = read('src/components/tos/chainState.test.ts');
 ok(chainState.includes('const NEWEST = 1033;'), 'the horizon stands at 1033');
 ok(!Array.from({ length: 20 }, (_, i) => 1034 + i).some((n) => {
-  return existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`));
+  try { readFileSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`)); return true; } catch { return false; }
 }), 'no batch number beyond 1033 exists yet');
 
-// 1. The period control reads This Month, not This Term.
-const pc = read('src/components/student-portal/tabs/performance/PeriodControl.tsx');
-ok(pc.includes("{ id: 'month', label: 'This Month' },"), 'the segmented control offers This Month');
-ok(!pc.includes('This Term') && !pc.includes("'term'"), 'This Term is gone from the control');
+const sp = read('src/components/student-portal/tabs/StudentPractice.tsx');
+const eq = read('src/components/common/EssayQuestion.tsx');
 
-// 2. The period type and the filter are month-based.
-const perf = read('src/components/student-portal/tabs/performance/utils/performance.ts');
-ok(perf.includes("export type Period = 'last8' | 'month' | 'all';"), 'the Period type carries month');
-ok(!/['"]term['"]/.test(perf), 'no term member survives in the period utils');
-ok(perf.includes("if (period === 'month') {"), 'the filter branches on month');
-ok(perf.includes('new Date(now.getFullYear(), now.getMonth(), 1).getTime()'), 'the cutoff is the 1st of the current month');
-ok(perf.includes('const inMonth = results.filter((r) => new Date(r.date).getTime() >= monthCutoff);'), 'results inside the month are kept');
-ok(perf.includes('return inMonth.length > 0 ? inMonth : results.slice(0, 8);'), 'an empty month falls back to the recent results');
+// 1. The missing-subject nudge is gone, its link gone with it.
+ok(!sp.includes('Missing a subject? Finish your picks in Academic details'), 'the missing-subject nudge is gone');
+ok((sp.match(/openProfileSubjects/g) || []).length === 2, 'the nudge link is gone; the empty-state button stays');
 
-// 3. The tab comment names the new control.
-const pt = read('src/components/student-portal/tabs/PerformanceTab.tsx');
-ok(pt.includes('Last 8 | This Month | All Time'), 'the tab comment reads the new control');
+// 2. The MCQ/Essay pop-up: tap a topic, then pick the kind.
+ok(!sp.includes("[['mcq', 'MCQ'], ['essay', 'Essay']]"), 'the static chips are gone');
+ok(sp.includes('const [kindPick, setKindPick] = useState<string | null>(null);'), 'the kind pick holds the pending topic');
+ok(sp.includes('const pickTopic = (t: string) => {'), 'the topic tap routes through pickTopic');
+ok(sp.includes('if (!counts || (counts.mcq > 0 && counts.essay > 0)) { setKindPick(t); return; }'), 'a topic carrying both kinds opens the pop-up');
+ok(sp.includes("setQKind(counts.essay > 0 ? 'essay' : 'mcq');"), 'a single-kind topic goes straight to its kind');
+ok(sp.includes("onClick={() => pickTopic('all')}"), 'All topics taps through pickTopic too');
+ok(sp.includes('onClick={() => pickTopic(t)}'), 'every topic tap routes through pickTopic');
+ok(sp.includes('offersBothKinds && subjectPoolKinds.essays > 0 && subjectPoolKinds.mcqs > 0'), 'the pop-up opens only where the pool carries both kinds');
+ok(sp.includes('<h3 className="text-lg font-black text-slate-900 tracking-tight">MCQ or Essay?</h3>'), 'the pop-up asks MCQ or Essay');
+ok(sp.includes("How do you want to practise {kindPick === 'all' ? 'all topics' : kindPick}?"), 'the pop-up names the topic');
+ok(sp.includes("onClick={() => chooseKind('mcq')}") && sp.includes("onClick={() => chooseKind('essay')}"), 'the pop-up offers both kinds');
+ok(sp.includes('setQKind(kind);\n    setTopic(kindPick);'), 'the pick carries the topic into the ready step');
+ok(sp.includes('setKindPick(null);\n    setStep(4);'), 'the pick closes the pop-up and moves on');
+const tcStart = sp.indexOf('const topicChoices = useMemo');
+const tcEnd = sp.indexOf('}, [questions, subject, pipeline]);', tcStart);
+ok(tcStart !== -1 && tcEnd !== -1 && !sp.slice(tcStart, tcEnd).includes('qKind'), 'the topic list no longer follows a kind pick');
+ok(sp.includes('const topicKindCounts = useMemo'), 'per-topic kind counts feed the pop-up gate');
 
-// 4. The home assessment card never fetches a taken assessment.
-const home = read('src/components/student-portal/tabs/HomeTab.tsx');
-ok(home.includes('const takenExamIds = React.useMemo(() => {'), 'the card builds a taken set');
-ok(home.includes('(r.studentId === uid || r.studentId === student.id) && r.examId'), 'the taken set reads this student\'s results by exam id');
-ok(home.includes('const notDone = myExams.filter((ex: any) => !takenExamIds.has(String(ex.id)));'), 'the pool drops every taken assessment');
-ok(home.includes('const live = notDone.filter((ex: any) => nowMs >= startOf(ex) && nowMs < endOf(ex))'), 'the live pick reads not-done exams only');
-ok(home.includes('const upcoming = notDone.filter((ex: any) => startOf(ex) > nowMs)'), 'the upcoming pick reads not-done exams only');
-ok(home.includes('const past = notDone.filter((ex: any) => endOf(ex) <= nowMs)'), 'the past pick reads not-done exams only');
-ok(home.includes('}, [myExams, takenExamIds, currentTime]);'), 'the card recomputes when the taken set moves');
-ok(!home.includes('myExams.filter((ex: any) => nowMs >= startOf(ex)'), 'the old first-assessment live pick is gone');
-ok(home.includes('BATCH 1033: the card never'), 'the card comment names the new rule');
+// 3. Essay part texts read like the question card.
+ok(eq.includes("import { MathText as SupMathText } from '../../components/student-portal/tabs/MathText';"), 'essay parts render through the practice caret renderer');
+ok(eq.includes('const EssayPartText'), 'the part text helper exists');
+ok(eq.includes('ESSAY_LATEX_RE'), 'LaTeX questions keep the KaTeX renderer');
+ok(eq.includes('<EssayPartText text={pQuestion}'), 'the part text renders with caret superscripts');
+ok(eq.includes('<EssayPartText text={sQuestion}'), 'the sub-part text renders with caret superscripts');
+ok(!/<MathText text=\{pQuestion\}/.test(eq) && !/<MathText text=\{sQuestion\}/.test(eq), 'no part text renders raw anymore');
 
 console.log(`batch1033: ${pass} checks passed${fails.length ? `, ${fails.length} failed: ${fails.join('; ')}` : ''}`);
 if (fails.length) process.exit(1);

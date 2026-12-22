@@ -4,6 +4,17 @@ import { QuizQuestion, EssayPart, EssaySubPart } from '../../types';
 import { getEssayStructure, cleanPartLabel, cleanSubPartLabel, stripLeadingLabel, isGenericStem } from '../../utils/essay';
 import { FileText, CheckCircle2, HelpCircle } from 'lucide-react';
 import { MathText } from './MathText';
+// Batch 1033: essay part and sub-part texts carry the bank's caret notation
+// ("x^2"), so they render through the practice caret renderer unless the text
+// itself carries LaTeX delimiters, then the KaTeX renderer keeps its job.
+import { MathText as SupMathText } from '../../components/student-portal/tabs/MathText';
+
+const ESSAY_LATEX_RE = /\$|\\\(|\\\[|\\begin\{/;
+const EssayPartText: React.FC<{ text: string; className?: string }> = ({ text, className }) => {
+  const raw = String(text ?? '');
+  if (ESSAY_LATEX_RE.test(raw)) return <MathText text={raw} className={className} />;
+  return <SupMathText text={raw} className={className} />;
+};
 
 interface EssayQuestionProps {
   question: QuizQuestion;
@@ -76,7 +87,7 @@ export const EssayQuestion: React.FC<EssayQuestionProps> = ({
             ({pLabel})
           </span>
           <div className="flex-1 pt-0.5">
-            <MathText text={pQuestion} className={`text-sm sm:text-base font-semibold leading-relaxed ${baseClasses}`} />
+            <EssayPartText text={pQuestion} className={`text-sm sm:text-base font-semibold leading-relaxed ${baseClasses}`} />
           </div>
         </div>
 
@@ -101,7 +112,7 @@ export const EssayQuestion: React.FC<EssayQuestionProps> = ({
                       ({sLabel})
                     </span>
                     <div className="flex-1 pt-0.5">
-                      <MathText text={sQuestion} className={`text-xs sm:text-sm font-medium leading-relaxed ${baseClasses}`} />
+                      <EssayPartText text={sQuestion} className={`text-xs sm:text-sm font-medium leading-relaxed ${baseClasses}`} />
                     </div>
                   </div>
                   {renderAnswerArea(compositeKey, `${pLabel})(${sLabel}`, sub.answer, sub.points)}
