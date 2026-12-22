@@ -22,7 +22,7 @@ ok('the dropdown lists the last three of ALL notifications, not the unread pool 
 ok('the empty state keys on the combined pool, so an all-read inbox with no history still reads as caught up only when both are empty', tn.includes('bellRows.length === 0 && ('));
 ok('read rows are detected per item', tn.includes("const isRead = n.kind === 'feed' ? (n.at || 0) <= feedLastReadAt : bellReadIds.has(n.id);"));
 ok('read rows dim instead of disappearing', tn.includes("isRead ? 'font-medium text-slate-500' : 'font-semibold text-slate-900'") && tn.includes("isRead ? 'text-slate-400' : 'text-slate-500'"));
-ok('the New chip and the bell badge keep their unread-only meaning', tn.includes('{notifications.length > 0 && (') && tn.includes("notifications.length > 9 ? '9+' : notifications.length}"));
+ok('the New chip and the bell badge read the combined count (actions + feed unread)', tn.includes('const bellCount = notifications.length + feedUnread;') && tn.includes("bellCount > 9 ? '9+' : bellCount"));
 ok('the favicon href is remembered and re-asserted', tn.includes('appliedIconHref') && tn.includes('reassertIcon') && tn.includes('applyFacilityIcon'));
 ok('the tab defends itself on focus, visibility and head changes', tn.includes("window.addEventListener('focus', reassertIcon)") && tn.includes("document.addEventListener('visibilitychange', reassertIcon)") && tn.includes('new MutationObserver(reassertIcon)'));
 ok('a centre without a logo never resets the tab to TOS orange', tn.includes('if (!href) return;') && tn.includes('if (!raw) return;'));

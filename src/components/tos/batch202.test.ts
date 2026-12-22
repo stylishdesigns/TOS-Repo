@@ -27,6 +27,6 @@ ok('mark all read dims history rows at once', tn.includes('setFeedLastReadAt(now
 ok('history rows carry their own kind, icon and tone', tn.includes("n.kind === 'feed' ? Bell") && tn.includes("n.kind === 'feed' ? 'bg-slate-100 text-slate-600'"));
 ok('tapping a history row opens the full notifications panel', tn.includes("if (n.kind === 'feed') {"));
 ok('history rows show a real date, not a blank', tn.includes("month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'"));
-ok('the badge and New chip keep their unread-only meaning on the action feed', tn.includes('{notifications.length > 0 && (') && tn.includes("notifications.length > 9 ? '9+' : notifications.length}"));
+ok('the badge and New chip read the combined count on the action feed', tn.includes('const bellCount = notifications.length + feedUnread;') && tn.includes("bellCount > 9 ? '9+' : bellCount"));
 ok('batch 196 still holds: per-item read marks live on this device', tn.includes("localStorage.getItem('tos:admin-bell-read')"));
 console.log('batch202: checks done');

@@ -19,8 +19,8 @@ const b156 = readFileSync('src/components/tos/batch156.test.ts', 'utf8');
 const pkg = JSON.parse(readFileSync('package.json', 'utf8')).scripts.test as string;
 
 // The spent marker survives everything except a payment
-ok(seatDays.split("aiCreditsSeedToken: ''").length - 1 === 1, 'seatDays clears the seed marker in exactly one place');
-ok(seatDays.includes("a payment renews the seat's AI credits") && seatDays.includes('reopenedAt: nowIso,'), 'that one place is the payment reopen (a payment renews the seat)');
+ok(seatDays.split("aiCreditsSeedToken: ''").length - 1 === 2, 'seatDays clears the seed marker only on the two payment-reopen sites');
+ok(seatDays.includes("a payment renews the seat's AI credits") && seatDays.includes('reopenedAt: nowIso,'), 'both places are payment reopens (a payment renews the seat)');
 ok(!seatDays.includes("startedAt: nowIso,\n        aiCreditsSeedToken: ''"), 'the free-seat assignment no longer wipes the marker');
 ok(!seatDays.includes("startedAt: nowIso,\n      aiCreditsSeedToken: ''"), 'the move-to-free-seat target no longer wipes the marker');
 ok(tenant.split("aiCreditsSeedToken: ''").length - 1 === 0, 'tenantService never clears the seed marker');

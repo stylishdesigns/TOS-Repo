@@ -27,7 +27,7 @@ const moreTab = read('../student-portal/tabs/MoreTab.tsx');
 check('academic details: the registered summary card is gone from the exam-programmes flow', !moreTab.includes("Tick an exam programme above, then pick its subjects.") && !moreTab.includes("Each ticked programme above lists its subjects out; tap the ones you sit."));
 check('academic details: the picker chips toggle, tap again removes', moreTab.includes('subjects: x.subjects.filter((s) => s !== sub)'));
 check('academic details: picks are chip buttons wired to the capped toggle', moreTab.includes('onClick={() => { if (!isComp) toggleAcadSubject(p.name, sub, cap); }}'));
-check('academic details: chip shows the live count against the cap', moreTab.includes('${pick ? pick.subjects.length : 0} / ${cap} selected'));
+check('academic details: chip shows the live count against the cap', moreTab.includes('${pick ? keptAcadSubjects(p.name, pick.subjects).length : 0} / ${cap} selected'));
 check('academic details: the chip carries the app check mark when picked', moreTab.includes('{on ? <Check className="w-3 h-3 text-emerald-600" /> : null}{sub}'));
 check('academic details: the inline checkbox grid is gone', !moreTab.includes('mt-1 ml-6 grid grid-cols-2 gap-1.5'));
 check('academic details: the picker explains tap-to-toggle', moreTab.includes('Tick each programme you sit, then tap its subjects: tap once to pick, tap again to remove.'));

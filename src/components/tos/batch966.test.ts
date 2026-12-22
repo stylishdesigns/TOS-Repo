@@ -50,7 +50,7 @@ ok(fin.includes('Record Payment') && !fin.includes('Post Payment & Issue Receipt
 // ---- 4. chain ----
 ok(chainState.includes('const NEWEST = 1022;'), 'the chain horizon records batch 966');
 ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
-ok(read('src/components/tos/batch963.test.ts').includes('NEWEST = 1016'), 'batch 963 rides the new horizon');
+ok(read('src/components/tos/batch963.test.ts').includes('NEWEST = 1022'), 'batch 963 rides the new horizon');
 ok(existsSync('src/components/tos/batch966.test.ts'), 'the batch 966 test file exists');
 
 console.log(`batch966: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);

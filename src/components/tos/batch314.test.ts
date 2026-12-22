@@ -20,7 +20,7 @@ ok(!cbt.includes('matchesDept || matchesSubjects'), 'no OR site left on the asse
 ok((cbt.match(/matchesDept && matchesSubjects/g) || []).length === 5, 'all five filter sites require department AND subjects');
 ok(!cbt.includes('studentExamNames'), 'the batch 115 programme-name clause is retired');
 ok((cbt.match(/const matchesDept = !ex\.department \|\| ex\.department === 'All' \|\|/g) || []).length === 2, 'both filter sites keep the All/missing-department pass');
-ok((cbt.match(/ex\.subjects\.some\(sub => \(student\.subjects \|\| \[\]\)\.includes\(sub\)\)/g) || []).length === 2, 'both filter sites keep the picked-subject check');
+ok((cbt.match(/const matchesSubjects = \(ex\.subjects \|\| \[\]\)\.some\(\(sub: string\) => registeredSubjects\.some/g) || []).length === 2, 'both filter sites keep the picked-subject check');
 
 // regression: the home card keeps its own AND rule (batch 211)
 ok(home.includes('matchesDept && matchesSubjects'), 'the home assessment card keeps its AND rule');

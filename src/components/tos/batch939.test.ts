@@ -34,7 +34,7 @@ ok(fam.includes('Batch 939'), 'the family file carries the batch note');
 // 3. the academic-details department switch clears the old picks
 const more = readFileSync(join(root, 'src/components/student-portal/tabs/MoreTab.tsx'), 'utf8');
 ok(more.includes('const changeAcadDept'), 'the changeAcadDept handler exists');
-ok(more.includes('subjects: x.subjects.filter((s) => isCompulsorySubject(x.programmeName, s))'), 'the filter keeps only compulsory picks');
+ok(more.includes('const kept = x.subjects.filter((s) => isCompulsorySubject(x.programmeName, s));') && more.includes('return { ...x, subjects: [...kept, ...missing] };'), 'the filter keeps only compulsory picks, re-adding the registry pins');
 ok(more.includes('if (val === acadDeptDraft) { setAcadDeptDraft(val); return; }'), 'the same-department pick is a no-op');
 ok(more.includes("onChange={(val: string) => changeAcadDept(val)}"), 'both department selects wire the handler');
 ok(more.split("onChange={(val: string) => changeAcadDept(val)}").length - 1 === 2, 'exactly two department selects, both wired');

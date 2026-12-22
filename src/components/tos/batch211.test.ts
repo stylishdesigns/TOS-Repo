@@ -45,7 +45,7 @@ ok('the home Timetable / Daily lecture halls quick action is gone',
   !home.includes('Daily lecture halls') && !home.includes('<span>Timetable</span>'));
 ok('the home assessment card reads the same exam pool as the assessments screen',
   home.includes('const myExams') && home.includes("mappedFreq === 'General'")
-  && home.includes("(student.subjects || []).includes(sub)"));
+  && home.includes('effectiveStudentSubjects(student)'));
 ok('a live assessment outranks upcoming, then the most recent finished one',
   home.includes("state: 'live' as const") && home.includes("state: 'upcoming' as const")
   && home.includes("state: 'past' as const"));

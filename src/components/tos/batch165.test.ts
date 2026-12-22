@@ -17,9 +17,9 @@ ok(proxy.includes('confirm === "PUBLISH-PRACTICE"'), 'publish commits only on co
 ok(/const confirmed = body\.confirm === "PUBLISH-PRACTICE";/.test(proxy), 'publish defaults to a dry run');
 ok(proxy.includes('"tos-questionbank"'), 'the file payload carries the tos-questionbank format marker');
 ok(proxy.includes('questionbank_practice_v${version}'), 'the upload targets the versioned practice public id');
-ok(proxy.includes('questionbank_practice_v${version}r'), 'a dead earlier upload moves the retry to the r-suffixed name');
+ok(proxy.includes('questionbank_practice_v${version}_${et}r'), 'a dead earlier upload moves the retry to the r-suffixed name');
 ok(proxy.includes('9.5 * 1024 * 1024'), 'publish refuses a file past the 9.5 MB Cloudinary cap');
-ok(proxy.includes('verifyBody.version !== version || verifyBody.count !== questionsOut.length'), 'publish verifies the served file round-trips before recording');
+ok(proxy.includes('verifyBody.version !== version || verifyBody.count !== p.count'), 'publish verifies the served file round-trips before recording');
 ok(proxy.includes('status: "published", publishedVersion: version, publishedAt'), 'stamping marks questions published with their version');
 ok(proxy.includes('adminDb.collection("qbPublishes").doc()'), 'the publish record lands in qbPublishes');
 ok(proxy.includes('adminDb.collection("qbMeta").doc("practice")'), 'qbMeta practice carries the new version and file url');

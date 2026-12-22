@@ -41,7 +41,7 @@ ok(/\[student\.id, student\.department, student\.programmeName, student\.program
 // change refuses to save until the new subjects are picked
 ok(more.includes('BATCH 1011: the combination a save writes can no longer carry a previous'), 'the save rule is named where it is written');
 ok(more.includes('const sanitizeAcadPicks'), 'the save sanitizes every programme pick');
-ok(more.includes('isCompulsorySubject(x.programmeName, s) || allowedUnderAcadDept(s)'), 'compulsory subjects survive the sweep, department outsiders do not');
+ok(more.includes('isCompulsorySubject(programmeName, s) || allowedUnderAcadDept(s) || registryAllowsUnderDraft(programmeName, s)'), 'compulsory subjects survive the sweep, department outsiders do not');
 ok(more.includes("body: { department: acadDeptDraft, programmes: cleaned }"), 'the save posts the cleaned picks, not the raw draft');
 ok(more.includes("title: 'Pick Your New Subjects'"), 'a department change with no new subjects refuses to save with a clear error');
 ok(more.includes('You changed your department. Pick the subjects for it, then save.'), 'the refusal tells the student what to do');

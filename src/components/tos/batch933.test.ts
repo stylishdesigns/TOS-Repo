@@ -66,7 +66,7 @@ ok('a second lock pass is a no-op', tenant.includes("return { locked: false, rea
 ok('the restore service exists', tenant.includes('export async function releaseOverdueLock('));
 ok('a manual disable is never undone', tenant.includes("reason: 'not an overdue lock'"));
 ok('a past window does not restore', tenant.includes("reason: 'the confirmed window does not cover today'"));
-ok('the restore goes through the same activation path', tenant.includes('await activateStudentTransactional({ caller, studentUid: params.studentUid, centreId: params.centreId });'));
+ok('the restore goes through the same activation path', tenant.includes('await activateStudentTransactional({') && tenant.includes('preferredSeatId: reopenedSeat?.id,'));
 ok('the restore writes its own audit action', tenant.includes("action: 'STUDENT_ACCESS_AUTO_RESTORED',"));
 ok('the restore never fails its caller', tenant.includes("return { restored: false, reason: e?.message || 'restore failed' };"));
 

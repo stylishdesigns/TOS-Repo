@@ -20,7 +20,7 @@ const more = readFileSync('src/components/student-portal/tabs/MoreTab.tsx', 'utf
 ok(more.includes('const has = x.subjects.includes(sub);'), 'toggleAcadSubject reads the picked state first');
 ok(more.includes('if (has) return { ...x, subjects: x.subjects.filter((s) => s !== sub) };'), 'tapping a picked subject removes it');
 ok(more.includes('if (has && isCompulsorySubject(name, sub)) return x;'), 'a pinned compulsory subject still cannot be unticked');
-ok(more.includes('if (cap > 0 && x.subjects.length >= cap) return x;'), 'the exam cap still blocks extra picks (0 = no cap)');
+ok(more.includes('const keptCount = keptAcadSubjects(name, x.subjects).length;') && more.includes('if (cap > 0 && keptCount >= cap) return x;'), 'the exam cap still blocks extra picks (0 = no cap)');
 ok(more.includes("onClick={() => { if (!isComp) toggleAcadSubject(p.name, sub, cap); }}"), 'the picker chips wire the toggle');
 ok(more.includes('const on = Boolean(pick && pick.subjects.includes(sub)) || isComp;'), 'chip state reads the live pick');
 
