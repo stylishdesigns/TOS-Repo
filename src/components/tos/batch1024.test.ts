@@ -40,9 +40,9 @@ ok(tutor.includes('isClasswork: setupData.isClasswork || false,') && tutor.inclu
 ok(readFileSync('src/components/student-portal/tabs/CbtTab.tsx', 'utf8').includes('exam.isClasswork'), 'the student side still reads the tag chips');
 
 // 5. chain
-ok(chainState.includes('const NEWEST = 1025;'), 'the chain horizon records batch 1024');
+ok(chainState.includes('const NEWEST = 1026;'), 'the chain horizon records batch 1024');
 ok(existsSync('src/components/tos/batch1024.test.ts'), 'the batch 1024 test file exists');
-ok(!existsSync('src/components/tos/batch1026.test.ts'), 'no batch 1026 test file exists yet');
+ok(!existsSync('src/components/tos/batch1027.test.ts'), 'no batch 1027 test file exists yet');
 
 console.log(`batch1024: ${pass.length} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { fails.forEach(f => console.log('  FAIL ' + f)); process.exit(1); }

@@ -353,6 +353,11 @@ export const CBTManager: React.FC = () => {
     questionCount: 10,
   });
 
+  // BATCH 1026: the question-count field keeps its text as typed, so deleting
+  // the digits leaves the field empty instead of a stuck zero.
+  const [questionCountText, setQuestionCountText] = useState<string>('10');
+  useEffect(() => { setQuestionCountText(String(setupData.questionCount ?? 10)); }, [setupData.questionCount]);
+
   const [pastedText, setPastedText] = useState('');
   // Batch 255: each acquisition mode keeps its own questions. Paste, AI and
   // Bank never leak into one another: the preview shows only the active
@@ -840,7 +845,7 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
       }
       const data = await response.json();
       // Batch 91: the generation's own balance updates on the toggle bar.
-      if (data.credits) setQgenCredits({ available: data.credits.allowance > 0, allowance: data.credits.allowance, remaining: data.credits.remaining, resetAt: data.credits.resetAt, maxPerRun: qgenCredits?.maxPerRun || 30 });
+      if (data.credits) setQgenCredits({ available: data.credits.allowance > 0, allowance: data.credits.allowance, remaining: data.credits.remaining, resetAt: data.credits.resetAt, maxPerRun: qgenCredits?.maxPerRun || 50 });
       const formattedQuestions: QuizQuestion[] = [];
 
       // 1. Process structured essays if returned
@@ -1876,8 +1881,12 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
                             <label className="block font-black text-slate-700 uppercase tracking-widest mb-1.5 text-[10px]">Number of Questions</label>
                             <input
                               type="number"
-                              value={setupData.questionCount ?? 10}
-                              onChange={(e) => setSetupData({...setupData, questionCount: parseInt(e.target.value) || 0})}
+                              value={questionCountText}
+                              onChange={(e) => {
+                                setQuestionCountText(e.target.value);
+                                const n = parseInt(e.target.value, 10);
+                                if (Number.isFinite(n) && n > 0) setSetupData({...setupData, questionCount: n});
+                              }}
                               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium outline-none focus:bg-white focus:border-orange-500 transition-all text-[10px]"
                             />
                           </div>

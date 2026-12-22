@@ -1128,7 +1128,7 @@ async function startServer() {
     centre_plus: "premium",
     centre_premium: "premium",
   };
-  const DEFAULT_QGEN_MAX_PER_RUN = 30;
+  const DEFAULT_QGEN_MAX_PER_RUN = 50; // BATCH 1026: the per-run cap the user raised from 30.
 
   const qgenMonthKey = () => new Date().toISOString().slice(0, 7);
   const qgenResetIso = () => {

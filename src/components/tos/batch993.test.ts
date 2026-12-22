@@ -33,7 +33,7 @@ ok(cm.includes('subject(s) at {data.settings.assessmentThresholdPercent}% averag
 ok(cm.includes("setEditMode(g.access.mode === 'none' ? 'centre_default' : g.access.mode);"), 'stored open groups come up as facility default when edited');
 ok(!cm.includes("setAccessMode(e.target.value as 'centre_default' | 'custom' | 'none')"), 'the create picker no longer casts none');
 ok(!cm.includes("setEditMode(e.target.value as 'centre_default' | 'custom' | 'none')"), 'the edit picker no longer casts none');
-ok(chainState.includes('const NEWEST = 1025;'), 'the horizon stands at 993');
+ok(chainState.includes('const NEWEST = 1026;'), 'the horizon stands at 993');
 ok(batch309.includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(batch309.includes("existsSync('src/components/tos/batch995.test.ts')"), 'the guard pins batch 993 as the newest chain file');
 

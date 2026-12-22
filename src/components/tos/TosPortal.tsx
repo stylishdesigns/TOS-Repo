@@ -467,7 +467,7 @@ const SettingsTab: React.FC = () => {
       const merged = {
         tutorAiCostMessage: 1,
         tutorAiCostImage: 5,
-        tutorAiQgMaxPerRun: 30,
+        tutorAiQgMaxPerRun: 50,
         ...savedConfig,
         tutorAiAllowance: foldLegacy({ centre_free: 50, centre_standard: 200, centre_plus: 500, ...(foldLegacy(savedConfig.tutorAiAllowance) || {}) }),
         tutorAiQgAllowance: foldLegacy({ centre_free: 0, centre_standard: 300, centre_plus: 1000, ...(foldLegacy(savedConfig.tutorAiQgAllowance) || {}) }),
@@ -584,7 +584,7 @@ const SettingsTab: React.FC = () => {
             <input type="number" min="0" value={config.tutorAiQgAllowance?.centre_plus ?? 1000} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiQgAllowance: { ...(c.tutorAiQgAllowance || {}), centre_plus: e.target.value } }))} className={inputCls} />
           </Field>
           <Field label="Max questions per single generation">
-            <input type="number" min="1" value={config.tutorAiQgMaxPerRun ?? 30} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiQgMaxPerRun: e.target.value }))} className={inputCls} />
+            <input type="number" min="1" value={config.tutorAiQgMaxPerRun ?? 50} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiQgMaxPerRun: e.target.value }))} className={inputCls} />
           </Field>
           <Field label="AI credits per seat (Free plan)">
             <input type="number" min="1" value={config.tutorAiAllowance?.centre_free ?? 50} onChange={(e) => setConfig((c: any) => ({ ...c, tutorAiAllowance: { ...(c.tutorAiAllowance || {}), centre_free: e.target.value } }))} className={inputCls} />
