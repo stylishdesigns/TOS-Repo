@@ -17,10 +17,10 @@ const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1038;'), 'the horizon stands at 1034');
-ok(!Array.from({ length: 20 }, (_, i) => 1039 + i).some((n) => {
+ok(chainState.includes('const NEWEST = 1039;'), 'the horizon stands at 1034');
+ok(!Array.from({ length: 20 }, (_, i) => 1040 + i).some((n) => {
   return existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`));
-}), 'no batch number beyond 1038 exists yet');
+}), 'no batch number beyond 1039 exists yet');
 
 const sp = read('src/components/student-portal/tabs/StudentPractice.tsx');
 

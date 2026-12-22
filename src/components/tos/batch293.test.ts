@@ -93,7 +93,7 @@ ok(body.items[0].leaves.every((l) => l.maxMarks === 0), 'leaves need no per-part
 const prompt = buildMarkingPrompt([item()]);
 ok(prompt.includes('essay total 5 marks'), 'the prompt carries the essay total, not the paper total');
 ok(!prompt.includes('marks available'), 'the prompt no longer shows a per-part allocation');
-ok(prompt.includes('splits across'), 'the prompt tells the marker to apportion the total');
+ok(prompt.includes('those 10 split across'), 'the prompt tells the marker to apportion the flat 10');
 
 const aiAnswer = JSON.stringify({
   grades: [{ questionIndex: 3, grades: [

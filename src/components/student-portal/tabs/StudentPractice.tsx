@@ -145,8 +145,10 @@ const isEssayRow = (q: { type?: string }) => String(q.type || '').trim().toLower
 const PRACTICE_ESSAY_MARKS = 10;
 // Batch 1037: one source for an essay's worth - the question's own stored marks,
 // falling back to the flat 10 only when the row carries none.
-const essayMarksOfRow = (sq: any): number =>
-  typeof sq?.marks === 'number' && sq.marks > 0 && sq.marks <= 50 ? sq.marks : PRACTICE_ESSAY_MARKS;
+// Batch 1039: every essay is worth the flat 10 (the user's ruling), so the
+// stored totals no longer decide anything and the marker, the header and the
+// summary all read the same 10.
+const essayMarksOfRow = (_sq?: any): number => PRACTICE_ESSAY_MARKS;
 
 interface Pointer {
   version: number;
@@ -1045,17 +1047,12 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
       });
       if (quizQs.length === 0) { setEssayMarking(false); return null; }
       const marks: Record<string, number> = {};
-      essayRows.forEach((sq) => {
-        const saved = sq.marks;
-        if (typeof saved === 'number' && saved > 0 && saved <= 50) marks[sq.id] = saved;
-      });
-      const perEssay = Object.keys(marks).length === essayRows.length ? 0 : PRACTICE_ESSAY_MARKS;
+      // Batch 1039: the marking request carries the flat 10 per essay; the
+      // marker divides each essay's 10 across its parts.
       const exam = {
         questions: quizQs,
-        essayMarksPerQuestion: perEssay || PRACTICE_ESSAY_MARKS,
-        totalEssayMarks: perEssay
-          ? PRACTICE_ESSAY_MARKS * quizQs.length
-          : essayRows.reduce((sum, sq) => sum + essayMarksOfRow(sq), 0),
+        essayMarksPerQuestion: PRACTICE_ESSAY_MARKS,
+        totalEssayMarks: PRACTICE_ESSAY_MARKS * quizQs.length,
       };
       const res = await gradeAllEssays(exam as any, partAnswers, {});
       const grades: Record<string, EssayGrade> = {};
@@ -1627,8 +1624,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     // Batch 340: passage questions in the review show their pinned passage.
     const passageById = passageReviewMapOf(passageSplits);
     const essayEarned = essayRowsAll.reduce((sum, sq) => sum + (essayGrades[sq.id]?.got || 0), 0);
-    // Batch 1037: the header counts the stored marks, the same source the marker reads,
-    // so an essay marked out of its own total can never read above it.
+    // Batch 1039: the header counts the flat 10 per essay, the same source the
+    // marker reads, so the two can never disagree.
     const essayMaxAll = essayRowsAll.reduce((sum, sq) => sum + essayMarksOfRow(sq), 0);
     const essayUniformMarks = essayRowsAll.length > 0 && essayRowsAll.every((sq) => essayMarksOfRow(sq) === essayMarksOfRow(essayRowsAll[0]));
     return (

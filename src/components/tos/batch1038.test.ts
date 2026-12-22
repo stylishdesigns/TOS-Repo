@@ -41,11 +41,11 @@ ok((proxy.match(/readCacheDrop\('centre-by-slug:'\)/g) || []).length === 1, 'the
 ok(!read('index.html').includes('tos:accent'), 'the boot still remembers no colour on the device');
 
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1038;'), 'the chain horizon records batch 1038');
+ok(chainState.includes('const NEWEST = 1039;'), 'the chain horizon records batch 1038');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1037.test.ts')), 'batch 1037 sits directly below');
 let stale = 0;
-for (let n = 1039; n <= 1048; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
-ok(stale === 0, `no batch beyond 1038 exists (found ${stale})`);
+for (let n = 1040; n <= 1049; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
+ok(stale === 0, `no batch beyond 1039 exists (found ${stale})`);
 
 console.log(`batch1038: ${pass} passed${fails.length ? `, ${fails.length} FAILED:\n - ` + fails.join('\n - ') : ''}`);
 if (fails.length) process.exit(1);

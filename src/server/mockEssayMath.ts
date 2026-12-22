@@ -9,9 +9,11 @@ export function normSubject(s: unknown): string {
   return String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-/** A mock key row's essay total: the stored marks, or the bank's default. */
-export function essayMarksOf(row: { marks?: number }): number {
-  return Number(row?.marks) > 0 ? Number(row.marks) : 20;
+/** A mock key row's essay total. Batch 1039: every essay question carries
+ *  exactly 10 marks in total (the user's ruling), so the stored marks on the
+ *  frozen paper no longer decide; the marker and every fold read 10. */
+export function essayMarksOf(_row?: { marks?: number }): number {
+  return 10;
 }
 
 /** The slice of a key row the essay math reads (KeyItem satisfies this). */

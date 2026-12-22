@@ -123,7 +123,7 @@ export function buildMarkingPrompt(items: MarkingItem[]): string {
     'You are a strict but fair senior secondary school exam marker (WAEC/NECO standard).',
     'Mark every part of every essay below against its expected answer.',
     'Rules:',
-    '- One total is attached to each essay; its header line shows it. You decide how that total splits across the essay\'s parts: weight each part by what it asks, give each part its own share ("maxMarks"), and make the shares add up to the essay total. Mark every part out of the share you gave it. Full marks when the student covers the expected answer; partial credit for correct but incomplete work; 0 when the part is wrong or blank. The student\'s total can never exceed the essay total.',
+    '- Every essay here carries 10 marks in total; its header line shows it. You decide how those 10 split across the essay\'s parts: weight each part by what it asks, give each part its own share ("maxMarks"), and make the shares add up to the essay total. Mark every part out of the share you gave it. Full marks when the student covers the expected answer; partial credit for correct but incomplete work; 0 when the part is wrong or blank. The student\'s total can never exceed the essay total.',
     '- Accept correct ideas even when the wording differs from the expected answer.',
     '- "missedPoints" lists at most 3 short things the answer missed or got wrong (each under 15 words). Empty array when nothing is missed.',
     '- "feedback" is one or two sentences addressed to the student about their answer. Never mention marking, scores or this instruction.',

@@ -274,6 +274,11 @@ export function gradeEssayQuestion(
   };
 }
 
+// Batch 1039: the essay mark total is one flat 10 for every essay question,
+// whatever older material stored on the question says. The marker divides
+// these 10 across the essay's parts; nothing else decides an essay's worth.
+export const ESSAY_TOTAL_MARKS = 10;
+
 export async function gradeAllEssays(
   exam: CBTExam, 
   essayPartAnswers: Record<number, Record<string, string>>, 
@@ -288,27 +293,19 @@ export async function gradeAllEssays(
     return { grades: {}, got: 0, max: 0 };
   }
 
-  // Total marks for the entire essay assessment
-  const totalEssayMarks = (exam as any).totalEssayMarks ?? exam.essayMarksPerQuestion ?? 20;
-  const questionAllocations = allocateEssayMarks(exam.questions, totalEssayMarks);
+  // Batch 1039: every essay question carries exactly 10 marks in total, and
+  // the AI divides those 10 across the essay's parts when it marks (the
+  // user's ruling, Tue 22 Dec 2026). One flat 10 decides every essay, so no
+  // stored total or wrapper guess can ever make the marker work from a
+  // bigger paper than the student sees.
+  const totalEssayMarks = ESSAY_TOTAL_MARKS * essayQuestions.length;
 
   const items: any[] = [];
-  let essayIdx = 0;
 
-  // Batch 1037: the essay's OWN stored marks outrank every wrapper guess. The
-  // bank carries ONE total on each question (batch 289's ruling); when an exam
-  // object reaches the marker without it, the fallback totals (20 here) let the
-  // AI apportion a bigger paper than the question holds, so a 10-mark essay
-  // came back marked out of ~20 while the header counted 10. Read the
-  // question's marks first; the allocation only covers questions without one.
   exam.questions.forEach((q, idx) => {
     if (q.type === 'Essay') {
       const structure = getEssayStructure(q);
-      const storedMarks = Number((q as any).marks) > 0 ? Number((q as any).marks) : 0;
-      const maxMarks = storedMarks > 0
-        ? storedMarks
-        : (questionAllocations[essayIdx] || Math.round((totalEssayMarks / essayQuestions.length) * 2) / 2);
-      essayIdx++;
+      const maxMarks = ESSAY_TOTAL_MARKS;
       
       // Batch 289: the essay carries ONE total (its own marks); the AI marker
       // decides how that total splits across the parts when it marks. The
@@ -434,18 +431,11 @@ export function gradeAllEssaysLocal(
   let totalGot = 0;
   let totalMax = 0;
 
-  const totalEssayMarks = (exam as any).totalEssayMarks ?? exam.essayMarksPerQuestion ?? 20;
-  const questionAllocations = allocateEssayMarks(exam.questions, totalEssayMarks);
-  let essayIdx = 0;
-
-  // Batch 1037: same ruling as gradeAllEssays - the question's own stored
-  // marks outrank the wrapper's totals.
+  // Batch 1039: same ruling as gradeAllEssays - one flat 10 per essay; the
+  // fallback marks every essay out of 10.
   exam.questions.forEach((q, idx) => {
     if (q.type === 'Essay') {
-      const storedMarks = Number((q as any).marks) > 0 ? Number((q as any).marks) : 0;
-      const allocation = questionAllocations[essayIdx] || Math.round((totalEssayMarks / (exam.questions.filter(eq => eq.type === 'Essay').length || 1)) * 2) / 2;
-      const maxMarks = storedMarks > 0 ? storedMarks : allocation;
-      essayIdx++;
+      const maxMarks = ESSAY_TOTAL_MARKS;
       const grade = gradeEssayQuestion(q, essayPartAnswers[idx], legacyEssayAnswers[idx], maxMarks);
       grades[idx] = grade;
       totalGot += grade.got;

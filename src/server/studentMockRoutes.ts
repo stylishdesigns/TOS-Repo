@@ -408,6 +408,11 @@ export function markWithKey(savedAnswers: Record<string, any>, keyItems: KeyItem
 const ESSAY_MARK_RETRIES = 5;
 const ESSAY_ITEMS_PER_CALL = 15;
 
+// Batch 1039: every essay question carries exactly 10 marks in total (the
+// user's ruling), so the frozen paper's older marks no longer decide; the
+// marker divides each essay's 10 across its parts and the fold counts 10.
+const MOCK_ESSAY_TOTAL = 10;
+
 /** The marking request for one attempt's essays: stem and guide come from the
  *  frozen paper and the key, the student's answer from their saved work.
  *  Each essay is one item with one total (the bank's essays carry a single
@@ -419,7 +424,7 @@ async function buildMockMarkingItems(mockId: string, essayRows: KeyItem[], saved
   const textById = new Map<string, string>(paperRows.map((q) => [String(q.id), String(q.text || '')]));
   return essayRows.map((k, i) => {
     const stem = (textById.get(String(k.id)) || '').slice(0, 4000);
-    const marks = Number(k.marks) > 0 ? Number(k.marks) : 20;
+    const marks = MOCK_ESSAY_TOTAL;
     return {
       questionIndex: i,
       stem,
@@ -494,7 +499,7 @@ async function markMockEssayAttempt(mockId: string, uid: string, attemptDocIdIn?
     const gradeRows: EssayGradeRow[] = essayRows.map((k, i) => {
       const g = byIdx.get(i);
       if (!g) throw new Error(`essay ${i} came back unmarked`);
-      const marks = Number(k.marks) > 0 ? Number(k.marks) : 20;
+      const marks = MOCK_ESSAY_TOTAL;
       return {
         id: String(k.id),
         marksAwarded: Math.max(0, Math.min(marks, Number(g.marksAwarded) || 0)),

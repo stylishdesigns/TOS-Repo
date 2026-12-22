@@ -49,15 +49,15 @@ const key = (id: string, subject: string, marks: number): any => ({ id, subject,
 const saved = (id: string, text: string): any => ({ [id]: { text, flag: false, ts: 1 } });
 
 const f1 = essayAttemptFields([key('e1', 'Biology', 20), key('e2', 'Chemistry', 20)], { ...saved('e1', 'answer text') });
-ok(f1.essayTotal === 40, 'the essay total sums the key rows');
+ok(f1.essayTotal === 20, 'the essay total is the flat 10 per essay (batch 1039)');
 ok(f1.essayAnswered === 1 && f1.anyText === true, 'one answered essay queues marking');
 ok(f1.zeroGrades.length === 2 && f1.zeroGrades.every((g) => g.marksAwarded === 0), 'the zero rows cover every essay');
 const f2 = essayAttemptFields([key('e1', 'Biology', 20)], {});
-ok(f2.anyText === false && f2.essayTotal === 20, 'a fully blank part is its own zero');
+ok(f2.anyText === false && f2.essayTotal === 10, 'a fully blank part is its own zero');
 
 const grades = [
-  { id: 'e1', marksAwarded: 14, essayMarks: 20, feedback: 'good', missedPoints: [] },
-  { id: 'e2', marksAwarded: 20, essayMarks: 20, feedback: '', missedPoints: [] },
+  { id: 'e1', marksAwarded: 7, essayMarks: 10, feedback: 'good', missedPoints: [] },
+  { id: 'e2', marksAwarded: 10, essayMarks: 10, feedback: '', missedPoints: [] },
 ];
 const fold = foldEssayMarks(
   { answered: 10, correct: 12, perSubject: [{ subject: 'Biology', correct: 7, total: 10 }, { subject: 'Chemistry', correct: 5, total: 10 }], perTopic: [] },
@@ -65,13 +65,13 @@ const fold = foldEssayMarks(
   [key('e1', 'Biology', 20), key('e2', 'Chemistry', 20)],
   20, 2, 100,
 );
-ok(fold.essayScore === 34 && fold.combined === 46, 'the essay marks fold into the MCQ score');
-ok(fold.weightMarks === 60, 'the weight is MCQ questions plus essay totals');
-ok(fold.scaled === Math.round((46 / 60) * 100), 'the scaled score reads the full paper');
-ok((fold.perSubject.find((r) => r.subject === 'Biology') || { correct: 0 }).correct === 21, 'the essay marks join their subject row');
+ok(fold.essayScore === 17 && fold.combined === 29, 'the essay marks fold into the MCQ score');
+ok(fold.weightMarks === 40, 'the weight is MCQ questions plus the flat essay 10s');
+ok(fold.scaled === Math.round((29 / 40) * 100), 'the scaled score reads the full paper');
+ok((fold.perSubject.find((r) => r.subject === 'Biology') || { correct: 0 }).correct === 14, 'the essay marks join their subject row');
 ok(fold.answered === 12, 'essay answers count as answered');
-const over = foldEssayMarks({ answered: 0, correct: 0, perSubject: [], perTopic: [] }, [{ id: 'e1', marksAwarded: 99, essayMarks: 20, feedback: '', missedPoints: [] }], [key('e1', 'Biology', 20)], 0, 0, 100);
-ok(over.essayScore === 20, 'a marker overrun clamps to the essay total');
+const over = foldEssayMarks({ answered: 0, correct: 0, perSubject: [], perTopic: [] }, [{ id: 'e1', marksAwarded: 99, essayMarks: 10, feedback: '', missedPoints: [] }], [key('e1', 'Biology', 20)], 0, 0, 100);
+ok(over.essayScore === 10, 'a marker overrun clamps to the essay total');
 
 // 5. The phone answers with text and shows the marks.
 ok(tab.includes('onEssayChange(') && tab.includes('maxLength={8000}'), 'essays answer in a typed box');
