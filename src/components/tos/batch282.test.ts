@@ -40,7 +40,9 @@ ok(!settings.includes('Subjects Added'), 'no subject wording anywhere in the set
 
 // 3. The programme create/archive path is untouched.
 ok(body.includes('addProgramme({'), 'a ticked programme is still created');
-ok(body.includes("updateProgramme(p.id, { status: 'Archived' })"), 'an unticked programme still archives');
+// Batch 1045: the save collects unticked ids first, then archives them in one
+// pass, so the guard asserts both the collection and the archive call.
+ok(body.includes('archiveIds.add(p.id)') && body.includes("updateProgramme(id, { status: 'Archived' })"), 'an unticked programme still archives');
 
 // 4. Chain placement: batch 282 is the newest test in the chain.
 ok(!Array.from({ length: 24 }, (_, i) => 345 + i).some((n) => {

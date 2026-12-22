@@ -28,7 +28,7 @@ const ok = (c: boolean, m: string) => { if (c) { pass++; } else { fails.push(m);
 
 // the chain: 1041 is the newest batch number in the folder
 ok(chainState.includes('const NEWEST = 1045;'), 'the horizon stands at 1041');
-ok(!Array.from({ length: 20 }, (_, i) => 1045 + i).some((n) => {
+ok(!Array.from({ length: 20 }, (_, i) => 1046 + i).some((n) => {
   return existsSync(join(root, `src/components/tos/batch${n}.test.ts`));
 }), 'no batch number beyond 1041 exists yet');
 
