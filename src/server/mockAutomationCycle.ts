@@ -5,13 +5,15 @@
 // department, the three core subjects on their own days, both Sundays
 // resting), each subject carries MCQ and essay sections, and WAEC and NECO
 // each get their own paper so they never show the same questions on the
-// same day. MCQs draw from the published WAEC/NECO bank; essays draw from
+// same day. MCQs draw from the shared practice bank, hard questions first
+// (batch 1028 retired the separate mock bank); essays draw from
 // the shared practice bank's essay shelf, capped at what it holds, so a
 // subject without published essays yet runs MCQ-only until the bank grows.
 // The console's "Run the cycle generator now" button and the hourly
 // scheduler sweep both call the same pass. A day the bank cannot fill is
 // reported and retried the next hour; nothing is written half-built.
 import { adminDb } from './firebaseAdmin';
+import { practicePoolRows } from './practiceBankPool';
 import type { Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { httpError } from './tenantService';
 import {
@@ -79,7 +81,10 @@ export async function readWaecNecoPools(): Promise<Record<string, { mcq: number;
     if (String(v.status || '') !== 'published') continue;
     const kind = String(v.kind || '');
     const type = String(v.type || 'mcq');
-    if (kind === 'mock' && type !== 'essay') pool.mcq += 1;
+    // Batch 1028: the separate mock bank retires; the cycle's MCQ pool is
+    // the shared practice bank now, counted the way the draw reads it
+    // (MCQs only, assessment-only rows stay out).
+    if (kind === 'practice' && type !== 'essay' && String(v.use || 'both') !== 'assessment') pool.mcq += 1;
     if (kind === 'practice' && type === 'essay' && String(v.use || 'both') !== 'assessment') pool.essay += 1;
   }
   return pools;
@@ -91,19 +96,22 @@ export async function readWaecNecoPools(): Promise<Record<string, { mcq: number;
 // bank instead of repeating it.
 export async function pickCycleMockMcq(subject: string, count: number, examKeys: string[], dayKey: string): Promise<{ paper: PaperQuestion[]; key: KeyItem[] }> {
   if (count < 1) return { paper: [], key: [] };
-  // BATCH 1008: the draw walks the subject pool in pages instead of one
-  // capped read, so a subject's mock bank may grow past any fixed size.
-  const docs = await scanAllDocs(adminDb.collection(QB_QUESTIONS)
-    .where('kind', '==', 'mock')
-    .where('status', '==', 'published')
-    .where('subject', '==', subject)
-    .where('examType', 'in', examKeys.slice(0, 10)));
-  const eligible = docs.filter((d) => String((d.data() as Record<string, unknown>).type || 'mcq') !== 'essay');
-  if (eligible.length < count) {
-    throw httpError(409, `Not enough published WAEC/NECO questions for "${subject}": ${eligible.length} available, ${count} needed. The day builds once the bank has more.`);
+  // Batch 1028: the draw pulls the shared practice bank (the separate mock
+  // bank retires), hard questions first and easy only to top up the
+  // subjects whose hard shelf is still thin. Each difficulty rotates on its
+  // own deterministic slice, so WAEC and NECO still never show the same
+  // paper on the same day and neighbouring days keep walking the pool.
+  const hard = await practicePoolRows(subject, examKeys, 'hard');
+  const easy = hard.length >= count ? [] : await practicePoolRows(subject, examKeys, 'easy');
+  const available = hard.length + easy.length;
+  if (available < count) {
+    throw httpError(409, `Not enough published practice questions for "${subject}": ${available} available, ${count} needed. The day builds once the bank has more.`);
   }
-  const rows = eligible.map((d) => ({ id: d.id, ...((d.data() || {}) as Record<string, unknown>) })) as CyclePoolRow[];
-  const picked = cycleSlice(rows, count, `${examKeys.join(',')}|${dayKey}|${normName(subject)}`);
+  const hardTake = Math.min(count, hard.length);
+  const picked = [
+    ...cycleSlice(hard, hardTake, `${examKeys.join(',')}|${dayKey}|${normName(subject)}`),
+    ...cycleSlice(easy, count - hardTake, `${examKeys.join(',')}|${dayKey}|${normName(subject)}|easy`),
+  ] as unknown as CyclePoolRow[];
   return rowsToPaper(picked as any, subject);
 }
 

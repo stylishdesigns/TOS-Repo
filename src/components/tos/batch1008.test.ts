@@ -24,9 +24,9 @@ ok(!cyc.includes('grown past the pool scan ceiling'), 'the trim-or-split refusal
 ok(!cyc.includes('trim the bank.'), 'the per-subject trim refusal is gone from the draw');
 ok(cyc.includes("const docs = await scanAllDocs(adminDb.collection(QB_QUESTIONS).where('examType', '==', 'waec_neco'));"), 'the pools scan walks the bank in pages');
 ok(cyc.includes('const docs = await scanAllDocs(adminDb.collection(QB_QUESTIONS)'), 'the MCQ draw walks the subject pool in pages');
-ok(cyc.includes("throw httpError(409, `Not enough published WAEC/NECO questions for \"${subject}\""), 'the shortfall refusal still tells the truth');
+ok(cyc.includes("throw httpError(409, `Not enough published practice questions for \"${subject}\""), 'the shortfall refusal still tells the truth');
 ok(cyc.includes('a page at a time so the bank may grow past any fixed read size'), 'the pools comment names the new walk');
-ok(cyc.includes('walks the subject pool in pages'), 'the draw comment names the new walk');
+ok(cyc.includes('the draw pulls the shared practice bank'), 'the draw comment names the shared practice bank (batch 1028)');
 ok(cyc.includes("import type { Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';"), 'the scanner carries its firestore types');
 
 const routes = readFileSync('src/server/mockRoutes.ts', 'utf8');

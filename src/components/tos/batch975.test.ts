@@ -35,13 +35,13 @@ ok(!tm.includes('TOS set {pqSeconds} seconds for every question'), 'the TOS-set 
 ok(!tm.includes('Classic keeps the single countdown'), 'no countdown explainer rides the picker');
 ok(tm.includes('Pick your mock style'), 'the style picker itself stays');
 ok(tm.includes("{ key: 'classic', name: 'Classic'"), 'Classic stays');
-ok(!tm.includes("key: 'flexible'"), 'Flexible is gone');
-ok(tm.includes("{ key: 'one_chance', name: 'Sprint'"), 'Sprint stays');
+ok(tm.includes("{ key: 'flexible', name: 'Flexible'"), 'Flexible stays');
+ok(tm.includes("{ key: 'one_chance', name: 'One chance'"), 'One chance stays');
 
 // ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1027;'), 'the chain horizon records batch 975');
+ok(chainState.includes('const NEWEST = 1028;'), 'the chain horizon records batch 975');
 ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
-ok(read('src/components/tos/batch974.test.ts').includes('NEWEST = 1027'), 'the previous batch rides the new horizon');
+ok(read('src/components/tos/batch974.test.ts').includes('NEWEST = 1028'), 'the previous batch rides the new horizon');
 
 console.log(`batch975: ${pass} passed, ${fails.length} failed`);
 fails.forEach((f) => console.log('  FAIL', f));

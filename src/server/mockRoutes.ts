@@ -8,14 +8,18 @@ import * as crypto from 'crypto';
 import { compulsorySubjectNames } from '../lib/examSubjects';
 // Batch 926: the programme-scoped mock id (the exam key lives here already).
 import { examKeyOf, examMatchesProgramme, programmeMockIdFor } from './examProgrammeGate';
+// Batch 1028: the objective draw and the readiness counts read the shared
+// practice-bank pool (the separate mock bank retires).
+import { countPracticeMcq, practicePoolRows } from './practiceBankPool';
 import { addDaysYmd, AutomationCycleGrid, AutomationSettings, AutomationSubject, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, normName, normalizeAutomationSettings } from '../lib/mockAutomationGrid';
 
 /**
  * TOS Mocks (Prompt M, piece M2): the data model and the TOS-only management
  * routes. Mocks are owned entirely by Tutorial OS: centres, admins and tutors
  * cannot create, edit, see inside or use them. Questions come only from the
- * question bank: MCQs from the mock stream (kind: 'mock', published
- * only); the essay part draws from the shared practice bank (batch 317).
+ * question bank: MCQs from the shared practice bank, hard questions first
+ * and easy only to top up (batch 1028 retired the separate mock bank);
+ * the essay part draws from the shared practice bank (batch 317).
  *
  * The security spine (agreed in M1): before results are released, a paper
  * reaches a student's device WITHOUT its answers. The frozen paper holds
@@ -765,27 +769,24 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 async function pickRandom(subject: string, count: number, examKeys: string[]): Promise<{ paper: PaperQuestion[]; key: KeyItem[] }> {
-  const snap = await adminDb
-    .collection(QB_QUESTIONS)
-    .where('kind', '==', 'mock')
-    .where('status', '==', 'published')
-    .where('subject', '==', subject)
-    .where('examType', 'in', examKeys.slice(0, 10))
-    .get();
-  // The mock bank stays MCQ-only: essays draw from the shared practice bank
-  // (pickEssays below), so the objective draw here never touches them.
-  const eligible = snap.docs.filter((d) => String((d.data() as Record<string, unknown>).type || 'mcq') !== 'essay');
-  if (eligible.length > QB_SCAN_CAP) throw httpError(413, `Too many mock questions for "${subject}" to pick from; trim the bank.`);
-  if (eligible.length < count) {
-    throw httpError(409, `Not enough published mock questions for "${subject}": ${eligible.length} available, ${count} needed.`);
+  // Batch 1028: the separate mock bank retires; the objective draw pulls the
+  // shared practice bank, hard questions first and easy only to top up, the
+  // same shelf the automated generators read. Essays still draw from the
+  // practice bank's essay shelf (pickEssays below).
+  const hard = await practicePoolRows(subject, examKeys, 'hard');
+  const easy = await practicePoolRows(subject, examKeys, 'easy');
+  if (hard.length + easy.length < count) {
+    throw httpError(409, `Not enough published practice questions for "${subject}": ${hard.length + easy.length} available, ${count} needed.`);
   }
-  const docs = shuffle(eligible).slice(0, count);
+  const docs = [
+    ...shuffle(hard).slice(0, count),
+    ...shuffle(easy).slice(0, Math.max(0, count - hard.length)),
+  ];
   const paper: PaperQuestion[] = [];
   const key: KeyItem[] = [];
-  for (const doc of docs) {
-    const d = doc.data() as any;
+  for (const d of docs) {
     paper.push({
-      id: doc.id,
+      id: d.id,
       subject: String(d.subject || subject),
       topic: String(d.topic || ''),
       year: typeof d.year === 'number' ? d.year : null,
@@ -794,7 +795,7 @@ async function pickRandom(subject: string, count: number, examKeys: string[]): P
       imageLink: String(d.imageLink || ''),
     });
     key.push({
-      id: doc.id,
+      id: d.id,
       correct: String(d.correct || ''),
       explanation: String(d.explanation || ''),
       subject: String(d.subject || subject),
@@ -1951,18 +1952,13 @@ export function registerMockRoutes(app: express.Express): void {
       }
       const examKeys = examCandidateKeysOf(String(mock.examType || 'jamb'));
       for (const s of subjects) {
-        const agg = await adminDb
-          .collection(QB_QUESTIONS)
-          .where('kind', '==', 'mock')
-          .where('status', '==', 'published')
-          .where('subject', '==', s.subject)
-          .where('examType', 'in', examKeys.slice(0, 10))
-          .count()
-          .get();
-        const available = agg.data().count;
+        // Batch 1028: readiness counts the shared practice bank now, MCQs
+        // only, matched on the canonical subjectKey with the display-name
+        // fallback (the separate mock bank retires).
+        const available = await countPracticeMcq(s.subject, examKeys);
         counts[s.subject] = available;
         if (mock.questionSource !== 'picked' && available < s.count) {
-          warnings.push({ level: 'error', code: 'not-enough-questions', message: `"${s.subject}" has only ${available} published mock questions but the mock needs ${s.count}.` });
+          warnings.push({ level: 'error', code: 'not-enough-questions', message: `"${s.subject}" has only ${available} published practice questions but the mock needs ${s.count}.` });
         } else if (mock.questionSource !== 'picked' && available < Math.ceil(s.count * 1.2)) {
           warnings.push({ level: 'warn', code: 'low-margin', message: `"${s.subject}" has only ${available - s.count} spare questions beyond the ${s.count} needed.` });
         }

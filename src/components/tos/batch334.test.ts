@@ -168,9 +168,9 @@ ok(dailySrc.includes("buildJambDailySubjects(mapped, settings.jamb.perSubject, s
 ok(dailySrc.includes("decideSlotDoc(existing, date, 'jamb'"), 'a half-built automated draft is finished through the shared slot decision, never duplicated');
 ok(readFileSync(join(root, 'src/lib/mockAutomationSlotStamp.ts'), 'utf8').includes("existing.questionSource === 'automation' && existing.automated === true"), 'the shared slot decision finishes a half-built automated draft');
 ok(readFileSync(join(root, 'src/lib/mockAutomationSlotStamp.ts'), 'utf8').includes("if (st === 'draft' || st === 'archived') {"), 'only draft and archived leftovers are caught; a cancelled or void day stays the admin\u2019s call');
-ok(dailySrc.includes(".where('difficulty', '==', difficulty)") && dailySrc.includes("difficulty: 'hard' | 'easy' = 'hard'"), 'the draw reads hard questions only, hard by default in the pool query');
-ok(dailySrc.includes("String(v.type || 'mcq') !== 'essay'"), 'essay questions stay out of the draw (batch 341)');
-ok(dailySrc.includes("String(v.use || 'both') !== 'assessment'"), 'assessment-only questions stay out of the draw');
+ok(readFileSync(join(root, 'src/server/practiceBankPool.ts'), 'utf8').includes(".where('difficulty', '==', difficulty)") && dailySrc.includes("difficulty: 'hard' | 'easy' = 'hard'"), 'the draw reads hard questions only, hard by default in the pool query');
+ok(readFileSync(join(root, 'src/server/practiceBankPool.ts'), 'utf8').includes("String(v.type || 'mcq') !== 'essay'"), 'essay questions stay out of the draw (batch 341, shared pool)');
+ok(readFileSync(join(root, 'src/server/practiceBankPool.ts'), 'utf8').includes("String(v.use || 'both') !== 'assessment'"), 'assessment-only questions stay out of the draw');
 ok(dailySrc.includes('freezeScheduledMock(draft, { uid: \'automation\' })'), 'the generator freezes through the one shared path');
 
 const screen = readFileSync(join(root, 'src/components/tos/TosMocks.tsx'), 'utf8');

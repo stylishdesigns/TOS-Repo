@@ -12,6 +12,7 @@
 // this generator); this module only decides what to build and draws the
 // questions.
 import { adminDb } from './firebaseAdmin';
+import { practicePoolRows } from './practiceBankPool';
 import { httpError } from './tenantService';
 import { addDaysYmd, DEFAULT_AUTOMATION_SETTINGS, jambWeekForDate, normalizeAutomationSettings, weekdayOfYmd } from '../lib/mockAutomationGrid';
 import {
@@ -23,57 +24,20 @@ import {
   MOCKS, optionTexts, type KeyItem, type PaperQuestion,
 } from './mockRoutes';
 import { programmeMockIdFor } from './examProgrammeGate';
-import { mapKey } from './questionBankLibrary';
 import { decideSlotDoc, isAutomationOwned, slotStampMatches } from '../lib/mockAutomationSlotStamp';
 
 const QB_QUESTIONS = 'qbQuestions';
-const QB_SCAN_CAP = 2000; // same windowed-read ceiling the bank uses
 const MOCK_AUTOMATION = 'mockAutomation';
 
 interface PoolRow extends PoolItem { klass?: unknown; options?: unknown; text?: unknown; correct?: unknown; explanation?: unknown; imageLink?: unknown; use?: unknown; subject?: unknown; }
 
-// The hard practice questions one subject offers the mock draw. Essays stay
-// out (the objective draw never touches them) and assessment-only rows stay
-// out, exactly the way the essay draw reads the bank.
-// The registry names subjects in caps ('USE OF ENGLISH', 'BIOLOGY') while the
-// bank's practice rows store the Title Case display name ('Use of English',
-// 'Biology'), and Firestore equality is case-sensitive. The first real
-// generator run (Thu 17 Dec 2026, 00:11 WAT) therefore found 0 available for
-// USE OF ENGLISH and refused to build any day. The pool now matches on the
-// canonical subjectKey (mapKey of the registry name), which every row
-// carries, and only falls back to the display-name match when no keyed row
-// exists, so a legacy row without a subject key still answers.
-async function hardPoolRows(field: 'subjectKey' | 'subject', value: string, examKeys: string[], difficulty: 'hard' | 'easy' = 'hard'): Promise<PoolRow[]> {
-  const snap = await adminDb.collection(QB_QUESTIONS)
-    .where('kind', '==', 'practice')
-    .where('status', '==', 'published')
-    .where(field, '==', value)
-    .where('examType', 'in', examKeys.slice(0, 10))
-    .where('difficulty', '==', difficulty)
-    .get();
-  return snap.docs
-    // Batch 341: the type filter left the query. Firestore equality never
-    // matches a field a row does not carry, and the rebuild-wave rows store
-    // their MCQ shape without a type field, so the old query saw zero for
-    // MATHEMATICS, PHYSICS, CHEMISTRY, BIOLOGY and AGRICULTURAL SCIENCE and
-    // every JAMB day kept refusing. A missing type now reads as MCQ, the
-    // same rule the WAEC/NECO pool read applies, and only rows marked essay
-    // drop out.
-    .filter((d) => {
-      const v = d.data() as Record<string, unknown>;
-      return String(v.type || 'mcq') !== 'essay'
-        && String(v.use || 'both') !== 'assessment';
-    })
-    .map((d) => ({ id: d.id, ...((d.data() || {}) as Record<string, unknown>) } as PoolRow));
-}
-
+// Batch 1028: the pool read moved to practiceBankPool.ts, so the daily
+// generator, the WAEC/NECO cycle and the manual mock draw all read one
+// shared shelf (the separate mock bank retires). The subjectKey-first
+// matching, the missing-type-reads-as-MCQ rule and the assessment-only
+// exclusion live there now, unchanged since the batch 341 fix.
 async function pickPracticeHardPool(subject: string, examKeys: string[], difficulty: 'hard' | 'easy' = 'hard'): Promise<PoolRow[]> {
-  const keyed = await hardPoolRows('subjectKey', mapKey(subject), examKeys, difficulty);
-  const eligible = keyed.length > 0 ? keyed : await hardPoolRows('subject', subject, examKeys, difficulty);
-  if (eligible.length > QB_SCAN_CAP) {
-    throw httpError(413, `Too many practice questions for "${subject}" to pick from; trim the bank.`);
-  }
-  return eligible;
+  return (await practicePoolRows(subject, examKeys, difficulty)) as unknown as PoolRow[];
 }
 
 export function rowsToPaper(rows: PoolRow[], subject: string): { paper: PaperQuestion[]; key: KeyItem[] } {

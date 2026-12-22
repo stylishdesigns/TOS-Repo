@@ -35,9 +35,9 @@ ok(cbt.includes('bankRetryCount.current = 0;') && tutor.includes('bankRetryCount
 ok(cbt.includes('if (bankSubjectRef.current === failedSubject) loadBank();') && tutor.includes('if (bankSubjectRef.current === failedSubject) loadBank();'), 'a retry never fires for a subject that has moved on');
 
 // 5. chain
-ok(chainState.includes('const NEWEST = 1027;'), 'the chain horizon records batch 1025');
+ok(chainState.includes('const NEWEST = 1028;'), 'the chain horizon records batch 1025');
 ok(readFileSync('src/components/tos/batch1025.test.ts', 'utf8').length > 0, 'the batch 1025 test file exists');
-ok(!existsSync('src/components/tos/batch1028.test.ts'), 'no batch 1028 test file exists yet');
+ok(!existsSync('src/components/tos/batch1027.test.ts'), 'no batch 1027 test file exists yet');
 
 console.log(`batch1025: ${pass.length} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { fails.forEach(f => console.log('  FAIL ' + f)); process.exit(1); }

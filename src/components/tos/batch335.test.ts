@@ -78,7 +78,7 @@ ok(readFileSync(join(root, 'src/lib/mockAutomationSlotStamp.ts'), 'utf8').includ
 ok(cycleSrc.includes('const guard = decideSlotDoc(d, date, programme') && readFileSync(join(root, 'src/lib/mockAutomationSlotStamp.ts'), 'utf8').includes('a ${st} mock sits on this day'), 'a cancelled or void day stays the admin\u2019s call');
 ok(cycleSrc.includes("freezeScheduledMock(draft, { uid: 'automation' })"), 'the generator freezes through the one shared path');
 ok(cycleSrc.includes("title: programme === 'waec' ? 'WAEC mock' : 'NECO mock'"), 'each programme carries its own title (no Automated wording anywhere a student sees)');
-ok(cycleSrc.includes('cycleSlice(rows, count,'), 'the MCQ draw is deterministic per programme, date and subject');
+ok(cycleSrc.includes('cycleSlice(hard, hardTake,'), 'the MCQ draw is deterministic per programme, date and subject (hard first, batch 1028)');
 
 // 4. The freeze branch and the cycle run route.
 const routesSrc = readFileSync(join(root, 'src/server/mockRoutes.ts'), 'utf8');
