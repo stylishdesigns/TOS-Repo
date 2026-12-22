@@ -752,6 +752,58 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     </>
   );
 
+  // Batch 1043: the review screen always carries the student's own total
+  // score, so they can see how they did while reading the corrections. The
+  // score comes from the just-computed result, the stored result record, or
+  // a fresh recount of the answers when no result is stored. The block sits
+  // above every exam view: batch 1040 had it below the early returns, which
+  // changed the screen's hook count between screens and crashed the start
+  // and review screens.
+  const reviewScore = useMemo(() => {
+    if (!selectedExam || !isReviewMode) return null;
+    if (finalResult && finalResult.total > 0) {
+      return { score: finalResult.score, total: finalResult.total, mcqScore: finalResult.mcqScore, mcqTotal: finalResult.mcqTotal, essayScore: finalResult.essayScore, essayTotal: finalResult.essayTotal };
+    }
+    const stored = reviewResult;
+    if (stored && Array.isArray(stored.scores) && stored.scores.length > 0) {
+      const mcq = stored.scores.find((s) => s.subject === 'MCQ');
+      const essay = stored.scores.find((s) => s.subject === 'Essay');
+      const score = typeof stored.totalScore === 'number' ? stored.totalScore : (mcq?.score || 0) + (essay?.score || 0);
+      const total = ((mcq?.maxScore || 0) + (essay?.maxScore || 0)) || score;
+      if (total > 0) return { score, total, mcqScore: mcq?.score || 0, mcqTotal: mcq?.maxScore || 0, essayScore: essay?.score || 0, essayTotal: essay?.maxScore || 0 };
+    }
+    if (stored && typeof stored.totalScore === 'number') {
+      const perQ = Number(selectedExam.scorePerQuestion) || 1;
+      let mcqTotal = 0;
+      let mcqScore = 0;
+      selectedExam.questions.forEach((q: any, idx: number) => {
+        if (q.type === 'MCQ' || (q.options && q.options.length > 0)) {
+          mcqTotal += perQ;
+          if (userAnswers[idx] === q.correctAnswer) mcqScore += perQ;
+        }
+      });
+      const essayTotal = Number(stored.essayTotalMarks) || 0;
+      const total = mcqTotal + essayTotal;
+      if (total > 0) return { score: stored.totalScore, total, mcqScore, mcqTotal, essayScore: stored.totalScore - mcqScore, essayTotal };
+    }
+    const perQ = Number(selectedExam.scorePerQuestion) || 1;
+    let mcqTotal = 0;
+    let mcqScore = 0;
+    selectedExam.questions.forEach((q: any, idx: number) => {
+      if (q.type === 'MCQ' || (q.options && q.options.length > 0)) {
+        mcqTotal += perQ;
+        if (userAnswers[idx] === q.correctAnswer) mcqScore += perQ;
+      }
+    });
+    let essayScore = 0;
+    let essayTotal = 0;
+    Object.values(essayScores || {}).forEach((v: any) => {
+      if (v && typeof v.got === 'number') { essayScore += v.got; essayTotal += v.max || 0; }
+    });
+    const total = mcqTotal + essayTotal;
+    return total > 0 ? { score: mcqScore + essayScore, total, mcqScore, mcqTotal, essayScore, essayTotal } : null;
+  }, [isReviewMode, selectedExam, finalResult, reviewResult, userAnswers, essayScores]);
+
   // ---------------- VIEW 1: Exam Selection ----------------
   if (examState === 'select') {
     const isMock = activeFrequency === 'Mock' && !showArchive;
@@ -1202,55 +1254,6 @@ export const CbtTab: React.FC<CbtTabProps> = ({
       </div>
     );
   }
-
-  // Batch 1040: the review screen always carries the student's own total
-  // score, so they can see how they did while reading the corrections. The
-  // score comes from the just-computed result, the stored result record, or
-  // a fresh recount of the answers when no result is stored.
-  const reviewScore = useMemo(() => {
-    if (!selectedExam || !isReviewMode) return null;
-    if (finalResult && finalResult.total > 0) {
-      return { score: finalResult.score, total: finalResult.total, mcqScore: finalResult.mcqScore, mcqTotal: finalResult.mcqTotal, essayScore: finalResult.essayScore, essayTotal: finalResult.essayTotal };
-    }
-    const stored = reviewResult;
-    if (stored && Array.isArray(stored.scores) && stored.scores.length > 0) {
-      const mcq = stored.scores.find((s) => s.subject === 'MCQ');
-      const essay = stored.scores.find((s) => s.subject === 'Essay');
-      const score = typeof stored.totalScore === 'number' ? stored.totalScore : (mcq?.score || 0) + (essay?.score || 0);
-      const total = ((mcq?.maxScore || 0) + (essay?.maxScore || 0)) || score;
-      if (total > 0) return { score, total, mcqScore: mcq?.score || 0, mcqTotal: mcq?.maxScore || 0, essayScore: essay?.score || 0, essayTotal: essay?.maxScore || 0 };
-    }
-    if (stored && typeof stored.totalScore === 'number') {
-      const perQ = Number(selectedExam.scorePerQuestion) || 1;
-      let mcqTotal = 0;
-      let mcqScore = 0;
-      selectedExam.questions.forEach((q: any, idx: number) => {
-        if (q.type === 'MCQ' || (q.options && q.options.length > 0)) {
-          mcqTotal += perQ;
-          if (userAnswers[idx] === q.correctAnswer) mcqScore += perQ;
-        }
-      });
-      const essayTotal = Number(stored.essayTotalMarks) || 0;
-      const total = mcqTotal + essayTotal;
-      if (total > 0) return { score: stored.totalScore, total, mcqScore, mcqTotal, essayScore: stored.totalScore - mcqScore, essayTotal };
-    }
-    const perQ = Number(selectedExam.scorePerQuestion) || 1;
-    let mcqTotal = 0;
-    let mcqScore = 0;
-    selectedExam.questions.forEach((q: any, idx: number) => {
-      if (q.type === 'MCQ' || (q.options && q.options.length > 0)) {
-        mcqTotal += perQ;
-        if (userAnswers[idx] === q.correctAnswer) mcqScore += perQ;
-      }
-    });
-    let essayScore = 0;
-    let essayTotal = 0;
-    Object.values(essayScores || {}).forEach((v: any) => {
-      if (v && typeof v.got === 'number') { essayScore += v.got; essayTotal += v.max || 0; }
-    });
-    const total = mcqTotal + essayTotal;
-    return total > 0 ? { score: mcqScore + essayScore, total, mcqScore, mcqTotal, essayScore, essayTotal } : null;
-  }, [isReviewMode, selectedExam, finalResult, reviewResult, userAnswers, essayScores]);
 
   // ---------------- VIEW 3: In Progress / Review ----------------
   if (!selectedExam) return null;
