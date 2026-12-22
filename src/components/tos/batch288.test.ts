@@ -16,7 +16,8 @@ const ok = (cond: boolean, name: string) => {
 const pass = (globalThis as any).__batch288?.pass ?? 0;
 const fails = (globalThis as any).__batch288?.fails ?? [];
 
-// 1. The summary: essays ride separately and never count as right or wrong.
+// 1. The summary: essays ride separately; batch 1040 counts a written essay
+// as answered, and an essay the AI scored at half of its 10 or better as correct.
 const mcq = (id: string, correct: string) => ({ id, subject: 'MATHEMATICS', topic: 'Algebra', correct, type: 'mcq' });
 const essay = (id: string, subject = 'ENGLISH') => ({ id, subject, topic: 'Composition', correct: '', type: 'essay' });
 
@@ -31,9 +32,11 @@ const mixed = buildSummaryPayload({
   essayAnswers: { e1: JSON.stringify({ a: 'Osmosis moves water across a membrane.', b: 'Diffusion moves particles down a gradient.' }) },
   essayMarks: { e1: 7.5 },
   essayMaxMarks: 10,
+  essayGrades: { e1: { got: 7.5, max: 10, leaves: [ { key: 'a', got: 4, max: 5, feedback: 'Good points.' }, { key: 'b', got: 3.5, max: 5, feedback: 'Add detail.' } ] } },
 });
 ok(!!mixed, 'a mixed session builds a payload');
-ok(mixed && mixed.answered === 2 && mixed.correct === 1, 'essays never count as answered or correct');
+ok(mixed && mixed.answered === 3 && mixed.correct === 2, 'a written essay answers, and half of its 10 or better counts as correct (batch 1040)');
+ok(mixed && mixed.essayGrades?.e1?.leaves?.length === 2, 'the per-part grades ride the payload too');
 ok(mixed && mixed.essays === 1 && mixed.essayAnswers?.e1?.includes('Osmosis'), 'the written essays ride as JSON per question id');
 ok(mixed && mixed.essayMarks?.e1 === 7.5 && mixed.essayMaxMarks === 10, 'the AI marks and their cap ride too');
 
@@ -50,7 +53,7 @@ const essaysOnly = buildSummaryPayload({
   essayMaxMarks: 10,
 });
 ok(!!essaysOnly && essaysOnly.essays === 1, 'an essays-only session still reports home');
-ok(essaysOnly && essaysOnly.answered === 0 && essaysOnly.correct === 0, 'an essays-only session has no objective score');
+ok(essaysOnly && essaysOnly.answered === 1 && essaysOnly.correct === 1, 'an essays-only session counts its written essay (batch 1040)');
 
 const capped = buildSummaryPayload({
   centreId: 'c1',
@@ -107,12 +110,14 @@ ok(!sp.includes("answers[sq.id] && answers[sq.id] === sq.correct) correct += 1")
 
 // 4. The summary client and review interface carry the fields.
 const pc = readFileSync('src/components/student-portal/practiceSummaryClient.ts', 'utf8');
-ok(pc.includes("if (String(q.type || '').trim().toLowerCase() === 'essay') continue;"), 'the payload loop skips essays before scoring');
+ok(pc.includes("const isEssay = String(q.type || '').trim().toLowerCase() === 'essay';"), 'the payload loop recognises essays before scoring');
+ok(pc.includes('payload.essayGrades = args.essayGrades;'), 'the payload carries the per-part grades');
 ok(pc.includes('payload.essayAnswers = essayOut;') && pc.includes('payload.essayMaxMarks = max;'), 'the payload carries essays, marks and cap');
 const pr = readFileSync('src/components/student-portal/tabs/practiceReview.ts', 'utf8');
 ok(pr.includes('essayAnswers?: Record<string, string>;') && pr.includes('essayMarks?: Record<string, number>;'), 'the stored review carries the essay fields');
 const pa = readFileSync('src/components/student-portal/tabs/PracticeAnalytics.tsx', 'utf8');
 ok(pa.includes('essayAnswers: hit.essayAnswers') && pa.includes('essayMarks: hit.essayMarks') && pa.includes('essayMaxMarks: typeof hit.essayMaxMarks'), 'the Analytics review passes the essays through');
+ok(pa.includes('essayGrades: hit.essayGrades'), 'the Analytics review passes the stored grades through');
 
 // 5. Chain placement: batch 289 is the newest test in the chain (batch 288 realigned).
 ok(!Array.from({ length: 24 }, (_, i) => 345 + i).some((n) => {

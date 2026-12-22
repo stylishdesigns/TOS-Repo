@@ -30,6 +30,9 @@ export interface PracticeSummaryPayload {
   essayAnswers?: Record<string, string>;
   essayMarks?: Record<string, number>;
   essayMaxMarks?: number;
+  /** Batch 1040: the AI's per-part grades ride the payload too, so the
+   * analytics review shows each part's explanation under its answer. */
+  essayGrades?: Record<string, { got: number; max: number; leaves: Array<{ key: string; got: number; max: number; feedback: string }> }>;
   /** Batch 168: question id -> the option letter the student chose, so the
    * Analytics Review button can reopen this session's review page. */
   answers?: Record<string, string>;
@@ -91,6 +94,7 @@ export function buildSummaryPayload(args: {
   essayAnswers?: Record<string, string>;
   essayMarks?: Record<string, number>;
   essayMaxMarks?: number;
+  essayGrades?: Record<string, { got: number; max: number; leaves: Array<{ key: string; got: number; max: number; feedback: string }> }>;
 }): PracticeSummaryPayload | null {
   const centreId = String(args.centreId || '').trim();
   if (!centreId) return null;
@@ -98,9 +102,37 @@ export function buildSummaryPayload(args: {
   let correct = 0;
   const perTopic = new Map<string, PracticeTopicSplit>();
   for (const q of args.questions || []) {
-    // Batch 288: essays never count as right or wrong here. Their marks ride
-    // the payload separately once AI marking lands.
-    if (String(q.type || '').trim().toLowerCase() === 'essay') continue;
+    // Batch 1040: essays now count in the summary, the history rows and the
+    // Last 7 days charts. A written essay answers; one the AI scored at
+    // least half of its 10 marks counts as correct for the accuracy and
+    // streak lines. The full per-part grades ride the payload too, so the
+    // analytics review can show each part's explanation under its answer.
+    const isEssay = String(q.type || '').trim().toLowerCase() === 'essay';
+    if (isEssay) {
+      let parts: Record<string, unknown> = {};
+      const raw = args.essayAnswers?.[q.id];
+      if (raw) {
+        try {
+          const parsed = JSON.parse(String(raw));
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parts = parsed as Record<string, unknown>;
+        } catch { /* an unparsable stored answer still counts when raw text exists */ }
+      }
+      const wrote = Object.values(parts).some((t) => String(t || '').trim().length > 0)
+        || String(raw || '').trim().length > 0;
+      if (!wrote) continue;
+      answered += 1;
+      const marks = Number(args.essayMarks?.[q.id]) || 0;
+      const ok = marks >= 5;
+      if (ok) correct += 1;
+      const sName = args.subject === 'all' ? (q.subject || 'Unknown subject') : args.subject;
+      const tName = args.topic === 'all' ? (q.topic || 'All topics') : args.topic;
+      const key = `${sName}||${tName}`;
+      const e = perTopic.get(key) || { subject: sName, topic: tName, answered: 0, correct: 0 };
+      e.answered += 1;
+      if (ok) e.correct += 1;
+      perTopic.set(key, e);
+      continue;
+    }
     const given = args.answers?.[q.id];
     if (!given) continue;
     const ok = given === q.correct;
@@ -159,6 +191,8 @@ export function buildSummaryPayload(args: {
     if (Object.keys(marksOut).length > 0) payload.essayMarks = marksOut;
     const max = Number(args.essayMaxMarks);
     if (Number.isFinite(max) && max > 0) payload.essayMaxMarks = max;
+  // Batch 1040: the per-part grades ride with the marks.
+  if (args.essayGrades && Object.keys(args.essayGrades).length > 0) payload.essayGrades = args.essayGrades;
   }
   return payload;
 }

@@ -50,7 +50,7 @@ ok(chatManager.includes("group('Who can message me'"), 'the staff sheet keeps th
 ok(chatManager.includes('Students at your facility can always reach you while it says Everybody.'), 'the staff messages hint keeps its wording');
 
 // --- 4. the chain horizon ---
-ok(chainState.includes('const NEWEST = 1040;'), 'the horizon stands at 993');
+ok(chainState.includes('const NEWEST = 1041;'), 'the horizon stands at 993');
 ok(batch309.includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(batch309.includes("existsSync('src/components/tos/batch995.test.ts')"), 'the guard pins the newest chain file');
 

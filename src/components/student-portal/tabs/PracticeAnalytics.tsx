@@ -222,7 +222,10 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
   // student's answers (sessions saved before batch 168 carry none).
   const reviewFor = useCallback((subject: string, topic: string, sessionId?: string): PracticeReviewRequest | null => {
     const list = (summary?.recent || []) as any[];
-    const hasAnswers = (r: any) => r && r.answers && typeof r.answers === 'object' && Object.keys(r.answers).length > 0;
+    // Batch 1040: essay sessions carry their written parts in essayAnswers
+    // (the option map stays empty), so a written essay is reviewable too.
+    const hasAnswers = (r: any) => r && ((r.answers && typeof r.answers === 'object' && Object.keys(r.answers).length > 0)
+      || (r.essayAnswers && typeof r.essayAnswers === 'object' && Object.keys(r.essayAnswers).length > 0));
     // Batch 967: a history row names its own attempt, so the stored session
     // with that exact id wins; the subject+topic scan stays as the fallback.
     let hit: any;
@@ -249,6 +252,7 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
       essayAnswers: hit.essayAnswers && typeof hit.essayAnswers === 'object' ? (hit.essayAnswers as Record<string, string>) : undefined,
       essayMarks: hit.essayMarks && typeof hit.essayMarks === 'object' ? (hit.essayMarks as Record<string, number>) : undefined,
       essayMaxMarks: typeof hit.essayMaxMarks === 'number' ? hit.essayMaxMarks : undefined,
+      essayGrades: hit.essayGrades && typeof hit.essayGrades === 'object' ? (hit.essayGrades as any) : undefined,
     };
   }, [summary]);
 
@@ -430,6 +434,72 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
         )}
       </div>
 
+      {/* Batch 1040 (user ruled): the Last 7 days day strip and the
+          per-subject graph moved up, directly under the summary line, so the
+          week's picture sits beside the streak report instead of at the
+          bottom. */}
+      {/* Last 7 days: the day strip and the streak line (batch 170). */}
+      <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-week">
+        <h4 className="text-sm font-extrabold text-slate-900">Last 7 days</h4>
+        <div className="flex items-center gap-1.5">
+          {view.weekStrip.map((d) => (
+            <div
+              key={d.day}
+              className={`flex-1 flex flex-col items-center gap-1 rounded-xl py-2 ${
+                d.practised ? 'bg-orange-600/10 text-orange-700' : 'bg-slate-50 text-slate-300'
+              }`}
+              title={d.day}
+            >
+              <span className="text-[10px] font-extrabold">{d.letter}</span>
+              <span className={`w-2 h-2 rounded-full ${d.practised ? 'bg-orange-600' : 'bg-slate-200'}`} />
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500 font-medium">
+          {streak > 0
+            ? `${streak} day${streak === 1 ? '' : 's'} in a row.`
+            : 'Practise today to start a streak.'}
+        </p>
+      </div>
+
+      {/* Batch 170: the per-subject graph sits below the day strip; batch
+          1040 moved both up under the summary line. A subject practised this
+          week carries the facility colour with a heat depth by accuracy; one
+          not practised stays grey. */}
+      {graphRows.length > 0 ? (
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-subject-graph">
+          <h4 className="text-sm font-extrabold text-slate-900">Last 7 days by subject</h4>
+          <div className="flex items-end gap-1.5">
+            {(() => {
+              const maxAnswered = Math.max(1, ...graphRows.map((sub) => sub.answered));
+              return graphRows.map((sub) => (
+                <div
+                  key={sub.name}
+                  className="flex-1 min-w-0 flex flex-col items-center gap-1"
+                  title={sub.answered > 0
+                    ? `${sub.name}: ${sub.correct} of ${sub.answered} correct this week`
+                    : `${sub.name}: not practised this week`}
+                >
+                  <span className="text-[10px] font-extrabold text-slate-500">{sub.answered > 0 ? sub.answered : ''}</span>
+                  <div
+                    className={`w-full max-w-[26px] rounded-t-md ${sub.answered > 0 ? 'bg-[var(--brand,#0F172A)]' : 'bg-slate-200'}`}
+                    style={{
+                      height: `${sub.answered > 0 ? Math.max(12, Math.round((sub.answered / maxAnswered) * 88)) : 7}px`,
+                      opacity: sub.answered > 0 ? 0.45 + 0.55 * (sub.accuracy / 100) : 1,
+                    }}
+                  />
+                  <span className="text-[9px] font-bold text-slate-500 truncate max-w-full">{sub.name}</span>
+                </div>
+              ));
+            })()}
+          </div>
+          <p className="text-xs text-slate-500 font-medium">
+            Grey means that subject has not been practised this week.
+          </p>
+        </div>
+      ) : null}
+
+
       {/* Batch 967: the card is the attempt history. Every stored practice
           attempt shows, whatever the score; the card rides the five most
           recent (the server keeps the last 20). */}
@@ -562,67 +632,6 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
         </div>
       )}
 
-      {/* Last 7 days: the day strip and the streak line are back (batch 170
-          restores what batch 168 had swapped for the subject graph). */}
-      <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-week">
-        <h4 className="text-sm font-extrabold text-slate-900">Last 7 days</h4>
-        <div className="flex items-center gap-1.5">
-          {view.weekStrip.map((d) => (
-            <div
-              key={d.day}
-              className={`flex-1 flex flex-col items-center gap-1 rounded-xl py-2 ${
-                d.practised ? 'bg-orange-600/10 text-orange-700' : 'bg-slate-50 text-slate-300'
-              }`}
-              title={d.day}
-            >
-              <span className="text-[10px] font-extrabold">{d.letter}</span>
-              <span className={`w-2 h-2 rounded-full ${d.practised ? 'bg-orange-600' : 'bg-slate-200'}`} />
-            </div>
-          ))}
-        </div>
-        <p className="text-xs text-slate-500 font-medium">
-          {streak > 0
-            ? `${streak} day${streak === 1 ? '' : 's'} in a row.`
-            : 'Practise today to start a streak.'}
-        </p>
-      </div>
-
-      {/* Batch 170: the per-subject graph sits below the day strip and
-          replaces the old Recent practice list at the bottom. A subject
-          practised this week carries the facility colour with a heat depth by
-          accuracy; one not practised stays grey. */}
-      {graphRows.length > 0 ? (
-        <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-3" data-testid="practice-subject-graph">
-          <h4 className="text-sm font-extrabold text-slate-900">Last 7 days by subject</h4>
-          <div className="flex items-end gap-1.5">
-            {(() => {
-              const maxAnswered = Math.max(1, ...graphRows.map((sub) => sub.answered));
-              return graphRows.map((sub) => (
-                <div
-                  key={sub.name}
-                  className="flex-1 min-w-0 flex flex-col items-center gap-1"
-                  title={sub.answered > 0
-                    ? `${sub.name}: ${sub.correct} of ${sub.answered} correct this week`
-                    : `${sub.name}: not practised this week`}
-                >
-                  <span className="text-[10px] font-extrabold text-slate-500">{sub.answered > 0 ? sub.answered : ''}</span>
-                  <div
-                    className={`w-full max-w-[26px] rounded-t-md ${sub.answered > 0 ? 'bg-[var(--brand,#0F172A)]' : 'bg-slate-200'}`}
-                    style={{
-                      height: `${sub.answered > 0 ? Math.max(12, Math.round((sub.answered / maxAnswered) * 88)) : 7}px`,
-                      opacity: sub.answered > 0 ? 0.45 + 0.55 * (sub.accuracy / 100) : 1,
-                    }}
-                  />
-                  <span className="text-[9px] font-bold text-slate-500 truncate max-w-full">{sub.name}</span>
-                </div>
-              ));
-            })()}
-          </div>
-          <p className="text-xs text-slate-500 font-medium">
-            Grey means that subject has not been practised this week.
-          </p>
-        </div>
-      ) : null}
     </div>
   );
 };

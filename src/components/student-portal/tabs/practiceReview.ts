@@ -18,4 +18,7 @@ export interface PracticeReviewRequest {
   essayAnswers?: Record<string, string>;
   essayMarks?: Record<string, number>;
   essayMaxMarks?: number;
+  /** Batch 1040: the AI's per-part grades, so the review shows each part's
+   * explanation under its answer. Sessions marked before this carry none. */
+  essayGrades?: Record<string, { got: number; max: number; leaves: Array<{ key: string; got: number; max: number; feedback: string }> }>;
 }

@@ -15,10 +15,10 @@ const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1040;'), 'the horizon stands at 1037');
-ok(!Array.from({ length: 20 }, (_, i) => 1041 + i).some((n) => {
+ok(chainState.includes('const NEWEST = 1041;'), 'the horizon stands at 1037');
+ok(!Array.from({ length: 20 }, (_, i) => 1042 + i).some((n) => {
   return existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`));
-}), 'no batch number beyond 1040 exists yet');
+}), 'no batch number beyond 1041 exists yet');
 
 // 1+2. the symbol bar is gated behind a calc prop in the shared essay component
 const eq = read('src/components/common/EssayQuestion.tsx');
@@ -49,14 +49,15 @@ ok(sp.includes("setInterval(() => setStage((s) => (s + 1) % MARKING_STAGES.lengt
 ok(sp.includes("transition-all duration-700"), 'the progress bar moves between stages');
 ok(sp.includes("{essayMarking ? <EssayMarkingCard /> : null}"), 'the card takes the marks\' slot while marking runs');
 
-// 4. feedback reads "Feedback" and is segmented per part, not one joined block
+// 4. the label reads Explanation and sits under each part's own answer
+//    (batch 1040 amended the batch 1035 wording and layout, user ruled)
 ok(!sp.includes('AI feedback'), 'the "AI feedback" label is gone');
-ok(sp.includes('>Feedback</p>'), 'the label reads Feedback');
-ok(sp.includes('grade.leaves.map((l) => l && l.feedback ?'), 'feedback renders per part');
-ok(sp.includes('{l.key})</span>'), 'each part carries its label');
-ok(sp.includes("{l.got}/{l.max} marks"), 'each part carries its own marks chip');
-ok(sp.includes("l.got >= l.max && l.max > 0 ? 'bg-emerald-100"), 'full parts read green');
-ok(sp.includes("l.got <= 0 ? 'bg-rose-100"), 'zero parts read red');
+ok(!sp.includes('>Feedback</p>'), 'the old Feedback label is gone');
+ok(sp.includes('>Explanation</span>'), 'the label reads Explanation');
+ok(sp.includes("answerTextFor(String(l.key)) || 'Not answered'"), 'each part shows the answer above its explanation');
+ok(sp.includes('{Number(l.got)}/{Number(l.max)} marks'), 'each part carries its own marks chip');
+ok(sp.includes("Number(l.got) >= Number(l.max) && Number(l.max) > 0 ? 'bg-emerald-100"), 'full parts read green');
+ok(sp.includes("Number(l.got) <= 0 ? 'bg-rose-100"), 'zero parts read red');
 ok(!sp.includes("slice(0, 2).join(' ')"), 'the joined first-two-leaves blob is gone');
 ok(sp.includes("marking ? 'bg-slate-100 text-slate-500 animate-pulse'"), 'the row chip pulses while marking waits');
 

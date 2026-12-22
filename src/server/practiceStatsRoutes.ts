@@ -178,6 +178,28 @@ export function registerPracticeStatsRoutes(app: express.Express): void {
       }
       const essayMaxRaw = Number(body.essayMaxMarks);
       const essayMaxMarks = Number.isFinite(essayMaxRaw) && essayMaxRaw > 0 && essayMaxRaw <= 100 ? essayMaxRaw : undefined;
+      // Batch 1040: the AI's per-part grades ride the stored session so the
+      // analytics review can show each part's explanation under its answer.
+      const essayGradesRaw = body.essayGrades && typeof body.essayGrades === 'object' && !Array.isArray(body.essayGrades) ? body.essayGrades : null;
+      let essayGrades: Record<string, unknown> | undefined;
+      if (essayGradesRaw) {
+        const cleaned: Record<string, unknown> = {};
+        Object.keys(essayGradesRaw).slice(0, 60).forEach((k: string) => {
+          const id = cleanStr(k, 120);
+          const g: any = (essayGradesRaw as any)[k];
+          if (!id || !g || typeof g !== 'object') return;
+          const leaves = Array.isArray(g.leaves)
+            ? g.leaves.slice(0, 12).map((l: any) => ({
+                key: cleanStr(l?.key, 12),
+                got: Math.max(0, Math.round((Number(l?.got) || 0) * 2) / 2),
+                max: Math.max(0, Math.round((Number(l?.max) || 0) * 2) / 2),
+                feedback: cleanStr(l?.feedback, 1200),
+              })).filter((l: any) => l.key)
+            : [];
+          cleaned[id] = { got: Math.max(0, Math.round((Number(g.got) || 0) * 2) / 2), max: Math.max(0, Math.round((Number(g.max) || 0) * 2) / 2), leaves };
+        });
+        if (Object.keys(cleaned).length > 0) essayGrades = cleaned;
+      }
       const essaysCount = toCount(body.essays);
 
       try {
@@ -289,6 +311,7 @@ export function registerPracticeStatsRoutes(app: express.Express): void {
         if (essayAnswers) entry.essayAnswers = essayAnswers;
         if (essayMarks) entry.essayMarks = essayMarks;
         if (essayMaxMarks) entry.essayMaxMarks = essayMaxMarks;
+        if (essayGrades) entry.essayGrades = essayGrades;
         recent.unshift(entry);
         while (recent.length > MAX_RECENT) recent.pop();
 

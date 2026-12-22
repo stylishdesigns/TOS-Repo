@@ -174,6 +174,15 @@ function pipelineLabel(examType: string): string {
   return examType.toUpperCase();
 }
 
+// Batch 1040 (user ruled): the student never sees the bank's shared WAEC/NECO
+// tag. The row and question headers carry the programme the practice ran
+// under; under All, a shared-bank question shows no programme at all.
+function rowProgrammeLabel(examType: string, programme: string): string {
+  if (programme && programme !== 'all') return pipelineLabel(programme);
+  if (examType === 'waec_neco') return '';
+  return pipelineLabel(examType);
+}
+
 // Batch 1032: the published bank carried the same subject under two
 // spellings (an old generated run wrote its subjects in block capitals,
 // the real banks use Title Case), so the practice picker listed both and
@@ -359,14 +368,19 @@ const EssayMarkingCard: React.FC = () => {
 // Batch 288: the post-submit review row for an essay: what the student
 // wrote, and the AI marks once marking lands. Essays are never labelled
 // wrong; until marking returns the row just says Essay.
-const EssayDoneRow: React.FC<{ sq: any; i: number; answer: Record<string, string>; grade?: EssayGrade; marking: boolean; marksEach: number }> = ({ sq, i, answer, grade, marking, marksEach }) => {
+// Batch 1040 (user ruled): the label reads Explanation and each part reads
+// as one group - the student's answer, then the AI's explanation for that
+// part directly under it, in part order, so the correction is easy to
+// follow. Before the marks land the answers still show as plain lines.
+const EssayDoneRow: React.FC<{ sq: any; i: number; answer: Record<string, string>; grade?: EssayGrade; marking: boolean; marksEach: number; programme?: string }> = ({ sq, i, answer, grade, marking, marksEach, programme }) => {
   const stem = String(sq.text || '').split('\n')[0];
-  const parts = Object.entries(answer || {}).filter(([, t]) => String(t || '').trim().length > 0);
+  const answerTextFor = (k: string) => String((answer || {})[k] || '').trim();
+  const label = rowProgrammeLabel(String(sq.examType || ''), String(programme || ''));
   return (
     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-bold text-slate-400">
-          #{i + 1} · {pipelineLabel(sq.examType)} · {sq.subject}
+          #{i + 1}{label ? ` · ${label}` : ''} · {sq.subject}
         </span>
         <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-extrabold ${
           marking ? 'bg-slate-100 text-slate-500 animate-pulse' : grade ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-orange-700'
@@ -375,39 +389,47 @@ const EssayDoneRow: React.FC<{ sq: any; i: number; answer: Record<string, string
         </span>
       </div>
       <MathText text={stem} className="text-sm font-bold text-slate-900 leading-relaxed" />
-      <div className="space-y-1">
-        {parts.length > 0 ? parts.map(([k, t]) => (
-          <p key={k} className="text-xs text-slate-600 font-medium whitespace-pre-wrap">
-            <span className="font-black text-slate-400 uppercase">{String(k)}) </span>{String(t)}
-          </p>
-        )) : <p className="text-xs text-slate-400 font-medium">Not answered</p>}
-      </div>
-      {/* Batch 1035 (user ruled): feedback reads "Feedback", and it is segmented per part so the student can tell which line belongs to (a), (b)... instead of one joined block. */}
-      {grade && grade.leaves ? (
-        <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 space-y-2">
-          <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Feedback</p>
-          {grade.leaves.map((l) => l && l.feedback ? (
-            <div key={l.key} className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black text-slate-400 uppercase">{l.key})</span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                  l.got >= l.max && l.max > 0 ? 'bg-emerald-100 text-emerald-700' : l.got <= 0 ? 'bg-rose-100 text-rose-700' : 'bg-orange-100 text-orange-700'
-                }`}>{l.got}/{l.max} marks</span>
-              </div>
-              <p className="text-xs text-slate-600 leading-relaxed font-medium whitespace-pre-wrap">{l.feedback}</p>
+      {grade && Array.isArray(grade.leaves) && grade.leaves.length > 0 ? (
+        <div className="space-y-2.5">
+          {grade.leaves.map((l, li) => l ? (
+            <div key={String(l.key) || li} className="space-y-1.5">
+              <p className="text-xs text-slate-600 font-medium whitespace-pre-wrap">
+                <span className="font-black text-slate-400 uppercase">{String(l.key)}) </span>
+                {answerTextFor(String(l.key)) || 'Not answered'}
+              </p>
+              {l.feedback ? (
+                <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Explanation</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      Number(l.got) >= Number(l.max) && Number(l.max) > 0 ? 'bg-emerald-100 text-emerald-700' : Number(l.got) <= 0 ? 'bg-rose-100 text-rose-700' : 'bg-orange-100 text-orange-700'
+                    }`}>{Number(l.got)}/{Number(l.max)} marks</span>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed font-medium whitespace-pre-wrap">{l.feedback}</p>
+                </div>
+              ) : null}
             </div>
           ) : null)}
         </div>
-      ) : null}
+      ) : (
+        <div className="space-y-1">
+          {Object.entries(answer || {}).filter(([, t]) => String(t || '').trim().length > 0).length > 0 ? Object.entries(answer || {}).filter(([, t]) => String(t || '').trim().length > 0).map(([k, t]) => (
+            <p key={k} className="text-xs text-slate-600 font-medium whitespace-pre-wrap">
+              <span className="font-black text-slate-400 uppercase">{String(k)}) </span>{String(t)}
+            </p>
+          )) : <p className="text-xs text-slate-400 font-medium">Not answered</p>}
+        </div>
+      )}
     </div>
   );
 };
 
-const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boolean; passage?: { topicLabel: string; year: string; difficulty: string; passage: string; stem: string } }> = ({ sq, i, given, ok, passage }) => (
-  <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
+const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boolean; passage?: { topicLabel: string; year: string; difficulty: string; passage: string; stem: string }; programme?: string }> = ({ sq, i, given, ok, passage, programme }) => {
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
     <div className="flex items-center justify-between gap-2">
       <span className="text-xs font-bold text-slate-400">
-        #{i + 1} · {pipelineLabel(sq.examType)} · {sq.subject}{sq.year ? ` · ${sq.year}` : ''}
+        #{i + 1}{rowProgrammeLabel(String(sq.examType || ''), String(programme || '')) ? ` · ${rowProgrammeLabel(String(sq.examType || ''), String(programme || ''))}` : ''} · {sq.subject}{sq.year ? ` · ${sq.year}` : ''}
       </span>
       <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-extrabold ${
         ok ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
@@ -461,7 +483,8 @@ const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boole
       </div>
     ) : null}
   </div>
-);
+  );
+};
 
 export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, active, onHideBottomNav, onSessionActiveChange, reviewRequest, onReviewOpened, initialSubject }) => {
   const { activeCentre } = useApp();
@@ -993,6 +1016,22 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         essayOut[qid] = JSON.stringify(parts);
       }
     });
+    // Batch 1040: the AI's per-part grades ride the summary too, so the
+    // analytics review shows each part's explanation under its answer.
+    const gradeOut: Record<string, { got: number; max: number; leaves: Array<{ key: string; got: number; max: number; feedback: string }> }> = {};
+    (Object.entries(essayGrades) as Array<[string, EssayGrade | undefined]>).forEach(([qid, g]) => {
+      if (!g) return;
+      gradeOut[qid] = {
+        got: Number(g.got) || 0,
+        max: Number(g.max) || 0,
+        leaves: (g.leaves || []).slice(0, 12).map((l) => ({
+          key: String(l.key || '').slice(0, 12),
+          got: Number(l.got) || 0,
+          max: Number(l.max) || 0,
+          feedback: String(l.feedback || '').slice(0, 1200),
+        })),
+      };
+    });
     const payload = buildSummaryPayload({
       centreId: activeCentre?.id || '',
       examType: pipeline,
@@ -1004,6 +1043,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
       essayAnswers: essayOut,
       essayMarks: essayResult?.marks,
       essayMaxMarks: essayResult?.max,
+      essayGrades: gradeOut,
     });
     if (!payload) return;
     void sendPracticeSummary(payload, () => user.getIdToken());
@@ -1324,7 +1364,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
               <div className="min-w-0">
                 <span className="text-sm font-extrabold text-slate-900 block leading-tight">Question {qIndex + 1} of {session.length}</span>
                 <span className="text-xs font-semibold text-slate-400 truncate block">
-                  {pipelineLabel(q.examType)} · {q.subject}{q.year ? ` · ${q.year}` : ''}
+                  {rowProgrammeLabel(String(q.examType || ''), pipeline) ? `${rowProgrammeLabel(String(q.examType || ''), pipeline)} · ` : ''}{q.subject}{q.year ? ` · ${q.year}` : ''}
                 </span>
               </div>
             </div>
@@ -1688,9 +1728,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         {/* Review rows: wrong first */}
         <div className="space-y-2.5">
           {visibleRows.map(({ q: sq, i, essay }) => essay ? (
-            <EssayDoneRow key={sq.id} sq={sq} i={i} answer={essayAnswers[sq.id] || {}} grade={essayGrades[sq.id]} marking={essayMarking} marksEach={PRACTICE_ESSAY_MARKS} />
+            <EssayDoneRow key={sq.id} sq={sq} i={i} answer={essayAnswers[sq.id] || {}} grade={essayGrades[sq.id]} marking={essayMarking} marksEach={PRACTICE_ESSAY_MARKS} programme={pipeline} />
           ) : (
-            <PracticeReviewRow key={sq.id} sq={sq} i={i} given={answers[sq.id] || ''} ok={Boolean(answers[sq.id]) && answers[sq.id] === sq.correct} passage={passageById.get(sq.id)} />
+            <PracticeReviewRow key={sq.id} sq={sq} i={i} given={answers[sq.id] || ''} ok={Boolean(answers[sq.id]) && answers[sq.id] === sq.correct} passage={passageById.get(sq.id)} programme={pipeline} />
           ))}
           {visibleRows.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center">
@@ -1751,7 +1791,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         const parsed = JSON.parse(String(json || '{}'));
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parts = parsed;
       } catch { /* an unparsable stored answer still shows its raw text */ }
-      return { q, qid, parts, marks: rec.essayMarks ? rec.essayMarks[qid] : undefined, max: rec.essayMaxMarks, idx };
+      return { q, qid, parts, marks: rec.essayMarks ? rec.essayMarks[qid] : undefined, grade: rec.essayGrades ? rec.essayGrades[qid] : undefined, max: rec.essayMaxMarks, idx };
     });
     const shownCorrect = typeof rec.correct === 'number' ? rec.correct : foundRows.filter((r) => r.ok).length;
     const shownAnswered = typeof rec.answered === 'number' ? rec.answered : rows.length;
@@ -1814,7 +1854,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
             </div>
             <div className="space-y-2.5">
               {visibleRows.map((r) => (
-                <PracticeReviewRow key={r.q.id} sq={r.q} i={r.i} given={r.given} ok={r.ok} passage={passageById.get(r.q.id)} />
+                <PracticeReviewRow key={r.q.id} sq={r.q} i={r.i} given={r.given} ok={r.ok} passage={passageById.get(r.q.id)} programme={String(rec.examType || '')} />
               ))}
               {visibleRows.length === 0 && essayReviewRows.length === 0 ? (
                 <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center">
@@ -1825,11 +1865,11 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
             {!wrongOnly && essayReviewRows.length > 0 ? (
               <div className="space-y-2.5">
                 <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 px-1">Essays in this practice · marked by AI</p>
-                {essayReviewRows.map(({ q, qid, parts, marks, max, idx }) => (
+                {essayReviewRows.map(({ q, qid, parts, marks, grade, max, idx }) => (
                   <div key={qid} className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-400">
-                        #{idx + 1} · {q ? pipelineLabel(q.examType) : ''}{q ? ` · ${q.subject}` : ''}
+                        #{idx + 1}{q && rowProgrammeLabel(String(q.examType || ''), String(rec.examType || '')) ? ` · ${rowProgrammeLabel(String(q.examType || ''), String(rec.examType || ''))}` : ''}{q ? ` · ${q.subject}` : ''}
                       </span>
                       <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-extrabold ${
                         typeof marks === 'number' ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-orange-700'
@@ -1838,13 +1878,39 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
                       </span>
                     </div>
                     {q ? <MathText text={String(q.text || '').split('\n')[0]} className="text-sm font-bold text-slate-900 leading-relaxed" /> : null}
-                    <div className="space-y-1">
-                      {Object.entries(parts).length > 0 ? Object.entries(parts).map(([k, t]) => (
-                        <p key={k} className="text-xs text-slate-600 font-medium whitespace-pre-wrap">
-                          <span className="font-black text-slate-400 uppercase">{String(k)}) </span>{String(t)}
-                        </p>
-                      )) : <p className="text-xs text-slate-400 font-medium">Not answered</p>}
-                    </div>
+                    {/* Batch 1040: with stored grades each part reads as one
+                        group - the answer, then its explanation under it. */}
+                    {grade && Array.isArray(grade.leaves) && grade.leaves.length > 0 ? (
+                      <div className="space-y-2.5">
+                        {grade.leaves.map((l, li) => l ? (
+                          <div key={String(l.key) || li} className="space-y-1.5">
+                            <p className="text-xs text-slate-600 font-medium whitespace-pre-wrap">
+                              <span className="font-black text-slate-400 uppercase">{String(l.key)}) </span>
+                              {String(parts[String(l.key)] || '').trim() || 'Not answered'}
+                            </p>
+                            {l.feedback ? (
+                              <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 space-y-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Explanation</span>
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                    Number(l.got) >= Number(l.max) && Number(l.max) > 0 ? 'bg-emerald-100 text-emerald-700' : Number(l.got) <= 0 ? 'bg-rose-100 text-rose-700' : 'bg-orange-100 text-orange-700'
+                                  }`}>{Number(l.got)}/{Number(l.max)} marks</span>
+                                </div>
+                                <p className="text-xs text-slate-600 leading-relaxed font-medium whitespace-pre-wrap">{l.feedback}</p>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null)}
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        {Object.entries(parts).length > 0 ? Object.entries(parts).map(([k, t]) => (
+                          <p key={k} className="text-xs text-slate-600 font-medium whitespace-pre-wrap">
+                            <span className="font-black text-slate-400 uppercase">{String(k)}) </span>{String(t)}
+                          </p>
+                        )) : <p className="text-xs text-slate-400 font-medium">Not answered</p>}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
