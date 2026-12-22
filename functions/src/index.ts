@@ -114,15 +114,20 @@ export const pushSenderSweep = onSchedule(
     const { runAnnouncementSweep } = await import('../../src/server/announcementRoutes');
     const { runCheckInReminderSweep } = await import('../../src/server/checkInReminders');
     const { runSeatDaysSweep } = await import('../../src/server/seatDaysSweep');
+    // Batch 1020: the status cleanup rides the same hourly pass, so expired
+    // status media stops parking on Cloudinary forever.
+    const { runStatusCleanupSweep } = await import('../../src/server/statusCleanup');
     const result = await runPushSweep({ limit: 20 });
     const announcements = await runAnnouncementSweep({ limit: 10 });
     const checkins = await runCheckInReminderSweep();
     const seatdays = await runSeatDaysSweep();
+    const statuses = await runStatusCleanupSweep();
     console.log(
       '[push-sender]', JSON.stringify(result),
       '[announcements]', JSON.stringify(announcements),
       '[checkin-reminders]', JSON.stringify(checkins),
       '[seat-days]', JSON.stringify(seatdays),
+      '[status-cleanup]', JSON.stringify(statuses),
     );
   },
 );
