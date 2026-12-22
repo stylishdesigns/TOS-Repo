@@ -295,10 +295,19 @@ export async function gradeAllEssays(
   const items: any[] = [];
   let essayIdx = 0;
 
+  // Batch 1037: the essay's OWN stored marks outrank every wrapper guess. The
+  // bank carries ONE total on each question (batch 289's ruling); when an exam
+  // object reaches the marker without it, the fallback totals (20 here) let the
+  // AI apportion a bigger paper than the question holds, so a 10-mark essay
+  // came back marked out of ~20 while the header counted 10. Read the
+  // question's marks first; the allocation only covers questions without one.
   exam.questions.forEach((q, idx) => {
     if (q.type === 'Essay') {
       const structure = getEssayStructure(q);
-      const maxMarks = questionAllocations[essayIdx] || Math.round((totalEssayMarks / essayQuestions.length) * 2) / 2;
+      const storedMarks = Number((q as any).marks) > 0 ? Number((q as any).marks) : 0;
+      const maxMarks = storedMarks > 0
+        ? storedMarks
+        : (questionAllocations[essayIdx] || Math.round((totalEssayMarks / essayQuestions.length) * 2) / 2);
       essayIdx++;
       
       // Batch 289: the essay carries ONE total (its own marks); the AI marker
@@ -429,9 +438,14 @@ export function gradeAllEssaysLocal(
   const questionAllocations = allocateEssayMarks(exam.questions, totalEssayMarks);
   let essayIdx = 0;
 
+  // Batch 1037: same ruling as gradeAllEssays - the question's own stored
+  // marks outrank the wrapper's totals.
   exam.questions.forEach((q, idx) => {
     if (q.type === 'Essay') {
-      const maxMarks = questionAllocations[essayIdx++] || Math.round((totalEssayMarks / (exam.questions.filter(eq => eq.type === 'Essay').length || 1)) * 2) / 2;
+      const storedMarks = Number((q as any).marks) > 0 ? Number((q as any).marks) : 0;
+      const allocation = questionAllocations[essayIdx] || Math.round((totalEssayMarks / (exam.questions.filter(eq => eq.type === 'Essay').length || 1)) * 2) / 2;
+      const maxMarks = storedMarks > 0 ? storedMarks : allocation;
+      essayIdx++;
       const grade = gradeEssayQuestion(q, essayPartAnswers[idx], legacyEssayAnswers[idx], maxMarks);
       grades[idx] = grade;
       totalGot += grade.got;

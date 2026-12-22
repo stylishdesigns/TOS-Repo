@@ -143,6 +143,10 @@ const isEssayRow = (q: { type?: string }) => String(q.type || '').trim().toLower
 // Practice essays are marked by AI out of a flat 10 each; the library's own
 // marks field overrides it when it is set.
 const PRACTICE_ESSAY_MARKS = 10;
+// Batch 1037: one source for an essay's worth - the question's own stored marks,
+// falling back to the flat 10 only when the row carries none.
+const essayMarksOfRow = (sq: any): number =>
+  typeof sq?.marks === 'number' && sq.marks > 0 && sq.marks <= 50 ? sq.marks : PRACTICE_ESSAY_MARKS;
 
 interface Pointer {
   version: number;
@@ -1051,7 +1055,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         essayMarksPerQuestion: perEssay || PRACTICE_ESSAY_MARKS,
         totalEssayMarks: perEssay
           ? PRACTICE_ESSAY_MARKS * quizQs.length
-          : essayRows.reduce((sum, sq) => sum + (marks[sq.id] || 0), 0),
+          : essayRows.reduce((sum, sq) => sum + essayMarksOfRow(sq), 0),
       };
       const res = await gradeAllEssays(exam as any, partAnswers, {});
       const grades: Record<string, EssayGrade> = {};
@@ -1062,7 +1066,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
       });
       setEssayGrades(grades);
       setEssayMarking(false);
-      return { marks, max: PRACTICE_ESSAY_MARKS };
+      return { marks, max: essayRows.reduce((sum, sq) => sum + essayMarksOfRow(sq), 0) };
     } catch {
       setEssayMarking(false);
       return null;
@@ -1623,7 +1627,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     // Batch 340: passage questions in the review show their pinned passage.
     const passageById = passageReviewMapOf(passageSplits);
     const essayEarned = essayRowsAll.reduce((sum, sq) => sum + (essayGrades[sq.id]?.got || 0), 0);
-    const essayMaxAll = essayRowsAll.length * PRACTICE_ESSAY_MARKS;
+    // Batch 1037: the header counts the stored marks, the same source the marker reads,
+    // so an essay marked out of its own total can never read above it.
+    const essayMaxAll = essayRowsAll.reduce((sum, sq) => sum + essayMarksOfRow(sq), 0);
+    const essayUniformMarks = essayRowsAll.length > 0 && essayRowsAll.every((sq) => essayMarksOfRow(sq) === essayMarksOfRow(essayRowsAll[0]));
     return (
       <div className="space-y-4">
         {/* Batch 970: the top action restarts the session, matching the
@@ -1663,7 +1670,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
             ) : (
               <p className="text-sm font-extrabold text-slate-900">
                 {essayEarned} of {essayMaxAll} marks
-                <span className="text-xs font-bold text-slate-400"> · {essayRowsAll.length} essay{essayRowsAll.length === 1 ? '' : 's'} at {PRACTICE_ESSAY_MARKS} marks each</span>
+                <span className="text-xs font-bold text-slate-400"> · {essayUniformMarks
+                  ? `${essayRowsAll.length} essay${essayRowsAll.length === 1 ? '' : 's'} at ${essayMarksOfRow(essayRowsAll[0])} marks each`
+                  : `${essayRowsAll.length} essay${essayRowsAll.length === 1 ? '' : 's'} · ${essayMaxAll} marks in total`}</span>
               </p>
             )}
           </div>

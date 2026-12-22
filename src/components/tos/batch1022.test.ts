@@ -46,7 +46,7 @@ ok(admin.includes("programmes.filter((p: any) => !['Archived', 'archived', 'Inac
 
 // --- 5. the chain horizon moved ---
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1036;'), 'the chain horizon stands at 1022');
+ok(chainState.includes('const NEWEST = 1037;'), 'the chain horizon stands at 1022');
 ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 
 console.log(`batch1022: ${pass} checks passed${fails.length ? `, ${fails.length} FAILED:\n - ` + fails.join('\n - ') : ''}`);
