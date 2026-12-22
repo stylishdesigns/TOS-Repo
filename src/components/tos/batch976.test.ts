@@ -35,7 +35,7 @@ ok(!tm.includes('leaderboard show then.`'), 'the fixed release reads short too')
 // ---- 4. the chain rides the new horizon ----
 ok(chainState.includes('const NEWEST = 1046;'), 'the chain horizon records batch 976');
 ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
-ok(read('src/components/tos/batch975.test.ts').includes('NEWEST = 1045'), 'the previous batch rides the new horizon');
+ok(read('src/components/tos/batch975.test.ts').includes('NEWEST = 1046'), 'the previous batch rides the new horizon');
 
 console.log(`batch976: ${pass} passed, ${fails.length} failed`);
 fails.forEach((f) => console.log('  FAIL', f));
