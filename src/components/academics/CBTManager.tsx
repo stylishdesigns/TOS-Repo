@@ -1031,6 +1031,25 @@ const bankPreviewWaiting = setupData.questionInputMode === 'Bank' && bankQ.lengt
           tutorUid: (tutors.find((t) => t.id === setupData.tutorId) as any)?.uid || '',
           tutorId: examData.tutorId || '',
         } }).catch(() => {});
+      } else {
+        // Batch 1021: re-tagging an assessment wakes the tutor it now belongs
+        // to. A tag change on edit writes the same tagged note the publish
+        // does; an unchanged or removed tag stays silent.
+        const prevExam = exams.find((e) => e.id === editingExamId) as any;
+        const newTutorId = String(examData.tutorId || '');
+        const prevTutorId = String(prevExam?.tutorId || '');
+        const tagged = tutors.find((t) => t.id === newTutorId) as any;
+        if (newTutorId && tagged && newTutorId !== prevTutorId) {
+          void api('/api/notifications/push', { method: 'POST', body: {
+            centreId: activeCentreId,
+            type: 'mock',
+            title: 'Assessment tagged to you',
+            body: `${(examData.subjects || []).length ? examData.subjects.join(', ') + ' - ' : ''}${examData.title} - ${examData.questionCount} questions, ${examData.durationMinutes} minutes`,
+            subjects: examData.subjects || [],
+            tutorUid: tagged.uid || tagged.id,
+            tutorId: newTutorId,
+          } }).catch(() => {});
+        }
       }
       addToast({ 
         type: 'success', 

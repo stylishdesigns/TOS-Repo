@@ -63,6 +63,7 @@ function saveRead(ids: string[]) { saveIdList(READ_KEY, ids); }
 
 const TYPE_STYLES: Record<string, { icon: React.ReactNode; chip: string }> = {
   class: { icon: <CalendarDays className="w-4 h-4" />, chip: 'bg-orange-100 text-orange-700', },
+  schedule: { icon: <CalendarDays className="w-4 h-4" />, chip: 'bg-amber-100 text-amber-700', },
   material: { icon: <BookOpen className="w-4 h-4" />, chip: 'bg-orange-100 text-orange-700', },
   mock: { icon: <ClipboardList className="w-4 h-4" />, chip: 'bg-orange-100 text-orange-700', },
   leaderboard: { icon: <Trophy className="w-4 h-4" />, chip: 'bg-amber-100 text-amber-700', },
@@ -80,6 +81,27 @@ const FILTERS: { key: string; label: string }[] = [
   { key: 'material', label: 'Materials' },
   { key: 'mock', label: 'Mocks' },
 ];
+
+// Batch 1021: the tutor bell reads the same component but carries its own
+// chips. Materials and mocks are student matters and drop out; assessments
+// replace materials (assessment notes are written as mock-type, tagged to
+// the tutor the exam belongs to). The look stays exactly as it is.
+const TUTOR_FILTERS: { key: string; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'reminder', label: 'Reminders' },
+  { key: 'class', label: 'Classes' },
+  { key: 'assessment', label: 'Assessment' },
+];
+
+// Which notification types each chip covers. A tutor's class notes arrive as
+// schedule-type items addressed to them alone, so the Classes chip covers
+// both types; assessments are written as mock-type.
+const FILTER_TYPES: Record<string, string[]> = {
+  class: ['class', 'schedule'],
+  material: ['material'],
+  mock: ['mock'],
+  assessment: ['mock'],
+};
 
 function timeAgo(at: number): string {
   const diff = Date.now() - at;
@@ -110,6 +132,9 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
   const [lastReadAt, setLastReadAt] = useState(0);
   const unreadRef = React.useRef<Set<string>>(new Set(loadIdList(UNREAD_KEY)));
   const [filter, setFilter] = useState('all');
+  // Batch 1021: the chips follow the feed. Students keep the five they had;
+  // tutors get All, Reminders, Classes and Assessment.
+  const filters = feed === 'tutor' ? TUTOR_FILTERS : FILTERS;
   const { plannerReminders, addToast } = useApp() as any;
 
   const readRef = React.useRef<Set<string>>(new Set(loadRead()));
@@ -293,7 +318,8 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
   const visibleItems = React.useMemo(() => {
     if (filter === 'all') return items;
     if (filter === 'reminder') return [];
-    return items.filter((n) => String(n.type) === filter);
+    const types = FILTER_TYPES[filter] || [filter];
+    return items.filter((n) => types.includes(String(n.type)));
   }, [items, filter]);
 
   return (
@@ -429,7 +455,7 @@ export function NotificationsBell({ onOpenChange, feed = 'student' }: { onOpenCh
             </div>
           </div>
           <div className="shrink-0 border-b border-slate-100 px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
-            {FILTERS.map((f) => (
+            {filters.map((f) => (
               <button
                 key={f.key}
                 onClick={() => setFilter(f.key)}

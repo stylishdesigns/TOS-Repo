@@ -36,7 +36,7 @@ ok(dailySweep.includes('restCancelled'), 'the sweep reports what it stood down')
 ok(dailySweep.includes('Batch 972'), 'the sweep carries the batch 972 mark');
 
 // ---- 3. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1017;'), 'the chain horizon rides batch 975');
+ok(chainState.includes('const NEWEST = 1021;'), 'the chain horizon rides batch 975');
 ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(read('src/components/tos/batch973.test.ts').includes('NEWEST = 1016'), 'the previous batch rides the new horizon');
 ok(read('src/components/tos/batch973.test.ts').includes('beyond 995'), 'batch 971 rides the new horizon too');

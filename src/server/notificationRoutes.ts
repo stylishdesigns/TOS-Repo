@@ -394,6 +394,14 @@ export function registerNotificationRoutes(app: express.Express): void {
           const owner = cleanStr(v.tutorUid, 128) || cleanStr(v.tutorId, 128);
           if (owner !== caller.uid) continue;
         }
+        // Batch 1021: the tutor feed is strict. A tutor hears only what is
+        // addressed to them (schedule notes, their welcome note) and the
+        // assessments they are tagged to. Facility-wide broadcasts - class
+        // and material items, announcements, leaderboard news - never reach
+        // the tutor feed, so an untagged class or assessment is not even
+        // visible to them. Admins keep the full feed: the admin bell reads
+        // this same route for its history rows.
+        if (resolved.role === 'tutor' && !v.audienceUid) continue;
         const at = Number(v.createdAt) || 0;
         if (joinedAt && at < joinedAt) continue;
         if (at > lastReadAt) unread += 1;

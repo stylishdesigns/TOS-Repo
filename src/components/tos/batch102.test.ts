@@ -30,7 +30,10 @@ check('ai header: reads Tutor AI with a constant subtitle', chat.includes('>Tuto
 check('credits: freshness no longer derives from seat field churn', !ai.includes('seatCreditToken'));
 check('credits: fresh only when the seat was never seeded', ai.includes("!seat || !String(seat.aiCreditsSeedToken || '')"));
 check('credits: every response carries the threshold', ai.includes('lowAt: credits.lowAt') && ai.split('lowAt: credits.lowAt').length >= 3);
-check('credits: only a payment reopen clears the seed marker (seatDays)', seatDays.split("aiCreditsSeedToken: ''").length === 2);
+// batch 1007 added a second payment-renewal refill site (the locked-seat
+// reopen loop beside the standard reopen path), so the marker clears in two
+// payment paths now.
+check('credits: only a payment reopen clears the seed marker (seatDays)', seatDays.split("aiCreditsSeedToken: ''").length === 3);
 check('credits: assignment and switching never clear the seed marker (tenantService)', tenant.split("aiCreditsSeedToken: ''").length === 1);
 check('credits: the spend writes the seed marker back', ai.includes('aiCreditsSeedToken: AI_CREDITS_SEED_TOKEN'));
 

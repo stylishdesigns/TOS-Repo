@@ -372,6 +372,16 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
     [rawNotifications, bellReadIds],
   );
 
+  // Batch 1021: the badge counts the notification feed too. Feed rows used to
+  // show in the dropdown but never moved the badge, so a new notification
+  // arrived with no number on the bell. Unread feed rows (anything newer
+  // than the account's read stamp) join the action items.
+  const feedUnread = React.useMemo(
+    () => feedItems.filter((f) => Number(f.at || 0) > feedLastReadAt).length,
+    [feedItems, feedLastReadAt],
+  );
+  const bellCount = notifications.length + feedUnread;
+
   useEffect(() => { bellListRef.current = rawNotifications; }, [rawNotifications]);
 
   // Batch 201: the bell also carries the facility's notification history (the
@@ -542,14 +552,23 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
         <div className="relative" ref={notifRef}>
           <button
             id="notifications-bell-btn"
-            onClick={() => setShowNotifications(!showNotifications)}
+            onClick={() => {
+              const next = !showNotifications;
+              setShowNotifications(next);
+              // Batch 1021: opening the bell is the moment the feed's unread
+              // count clears, on this device and on the account.
+              if (next) {
+                setFeedLastReadAt((v) => Math.max(v, Date.now()));
+                void api('/api/tutor/notifications/read', { method: 'POST' }).catch(() => {});
+              }
+            }}
             className="w-9 h-9 rounded-xl border border-slate-200/80 bg-white flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors relative shadow-2xs"
             aria-label="Notifications"
           >
             <Bell className="w-4 h-4 text-slate-600" />
-            {notifications.length > 0 && (
+            {bellCount > 0 && (
               <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-orange-600 rounded-full ring-2 ring-white text-white text-[9px] font-black flex items-center justify-center">
-                {notifications.length > 9 ? '9+' : notifications.length}
+                {bellCount > 9 ? '9+' : bellCount}
               </span>
             )}
           </button>
@@ -562,9 +581,9 @@ export const TopNav: React.FC<TopNavProps> = ({ onToggleMobileMenu, onOpenNotifi
               <div className="px-4 pb-2.5 border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center space-x-2">
                   <h2 className="text-xs font-bold text-slate-900">Notifications</h2>
-                  {notifications.length > 0 && (
+                  {bellCount > 0 && (
                     <span className="px-2 py-0.5 text-[10px] font-bold bg-orange-50 text-orange-600 rounded-md">
-                      {notifications.length} New
+                      {bellCount} New
                     </span>
                   )}
                 </div>

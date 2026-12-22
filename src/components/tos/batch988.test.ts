@@ -45,7 +45,7 @@ ok(fee.indexOf('due24-${due}__email') < fee.indexOf('const dueWithinWindow'), 't
 
 // --- 3. the chain horizon ---
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1018;'), 'the horizon stands at 1018');
+ok(chainState.includes('const NEWEST = 1021;'), 'the horizon stands at 1018');
 ok(!Array.from({ length: 20 }, (_, i) => 1019 + i).some((n) => {
   try { readFileSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`)); return true; } catch { return false; }
 }), 'no batch number beyond 1018 exists yet');
