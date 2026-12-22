@@ -1,6 +1,6 @@
 import { StudentResult, CBTExam } from '../../../../../types';
 
-export type Period = 'last8' | 'term' | 'all';
+export type Period = 'last8' | 'month' | 'all';
 export type Tone = 'emerald' | 'orange' | 'rose';
 
 export interface GradeBand {
@@ -133,12 +133,12 @@ export function filterResultsByPeriod(results: StudentResult[], period: Period):
   if (period === 'last8') {
     return results.slice(0, 8);
   }
-  if (period === 'term') {
-    // Current academic term: last 90 days from latest result or now
-    const anchor = results[0]?.date ? new Date(results[0].date).getTime() : Date.now();
-    const termCutoff = anchor - 90 * 24 * 60 * 60 * 1000;
-    const inTerm = results.filter((r) => new Date(r.date).getTime() >= termCutoff);
-    return inTerm.length > 0 ? inTerm : results.slice(0, 8);
+  if (period === 'month') {
+    // This month: results recorded since the 1st of the current month
+    const now = new Date();
+    const monthCutoff = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const inMonth = results.filter((r) => new Date(r.date).getTime() >= monthCutoff);
+    return inMonth.length > 0 ? inMonth : results.slice(0, 8);
   }
   return results;
 }

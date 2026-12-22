@@ -114,7 +114,7 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({
         </div>
       ) : (
         <>
-          {/* Period Control (segmented control: Last 8 | This Term | All Time) */}
+          {/* Period Control (segmented control: Last 8 | This Month | All Time) */}
           <PeriodControl value={period} onChange={setPeriod} />
 
           {/* 1. Overall Average Hero Card */}

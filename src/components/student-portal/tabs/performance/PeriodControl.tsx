@@ -9,7 +9,7 @@ interface PeriodControlProps {
 export const PeriodControl: React.FC<PeriodControlProps> = ({ value, onChange }) => {
   const options: { id: Period; label: string }[] = [
     { id: 'last8', label: 'Last 8' },
-    { id: 'term', label: 'This Term' },
+    { id: 'month', label: 'This Month' },
     { id: 'all', label: 'All Time' },
   ];
 

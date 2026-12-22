@@ -91,8 +91,11 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
 
   // Batch 211: the home assessment card. Same pool the assessments screen
   // reads: cbt_exams for this centre on the General frequency, matched to
-  // the student's department and subjects. A live assessment wins, then the
-  // next one to start, then the most recent finished one.
+  // the student's department and subjects. BATCH 1033: the card never
+  // fetches an assessment the student has already taken - a result exists
+  // for that exam id, so it drops out of the pool for good. A live
+  // not-done assessment wins, then the next one to start, then the most
+  // recent finished one still not taken.
   const myExams = React.useMemo(() => {
     // BATCH 1017: the card reads the student's current subject combination —
     // the saved exam-programme subjects, the legacy flat list only as
@@ -108,18 +111,28 @@ export const HomeTab: React.FC<HomeTabProps> = ({ student, onNavigateTab }) => {
     });
   }, [exams, student]);
 
+  const takenExamIds = React.useMemo(() => {
+    const uid = student.uid || student.id;
+    const ids = new Set<string>();
+    for (const r of results as any[]) {
+      if ((r.studentId === uid || r.studentId === student.id) && r.examId) ids.add(String(r.examId));
+    }
+    return ids;
+  }, [results, student]);
+
   const homeAssessment = React.useMemo(() => {
+    const notDone = myExams.filter((ex: any) => !takenExamIds.has(String(ex.id)));
     const nowMs = currentTime.getTime();
     const startOf = (ex: any) => (ex.startTime ? new Date(ex.startTime).getTime() : 0);
     const endOf = (ex: any) => (ex.endTime ? new Date(ex.endTime).getTime() : new Date(9999, 11, 31).getTime());
-    const live = myExams.filter((ex: any) => nowMs >= startOf(ex) && nowMs < endOf(ex)).sort((a: any, b: any) => startOf(a) - startOf(b))[0];
+    const live = notDone.filter((ex: any) => nowMs >= startOf(ex) && nowMs < endOf(ex)).sort((a: any, b: any) => startOf(a) - startOf(b))[0];
     if (live) return { exam: live, state: 'live' as const };
-    const upcoming = myExams.filter((ex: any) => startOf(ex) > nowMs).sort((a: any, b: any) => startOf(a) - startOf(b))[0];
+    const upcoming = notDone.filter((ex: any) => startOf(ex) > nowMs).sort((a: any, b: any) => startOf(a) - startOf(b))[0];
     if (upcoming) return { exam: upcoming, state: 'upcoming' as const };
-    const past = myExams.filter((ex: any) => endOf(ex) <= nowMs).sort((a: any, b: any) => startOf(b) - startOf(a))[0];
+    const past = notDone.filter((ex: any) => endOf(ex) <= nowMs).sort((a: any, b: any) => startOf(b) - startOf(a))[0];
     if (past) return { exam: past, state: 'past' as const };
     return null;
-  }, [myExams, currentTime]);
+  }, [myExams, takenExamIds, currentTime]);
 
   // Greeting based on current local hour
   const currentHour = currentTime.getHours();
