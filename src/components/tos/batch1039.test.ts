@@ -15,11 +15,11 @@ const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1039;'), 'the chain horizon records batch 1039');
+ok(chainState.includes('const NEWEST = 1040;'), 'the chain horizon records batch 1039');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1038.test.ts')), 'batch 1038 sits directly below');
 let stale = 0;
-for (let n = 1040; n <= 1049; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
-ok(stale === 0, `no batch beyond 1039 exists (found ${stale})`);
+for (let n = 1041; n <= 1049; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
+ok(stale === 0, `no batch beyond 1040 exists (found ${stale})`);
 
 // both grading paths mark every essay out of the flat 10
 const grader = read('src/utils/essayGrading.ts');

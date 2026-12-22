@@ -11,10 +11,10 @@ const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1039;'), 'the horizon stands at 1034');
-ok(!Array.from({ length: 20 }, (_, i) => 1040 + i).some((n) => {
+ok(chainState.includes('const NEWEST = 1040;'), 'the horizon stands at 1034');
+ok(!Array.from({ length: 20 }, (_, i) => 1041 + i).some((n) => {
   try { readFileSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`)); return true; } catch { return false; }
-}), 'no batch number beyond 1039 exists yet');
+}), 'no batch number beyond 1040 exists yet');
 
 const mockTab = read('src/components/student-portal/tabs/StudentMockTab.tsx');
 ok(mockTab.includes('Q {idx + 1}'), 'the mock question carries its number beside its subject');

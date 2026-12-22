@@ -76,10 +76,10 @@ ok(splash.includes('const dark = !branding.accent || readableOn(branding.accent)
 ok(gate.includes('const dark = true;'), 'GateSplash: white background with dark text');
 
 // 8. The chain guards.
-ok(read('src/components/tos/chainState.test.ts').includes('const NEWEST = 1039;'), 'the horizon stands at 1037');
+ok(read('src/components/tos/chainState.test.ts').includes('const NEWEST = 1040;'), 'the horizon stands at 1037');
 let stale = 0;
-for (let n = 1040; n <= 1049; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
-ok(stale === 0, `no batch beyond 1039 exists (found ${stale})`);
+for (let n = 1041; n <= 1049; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
+ok(stale === 0, `no batch beyond 1040 exists (found ${stale})`);
 
 console.log(`batch1036: ${pass} passed${fails.length ? `, ${fails.length} FAILED:\n - ` + fails.join('\n - ') : ''}`);
 if (fails.length) process.exit(1);

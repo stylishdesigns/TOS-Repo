@@ -1474,6 +1474,97 @@ export function registerFoDbProxy(app: express.Express): void {
     }
   });
 
+  // Batch 1040: the bank still carried subject spellings in ALL-CAPS
+  // (BOOK KEEPING, FRENCH, HOME MANAGEMENT, PHYSICAL EDUCATION, plus the
+  // all-caps twins of twenty other subjects). The student portal folds
+  // variant spellings in the browser, but an all-caps spelling with no
+  // other spelling kept serving in caps. This is the one-time repair: it
+  // groups the bank's questions by examType and lower-cased subject, picks
+  // each group's majority spelling as the canonical one (a lone all-caps
+  // group takes its Title Case form), and rewrites ONLY the `subject`
+  // field of the mismatching documents. subjectKey and paths already carry
+  // the lower-cased key, so they stay untouched, and removed questions are
+  // skipped so the next publish preview does not count them as changes.
+  // Dry run first; nothing is written until confirm:"FIX-SUBJECT-CASE".
+  app.post("/api/internal/fs/qb-fix-subject-case", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const confirmed = body.confirm === "FIX-SUBJECT-CASE";
+    const kindRaw = String(body.kind ?? "practice").trim().toLowerCase();
+    if (kindRaw !== "practice" && kindRaw !== "mock") {
+      return reject(res, 400, "kind is practice or mock only.");
+    }
+    const kind = kindRaw as "practice" | "mock";
+    try {
+      const rows: { ref: any; examType: string; subject: string }[] = [];
+      let cursor: any = undefined;
+      for (;;) {
+        let page: any = adminDb.collection("qbQuestions").where("kind", "==", kind).orderBy("__name__").limit(500);
+        if (cursor) page = page.startAfter(cursor);
+        const snap = await page.get();
+        for (const s of snap.docs) {
+          const d = s.data() as Record<string, unknown>;
+          if (String(d.status || "") === "removed") continue;
+          const subject = String(d.subject || "").trim();
+          if (!subject) continue;
+          rows.push({ ref: s.ref, examType: String(d.examType || ""), subject });
+        }
+        if (snap.empty || snap.size < 500) break;
+        cursor = snap.docs[snap.docs.length - 1];
+      }
+      // Canonical spelling per group: the highest-count variant wins, ties
+      // prefer a non-all-caps spelling, and a lone all-caps group takes its
+      // Title Case form (every real subject name reads that way).
+      const titleCase = (s: string) => s.toLowerCase().split(/\s+/).filter(Boolean)
+        .map((w) => (w.charAt(0).toUpperCase() + w.slice(1))).join(" ");
+      const groups = new Map<string, Map<string, number>>();
+      for (const r of rows) {
+        const key = `${r.examType}||${r.subject.toLowerCase()}`;
+        const variants = groups.get(key) || new Map<string, number>();
+        variants.set(r.subject, (variants.get(r.subject) || 0) + 1);
+        groups.set(key, variants);
+      }
+      const renames: Array<{ examType: string; from: string; to: string; count: number }> = [];
+      const targetOf = new Map<string, string>();
+      groups.forEach((variants, key) => {
+        const examType = key.split("||")[0];
+        const entries = Array.from(variants.entries()).sort((a, b) =>
+          (b[1] - a[1]) || ((a[0] === a[0].toUpperCase() ? 1 : 0) - (b[0] === b[0].toUpperCase() ? 1 : 0)));
+        let canonical = entries[0][0];
+        if (canonical.length > 2 && canonical === canonical.toUpperCase()) canonical = titleCase(canonical);
+        for (const [spelling, count] of entries) {
+          if (spelling === canonical) continue;
+          renames.push({ examType, from: spelling, to: canonical, count });
+          targetOf.set(`${key}||${spelling}`, canonical);
+        }
+      });
+      if (!confirmed) {
+        const touched = renames.reduce((n, r) => n + r.count, 0);
+        console.log(`[fo-db-proxy] qb-fix-subject-case(${kind}) preview: ${touched} doc(s) across ${renames.length} spelling(s)`);
+        return res.json({ ok: true, dryRun: true, kind, renames, touched, scanned: rows.length,
+          note: 'Dry run: nothing written. Call again with confirm:"FIX-SUBJECT-CASE" to apply the spellings.' });
+      }
+      const pending = rows
+        .map((r) => ({ ref: r.ref, to: targetOf.get(`${r.examType}||${r.subject.toLowerCase()}`), subject: r.subject }))
+        .filter((p) => p.to && p.to !== p.subject) as Array<{ ref: any; to: string; subject: string }>;
+      const now = new Date().toISOString();
+      let updated = 0;
+      for (let i = 0; i < pending.length; i += 400) {
+        const batch = adminDb.batch();
+        for (const p of pending.slice(i, i + 400)) {
+          batch.update(p.ref, { subject: p.to, updatedAt: now, editedByUid: "fo-batch-1040" });
+        }
+        await batch.commit();
+        updated += pending.slice(i, i + 400).length;
+      }
+      readCacheDrop("qb:");
+      console.log(`[fo-db-proxy] qb-fix-subject-case(${kind}): ${updated} doc(s) renamed across ${renames.length} spelling(s)`);
+      res.json({ ok: true, kind, updated, renames });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] qb-fix-subject-case failed:", err?.message || err);
+      reject(res, 500, "The subject spelling repair failed on the server.");
+    }
+  });
+
   // Batch 165: rename a student's picked subjects to the bank's registry
   // names (user-requested 2026-12-04: the test student's "English Language"
   // and "Accounting" picks must resolve to the JAMB bank's "Use of English"

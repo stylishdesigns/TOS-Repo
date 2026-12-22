@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { ModernSelect } from '../../ui/ModernSelect';
 import { useApp } from '../../../context/AppContext';
 import { Student, CBTExam, QuizQuestion, StudentResult, EssayPart, EssaySubPart } from '../../../types';
@@ -96,6 +96,8 @@ export const CbtTab: React.FC<CbtTabProps> = ({
   const [essayPartAnswers, setEssayPartAnswers] = useState<Record<number, Record<string, string>>>({});
   const [essayScores, setEssayScores] = useState<Record<number, any>>({});
   const [finalResult, setFinalResult] = useState<any>(null);
+  // Batch 1040: the result record the review screen reads its score from.
+  const [reviewResult, setReviewResult] = useState<StudentResult | null>(null);
   const [flaggedQuestions, setFlaggedQuestions] = useState<Record<number, boolean>>({});
   const [timeLeft, setTimeLeft] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
@@ -172,6 +174,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
           setEssayAnswers(directReviewResult.essayAnswers || {});
           setEssayPartAnswers(directReviewResult.essayPartAnswers || {});
           setEssayScores(directReviewResult.essayScores || {});
+          setReviewResult(directReviewResult);
         } else {
           const currentUid = auth.currentUser?.uid || student.id;
           const res = results.find((r) => r.studentId === currentUid && r.examId === targetExam.id);
@@ -180,6 +183,9 @@ export const CbtTab: React.FC<CbtTabProps> = ({
             setEssayAnswers(res.essayAnswers || {});
             setEssayPartAnswers(res.essayPartAnswers || {});
             setEssayScores(res.essayScores || {});
+            setReviewResult(res);
+          } else {
+            setReviewResult(null);
           }
         }
         setExamState('in_progress');
@@ -346,13 +352,16 @@ export const CbtTab: React.FC<CbtTabProps> = ({
         setEssayAnswers(res.essayAnswers || {});
         setEssayPartAnswers(res.essayPartAnswers || {});
         setEssayScores(res.essayScores || {});
+        setReviewResult(res);
       } else {
         setUserAnswers({});
         setEssayAnswers({});
         setEssayPartAnswers({});
         setEssayScores({});
+        setReviewResult(null);
       }
     } else {
+      setReviewResult(null);
       setUserAnswers({});
       setEssayAnswers({});
       setEssayPartAnswers({});
@@ -1194,6 +1203,55 @@ export const CbtTab: React.FC<CbtTabProps> = ({
     );
   }
 
+  // Batch 1040: the review screen always carries the student's own total
+  // score, so they can see how they did while reading the corrections. The
+  // score comes from the just-computed result, the stored result record, or
+  // a fresh recount of the answers when no result is stored.
+  const reviewScore = useMemo(() => {
+    if (!selectedExam || !isReviewMode) return null;
+    if (finalResult && finalResult.total > 0) {
+      return { score: finalResult.score, total: finalResult.total, mcqScore: finalResult.mcqScore, mcqTotal: finalResult.mcqTotal, essayScore: finalResult.essayScore, essayTotal: finalResult.essayTotal };
+    }
+    const stored = reviewResult;
+    if (stored && Array.isArray(stored.scores) && stored.scores.length > 0) {
+      const mcq = stored.scores.find((s) => s.subject === 'MCQ');
+      const essay = stored.scores.find((s) => s.subject === 'Essay');
+      const score = typeof stored.totalScore === 'number' ? stored.totalScore : (mcq?.score || 0) + (essay?.score || 0);
+      const total = ((mcq?.maxScore || 0) + (essay?.maxScore || 0)) || score;
+      if (total > 0) return { score, total, mcqScore: mcq?.score || 0, mcqTotal: mcq?.maxScore || 0, essayScore: essay?.score || 0, essayTotal: essay?.maxScore || 0 };
+    }
+    if (stored && typeof stored.totalScore === 'number') {
+      const perQ = Number(selectedExam.scorePerQuestion) || 1;
+      let mcqTotal = 0;
+      let mcqScore = 0;
+      selectedExam.questions.forEach((q: any, idx: number) => {
+        if (q.type === 'MCQ' || (q.options && q.options.length > 0)) {
+          mcqTotal += perQ;
+          if (userAnswers[idx] === q.correctAnswer) mcqScore += perQ;
+        }
+      });
+      const essayTotal = Number(stored.essayTotalMarks) || 0;
+      const total = mcqTotal + essayTotal;
+      if (total > 0) return { score: stored.totalScore, total, mcqScore, mcqTotal, essayScore: stored.totalScore - mcqScore, essayTotal };
+    }
+    const perQ = Number(selectedExam.scorePerQuestion) || 1;
+    let mcqTotal = 0;
+    let mcqScore = 0;
+    selectedExam.questions.forEach((q: any, idx: number) => {
+      if (q.type === 'MCQ' || (q.options && q.options.length > 0)) {
+        mcqTotal += perQ;
+        if (userAnswers[idx] === q.correctAnswer) mcqScore += perQ;
+      }
+    });
+    let essayScore = 0;
+    let essayTotal = 0;
+    Object.values(essayScores || {}).forEach((v: any) => {
+      if (v && typeof v.got === 'number') { essayScore += v.got; essayTotal += v.max || 0; }
+    });
+    const total = mcqTotal + essayTotal;
+    return total > 0 ? { score: mcqScore + essayScore, total, mcqScore, mcqTotal, essayScore, essayTotal } : null;
+  }, [isReviewMode, selectedExam, finalResult, reviewResult, userAnswers, essayScores]);
+
   // ---------------- VIEW 3: In Progress / Review ----------------
   if (!selectedExam) return null;
 
@@ -1233,10 +1291,17 @@ export const CbtTab: React.FC<CbtTabProps> = ({
 
         <div className="flex-1 overflow-y-auto pb-10 bg-slate-950 scroll-smooth">
           <div className="max-w-3xl mx-auto p-4 space-y-6 pt-6">
-            <div className="bg-orange-500/10 border border-orange-500/20 rounded-2xl p-4 text-center mb-8">
-               <span className="text-[10px] font-black text-orange-400 uppercase tracking-[0.2em]">
+            <div className="bg-orange-500/10 border border-orange-500/20 rounded-2xl p-4 text-center mb-8 space-y-3">
+               <span className="text-[10px] font-black text-orange-400 uppercase tracking-[0.2em] block">
                  Correct answers are highlighted in green
                </span>
+               {reviewScore && (
+                 <div className="flex items-baseline justify-center gap-2 bg-white/5 px-5 py-2.5 rounded-xl border border-white/10">
+                   <span className="text-2xl font-black text-amber-400">{reviewScore.score}</span>
+                   <span className="text-slate-400 text-xs font-bold">/ {reviewScore.total} Total Marks</span>
+                   <span className="text-[10px] font-black text-emerald-400">{Math.round((reviewScore.score / reviewScore.total) * 100)}%</span>
+                 </div>
+               )}
             </div>
 
             {selectedExam.questions.map((q, idx) => (
