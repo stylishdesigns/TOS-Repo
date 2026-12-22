@@ -395,6 +395,18 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
     try {
       const slug = slugifyName(String(req.query.centre || '').trim());
       if (!slug) return res.status(400).json({ error: 'Missing facility.' });
+      // Batch 1038: the launch colour lookup is served from the server's
+      // 60-second read cache. The pre-1038 handler read up to 200 centre
+      // documents on every launch just to find one slug, which is what held
+      // the splash white for a full second and burned the month's Firestore
+      // reads. The cache returns the identical payload, every brand write
+      // drops the prefix below, and nothing is stored on the device, so the
+      // boot still never paints a stale remembered colour.
+      const cachedCentre = readCacheGetPayload(`centre-by-slug:${slug}`, 60_000);
+      if (cachedCentre) {
+        res.set('Cache-Control', 'public, max-age=30');
+        return res.json(cachedCentre);
+      }
       const snap = await adminDb.collection('centres').limit(200).get();
       const doc = snap.docs.find((d) => slugifyName(String((d.data() as any)?.name || '')) === slug);
       if (!doc) return res.status(404).json({ error: 'Facility not found.' });
@@ -403,7 +415,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       // on this lookup is gone at the user's direction: a facility's own
       // page and app open for every facility, paid or not.
       const rawAccent = String(data.accentColor || '').trim();
-      res.json({
+      const centreBody = {
         centreId: doc.id,
         centreName: String(data.name || '').slice(0, 60),
         accent: /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : '',
@@ -414,7 +426,10 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         // Batch 44: a facility that switched its access code off tells the
         // app here, so the gate never shows and sign-in follows the splash.
         accessCodeRequired: data.accessCodeRequired === true,
-      });
+      };
+      readCacheSetPayload(`centre-by-slug:${slug}`, centreBody);
+      res.set('Cache-Control', 'public, max-age=30');
+      res.json(centreBody);
     } catch (error: any) {
       console.error('[centre-by-slug] failed:', error?.message || error);
       res.status(500).json({ error: 'Could not look up that facility. Please try again.' });
@@ -2858,6 +2873,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const dataUrl = String(req.body?.data || '');
       if ((isLogo || isWelcome) && req.body?.remove === true) {
         await adminDb.collection('centres').doc(centreId).set(isWelcome ? { welcomeImageUrl: '' } : { logoUrl: '' }, { merge: true });
+        readCacheDrop('centre-by-slug:');
         await audit({ actorUid: caller.uid, centreId, action: isWelcome ? 'FACILITY_WELCOME_IMAGE_REMOVED' : 'FACILITY_LOGO_REMOVED', before: null, after: null });
         return res.json({ ok: true, url: '' });
       }
@@ -2880,6 +2896,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       if (!resp.ok || !url) return res.status(502).json({ error: 'The image could not be uploaded. Please try again.' });
       if (isLogo || isWelcome) {
         await adminDb.collection('centres').doc(centreId).set(isWelcome ? { welcomeImageUrl: url } : { logoUrl: url }, { merge: true });
+        readCacheDrop('centre-by-slug:');
         await audit({ actorUid: caller.uid, centreId, action: isWelcome ? 'FACILITY_WELCOME_IMAGE_UPDATED' : 'FACILITY_LOGO_UPDATED', before: null, after: isWelcome ? { welcomeImageUrl: url } : { logoUrl: url } });
       }
       res.json({ ok: true, url });

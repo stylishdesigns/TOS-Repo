@@ -553,6 +553,7 @@ export function registerFoDbProxy(app: express.Express): void {
       const before = snap.get("accentColor") ?? null;
       const value = accent.toUpperCase();
       await ref.set({ accentColor: value, updatedAt: new Date().toISOString() }, { merge: true });
+      readCacheDrop('centre-by-slug:');
       console.log(`[fo-db-proxy] set-centre-brand ${centreId}: ${String(before)} -> ${value}`);
       res.json({ ok: true, centreId, before, after: value });
     } catch (err: any) {

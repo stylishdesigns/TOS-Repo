@@ -3,6 +3,7 @@ import { adminDb } from './firebaseAdmin';
 import { defaultLandingContent, isLandingContent, LandingContent, TEMPLATE_PRESETS, normalizeTemplateId } from '../landing/landingContent';
 import { Caller } from './tenantService';
 import { centreIdForCaller } from './landingLeadRoutes';
+import { readCacheDrop } from './readCache';
 
 /**
  * TOS-admin routes for centre landing pages (piece 2 of the landing-page
@@ -180,6 +181,7 @@ async function saveLanding(callerUid: string, centreId: string, body: any) {
     }, { merge: true }),
     db.collection('centres').doc(centreId).set({ accentColor: content.accent.toUpperCase() }, { merge: true }),
   ]);
+  readCacheDrop('centre-by-slug:');
   return { success: true, published, updatedAt: now };
 }
 
@@ -308,6 +310,7 @@ export function registerLandingAdminRoutes(app: express.Express): void {
         }, { merge: true }));
       }
       await Promise.all(writes);
+      readCacheDrop('centre-by-slug:');
       res.json({ ok: true, accent });
     } catch (error: any) {
       console.error('[landing-admin] accent save failed:', error?.message || error);
