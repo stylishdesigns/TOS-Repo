@@ -1534,7 +1534,7 @@ export function registerFoDbProxy(app: express.Express): void {
         for (const [spelling, count] of entries) {
           if (spelling === canonical) continue;
           renames.push({ examType, from: spelling, to: canonical, count });
-          targetOf.set(`${key}||${spelling}`, canonical);
+          targetOf.set(`${examType}||${spelling}`, canonical);
         }
       });
       if (!confirmed) {
@@ -1544,7 +1544,7 @@ export function registerFoDbProxy(app: express.Express): void {
           note: 'Dry run: nothing written. Call again with confirm:"FIX-SUBJECT-CASE" to apply the spellings.' });
       }
       const pending = rows
-        .map((r) => ({ ref: r.ref, to: targetOf.get(`${r.examType}||${r.subject.toLowerCase()}`), subject: r.subject }))
+        .map((r) => ({ ref: r.ref, to: targetOf.get(`${r.examType}||${r.subject}`), subject: r.subject }))
         .filter((p) => p.to && p.to !== p.subject) as Array<{ ref: any; to: string; subject: string }>;
       const now = new Date().toISOString();
       let updated = 0;
