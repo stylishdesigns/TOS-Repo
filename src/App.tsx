@@ -23,7 +23,7 @@ import { AppWelcomePage } from './components/auth/AppWelcomePage';
 import { StudentSignupFlow } from './components/auth/StudentSignupFlow';
 import { EmailVerificationGate } from './components/auth/EmailVerificationGate';
 import { brandVars, setThemeColor } from './lib/brand';
-import { applyAccentToRoot, cachedAccentFor, cachedDoorBrand, doorSlug, rememberAccent, rememberDoorBrand } from './lib/brandCache';
+import { applyAccentToRoot, cachedDoorBrand, doorSlug, rememberAccent, rememberDoorBrand } from './lib/brandCache';
 // Batch 293: the launch-brand memory follows the live accent (the splash the
 // phone paints before the lookup answers reads it).
 import { rememberLaunchBrand } from './lib/brandCache';
@@ -722,9 +722,12 @@ const MainLayout: React.FC = () => {
           // too, so the splash between the boot screen and the resolved
           // facility already reads like the facility.
           const doorBrand = cachedDoorBrand(slug);
-          const accent = (doorBrand && /^#[0-9a-fA-F]{6}$/.test(doorBrand.accent) && !/^#ea580c$/i.test(doorBrand.accent) ? doorBrand.accent : '') || cachedAccentFor(slug) || '';
-          return accent && /^#[0-9a-fA-F]{6}$/.test(accent) && !/^#ea580c$/i.test(accent)
-            ? { centreName: String(doorBrand?.name || ''), accent, logoUrl: String(doorBrand?.logo || '') }
+          // Batch 1036: the door's remembered brand dresses the splash with
+          // its name and logo only, never its colour. A facility that changed
+          // its colour left every device remembering the old one; the live
+          // accent paints when the lookup lands.
+          return doorBrand && (doorBrand.name || doorBrand.logo)
+            ? { centreName: String(doorBrand.name || ''), accent: '', logoUrl: String(doorBrand.logo || '') }
             : undefined;
         })();
     return (

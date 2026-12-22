@@ -60,7 +60,7 @@ ok(!daily.includes('function hardPoolRows'), 'the daily generator no longer carr
 ok(daily.includes('Batch 1028: the pool read moved to practiceBankPool.ts'), 'the daily comment names the shared shelf');
 
 // 6. chain horizon
-ok(chainState.includes('const NEWEST = 1034;'), 'the chain horizon stands at 1031');
+ok(chainState.includes('const NEWEST = 1036;'), 'the chain horizon stands at 1031');
 
 const summary = `batch1028: ${pass.length} passed, ${fails.length} failed`;
 if (fails.length > 0) {

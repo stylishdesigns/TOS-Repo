@@ -39,7 +39,7 @@ ok(!tm.includes("key: 'flexible'"), 'Flexible stays gone');
 ok(tm.includes("{ key: 'one_chance', name: 'Sprint'"), 'One chance stays as Sprint');
 
 // ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1034;'), 'the chain horizon records batch 975');
+ok(chainState.includes('const NEWEST = 1036;'), 'the chain horizon records batch 975');
 ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 ok(read('src/components/tos/batch974.test.ts').includes('NEWEST = 1034'), 'the previous batch rides the new horizon');
 

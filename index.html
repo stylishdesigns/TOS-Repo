@@ -81,34 +81,15 @@
               try { hint88 = localStorage.getItem('tos:last-surface'); } catch (e2) { hint88 = null; }
               var wantFacility88 = pFacility88 || !!qm88 || (appLike88 && hint88 === 'facility');
               if (!wantFacility88) return;
-              var acc88 = null;
-              if (slug88) { try { acc88 = localStorage.getItem('tos:accent:' + String(slug88).toLowerCase()); } catch (e3) { acc88 = null; } }
-              // Batch 92: an installed facility app can open on a bare path
-              // with no door in the URL; it alone may trust the device's
-              // remembered launch brand (a browser tab never does).
-              if (!acc88 && appLike88) {
-                try { var lb88 = JSON.parse(localStorage.getItem('tos:launch-brand') || 'null'); if (lb88 && /^#[0-9a-fA-F]{6}$/.test(String(lb88.accent || ''))) acc88 = String(lb88.accent); } catch (e6) { acc88 = null; }
-              }
-              // Batch 92: the phone-browser strip follows the facility too, so
-              // a facility door never boots on Tutorial OS orange. The
-              // remembered colour paints straight away; a first-ever visit
-              // loads neutral white until the lookup lands, the same loading
-              // state the boot splash already uses. Tutorial OS surfaces keep
-              // their orange.
+              // Batch 1036: the boot never paints a remembered colour. When a
+              // facility changed its colour, every device still remembered the
+              // old one here, so each cold start painted yesterday's colour
+              // first and swapped to the live one a second later. The strip
+              // starts neutral white; the live lookup paints the real colour.
               try {
                 var meta88 = document.querySelector('meta[name="theme-color"]');
-                if (meta88) meta88.setAttribute('content', (acc88 && /^#[0-9a-fA-F]{6}$/.test(acc88)) ? acc88 : '#ffffff');
+                if (meta88) meta88.setAttribute('content', '#ffffff');
               } catch (e5) { /* the strip is progressive */ }
-              if (!acc88 || !/^#[0-9a-fA-F]{6}$/.test(acc88)) return;
-              var rs88 = document.documentElement.style;
-              rs88.setProperty('--brand', acc88);
-              var n88 = parseInt(acc88.slice(1), 16);
-              var lum88 = (0.299 * ((n88 >> 16) & 255) + 0.587 * ((n88 >> 8) & 255) + 0.114 * (n88 & 255)) / 255;
-              rs88.setProperty('--on-brand', lum88 > 0.62 ? '#0f172a' : '#ffffff');
-              var mix88 = { 50: [9, 'white'], 100: [18, 'white'], 200: [30, 'white'], 300: [48, 'white'], 400: [74, 'white'], 700: [74, 'black'], 800: [60, 'black'], 900: [46, 'black'], 950: [30, 'black'] };
-              for (var k88 in mix88) rs88.setProperty('--color-orange-' + k88, 'color-mix(in oklab, ' + acc88 + ' ' + mix88[k88][0] + '%, ' + mix88[k88][1] + ')');
-              rs88.setProperty('--color-orange-500', acc88);
-              rs88.setProperty('--color-orange-600', acc88);
             } catch (e) { /* painting the brand is progressive */ }
           })();
         </script>
@@ -172,33 +153,36 @@
                 if (pm998) slugKey998 = String(pm998[1]).toLowerCase();
               }
               if (slugKey998) { try { db998 = JSON.parse(localStorage.getItem('tos:door-brand:' + slugKey998) || 'null'); } catch (e9) { db998 = null; } }
-              var dbHex998 = db998 && /^#[0-9a-fA-F]{6}$/.test(String(db998.accent || '')) && !/^#ea580c$/i.test(String(db998.accent || '')) ? String(db998.accent) : '';
-              var dbAcc998 = '';
-              if (!dbHex998 && slugKey998) {
-                try { dbAcc998 = localStorage.getItem('tos:accent:' + slugKey998) || ''; } catch (e10) { dbAcc998 = ''; }
-                if (!/^#[0-9a-fA-F]{6}$/.test(dbAcc998) || /^#ea580c$/i.test(dbAcc998)) dbAcc998 = '';
-              }
-              var hex = dbHex998 || dbAcc998 || (wantFacility && brandOk && !pFacility && !qFacility ? String(b.accent) : '');
-              if (hex) {
-                var n = parseInt(hex.slice(1), 16);
-                var lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-                var darkText = lum > 0.62;
-                el.style.background = hex;
-                el.style.color = darkText ? '#0f172a' : '#ffffff';
-                var dots = document.getElementById('boot-dots');
-                if (dots) Array.prototype.forEach.call(dots.children, function (d) { d.style.background = darkText ? '#0f172a' : '#ffffff'; });
-                var fromDoor998 = !!(dbHex998 || dbAcc998) || !!(db998 && (db998.name || db998.logo));
-                var name998 = fromDoor998 && db998 ? String(db998.name || '') : String(b.name || '');
-                var logo998 = fromDoor998 && db998 ? String(db998.logo || '') : String(b.logo || '');
-                if (name998) nm.textContent = name998;
-                if (logo998) { img.src = logo998; img.style.display = 'block'; }
-              } else if (db998 && (db998.name || db998.logo)) {
+              // Batch 1036: the splash never paints a remembered colour.
+              // Only the door's remembered name and logo dress the first
+              // frame, on white; the colour arrives with the live lookup
+              // below, so a facility that just changed its colour never
+              // flashes the old one.
+              var hex = '';
+              if (db998 && (db998.name || db998.logo)) {
+                // Batch 998: the door's remembered name and logo still dress
+                // the first frame; batch 1036 takes the colour out of that
+                // memory, so the splash holds white until the live lookup
+                // paints the facility's real colour.
+                el.style.background = '#ffffff';
+                el.style.color = '#0f172a';
+                if (db998.name) nm.textContent = String(db998.name);
+                if (db998.logo) { img.src = String(db998.logo); img.style.display = 'block'; }
+              
                 // A door whose facility has no distinct colour yet still paints
                 // its name and logo on white at first paint.
                 el.style.background = '#ffffff';
                 el.style.color = '#0f172a';
                 if (db998.name) nm.textContent = String(db998.name);
                 if (db998.logo) { img.src = String(db998.logo); img.style.display = 'block'; }
+              } else if (wantFacility && brandOk && (b.name || b.logo)) {
+                // Batch 1036: an installed app with a remembered brand paints
+                // the name and logo on white; the colour still waits for the
+                // live lookup, never the memory.
+                el.style.background = '#ffffff';
+                el.style.color = '#0f172a';
+                if (b.name) nm.textContent = String(b.name);
+                if (b.logo) { img.src = String(b.logo); img.style.display = 'block'; }
               } else if (wantFacility) {
                 // A facility door with nothing remembered yet (first launch,
                 // no install-page seed): plain white, no branding at all. A
@@ -211,6 +195,61 @@
                 el.style.color = '#0f172a';
                 el.classList.add('tos');
               }
+            } catch (e) { /* never block the app on splash styling */ }
+          })();
+        </script>
+        <script>
+          (function () {
+            try {
+              // Batch 1036: the facility's real colour arrives with the live
+              // lookup, never from memory. While the splash shows, the door
+              // fetches its own record and paints the live colour the moment
+              // it answers, so a facility that just changed its colour never
+              // flashes the old one and a first-ever visit goes straight to
+              // the real brand.
+              var h36 = (window.location.hash || '').toLowerCase();
+              var facilityRoute36 = h36.indexOf('#student') === 0 || h36.indexOf('#tutor') === 0 || h36.indexOf('#install') === 0 || h36.indexOf('#access') === 0 || h36.indexOf('#centre') === 0 || h36.indexOf('#admin') === 0;
+              var qFacility36 = /(?:^|[?&])centre=[^&]/.test(window.location.search || '');
+              var seg36 = (window.location.pathname || '/').match(/^\/([A-Za-z0-9][A-Za-z0-9_-]{2,160})\/?$/);
+              var pFacility36 = /^\/c\/[A-Za-z0-9_-]{3,160}\/?$/.test(window.location.pathname || '/') || (!!seg36 && ['app', 'start', 'api', 'tos', 'login', 'admin', 'support', 'preview', 'terms', 'privacy'].indexOf(String(seg36[1]).toLowerCase()) === -1);
+              var slugKey36 = '';
+              if (qFacility36) {
+                var q36 = (window.location.search || '').match(/[?&]centre=([^&]+)/);
+                if (q36) slugKey36 = decodeURIComponent(q36[1]).toLowerCase();
+              } else if (pFacility36) {
+                var pm36 = (window.location.pathname || '').match(/^\/c\/([A-Za-z0-9_-]+)\/?$/) || (window.location.pathname || '').match(/^\/([A-Za-z0-9][A-Za-z0-9_-]{2,159})\/?$/);
+                if (pm36) slugKey36 = String(pm36[1]).toLowerCase();
+              }
+              if (!slugKey36) return;
+              fetch('/api/public/centre-by-slug?centre=' + encodeURIComponent(slugKey36)).then(function (r) { return r.json(); }).then(function (d) {
+                var hex36 = d && /^#[0-9a-fA-F]{6}$/.test(String(d.accent || '')) && !/^#ea580c$/i.test(String(d.accent)) ? String(d.accent) : '';
+                try {
+                  var meta36 = document.querySelector('meta[name="theme-color"]');
+                  if (meta36) meta36.setAttribute('content', hex36 || '#ffffff');
+                } catch (e12) { /* the strip is progressive */ }
+                if (!hex36) return;
+                var rs36 = document.documentElement.style;
+                rs36.setProperty('--brand', hex36);
+                var n36 = parseInt(hex36.slice(1), 16);
+                var lum36 = (0.299 * ((n36 >> 16) & 255) + 0.587 * ((n36 >> 8) & 255) + 0.114 * (n36 & 255)) / 255;
+                rs36.setProperty('--on-brand', lum36 > 0.62 ? '#0f172a' : '#ffffff');
+                var mix36 = { 50: [9, 'white'], 100: [18, 'white'], 200: [30, 'white'], 300: [48, 'white'], 400: [74, 'white'], 700: [74, 'black'], 800: [60, 'black'], 900: [46, 'black'], 950: [30, 'black'] };
+                for (var k36 in mix36) rs36.setProperty('--color-orange-' + k36, 'color-mix(in oklab, ' + hex36 + ' ' + mix36[k36][0] + '%, ' + mix36[k36][1] + ')');
+                rs36.setProperty('--color-orange-500', hex36);
+                rs36.setProperty('--color-orange-600', hex36);
+                var el36 = document.getElementById('boot-splash');
+                if (el36) {
+                  var dark36 = lum36 > 0.62;
+                  el36.style.background = hex36;
+                  el36.style.color = dark36 ? '#0f172a' : '#ffffff';
+                  var dots36 = document.getElementById('boot-dots');
+                  if (dots36) Array.prototype.forEach.call(dots36.children, function (d2) { d2.style.background = dark36 ? '#0f172a' : '#ffffff'; });
+                  var nm36 = document.getElementById('boot-name');
+                  var img36 = document.getElementById('boot-logo');
+                  if (nm36 && d.centreName) nm36.textContent = String(d.centreName);
+                  if (img36 && d.logoUrl) { img36.src = String(d.logoUrl); img36.style.display = 'block'; }
+                }
+              }).catch(function () { /* the app's own lookup paints when it lands */ });
             } catch (e) { /* never block the app on splash styling */ }
           })();
         </script>

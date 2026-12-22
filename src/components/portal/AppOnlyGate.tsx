@@ -58,18 +58,17 @@ function readStoredAppOnly(): boolean | null {
 // launch splash the portals open with, so the wait never looks like an error.
 const GateSplash: React.FC = () => {
   const b = readLaunchBranding();
-  const accent = b?.accent || '#EA580C';
+  // Batch 1036: the gate splash never paints a remembered colour. A facility
+  // that changed its colour left every device remembering the old one, and
+  // this loader flashed it before the live lookup landed. The splash now
+  // holds the facility's name and logo on white; the live colour paints with
+  // the app.
   const hasBrand = !!(b && (b.name || b.logo));
-  const dark = (() => {
-    const m = /^#([0-9a-fA-F]{6})$/.exec(accent);
-    if (!m) return false;
-    const n = parseInt(m[1], 16);
-    return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.62;
-  })();
+  const dark = true;
   return (
     <div
       className="fixed inset-0 z-[100] flex flex-col items-center justify-center"
-      style={{ backgroundColor: accent }}
+      style={{ backgroundColor: '#ffffff' }}
       role="status"
       aria-label="Loading"
     >

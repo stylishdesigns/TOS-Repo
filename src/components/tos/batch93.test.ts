@@ -22,8 +22,8 @@ check('a repaint of the colour already showing is skipped', brand.includes("meta
 
 const index = readFileSync(`${root}/index.html`, 'utf8');
 check('the boot paints the browser strip on a facility door', index.includes('meta88') && index.includes("meta[name=\"theme-color\"]"));
-check('a first-ever facility visit loads the strip neutral white', index.includes("? acc88 : '#ffffff'"));
-check('the remembered facility accent paints the strip straight away', index.includes("(acc88 && /^#[0-9a-fA-F]{6}$/.test(acc88)) ? acc88 : '#ffffff'"));
+check('a facility door loads the strip neutral white until the live lookup lands', index.includes("meta88.setAttribute('content', '#ffffff')"));
+check('the strip never paints a remembered colour (batch 1036)', !index.includes("localStorage.getItem('tos:accent:"));
 check('the strip paint sits inside the facility-door gate', index.indexOf('meta88') > index.indexOf('wantFacility88 = '));
 check('TOS surfaces keep their orange: the boot returns before painting their strip', /if \(tosRoute88\) return;[\s\S]*?var hint88/.test(index) && index.indexOf('if (tosRoute88) return;') < index.indexOf('meta88'));
 check('the root colour paint still runs when the accent is known', index.includes('color-mix(in oklab'));

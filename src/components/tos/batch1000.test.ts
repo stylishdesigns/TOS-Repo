@@ -33,8 +33,8 @@ ok(appContext.includes('rememberDoorBrand'), 'AppContext: centre loads refresh t
 
 // 4. The boot splash paints the remembered door brand at first paint.
 ok(indexHtml.includes('tos:door-brand:'), 'index.html: the boot splash reads the remembered door brand');
-ok(indexHtml.includes('db998.name') && indexHtml.includes('nm.textContent = name998;'), 'index.html: the remembered name paints before the fetch');
-ok(indexHtml.includes('db998.logo') && indexHtml.includes("img.src = logo998;"), 'index.html: the remembered logo paints before the fetch');
+ok(indexHtml.includes('db998.name') && indexHtml.includes('if (db998.name) nm.textContent'), 'index.html: the remembered name paints on white, the live lookup repaints it (batch 1036)');
+ok(indexHtml.includes('img.src = String(db998.logo)') && indexHtml.includes('img36.src = String(d.logoUrl)'), 'index.html: the remembered logo paints on white and the live lookup repaints it (batch 1036)');
 
 // 5. The chain horizon stands at 1000.
 ok(/const NEWEST = 10[0-9][0-9];/.test(chainState), 'the chain horizon stands at 1000 or later');
