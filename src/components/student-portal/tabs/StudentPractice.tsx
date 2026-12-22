@@ -605,6 +605,11 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     programmeNames.forEach((n) => { const k = examKeyOf(n); if (k && !m[k]) m[k] = n; });
     return m;
   }, [programmeNames]);
+  // BATCH 1034: the exam programme the student taps must also switch the
+  // programme the subject list reads from. The picks stayed pinned to the
+  // first programme on the record, so the WAEC/NECO screen listed the
+  // first programme's subjects that also exist in the shared pool.
+  const programmeNameForExam = (et: string): string => examLabels[et] || '';
 
   // Registered subjects the bank does not have yet (spelling differences, new subjects).
   const unmatchedRegistered = useMemo(() => {
@@ -830,8 +835,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     const last = readLastSetup();
     const exams = examChoices;
     if (last) {
-      if (last.examType && exams.includes(last.examType)) setPipeline(last.examType);
-      else if (exams.length === 1) setPipeline(exams[0]);
+      if (last.examType && exams.includes(last.examType)) { const pn = programmeNameForExam(last.examType); if (pn) setActiveProgramme(pn); setPipeline(last.examType); }
+      else if (exams.length === 1) { const pn = programmeNameForExam(exams[0]); if (pn) setActiveProgramme(pn); setPipeline(exams[0]); }
       if (last.subject && matchedSubjects.includes(last.subject)) setSubject(last.subject);
       if (last.topic) setTopic(last.topic);
       // Batch 960: the year and difficulty never restore from the last
@@ -840,6 +845,8 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
       if (last.mode === 'instant' || last.mode === 'end') setFeedbackMode(last.mode);
       setStep(1);
     } else if (exams.length === 1) {
+      const pn = programmeNameForExam(exams[0]);
+      if (pn) setActiveProgramme(pn);
       setPipeline(exams[0]);
       setStep(1);
     }
@@ -870,7 +877,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     if (now.subject && matchedSubjects.includes(now.subject)) {
       const exams = examChoices;
       if (now.examType && exams.includes(now.examType)) setPipeline(now.examType);
-      else if (exams.length === 1) setPipeline(exams[0]);
+      else if (exams.length === 1) { const pn = programmeNameForExam(exams[0]); if (pn) setActiveProgramme(pn); setPipeline(exams[0]); }
       setSubject(now.subject);
       setTopic('all');
       setStep(3);
@@ -1824,7 +1831,11 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     : null;
   const quickStart = () => {
     if (!lastSetup) return;
-    if (lastSetup.examType && examChoices.includes(lastSetup.examType)) setPipeline(lastSetup.examType);
+    if (lastSetup.examType && examChoices.includes(lastSetup.examType)) {
+      const pn = programmeNameForExam(lastSetup.examType);
+      if (pn) setActiveProgramme(pn);
+      setPipeline(lastSetup.examType);
+    }
     if (lastSetup.subject && matchedSubjects.includes(lastSetup.subject)) setSubject(lastSetup.subject);
     setTopic(lastSetup.topic || 'all');
     // Batch 960: the year and difficulty never ride back from the last
@@ -1964,7 +1975,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
               <button
                 key={et}
                 type="button"
-                onClick={() => { setPipeline(et); setTopic('all'); setStep(2); }}
+                onClick={() => { const pn = programmeNameForExam(et); if (pn) setActiveProgramme(pn); setPipeline(et); setTopic('all'); setStep(2); }}
                 className="w-full min-h-[60px] rounded-2xl border-2 border-[#E2E8F0] bg-white px-4 py-4 flex items-center justify-between text-left hover:border-orange-600 transition-all cursor-pointer"
               >
                 <span className="text-base font-extrabold text-[#0F172A]">{examLabels[et] || pipelineLabel(et)}</span>
