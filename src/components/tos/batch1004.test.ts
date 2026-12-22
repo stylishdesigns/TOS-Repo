@@ -35,6 +35,6 @@ ok(tab.includes("onExitSection={() => setActiveSection('timetable')}"), 'the Cla
 
 // 4. chain tail
 ok(chainState.includes('const NEWEST = 1036;'), 'the chain horizon records batch 1004');
-ok(readFileSync(join(root, 'src/components/tos/batch1003.test.ts'), 'utf8').includes('NEWEST = 1034'), 'batch 1003 rides the new horizon');
+ok(readFileSync(join(root, 'src/components/tos/batch1003.test.ts'), 'utf8').includes('NEWEST = 1036'), 'batch 1003 rides the new horizon');
 
 console.log(`ok batch1004: ${passed} passed`);

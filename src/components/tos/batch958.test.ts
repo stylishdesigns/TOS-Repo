@@ -56,7 +56,7 @@ ok(admin.includes("`The rest of this ${cycleNoun || 'cycle'}. Tap a mock to open
 
 // 5. The horizon moved.
 ok(chain.includes('const NEWEST = 1036;'), 'the horizon stands at 1018');
-ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes("'NEWEST = 1034'"), 'batch 955 rides the new horizon');
+ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes("'NEWEST = 1036'"), 'batch 955 rides the new horizon');
 ok(readFileSync('src/components/tos/batch957.test.ts', 'utf8').includes("'const NEWEST = 1036;'"), 'batch 957 rides the new horizon');
 
 console.log(`batch958: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
