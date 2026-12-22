@@ -36,6 +36,10 @@ export interface PracticeSummaryPayload {
   /** Batch 168: question id -> the option letter the student chose, so the
    * Analytics Review button can reopen this session's review page. */
   answers?: Record<string, string>;
+  /** Batch 1042: the session's full question list in its original order, so
+   * the analytics review shows every question of the session, the ones the
+   * student never answered included. */
+  questionIds?: string[];
 }
 
 export interface SummaryQuestionInput {
@@ -169,6 +173,14 @@ export function buildSummaryPayload(args: {
     if (id && /^[A-E]$/.test(v)) answers[id] = v;
   }
   if (Object.keys(answers).length > 0) payload.answers = answers;
+  // Batch 1042: the session's full question list rides with the summary, so
+  // the analytics review can show every question, the ones the student never
+  // answered included.
+  const qIds = (args.questions || [])
+    .map((q) => String(q.id || '').trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 500);
+  if (qIds.length > 0) payload.questionIds = qIds;
   // Batch 288: the essays the student actually wrote, capped so a runaway
   // answer cannot bloat the stored session. Marks ride separately because
   // marking finishes after the summary would otherwise have left.

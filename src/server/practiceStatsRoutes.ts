@@ -304,8 +304,20 @@ export function registerPracticeStatsRoutes(app: express.Express): void {
           bumpSubjectDay(subject, answered, correct);
         }
 
+        // Batch 1042: the session's full question list rides the summary, so
+        // the analytics review can show every question, the unanswered ones
+        // included. Capped like the other stored fields.
+        const questionIdsRaw = Array.isArray(body.questionIds) ? body.questionIds : null;
+        const questionIds = questionIdsRaw
+          ? questionIdsRaw
+              .map((v: unknown) => cleanStr(v, 120))
+              .filter((s: string) => s.length > 0)
+              .slice(0, 500)
+          : undefined;
         const entry: Record<string, unknown> = { at, sessionId, subject, topic, examType, mode, answered, correct };
         if (answers) entry.answers = answers; // batch 168
+        // Batch 1042: the full question list rides the stored session.
+        if (questionIds && questionIds.length > 0) entry.questionIds = questionIds;
         // Batch 288: essays and their marks ride the stored session too.
         if (essaysCount > 0) entry.essays = essaysCount;
         if (essayAnswers) entry.essayAnswers = essayAnswers;

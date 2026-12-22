@@ -44,6 +44,8 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
   // Batch 125: the Practice | Analytics toggle stands down while a practice
   // session is live, so nothing can pull the student out mid-session.
   const [practiceSessionActive, setPracticeSessionActive] = useState(false);
+  // Batch 1042: the toggle stands down while the review page is open too.
+  const [practiceReviewOpen, setPracticeReviewOpen] = useState(false);
   // Batch 916: the Mock | Leaderboard toggle stands down while a mock
   // session is live, so nothing can pull the student out mid-exam. The
   // facility name above stays. Batch 320: the result page stands it down
@@ -115,7 +117,7 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
     <div className="space-y-3">
       {/* Top Segmented Control: Practice | Analytics (hidden while a
           practice session is live) */}
-      {!practiceSessionActive ? (
+      {!practiceSessionActive && !practiceReviewOpen ? (
       <div className="px-4 pt-3 max-w-lg mx-auto">
         <div className={`${dark ? 'bg-slate-800/90 p-1 border border-slate-700 shadow-2xs grid grid-cols-2 gap-1' : 'bg-white rounded-[14px] p-1 border border-[#E2E8F0] shadow-2xs grid grid-cols-2 gap-1'}`}>
           <button
@@ -161,6 +163,12 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
             onSessionActiveChange={setPracticeSessionActive}
             reviewRequest={reviewRequest}
             onReviewOpened={() => setReviewRequest(null)}
+            onReviewActiveChange={setPracticeReviewOpen}
+            onExitReview={() => {
+              // Batch 1042: the review's back button leads back to Analytics.
+              setPracticeReviewOpen(false);
+              onPracticeViewChange('analytics');
+            }}
           />
         </div>
         {analyticsMounted ? (

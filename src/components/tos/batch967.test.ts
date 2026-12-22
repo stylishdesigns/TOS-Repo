@@ -40,13 +40,13 @@ const btnIdx = practice.indexOf('Practise again');
 const scoreIdx = practice.indexOf('p-8 border border-slate-200/90 shadow-sm text-center space-y-2');
 ok(btnIdx > -1 && scoreIdx > btnIdx, 'the button sits at the top, above the score card');
 ok(!practice.includes('Review wrong answers'), 'the review wrong answers button stays removed (batch 963)');
-ok((practice.match(/Wrong only/g) || []).length === 1, 'the wrong-only filter survives only on the analytics review screen');
+ok((practice.match(/Wrong only/g) || []).length === 0, 'the wrong-only filter is gone everywhere, user-ruled batch 1042');
 
 // ---- 3. the wrapper (batch 970 removed the analytics flip prop) ----
 ok(!cbtWrapper.includes('onSeeAnalytics'), 'the CBT wrapper no longer passes onSeeAnalytics');
 
 // ---- 4. chain ----
-ok(chainState.includes('const NEWEST = 1041;'), 'the chain horizon rides batch 970');
+ok(chainState.includes('const NEWEST = 1042;'), 'the chain horizon rides batch 970');
 ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(existsSync('src/components/tos/batch967.test.ts'), 'the batch 967 test file exists');
 

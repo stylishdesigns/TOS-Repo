@@ -36,7 +36,7 @@ ok(practice.includes("if (screen === 'review' && reviewRequest) {"), 'review scr
 ok(practice.includes("lastReviewKeyRef.current = key;"), 'review opens keyed on the session id');
 ok(practice.includes("Questions for this practice weren&apos;t saved"), 'old sessions say review is unavailable honestly');
 ok(practice.includes("no longer in the bank"), 'questions that left the bank are counted');
-ok(practice.includes("const ordered = [...foundRows].sort((a, b) => Number(a.ok) - Number(b.ok) || a.i - b.i);"), 'review rows sort wrong first');
+ok(practice.includes("const rankOf = (r: { ok: boolean; unanswered: boolean }) => (r.ok ? 2 : r.unanswered ? 1 : 0);"), 'review rows sort wrong first, then unanswered');
 ok(practice.includes("const PracticeReviewRow"), 'review row extracted to a shared component');
 const doneRowUses = practice.includes("<PracticeReviewRow key={sq.id} sq={sq} i={i} given={answers[sq.id] || ''} ok={Boolean(answers[sq.id]) && answers[sq.id] === sq.correct} passage={passageById.get(sq.id)} programme={pipeline} />");
 ok(doneRowUses, 'the done screen uses the shared review row');

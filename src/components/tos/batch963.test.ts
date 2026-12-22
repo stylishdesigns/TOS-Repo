@@ -36,13 +36,13 @@ ok(drawn.length === 10 && new Set(drawn.map((q) => q.year)).size === 2, 'a picke
 
 // The finish screen: no review-wrong-answers button, no wrong-only filter.
 ok(!practice.includes('Review wrong answers'), 'the review wrong answers button is gone');
-ok((practice.match(/Wrong only/g) || []).length === 1, 'the wrong-only filter survives only on the analytics review screen');
+ok((practice.match(/Wrong only/g) || []).length === 0, 'the wrong-only filter is gone everywhere, user-ruled batch 1042');
 ok(practice.includes('const visibleRows = reviewRows;'), 'the done screen always shows the full review');
 ok(practice.includes('id="practice-review"'), 'the review header keeps its anchor');
 ok(practice.includes('Practise again') && practice.includes('Choose another topic'), 'the finish actions stay');
 
 // Chain horizon.
-ok(read('src/components/tos/chainState.test.ts').includes('const NEWEST = 1041;'), 'the chain horizon records batch 963');
+ok(read('src/components/tos/chainState.test.ts').includes('const NEWEST = 1042;'), 'the chain horizon records batch 963');
 ok(!existsSync(join(root, 'src/components/tos/batch964.test.ts')), 'no batch 964 yet');
 ok(!practice.includes('batch964'), 'no batch 964 yet in practice');
 

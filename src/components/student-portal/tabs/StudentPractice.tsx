@@ -327,6 +327,11 @@ interface StudentPracticeProps {
   // opens it on the review screen here.
   reviewRequest?: PracticeReviewRequest | null;
   onReviewOpened?: () => void;
+  // Batch 1042: the review page's back button hands the student back to
+  // Analytics, and the review state rides up so the Practice | Analytics
+  // toggle stands down while the review is open.
+  onExitReview?: () => void;
+  onReviewActiveChange?: (active: boolean) => void;
   // Batch 1014: a FocusCard practice button hands the subject in view over,
   // so the practice setup opens with that subject already picked.
   initialSubject?: string | null;
@@ -486,7 +491,7 @@ const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boole
   );
 };
 
-export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, active, onHideBottomNav, onSessionActiveChange, reviewRequest, onReviewOpened, initialSubject }) => {
+export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, active, onHideBottomNav, onSessionActiveChange, reviewRequest, onReviewOpened, onExitReview, onReviewActiveChange, initialSubject }) => {
   const { activeCentre } = useApp();
   const { user } = useFirebase();
   const [screen, setScreen] = useState<Screen>('loading');
@@ -518,7 +523,6 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
   }, [initialSubject]);
   const [length, setLength] = useState<string>('10');
   const [feedbackMode, setFeedbackMode] = useState<'instant' | 'end'>('instant');
-  const [wrongOnly, setWrongOnly] = useState(false);
   // Batch 288: essays in practice. The written parts live per question id,
   // the AI marks land once marking finishes, and marking is a background step
   // the results screen shows without waiting for it.
@@ -535,9 +539,14 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     const key = `${reviewRequest.sessionId}__${reviewRequest.at || 0}`;
     if (key === lastReviewKeyRef.current) return;
     lastReviewKeyRef.current = key;
-    setWrongOnly(false);
     setScreen('review');
   }, [reviewRequest]);
+
+  // Batch 1042: the Practice | Analytics toggle stands down while the review
+  // page is open, the same stand-down a live session gets.
+  useEffect(() => {
+    onReviewActiveChange?.(screen === 'review' && !!reviewRequest);
+  }, [screen, reviewRequest]);
 
   // Guided setup state (Prompt P4a): which step of the flow is on screen.
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -1172,7 +1181,6 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     setQIndex(0);
     setPicked(null);
     setAnswers({});
-    setWrongOnly(false);
     setEssayAnswers({});
     setEssayGrades({});
     setEssayMarking(false);
@@ -1768,17 +1776,28 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
   if (screen === 'review' && reviewRequest) {
     const rec = reviewRequest;
     const stored: Record<string, string> = rec.answers && typeof rec.answers === 'object' ? rec.answers : {};
-    const hasStored = Object.keys(stored).length > 0;
+    // Batch 1042: the session's full question list drives the review, so the
+    // questions the student never answered show too. Sessions stored before
+    // this carry no list and fall back to the answered keys.
+    const sessionIds: string[] = Array.isArray(rec.questionIds) && rec.questionIds.length > 0
+      ? rec.questionIds.map((v) => String(v || '').trim()).filter(Boolean)
+      : Object.keys(stored);
+    const hasAnything = sessionIds.length > 0 || Object.keys(rec.essayAnswers || {}).length > 0;
     const byId = new Map<string, any>(questions.map((q) => [String(q.id), q]));
-    const rows: Array<{ q: any; i: number; given: string; ok: boolean; missing: boolean }> = Object.keys(stored).map((qid, idx) => {
+    const rows: Array<{ q: any; i: number; given: string; ok: boolean; missing: boolean; unanswered: boolean }> = sessionIds.map((qid, idx) => {
       const q = byId.get(qid);
-      const given = stored[qid];
-      return q ? { q, i: idx, given, ok: given === q.correct, missing: false } : { q: null, i: idx, given, ok: false, missing: true };
+      const given = stored[qid] || '';
+      return q
+        ? { q, i: idx, given, ok: !!given && given === q.correct, missing: false, unanswered: !given }
+        : { q: null, i: idx, given, ok: false, missing: true, unanswered: !given };
     });
     const foundRows = rows.filter((r) => !r.missing);
     const missingCount = rows.length - foundRows.length;
-    const ordered = [...foundRows].sort((a, b) => Number(a.ok) - Number(b.ok) || a.i - b.i);
-    const visibleRows = wrongOnly ? ordered.filter((r) => !r.ok) : ordered;
+    // Batch 963's done-screen order holds here too: the wrong ones first,
+    // then the unanswered, then the correct ones.
+    const rankOf = (r: { ok: boolean; unanswered: boolean }) => (r.ok ? 2 : r.unanswered ? 1 : 0);
+    const ordered = [...foundRows].sort((a, b) => rankOf(a) - rankOf(b) || a.i - b.i);
+    const visibleRows = ordered;
     // Batch 340: passage questions in the stored review show their passage.
     const passageById = passageReviewMapOf(buildPassageSplits(foundRows.map((r) => r.q) as BankQuestion[]));
     // Batch 288: essays written in this session, stored as JSON per question
@@ -1799,6 +1818,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     const closeReview = () => {
       setScreen('home');
       onReviewOpened?.();
+      // Batch 1042: the review's back button leads back to Analytics, not the
+      // practice home.
+      onExitReview?.();
       lastReviewKeyRef.current = '';
     };
     return (
@@ -1807,7 +1829,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
           <button
             type="button"
             onClick={closeReview}
-            aria-label="Back to practice"
+            aria-label="Back to analytics"
             className="shrink-0 w-10 h-10 rounded-full bg-white border border-[#E2E8F0] flex items-center justify-center cursor-pointer hover:border-[#CBD5E1]"
           >
             <ArrowLeft className="w-5 h-5 text-[#0F172A]" />
@@ -1827,7 +1849,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
           <p className="text-sm font-bold text-slate-500">{shownCorrect} of {shownAnswered} correct</p>
         </div>
 
-        {!hasStored ? (
+        {!hasAnything ? (
           <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center">
             <p className="text-xs font-bold text-slate-500">
               Questions for this practice weren&apos;t saved, so it can&apos;t be reviewed. Your next practices will review fine.
@@ -1840,17 +1862,10 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
                 {missingCount} question{missingCount === 1 ? '' : 's'} from this practice {missingCount === 1 ? 'is' : 'are'} no longer in the bank.
               </p>
             ) : null}
-            <div id="practice-review" className="flex items-center justify-between gap-3 scroll-mt-4">
+            {/* Batch 1042: the wrong-only filter is gone, user-ruled. The
+                review always shows every question of the session. */}
+            <div id="practice-review" className="scroll-mt-4">
               <h4 className="text-xs font-extrabold text-slate-400">Review your answers</h4>
-              <button
-                type="button"
-                onClick={() => setWrongOnly((v) => !v)}
-                className={`h-9 px-3.5 rounded-full text-xs font-extrabold border transition-all cursor-pointer ${
-                  wrongOnly ? 'bg-red-500 text-white border-red-500' : 'bg-white text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1]'
-                }`}
-              >
-                Wrong only
-              </button>
             </div>
             <div className="space-y-2.5">
               {visibleRows.map((r) => (
@@ -1862,7 +1877,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
                 </div>
               ) : null}
             </div>
-            {!wrongOnly && essayReviewRows.length > 0 ? (
+            {essayReviewRows.length > 0 ? (
               <div className="space-y-2.5">
                 <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 px-1">Essays in this practice · marked by AI</p>
                 {essayReviewRows.map(({ q, qid, parts, marks, grade, max, idx }) => (
@@ -1920,7 +1935,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
               onClick={closeReview}
               className="w-full h-14 rounded-2xl bg-white border border-[#E2E8F0] text-[#0F172A] text-base font-extrabold hover:border-[#CBD5E1] cursor-pointer"
             >
-              Back to practice
+              Back to analytics
             </button>
           </>
         )}
@@ -2003,7 +2018,6 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
     setEssayMarking(false);
     setQIndex(resumeData.qIndex);
     setPicked(null);
-    setWrongOnly(false);
     setFeedbackMode(resumeData.mode);
     setScreen('session');
   };

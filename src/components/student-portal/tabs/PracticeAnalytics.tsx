@@ -249,6 +249,11 @@ export const PracticeAnalytics: React.FC<PracticeAnalyticsProps> = ({ onStartPra
       correct: typeof hit.correct === 'number' ? hit.correct : undefined,
       at: typeof hit.at === 'number' ? hit.at : undefined,
       answers: hit.answers as Record<string, string>,
+      // Batch 1042: the full question list rides along, so the review shows
+      // the whole session, the unanswered questions included.
+      questionIds: Array.isArray(hit.questionIds)
+        ? hit.questionIds.map((v: unknown) => String(v || '').trim().slice(0, 120)).filter(Boolean)
+        : undefined,
       essayAnswers: hit.essayAnswers && typeof hit.essayAnswers === 'object' ? (hit.essayAnswers as Record<string, string>) : undefined,
       essayMarks: hit.essayMarks && typeof hit.essayMarks === 'object' ? (hit.essayMarks as Record<string, number>) : undefined,
       essayMaxMarks: typeof hit.essayMaxMarks === 'number' ? hit.essayMaxMarks : undefined,

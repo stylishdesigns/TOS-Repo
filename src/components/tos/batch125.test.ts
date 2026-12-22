@@ -20,7 +20,7 @@ ok(moreTab.indexOf('Tick each programme you sit, then tap its subjects: tap once
 ok(moreTab.includes('Pick your subjects'), 'each ticked programme lists its subjects out beneath it');
 ok(!moreTab.includes('acadOpenProgramme'), 'the dropdown state is gone, subjects are listed out');
 ok(moreTab.includes('onClick={() => { if (!isComp) toggleAcadSubject(p.name, sub, cap); }}'), 'the listed chips wire the capped toggle');
-ok(moreTab.includes('${pick ? pick.subjects.length : 0} / ${cap} selected'), 'the list shows the live count against the cap');
+ok(moreTab.includes('${pick ? keptAcadSubjects(p.name, pick.subjects).length : 0} / ${cap} selected'), 'the list shows the live count against the cap');
 ok(moreTab.includes("onChange={() => { toggleAcadProgramme(p.name); }}"), 'unticking a programme removes its subject list');
 ok(!moreTab.includes('onClick={() => toggleAcadSubject(pk.programmeName, sub, cap)}'), 'the registered summary card is read-only, no chip toggles');
 ok(!moreTab.includes('Tick each programme you sit, then pick its subjects on the Registered Subjects card above.'), 'the old pick-on-the-card-above flow is gone');
@@ -45,7 +45,7 @@ ok(!sp.includes('Question strip (Test mode)'), 'the old endMode strip is replace
 // --- Wrapper: the toggle stands down during a session, nav hides ---
 const wrap = read('../student-portal/tabs/CbtTabWrapper.tsx');
 ok(wrap.includes('const [practiceSessionActive, setPracticeSessionActive] = useState(false);'), 'the wrapper tracks a live session');
-ok(wrap.includes('{!practiceSessionActive ? ('), 'the Practice | Analytics toggle is hidden while a session runs');
+ok(wrap.includes('{!practiceSessionActive && !practiceReviewOpen ? ('), 'the Practice | Analytics toggle is hidden while a session or the review runs');
 ok(wrap.includes('onSessionActiveChange={setPracticeSessionActive}'), 'the wrapper hears the session state');
 ok(wrap.includes("sessionStorage.setItem('tos:defer-pwa-reload', hide ? '1' : '0'); } catch {}\n              onHideBottomNav?.(hide);"), 'the wrapper passes the nav-hide with the PWA hold');
 
