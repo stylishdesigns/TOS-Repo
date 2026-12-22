@@ -2759,11 +2759,11 @@ export function registerStudentMockRoutes(app: express.Express): void {
 
       // Batch 316: the per-question clock. A programme may set seconds per
       // question; when it does, the student picks a mock style before the
-      // timer starts: Classic (the single countdown), Flexible or One
-      // chance. Classic needs no clock; a timer style seeds question 1.
+      // timer starts: Classic (the single countdown) or Sprint. Classic
+      // needs no clock; a timer style seeds question 1.
       const pqSeconds = Math.max(0, Number(mock.perQuestionSeconds || 0));
       const pqModeIn = String((req.body as any)?.mode || '').trim().toLowerCase();
-      const pqInit = pqSeconds > 0 && ['flexible', 'one_chance'].includes(pqModeIn) ? pqStart(pqSeconds * 1000, now) : null;
+      const pqInit = pqSeconds > 0 && pqModeIn === 'one_chance' ? pqStart(pqSeconds * 1000, now) : null;
 
       // Batch 982: retakes. The programme's "Attempts per day" setting lets
       // a student sit this day's mock more than once; every attempt after
@@ -2802,7 +2802,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         created = true;
         // Batch 316: the style gate lives on the created path only; resuming
         // an attempt carries its own mode and needs no fresh answer.
-        if (pqSeconds > 0 && !['classic', 'flexible', 'one_chance'].includes(pqModeIn)) throw httpError(400, 'Pick a mock style first: Classic, Flexible or One chance.');
+        if (pqSeconds > 0 && !['classic', 'one_chance'].includes(pqModeIn)) throw httpError(400, 'Pick a mock style first: Classic or Sprint.');
         if (pqSeconds === 0 && pqModeIn && pqModeIn !== 'classic') throw httpError(400, 'This mock has no per-question clock.');
         const startedAt = new Date(now).toISOString();
         const attempt = {
@@ -2836,7 +2836,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           // resumes the same pointer. Classic (or no seconds set) carries
           // none of it: the single countdown stays the whole exam.
           ...(pqInit ? {
-            pqMode: pqModeIn as 'flexible' | 'one_chance',
+            pqMode: pqModeIn as 'one_chance',
             pqSeconds,
             pqIndex: pqInit.index,
             pqBankMs: pqInit.bankMs,
@@ -2906,8 +2906,8 @@ export function registerStudentMockRoutes(app: express.Express): void {
           pqBankTotalMs: attemptData.pqBankTotalMs ?? null,
           pqDeadline: attemptData.pqDeadline ?? null,
           // Batch 916: the question the student was on when they left, so a
-          // Classic resume opens there. In Flexible or One chance the
-          // clock's own pointer decides the resume question instead.
+          // Classic resume opens there. In Sprint the clock's own pointer
+          // decides the resume question instead.
           currentIndex: Number.isFinite(Number(attemptData.currentIndex)) ? Number(attemptData.currentIndex) : 0,
         },
         paper: {

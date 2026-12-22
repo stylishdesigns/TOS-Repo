@@ -10,7 +10,7 @@
 // The countdown blinks red once this fraction of the question's time is left.
 export const PQ_BLINK_FRACTION = 0.2;
 
-export type PqMode = 'flexible' | 'one_chance';
+export type PqMode = 'one_chance';
 
 export interface PqState {
   index: number;        // the question the clock is on right now (0-based)

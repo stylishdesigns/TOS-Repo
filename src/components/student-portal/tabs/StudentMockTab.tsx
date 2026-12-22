@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   ChevronLeft, ChevronRight, ChevronDown, Clock, Timer, Play, Trophy,
   CheckCircle2, XCircle, LayoutGrid, Check, AlertTriangle, Hourglass,
-  CalendarX2, X, Send, Medal, BookOpen, PencilLine, UserPlus, Loader2, Coffee } from 'lucide-react';
+  CalendarX2, X, Send, Medal, BookOpen, PencilLine, UserPlus, Loader2, Coffee, Zap } from 'lucide-react';
 import { api } from '../../tos/tosShared';
 import { initialsAvatar } from '../../../lib/avatar';
 import { subjectTileFor } from '../../../lib/subjectTile';
@@ -182,14 +182,14 @@ const MockExam: React.FC<{
     });
     return list;
   }, [order, paper.questions]);
-  // Batch 316: the per-question clock. TOS may set seconds per question; a
-  // mock style (Flexible or One chance) then runs that clock. Its state
+  // Batch 316: the per-question clock. TOS may set seconds per question;
+  // Sprint (batch 1027) then runs that clock. Its state
   // rides the attempt, so a reload resumes the same pointer, and the
   // catch-up below advances it if time kept running while the app was
   // closed.
   const pqSeconds = Number(attempt.pqSeconds || 0);
   const pqOn = pqSeconds > 0 && Boolean(attempt.pqMode);
-  const pqMode: 'flexible' | 'one_chance' = pqOn ? (String(attempt.pqMode) as 'flexible' | 'one_chance') : 'flexible';
+  // Batch 1027: Flexible is gone; every per-question attempt runs Sprint.
   const lastIdx = paper.questions.length - 1;
   const initialPq: PqState | null = pqOn ? {
     index: Math.min(Math.max(0, Number(attempt.pqIndex ?? 0) || 0), lastIdx),
@@ -212,6 +212,20 @@ const MockExam: React.FC<{
   const [nowMs, setNowMs] = useState(() => Date.now() + skew);
   const [grid, setGrid] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // Batch 1027: the Sprint reward toast. Moving on before the clock takes a
+  // question banks its remaining seconds; the toast drops from the top and
+  // says how much was banked, warmer the bigger the save, and only when the
+  // question was actually answered. A question the clock takes never toasts:
+  // the toast rewards saving time, never losing it.
+  const [sprintToast, setSprintToast] = useState<{ id: number; gained: number } | null>(null);
+  const sprintToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sprintToastLine = (gained: number): string => {
+    const half = Math.max(1, Math.ceil(pqSeconds / 2));
+    const quarter = Math.max(1, Math.ceil(pqSeconds / 4));
+    if (gained >= half) return `Sprint star! You banked ${gained}s`;
+    if (gained >= quarter) return `+${gained}s banked. Keep the pace`;
+    return `+${gained}s saved. Take the next one faster`;
+  };
   // Batch 980: the question-number sheet lists only the subject on screen,
   // never the whole paper: the block holding the current question. These
   // read idx, so they sit below the state declarations (the pre-980 spot
@@ -465,7 +479,7 @@ const MockExam: React.FC<{
   // on is taken as-is (its saved answer, or blank) and the next one opens
   // with its own seconds plus whatever was left; the last question's zero
   // submits the whole exam. pushView=false keeps the student's page when
-  // they were reviewing another question (Flexible).
+  // they were reviewing another question.
   const advancePq = useCallback((leftoverMs: number, pushView = true) => {
     const cur = pqRef.current;
     if (!cur || submittedRef.current) return;
@@ -475,12 +489,21 @@ const MockExam: React.FC<{
     pqDirtyRef.current = true;
     setPq(next);
     if (pushView) setIdx(next.index);
+    // Batch 1027: an early, answered move-on earned its toast; the clock
+    // taking a question carries zero and stays silent.
+    const gained = Math.round(leftoverMs / 1000);
+    const movedQid = String(paper.questions[order[cur.index]]?.id ?? '');
+    const movedAnswer: any = answersRef.current[movedQid];
+    if (gained > 0 && pushView && Boolean(movedAnswer && (movedAnswer.choice || movedAnswer.text))) {
+      if (sprintToastTimer.current) clearTimeout(sprintToastTimer.current);
+      setSprintToast({ id: Date.now(), gained });
+      sprintToastTimer.current = setTimeout(() => setSprintToast(null), 2600);
+    }
     void flush(true);
-  }, [lastIdx, pqSeconds, skew, doSubmit, flush]);
+  }, [lastIdx, pqSeconds, skew, doSubmit, flush, order, paper.questions]);
 
-  // The per-question clock: expiry takes the current question wherever the
-  // student is looking (Flexible) or moves the runner forward (One chance,
-  // where the view always rides the pointer).
+  // The per-question clock: expiry moves the runner forward, and the view
+  // always rides the pointer (Sprint).
   useEffect(() => {
     if (!pq || submitting || submittedRef.current) return;
     if (pq.deadlineMs <= nowMs) advancePq(0, idxRef.current === pqRef.current!.index);
@@ -509,28 +532,34 @@ const MockExam: React.FC<{
   return (
     <div className={`min-h-screen ${dark ? 'bg-transparent' : 'bg-slate-50'} flex flex-col`}>
       <style>{'@keyframes tosPqBlink{0%,100%{opacity:1}50%{opacity:.35}}.tos-pq-blink{animation:tosPqBlink 1s ease-in-out infinite}'}</style>
+      {/* Batch 1027: the Sprint clock sits at the left edge, mid-screen, so
+          it reads beside the question being worked instead of competing with
+          the paper countdown at the top. Plain text: never tappable, never
+          selectable. */}
+      {pq && (
+        <div className={`fixed left-0 top-1/2 -translate-y-1/2 z-30 flex items-center gap-1 rounded-r-2xl px-2.5 py-2 font-black text-base text-white shadow-lg pointer-events-none select-none ${pqWarn ? 'bg-rose-600 tos-pq-blink' : 'bg-slate-900/85'}`}>
+          <Timer className="w-4 h-4" />
+          {mmss(pqLeftMs)}
+        </div>
+      )}
+      {sprintToast && (
+        <div key={sprintToast.id} className="fixed top-3 left-1/2 -translate-x-1/2 z-50 pointer-events-none select-none animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="flex items-center gap-2 rounded-2xl bg-slate-900/90 text-white px-4 py-2.5 shadow-xl">
+            <Zap className="w-4 h-4 text-amber-300" />
+            <span className="text-[13px] font-black">{sprintToastLine(sprintToast.gained)}</span>
+          </div>
+        </div>
+      )}
       {/* Header: back, timer, save state */}
       <div className="sticky top-0 z-20 bg-orange-600 text-white px-4 pt-3 pb-4 rounded-b-3xl">
         <div className="flex items-center justify-between">
           <button onClick={onExit} className="w-11 h-11 rounded-xl bg-black/10 flex items-center justify-center active:scale-95" aria-label="Leave the mock">
             <ChevronLeft className="w-6 h-6" />
           </button>
-          {pq ? (
-            <div className="flex flex-col items-center">
-              <div className={`flex items-center gap-1.5 px-4 py-2 rounded-xl font-black text-lg ${pqWarn ? 'bg-rose-600 tos-pq-blink' : 'bg-black/10'}`}>
-                <Timer className="w-5 h-5" />
-                {mmss(pqLeftMs)}
-              </div>
-              <span className={`mt-1 flex items-center gap-1 text-[11px] font-bold ${remaining < 60_000 ? 'text-rose-200' : 'text-white/60'}`}>
-                <Clock className="w-3 h-3" /> Exam {mmss(remaining)}
-              </span>
-            </div>
-          ) : (
-            <div className={`flex items-center gap-1.5 px-4 py-2 rounded-xl font-black text-lg ${remaining < 60_000 ? 'bg-rose-600' : 'bg-black/10'}`}>
-              <Clock className="w-5 h-5" />
-              {mmss(remaining)}
-            </div>
-          )}
+          <div className={`flex items-center gap-1.5 px-4 py-2 rounded-xl font-black text-lg ${remaining < 60_000 ? 'bg-rose-600' : 'bg-black/10'}`}>
+            <Clock className="w-5 h-5" />
+            {mmss(remaining)}
+          </div>
           <div className="w-11 h-11 flex items-center justify-center" aria-hidden>
             {saving === 'saving' && <Clock className="w-5 h-5 text-white/70 animate-pulse" />}
             {saving === 'saved' && <Check className="w-5 h-5 text-emerald-300" />}
@@ -554,18 +583,18 @@ const MockExam: React.FC<{
         {/* Batch 916: one toggle per subject the student is writing. The
             questions of a subject sit together, so the chips walk the paper
             subject by subject; one subject shows its one chip. The clock's
-            rules still hold: a chip ahead of it waits, and in One chance
-            the taken questions are gone. */}
+            rules still hold: a chip ahead of it waits, and the taken
+            questions are gone. */}
         <div className="mt-3 flex gap-2 overflow-x-auto pb-0.5 -mx-1 px-1">
           {blocks.map((b) => {
             const on = q?.subject === b.subject;
-            const locked = Boolean(pq && (pqMode === 'one_chance' || b.start > pq.index));
+            const locked = Boolean(pq);
             return (
               <button
                 key={b.subject}
                 type="button"
                 disabled={locked}
-                title={locked ? (pqMode === 'one_chance' ? 'Gone with the clock' : 'Opens when the clock reaches it') : undefined}
+                title={locked ? 'Gone with the clock' : undefined}
                 onClick={() => {
                   const cur = pqRef.current;
                   if (cur) go(Math.min(b.start, cur.index)); else go(b.start);
@@ -664,7 +693,7 @@ const MockExam: React.FC<{
         <div className="flex items-center gap-3">
           <button
             onClick={() => { void flush(); go(idx - 1); }}
-            disabled={idx === 0 || (pq && pqMode === 'one_chance')}
+            disabled={idx === 0 || Boolean(pq)}
             className="min-h-[48px] px-4 rounded-2xl bg-slate-100 text-slate-600 font-black text-sm disabled:opacity-40 flex items-center gap-1"
           >
             <ChevronLeft className="w-4 h-4" /> Prev
@@ -709,8 +738,8 @@ const MockExam: React.FC<{
                 const qid = paper.questions[order[i]].id;
                 const a = answers[qid];
                 // Batch 316: the clock's future is locked out of the grid;
-                // in One chance the taken questions are gone too.
-                const locked = pq ? i > pq.index || (pqMode === 'one_chance' && i < pq.index) : false;
+                // the taken questions are gone too.
+                const locked = pq ? i !== pq.index : false;
                 const done = Boolean(a?.choice || (a as any)?.text);
                 return (
                   <button
@@ -1649,11 +1678,11 @@ export const StudentMockTab: React.FC<{
     ? status.mock.selectableSubjects
     : [];
   // Batch 316: the mock style. TOS may set seconds per question; the
-  // student then picks Classic (the single countdown), Flexible or One
-  // chance before they start, with Classic preselected so nobody is
-  // pushed into the new clock.
+  // student then picks Classic (the single countdown) or Sprint before
+  // they start, with Classic preselected so nobody is pushed into the
+  // new clock.
   const pqSeconds = Number(status?.mock?.perQuestionSeconds || 0);
-  const [mockMode, setMockMode] = useState<'classic' | 'flexible' | 'one_chance' | ''>('');
+  const [mockMode, setMockMode] = useState<'classic' | 'one_chance' | ''>('');
   useEffect(() => {
     setMockMode((cur) => (pqSeconds > 0 ? (cur || 'classic') : ''));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2027,8 +2056,7 @@ export const StudentMockTab: React.FC<{
                           <p className="text-sm font-black text-slate-900">Pick your mock style</p>
                           {([
                             { key: 'classic', name: 'Classic', desc: 'One countdown for the whole paper. Move around freely and answer in any order.' },
-                            { key: 'flexible', name: 'Flexible', desc: `A clock on every question (${pqSeconds}s each). Saved seconds carry forward, and you can go back and change answers.` },
-                            { key: 'one_chance', name: 'One chance', desc: `A clock on every question (${pqSeconds}s each). Once the clock takes a question, it is gone. Decide fast.` },
+                            { key: 'one_chance', name: 'Sprint', desc: `A clock on every question (${pqSeconds}s each). Once the clock takes a question, it is gone. Decide fast.` },
                           ] as const).map((o) => {
                             const on = mockMode === o.key;
                             return (

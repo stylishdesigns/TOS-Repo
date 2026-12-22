@@ -1129,7 +1129,7 @@ const SettingsPanel: React.FC<{ examKey: string }> = ({ examKey }) => {
             {num('Seconds per question', `${blockKey}.perQuestionSeconds`, 0, 600)}
           </div>
           <p className="text-[11px] text-slate-500">Every subject a mock takes is picked when the mock is created, with its own question count and exam day. Per-student compulsory subjects arrive with the student-records build.</p>
-          <p className="text-[11px] text-slate-500">Seconds per question turns on the per-question clock: every question must be answered in that time, the clock takes it when it runs out and the next one opens, and seconds saved carry forward. Students then pick Classic, Flexible or One chance before they start. Leave 0 for the single countdown over the whole paper.</p>
+          <p className="text-[11px] text-slate-500">Seconds per question turns on the per-question clock: every question must be answered in that time, the clock takes it when it runs out and the next one opens, and seconds saved carry forward. Students then pick Classic or Sprint before they start. Leave 0 for the single countdown over the whole paper.</p>
         </div>
         <div className="space-y-2">
           {groupLabel('Daily schedule \u2014 when the day runs')}

@@ -37,7 +37,7 @@ ok(tab.includes("Coffee } from 'lucide-react'"), 'the rest-day icon is imported'
 
 // the chain rides forward
 const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('const NEWEST = 1026;'), 'the chain horizon records batch 1015');
+ok(chain.includes('const NEWEST = 1027;'), 'the chain horizon records batch 1015');
 ok(existsSync('src/components/tos/batch1014.test.ts'), 'batch 1014 is on the chain');
 ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 
