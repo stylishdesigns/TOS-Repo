@@ -7,7 +7,7 @@ import { ACCENTS } from '../../landing/landingContent';
 import { ModernSelect } from '../ui/ModernSelect';
 import { shrinkImage } from '../../lib/shrinkImage';
 // Batch 249: the shared map between facility exam programmes and the bank's examType values.
-import { loadExamRegistry, collapseWaecNecoChips, registrySubjectsForExam } from '../../lib/examRegistryClient';
+import { loadExamRegistry, registrySubjectsForExam } from '../../lib/examRegistryClient';
 import {
   User,
   Shield,
@@ -407,10 +407,11 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
     setConfirmPassword('');
   };
 
-  // Batch 249: Exam Programmes live under Facility Identity. regDocs is the
-  // raw exam registry; regRows is the collapsed view (WAEC & NECO one row).
-  // regPicks are the ticked rows, seeded once from the facility's own
-  // programmes so existing picks show as ticked.
+  // Batch 249: Exam Programmes live under Facility Identity. Batch 1044 user
+  // ruling: WAEC and NECO are separate examinations for facilities, so the
+  // settings picker lists every registry exam on its own row (the one merged
+  // unit stays TOS-bank-only). regPicks are the ticked rows, seeded once from
+  // the facility's own programmes so existing picks show as ticked.
   const [regDocs, setRegDocs] = useState<any[]>([]);
   const [regPicks, setRegPicks] = useState<string[]>([]);
   // Batch 936 user ruling: the exam programme pick is a dropdown, closed by
@@ -419,10 +420,12 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
   const regSeededRef = useRef(false);
   const regRows = useMemo(
     () =>
-      collapseWaecNecoChips(regDocs).map((e: any) => ({
-        name: String(e.name || ''),
-        subjects: Array.isArray(e.subjects) ? e.subjects : [],
-      })),
+      (regDocs || [])
+        .map((e: any) => ({
+          name: String(e?.name || '').trim(),
+          subjects: Array.isArray(e?.subjects) ? e.subjects : [],
+        }))
+        .filter((r: { name: string }) => r.name),
     [regDocs]
   );
   useEffect(() => {
@@ -434,31 +437,38 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
     if (regSeededRef.current || regRows.length === 0 || programmes.length === 0) return;
     regSeededRef.current = true;
     const names = regRows.map((r: any) => r.name);
-    setRegPicks(
-      programmes
-        .filter((p: any) => {
-          const n = String(p.name || '');
-          return p.status !== 'Archived' && (names.includes(n) || n === 'WAEC' || n === 'NECO');
-        })
-        .map((p: any) => (String(p.name) === 'WAEC' || String(p.name) === 'NECO' ? 'WAEC & NECO' : String(p.name)))
-        .filter((n: string, i: number, a: string[]) => a.indexOf(n) === i)
-    );
+    const picks: string[] = [];
+    programmes.forEach((p: any) => {
+      if (p.status === 'Archived') return;
+      const n = String(p.name || '');
+      // A legacy merged programme (created before batch 1044) ticks both rows.
+      if (n === 'WAEC & NECO') {
+        if (names.includes('WAEC') && !picks.includes('WAEC')) picks.push('WAEC');
+        if (names.includes('NECO') && !picks.includes('NECO')) picks.push('NECO');
+        return;
+      }
+      if (names.includes(n) && !picks.includes(n)) picks.push(n);
+    });
+    setRegPicks(picks);
   }, [regRows, programmes]);
 
   // Batch 249: the Exam Programmes block saves with the one Facility Identity
   // Save button (no separate toast). A ticked registry programme is created
-  // when the facility has none under that name (WAEC & NECO counts the
-  // separate WAEC/NECO pair as existing), its registry subjects are added to
-  // the facility subjects, and an unticked one archives.
+  // when the facility has none under that name, its registry subjects are
+  // added to the facility subjects, and an unticked one archives. Batch 1044:
+  // WAEC and NECO save as separate programmes; a legacy merged programme
+  // counts as existing for both rows and archives only when both are dropped.
   const saveExamProgrammes = async (): Promise<string | null> => {
     try {
       const jobs: Promise<unknown>[] = [];
+      const archiveIds = new Set<string>();
       for (const r of regRows) {
         const wanted = regPicks.includes(r.name);
-        const isMerged = r.name === 'WAEC & NECO';
+        const isExamPair = r.name === 'WAEC' || r.name === 'NECO';
+        const other = r.name === 'WAEC' ? 'NECO' : 'WAEC';
         const existing = programmes.filter((p: any) => {
           const n = String(p.name || '');
-          return p.status !== 'Archived' && (n === r.name || (isMerged && (n === 'WAEC' || n === 'NECO')));
+          return p.status !== 'Archived' && (n === r.name || (isExamPair && n === 'WAEC & NECO'));
         });
         if (wanted) {
           if (existing.length === 0) {
@@ -487,9 +497,15 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
             }
           }
         } else if (existing.length > 0) {
-          existing.forEach((p: any) => jobs.push(Promise.resolve(updateProgramme(p.id, { status: 'Archived' }))));
+          existing.forEach((p: any) => {
+            // A legacy merged programme keeps riding whichever row is still
+            // ticked; it archives only when both WAEC and NECO are dropped.
+            if (String(p.name || '') === 'WAEC & NECO' && regPicks.includes(other)) return;
+            archiveIds.add(p.id);
+          });
         }
       }
+      archiveIds.forEach((id: string) => jobs.push(Promise.resolve(updateProgramme(id, { status: 'Archived' }))));
       await Promise.allSettled(jobs);
       return null;
     } catch (e) {

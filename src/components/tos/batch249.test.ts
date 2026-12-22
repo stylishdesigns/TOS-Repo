@@ -64,7 +64,7 @@ ok('set: client import', set.includes("from '../../lib/examRegistryClient'"));
 ok('set: block label', set.includes('Exam Programmes'));
 ok('set: save function', set.includes('const saveExamProgrammes'));
 ok('set: wired into one save', set.includes('const progError = await saveExamProgrammes();'));
-ok('set: merged counts WAEC/NECO as existing', set.includes("isMerged && (n === 'WAEC' || n === 'NECO')"));
+ok('set: the pair rows count a legacy merged programme as existing', set.includes("isExamPair && n === 'WAEC & NECO'"));
 ok('set: adds registry subjects', set.includes('registrySubjectsForExam(regDocs, r.name)'));
 ok('set: archives dropped', set.includes("{ status: 'Archived' }"));
 ok('set: one save covers all', set.includes('accentError || policyError || progError'));

@@ -135,10 +135,10 @@ export const SubjectBreakdown: React.FC<SubjectBreakdownProps> = ({
         })}
       </div>
 
-      {/* WAEC Scale Footnote */}
+      {/* Scale Footnote */}
       <div className="pt-3 border-t border-[#F1F5F9]">
         <p className="text-[10.5px] text-[#64748B] leading-relaxed">
-          WAEC scale: A1 (≥75) · B2–B3 (65–74) · C4–C6 (50–64) · D7–E8 (40–49) · F9 (&lt;40)
+          Scale: A1 (≥75) · B2–B3 (65–74) · C4–C6 (50–64) · D7–E8 (40–49) · F9 (&lt;40)
         </p>
       </div>
     </div>

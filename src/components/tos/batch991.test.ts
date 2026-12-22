@@ -22,7 +22,7 @@ ok(chatManager.includes('Save settings'), 'the Save button stays');
 ok(chatManager.includes('Students can share videos'), 'the safety toggles stay');
 ok(chatManager.includes('Subjects a student must be assessed in'), 'the assessment controls stay');
 ok(chatManager.includes('Mute lengths tutors can offer'), 'the mute-length options stay');
-ok(chainState.includes('const NEWEST = 1044;'), 'the horizon stands at 993');
+ok(chainState.includes('const NEWEST = 1045;'), 'the horizon stands at 993');
 ok(batch309.includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(batch309.includes("existsSync('src/components/tos/batch995.test.ts')"), 'the guard pins batch 991 as the newest chain file');
 
