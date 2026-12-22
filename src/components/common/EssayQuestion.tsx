@@ -22,6 +22,7 @@ interface EssayQuestionProps {
   answers?: Record<string, string>;
   onChange?: (partKey: string, text: string) => void;
   legacyAnswer?: string;
+  calc?: boolean;
   theme?: 'dark' | 'light';
   alloc?: number;
   score?: { 
@@ -37,6 +38,7 @@ export const EssayQuestion: React.FC<EssayQuestionProps> = ({
   answers = {},
   onChange,
   legacyAnswer,
+  calc = false,
   theme = 'light',
   alloc,
   score
@@ -132,7 +134,8 @@ export const EssayQuestion: React.FC<EssayQuestionProps> = ({
       const symbols = ['²', '³', '⁻¹', '√', '×', '÷', '½', 'π', '≤', '≥', '≠'];
       return (
         <div className="space-y-2">
-          {/* Symbol Bar */}
+          {/* Batch 1035 (user ruled): the symbol bar shows only on calculation subjects, like the calculator */}
+          {calc && (
           <div className="flex flex-wrap gap-1 pb-1">
             {symbols.map(s => (
               <button
@@ -156,6 +159,7 @@ export const EssayQuestion: React.FC<EssayQuestionProps> = ({
               2x2 Matrix
             </button>
           </div>
+          )}
           <textarea
             ref={el => textareaRefs.current[key] = el}
             value={userAnswer}

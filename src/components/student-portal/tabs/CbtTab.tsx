@@ -1440,6 +1440,7 @@ export const CbtTab: React.FC<CbtTabProps> = ({
               mode="attempt"
               answers={essayPartAnswers[currentIndex]}
               onChange={handleEssayPartInput}
+              calc={isCalculationSubject(currentQ.subject)}
               theme="dark"
             />
           )}

@@ -319,6 +319,35 @@ interface StudentPracticeProps {
   // the bottom button, so the analytics flip prop is gone.
 }
 
+// Batch 1035 (user ruled Tue 22 Dec 2026): marking gets a live card instead of
+// a static chip. Three rotating stages tell the student the wait is real work:
+// grading, collating, then preparing the feedback.
+const MARKING_STAGES = [
+  { title: 'Grading your essay', sub: 'Reading every part of your answer', width: '35%' },
+  { title: 'Collating your marks', sub: 'Adding up how each part scored', width: '68%' },
+  { title: 'Preparing your feedback', sub: 'Almost there', width: '92%' },
+];
+const EssayMarkingCard: React.FC = () => {
+  const [stage, setStage] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setStage((s) => (s + 1) % MARKING_STAGES.length), 2600);
+    return () => clearInterval(t);
+  }, []);
+  const s = MARKING_STAGES[stage];
+  return (
+    <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 px-4 py-4 text-center">
+      <div className="mx-auto mb-2.5 h-9 w-9 rounded-full border-[3.5px] border-slate-200 animate-spin" style={{ borderTopColor: 'var(--brand,#2563eb)' }} />
+      <p className="text-sm font-extrabold text-slate-800">{s.title}
+        <span className="animate-pulse">.</span><span className="animate-pulse" style={{ animationDelay: '150ms' }}>.</span><span className="animate-pulse" style={{ animationDelay: '300ms' }}>.</span>
+      </p>
+      <p className="mt-0.5 text-xs font-bold text-slate-500">{s.sub}</p>
+      <div className="mx-auto mt-3 h-1.5 w-4/5 rounded-full bg-slate-200/80 overflow-hidden">
+        <div className="h-full rounded-full transition-all duration-700" style={{ width: s.width, background: 'var(--brand,#2563eb)' }} />
+      </div>
+    </div>
+  );
+};
+
 // Batch 168: one review row, shared by the done screen and the reopened
 // review screen so both always look the same.
 // Batch 288: the post-submit review row for an essay: what the student
@@ -327,9 +356,6 @@ interface StudentPracticeProps {
 const EssayDoneRow: React.FC<{ sq: any; i: number; answer: Record<string, string>; grade?: EssayGrade; marking: boolean; marksEach: number }> = ({ sq, i, answer, grade, marking, marksEach }) => {
   const stem = String(sq.text || '').split('\n')[0];
   const parts = Object.entries(answer || {}).filter(([, t]) => String(t || '').trim().length > 0);
-  const feedback = grade && grade.leaves
-    ? grade.leaves.map((l) => l?.feedback).filter(Boolean).slice(0, 2).join(' ')
-    : '';
   return (
     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -337,7 +363,7 @@ const EssayDoneRow: React.FC<{ sq: any; i: number; answer: Record<string, string
           #{i + 1} · {pipelineLabel(sq.examType)} · {sq.subject}
         </span>
         <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-extrabold ${
-          marking ? 'bg-slate-100 text-slate-500' : grade ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-orange-700'
+          marking ? 'bg-slate-100 text-slate-500 animate-pulse' : grade ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-orange-700'
         }`}>
           {marking ? 'Marking…' : grade ? `${grade.got}/${grade.max || marksEach} marks` : 'Essay'}
         </span>
@@ -350,10 +376,21 @@ const EssayDoneRow: React.FC<{ sq: any; i: number; answer: Record<string, string
           </p>
         )) : <p className="text-xs text-slate-400 font-medium">Not answered</p>}
       </div>
-      {grade && feedback ? (
-        <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 space-y-1">
-          <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">AI feedback</p>
-          <p className="text-xs text-slate-600 leading-relaxed font-medium">{feedback}</p>
+      {/* Batch 1035 (user ruled): feedback reads "Feedback", and it is segmented per part so the student can tell which line belongs to (a), (b)... instead of one joined block. */}
+      {grade && grade.leaves ? (
+        <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 space-y-2">
+          <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Feedback</p>
+          {grade.leaves.map((l) => l && l.feedback ? (
+            <div key={l.key} className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-black text-slate-400 uppercase">{l.key})</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                  l.got >= l.max && l.max > 0 ? 'bg-emerald-100 text-emerald-700' : l.got <= 0 ? 'bg-rose-100 text-rose-700' : 'bg-orange-100 text-orange-700'
+                }`}>{l.got}/{l.max} marks</span>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed font-medium whitespace-pre-wrap">{l.feedback}</p>
+            </div>
+          ) : null)}
         </div>
       ) : null}
     </div>
@@ -1366,6 +1403,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
             answers={essayAnswers[q.id] || {}}
             onChange={(partKey, text) =>
               setEssayAnswers((prev) => ({ ...prev, [q.id]: { ...(prev[q.id] || {}), [partKey]: text } }))}
+            calc={isCalculationSubject(q.subject)}
           />
         ) : (
           <div className="space-y-2.5">
@@ -1637,6 +1675,9 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         <div id="practice-review" className="flex items-center gap-3 scroll-mt-4">
           <h4 className="text-xs font-extrabold text-slate-400">Review your answers</h4>
         </div>
+
+        {/* Batch 1035 (user ruled): while marking runs the card takes the marks' slot with rotating stages */}
+        {essayMarking ? <EssayMarkingCard /> : null}
 
         {/* Review rows: wrong first */}
         <div className="space-y-2.5">
