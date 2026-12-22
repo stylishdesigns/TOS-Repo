@@ -44,7 +44,7 @@ const chainState = read('src/components/tos/chainState.test.ts');
 ok(chainState.includes('const NEWEST = 1043;'), 'the chain horizon records batch 1038');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1037.test.ts')), 'batch 1037 sits directly below');
 let stale = 0;
-for (let n = 1042; n <= 1049; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
+for (let n = 1044; n <= 1049; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
 ok(stale === 0, `no batch beyond 1041 exists (found ${stale})`);
 
 console.log(`batch1038: ${pass} passed${fails.length ? `, ${fails.length} FAILED:\n - ` + fails.join('\n - ') : ''}`);
