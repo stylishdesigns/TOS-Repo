@@ -26,7 +26,7 @@ check('the AI credits card has the per-message cost field', tos.includes('config
 check('the AI credits card has the per-photo cost field', tos.includes('config.tutorAiCostImage ?? 5'));
 check('the AI credits card sets the Standard question generation allowance', tos.includes('tutorAiQgAllowance?.centre_standard ?? 300'));
 check('the AI credits card sets the Premium question generation allowance', tos.includes('tutorAiQgAllowance?.centre_plus ?? 1000'));
-check('the AI credits card caps the questions per generation', tos.includes('config.tutorAiQgMaxPerRun ?? 30'));
+check('the AI credits card caps the questions per generation', tos.includes('config.tutorAiQgMaxPerRun ?? 50'));
 check('the AI credits card has the Free plan allowance field', tos.includes('config.tutorAiAllowance?.centre_free ?? 50'));
 check('the AI credits card has the Standard plan allowance field', tos.includes('config.tutorAiAllowance?.centre_standard ?? 200'));
 check('the AI credits card has the Premium plan allowance field', tos.includes('config.tutorAiAllowance?.centre_plus ?? 500'));

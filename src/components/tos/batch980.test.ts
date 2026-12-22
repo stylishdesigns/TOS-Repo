@@ -22,7 +22,7 @@ ok(tm.indexOf('const mockCalc = paper.questions.some') > idxLine, 'the calculato
 ok(!/const gridBlock[\s\S]*?const \[idx, setIdx\]/.test(tm), 'no sheet line precedes the idx declaration anymore');
 
 // ---- 2. the three mock buttons carry a live spinner ----
-ok(tm.includes('UserPlus, Loader2, Coffee } from \'lucide-react\';'), 'Loader2 is imported');
+ok(tm.includes('UserPlus, Loader2, Coffee, Zap } from \'lucide-react\';'), 'Loader2 is imported');
 const spin = tm.split("{starting ? <Loader2 className=\"w-5 h-5 animate-spin\" /> : <Play className=\"w-5 h-5\" />}").length - 1;
 ok(spin === 4, `all four mock buttons spin while starting (found ${spin})`);
 ok(tm.includes("'Start the mock'") && tm.includes("'Resume the mock'"), 'the start and resume labels stay');

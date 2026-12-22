@@ -33,7 +33,7 @@ ok(tab.includes('Sundays are rest days on the mock calendar'), 'the rest-day exp
 ok((tab.match(/Rest day/g) || []).length >= 2, 'the today card and the day card both can answer rest day');
 ok((tab.match(/getUTCDay\(\) === 0/g) || []).length === 2, 'the Sunday check reads the picked date on both cards');
 ok(tab.includes('No mock this day'), 'a non-Sunday quiet day still answers plainly');
-ok(tab.includes("Coffee } from 'lucide-react'"), 'the rest-day icon is imported');
+ok(tab.includes("Coffee, Zap } from 'lucide-react'"), 'the rest-day icon is imported');
 
 // the chain rides forward
 const chain = read('src/components/tos/chainState.test.ts');
