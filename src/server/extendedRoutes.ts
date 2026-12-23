@@ -363,6 +363,24 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
   // ==========================================================================
   const slugifyName = (raw: string) =>
     String(raw || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  // Batch 1050: the launch lookup matches more than today's name. A facility
+  // app's address is fixed when the app is installed (it carries the name
+  // slug from that day), so a facility that is renamed later must still
+  // resolve for the apps already holding the old slug, and an address can
+  // also carry the facility's own id form. Match the name slug exactly, then
+  // the facility's own id, then an id that begins with the requested slug
+  // (every centre id is the creation name's slug plus a number, so a
+  // pre-rename slug is always a prefix of it). Without this the launch
+  // lookup answered Facility not found and the app fell through to the
+  // Tutorial OS landing after sign-out. The join-by-name lookup keeps its
+  // exact matching on purpose: a half-typed name must never resolve to
+  // another facility.
+  const findCentreForSlug = (snap: { docs: any[] }, slug: string) =>
+    snap.docs.find((d: any) => slugifyName(String((d.data() as any)?.name || '')) === slug)
+    || snap.docs.find((d: any) => slugifyName(String(d.id || '')) === slug)
+    || (slug.length >= 8
+      ? snap.docs.find((d: any) => slugifyName(String(d.id || '')).startsWith(slug))
+      : undefined);
   app.get('/api/public/name-check', async (req, res) => {
     try {
       const raw = String(req.query.name || '').trim();
@@ -408,7 +426,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
         return res.json(cachedCentre);
       }
       const snap = await adminDb.collection('centres').limit(200).get();
-      const doc = snap.docs.find((d) => slugifyName(String((d.data() as any)?.name || '')) === slug);
+      const doc = findCentreForSlug(snap, slug);
       if (!doc) return res.status(404).json({ error: 'Facility not found.' });
       const data = doc.data() as any;
       // Batch 66: every tier gets the payload. The batch-26 lead-tier lock
@@ -707,7 +725,7 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const slug = slugifyName(String(req.query.centre || '').trim());
       if (!slug) return res.status(400).json({ error: 'Missing facility.' });
       const snap = await adminDb.collection('centres').limit(200).get();
-      const doc = snap.docs.find((d) => slugifyName(String((d.data() as any)?.name || '')) === slug);
+      const doc = findCentreForSlug(snap, slug);
       if (!doc) return res.status(404).json({ error: 'Facility not found.' });
       const name = String((doc.data() as any)?.name || 'Tutorial OS').slice(0, 60);
       const logoUrl = String((doc.data() as any)?.logoUrl || '');

@@ -16,7 +16,7 @@ const sv = read('src/components/settings/SettingsView.tsx');
 const ac = read('src/context/AppContext.tsx');
 const chainState = read('src/components/tos/chainState.test.ts');
 
-ok(chainState.includes('const NEWEST = 1049;'), 'the chain horizon records batch 1046');
+ok(chainState.includes('const NEWEST = 1050;'), 'the chain horizon records batch 1046');
 let stale = 0;
 for (let n = 1050; n <= 1068; n++) { if (existsSync(join(root, `src/components/tos/batch${n}.test.ts`))) stale++; }
 ok(stale === 0, 'no batch number beyond 1046 exists yet');

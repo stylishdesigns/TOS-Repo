@@ -15,7 +15,7 @@ const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1049;'), 'the chain horizon records batch 1039');
+ok(chainState.includes('const NEWEST = 1050;'), 'the chain horizon records batch 1039');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1038.test.ts')), 'batch 1038 sits directly below');
 let stale = 0;
 for (let n = 1050; n <= 1053; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }

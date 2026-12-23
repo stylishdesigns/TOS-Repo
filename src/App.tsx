@@ -973,6 +973,33 @@ const MainLayout: React.FC = () => {
       <LaunchSplash plain />
     );
   }
+  // Batch 1050: a facility app whose own facility lookup failed never falls
+  // through to the public Tutorial OS landing. The lookup fails when the
+  // app's address no longer matches the facility (a renamed facility, or an
+  // address carrying the facility's id form) or the lookup could not be
+  // reached, and the old fall-through painted the whole Tutorial OS landing
+  // inside a facility app. The app now holds a plain neutral screen with a
+  // Retry that reloads and re-runs the lookup, still carrying no Tutorial OS
+  // branding of any kind.
+  if (isAppContext && appFacility === null && !centreGateRequested && !pendingCentre && !tosDoorActive && (!currentUser || facilityAppStaffSession)) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
+        <div className="max-w-md text-center">
+          <div className="w-12 h-12 rounded-2xl bg-slate-200/70 dark:bg-slate-800 flex items-center justify-center mx-auto mb-4">
+            <AlertCircle className="w-6 h-6 text-slate-500 dark:text-slate-400" />
+          </div>
+          <h1 className="text-xl font-black text-slate-900 dark:text-white mb-2">This facility&apos;s app can&apos;t be opened right now</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mb-5">Check your connection and try again. If it keeps happening, open your facility&apos;s app link again.</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-bold"
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // The centre code gate shows after a login button on the landing page is
   // clicked (the platform-staff door above is exempt). It only selects and
