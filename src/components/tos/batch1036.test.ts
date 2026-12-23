@@ -87,7 +87,7 @@ ok(gate.includes('const dark = (() => {') && gate.includes('backgroundColor: acc
 // 8. The chain guards.
 ok(read('src/components/tos/chainState.test.ts').includes('const NEWEST = 1051;'), 'the horizon stands at 1037');
 let stale = 0;
-for (let n = 1051; n <= 1054; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
+for (let n = 1052; n <= 1054; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
 ok(stale === 0, `no batch beyond 1041 exists (found ${stale})`);
 
 console.log(`batch1036: ${pass} passed${fails.length ? `, ${fails.length} FAILED:\n - ` + fails.join('\n - ') : ''}`);

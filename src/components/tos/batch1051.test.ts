@@ -47,7 +47,7 @@ const studentTab = read('src/components/student-portal/tabs/StudentMockTab.tsx')
 ok(studentTab.includes("from '../../../lib/programmeDotColours'"), 'the calendar uses the shared programme colour helper');
 ok(!studentTab.includes('CAL_DOT_COLOURS'), 'the position-based palette is gone');
 ok(!studentTab.includes('programmes.indexOf(label)'), 'no dot colour comes from a list position any more');
-ok(studentTab.includes('Object.values(days || {}).flat().map((r) => r.label)'), 'the map covers the legend programmes and every day row label together');
+ok(studentTab.includes('(Object.values(days || {}) as CalDayRow[][]).flat().map((r) => r.label)'), 'the map covers the legend programmes and every day row label together');
 ok(studentTab.includes("style={{ background: colourMap[p] || '#94A3B8' }}"), 'the legend chips read the same map the dots do');
 ok(studentTab.includes('const dotColour = (label: string) => colourMap[label]'), 'a grid dot is coloured by its own programme name');
 

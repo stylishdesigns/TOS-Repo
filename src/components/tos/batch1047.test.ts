@@ -18,7 +18,7 @@ const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 const chainState = read('src/components/tos/chainState.test.ts');
 ok(chainState.includes('const NEWEST = 1051;'), 'the chain horizon records batch 1047');
 let stale = 0;
-for (let n = 1051; n <= 1055; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
+for (let n = 1052; n <= 1055; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
 ok(stale === 0, `no batch beyond 1049 exists (found ${stale})`);
 
 const proxy = read('src/server/foDbProxy.ts');
