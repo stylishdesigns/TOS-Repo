@@ -1680,7 +1680,7 @@ export const StudentMockTab: React.FC<{
 
   // Batch 935: no picking anywhere. The card lists the registered subjects
   // read-only; the server takes every subject open to this student.
-  const selectables: Array<{ subject: string; questions: number }> = Array.isArray(status?.mock?.selectableSubjects)
+  const selectables: Array<{ subject: string; questions: number; mcq?: number; essay?: number }> = Array.isArray(status?.mock?.selectableSubjects)
     ? status.mock.selectableSubjects
     : [];
   // Batch 316: the mock style. TOS may set seconds per question; the
@@ -2029,15 +2029,21 @@ export const StudentMockTab: React.FC<{
                           )}
                         </div>
                         {/* Batch 1014: the day's papers, numbered in vertical order,
-                            each with its subject icon and question count. */}
+                            each with its subject icon and question count.
+                            Batch 1048: a subject's MCQ and essay counts are spelled
+                            out separately instead of one merged total. */}
                         <div className="mt-2 rounded-2xl border-2 border-slate-100 bg-slate-50/70 divide-y divide-slate-100">
-                          {((selectables.length ? selectables : (status.mock?.subjects || []).map((s: string) => ({ subject: s, questions: 0 }))) as Array<{ subject: string; questions: number }>).map((s, i) => (
+                          {((selectables.length ? selectables : (status.mock?.subjects || []).map((s: string) => ({ subject: s, questions: 0 }))) as Array<{ subject: string; questions: number; mcq?: number; essay?: number }>).map((s, i) => (
                             <div key={`${s.subject}${i}`} className="flex items-center gap-3 px-3 py-2.5">
                               <span className="w-6 h-6 rounded-lg bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shrink-0">{i + 1}</span>
                               <img src={subjectTileFor(s.subject)} alt="" className="w-8 h-8 rounded-xl shrink-0 border border-slate-100 bg-white" />
                               <span className="text-sm font-black text-slate-900 flex-1 min-w-0 leading-tight">{s.subject}</span>
                               {s.questions > 0 && (
-                                <span className="text-[11px] font-black text-slate-500 shrink-0 uppercase tracking-wide">{s.questions} questions</span>
+                                <span className="text-[11px] font-black text-slate-500 shrink-0 uppercase tracking-wide">
+                                  {typeof s.mcq === 'number'
+                                    ? (s.essay ? `${s.mcq} MCQ · ${s.essay} essay${s.essay === 1 ? '' : 's'}` : `${s.mcq} MCQ`)
+                                    : `${s.questions} questions`}
+                                </span>
                               )}
                             </div>
                           ))}

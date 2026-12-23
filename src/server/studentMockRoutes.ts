@@ -677,6 +677,22 @@ export function mockSubjectCap(examType: string, settings: MockSettings): number
   return Number.isInteger(n) && n >= 1 && n <= SUBJECTS_MAX ? n : SUBJECTS_MAX;
 }
 
+
+/** Batch 1048: the selected subjects' MCQ and essay counts separately, so the
+ * day card can spell both out for the student instead of one merged total. */
+export function selectedQuestionSplit(mock: any, selected: string[]): { mcq: number; essay: number } {
+  const set = new Set(selected.map((s) => normSubject(s)));
+  let mcq = 0;
+  let essay = 0;
+  for (const s of Array.isArray(mock?.subjects) ? mock.subjects : []) {
+    if (set.has(normSubject(s?.subject))) {
+      mcq += Number(s?.count || 0);
+      essay += Number(s?.essay || 0);
+    }
+  }
+  return { mcq, essay };
+}
+
 /** Total questions the selected subjects carry (MCQ + essay per subject). */
 export function selectedQuestionCount(mock: any, selected: string[]): number {
   const set = new Set(selected.map((s) => normSubject(s)));
@@ -1921,10 +1937,17 @@ export function registerStudentMockRoutes(app: express.Express): void {
       // "Subjects per mock" cap they pick within. The app asks them to
       // choose before the timer starts; the server still validates at start.
       const selectables = todayMock
-        ? visibleMockSubjects(todayMock, qProg ? [qProg] : ctx.programmes, today).map((name) => ({
-            subject: name,
-            questions: selectedQuestionCount(todayMock, [name]),
-          }))
+        ? visibleMockSubjects(todayMock, qProg ? [qProg] : ctx.programmes, today).map((name) => {
+            // Batch 1048: the paper's own MCQ and essay split rides beside the
+            // merged total, so the day card spells both out for the student.
+            const split = selectedQuestionSplit(todayMock, [name]);
+            return {
+              subject: name,
+              questions: selectedQuestionCount(todayMock, [name]),
+              mcq: split.mcq,
+              essay: split.essay,
+            };
+          })
         : [];
       const subjectCap = todayMock ? mockSubjectCap(String(todayMock.examType || ''), settings) : 0;
       // Batch 912: on a multi-day mock the student is sitting one day of a

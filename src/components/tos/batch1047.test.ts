@@ -16,10 +16,10 @@ const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1047;'), 'the chain horizon records batch 1047');
+ok(chainState.includes('const NEWEST = 1048;'), 'the chain horizon records batch 1047');
 let stale = 0;
-for (let n = 1048; n <= 1052; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
-ok(stale === 0, `no batch beyond 1048 exists (found ${stale})`);
+for (let n = 1049; n <= 1053; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }
+ok(stale === 0, `no batch beyond 1049 exists (found ${stale})`);
 
 const proxy = read('src/server/foDbProxy.ts');
 // 1. The scan builds rows as it reads instead of holding every snapshot.

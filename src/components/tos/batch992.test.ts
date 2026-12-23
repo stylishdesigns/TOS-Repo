@@ -22,7 +22,7 @@ ok(appContext.includes("kind === 'error' ? 'error' : kind === 'info' ? 'info' : 
 ok(appContext.includes("title: toast.description ?? undefined") === false, 'no phantom description is invented');
 ok(chatManager.includes("addToast('Group created')"), 'chat string callers stay as they are');
 ok(chatManager.includes("addToast(String(e?.message || 'The group could not be created.'), 'error')"), 'the failed-save toast keeps its error kind');
-ok(chainState.includes('const NEWEST = 1047;'), 'the horizon stands at 993');
+ok(chainState.includes('const NEWEST = 1048;'), 'the horizon stands at 993');
 ok(batch309.includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(batch309.includes("existsSync('src/components/tos/batch995.test.ts')"), 'the guard pins batch 992 as the newest chain file');
 
