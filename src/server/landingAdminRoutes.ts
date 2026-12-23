@@ -349,7 +349,29 @@ export function registerLandingAdminRoutes(app: express.Express): void {
       const name = String((req.body as any)?.name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
       if (!name) return res.status(400).json({ error: 'Send the facility name to save.' });
       const db = adminDb;
-      await db.collection('centres').doc(admin.centreId).set({ name }, { merge: true });
+      // Batch 1052: every real rename is logged on the centre document itself,
+      // so the TOS console's facility page can show the name's history (old
+      // name, new name, who changed it, when). The facility does nothing extra
+      // and never sees this log; saving the same name logs nothing.
+      const centreRef = db.collection('centres').doc(admin.centreId);
+      const current = await centreRef.get();
+      if (!current.exists) return res.status(404).json({ error: 'Facility not found.' });
+      const from = String((current.data() as any)?.name || '').replace(/\s+/g, ' ').trim();
+      let byName = 'Facility admin';
+      try {
+        const adminDoc = await db.collection('admins').doc(admin.uid).get();
+        const adminName = String((adminDoc.data() as any)?.name || (adminDoc.data() as any)?.email || '').trim();
+        if (adminName) byName = adminName.slice(0, 80);
+      } catch { /* the log still records the rename */ }
+      if (from && from !== name) {
+        const nameHistory: any[] = Array.isArray((current.data() as any)?.nameHistory)
+          ? (current.data() as any).nameHistory.slice() : [];
+        nameHistory.push({ from, to: name, at: new Date().toISOString(), by: 'facility admin', byName });
+        while (nameHistory.length > 50) nameHistory.shift();
+        await centreRef.set({ name, nameHistory }, { merge: true });
+      } else {
+        await centreRef.set({ name }, { merge: true });
+      }
       readCacheDrop('centre-by-slug:');
       res.json({ ok: true, name });
     } catch (error: any) {

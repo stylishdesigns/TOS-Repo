@@ -436,6 +436,9 @@ app.post('/api/tos/firestore-rules/publish', async (req, res) => {
       const centreBody = {
         centreId: doc.id,
         centreName: String(data.name || '').slice(0, 60),
+        // Batch 1052: the facility's current slug rides along, so the app can
+        // rewrite its own address to the facility's current name at launch.
+        slug: slugifyName(String(data.name || '')),
         accent: /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : '',
         logoUrl: String(data.logoUrl || ''),
         // Batch 76: the facility's welcome image rides along, so the app's

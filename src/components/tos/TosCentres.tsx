@@ -105,6 +105,9 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
   if (!data) return <div className="flex items-center gap-2 text-slate-400 text-sm py-10 justify-center"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>;
 
   const { centre, billing, payments } = data;
+  // Batch 1052: the facility's name history, logged on the centre document on
+  // every rename, shown newest first.
+  const nameHistory: any[] = Array.isArray(centre.nameHistory) ? centre.nameHistory : [];
   // Batch 1006: a legacy stored mirror (overdue, awaiting payment) reads
   // active; the paid-through clock no longer exists.
   const rawStatus = centre.billingStatus || centre.status;
@@ -201,6 +204,24 @@ export const CentreDetail: React.FC<{ centreId: string; onBack: () => void; onDa
           <p className="mt-3 text-xs text-rose-300/80">Suspension note: {centre.suspendedReason}</p>
         )}
         {actionError && <p className="mt-3 text-xs text-rose-300">{actionError}</p>}
+      </div>
+
+      {/* Batch 1052: the facility's name history, logged automatically on
+          every rename, so the platform sees how the name has moved. */}
+      <div className="bg-slate-900/70 border border-white/10 rounded-2xl p-5">
+        <h3 className="text-sm font-bold text-white">Name history</h3>
+        {nameHistory.length === 0 ? (
+          <p className="text-xs text-slate-400 mt-2">No name changes recorded yet.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {nameHistory.slice().reverse().map((h: any, i: number) => (
+              <li key={i} className="text-xs text-slate-300 leading-relaxed">
+                <span className="text-slate-500">{fmtDate(h?.at)}</span> · {String(h?.from || '—')} → {String(h?.to || '—')}
+                <span className="text-slate-500"> · {String(h?.byName || 'Facility admin')}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="grid md:grid-cols-2 gap-5">

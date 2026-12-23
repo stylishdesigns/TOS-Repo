@@ -189,6 +189,20 @@ const MainLayout: React.FC = () => {
             const h = (window.location.hash || '').toLowerCase();
             if (h === '#tos-admin' || h === '#landing') window.location.hash = '#access';
           } catch { /* hash unavailable */ }
+          // Batch 1052: the address follows the facility's current name. Old
+          // addresses still resolve (batch 1050), and this rewrite puts the
+          // facility's current slug in the address on every launch, so shares
+          // and new installs carry the new name. Only the centre parameter
+          // changes; the hash and every other parameter stay.
+          try {
+            const wantedSlug = String((d as any).slug || '');
+            const urlSlug = new URLSearchParams(window.location.search).get('centre') || '';
+            if (wantedSlug && urlSlug && urlSlug !== wantedSlug) {
+              const nextUrl = new URL(window.location.href);
+              nextUrl.searchParams.set('centre', wantedSlug);
+              window.history.replaceState(null, '', nextUrl.toString());
+            }
+          } catch { /* the address stays as it is */ }
           // The gate state is prepared in the same update as the facility
           // itself, so the access-code gate is the very first screen that
           // paints: the TOS landing never flashes through the gap in between.
