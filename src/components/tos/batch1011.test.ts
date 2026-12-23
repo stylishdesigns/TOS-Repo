@@ -19,7 +19,7 @@ const read = (p: string) => readFileSync(p, 'utf8');
 
 // the chain rides forward
 const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('const NEWEST = 1050;'), 'the chain horizon records batch 1011');
+ok(chain.includes('const NEWEST = 1051;'), 'the chain horizon records batch 1011');
 ok(existsSync('src/components/tos/batch1010.test.ts'), 'batch 1010 is on the chain');
 ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 

@@ -24,11 +24,11 @@ ok(studentTab.slice(Math.max(0, legIdx - 120), legIdx + 700).includes('programme
 ok(!legend.includes('anyDots') && !legend.includes('days['), 'the legend never waits for a mock to exist');
 
 // 2. The colour mapping is the dots' own mapping.
-ok(studentTab.includes('style={{ background: CAL_DOT_COLOURS[i % CAL_DOT_COLOURS.length] }}'), 'legend chips reuse the exact dot palette formula');
+ok(studentTab.includes("style={{ background: colourMap[p] || '#94A3B8' }}"), 'legend chips read the same colour map the dots do');
 const dotIdx = studentTab.indexOf('const dotColour');
-ok(dotIdx > -1 && studentTab.slice(dotIdx, dotIdx + 300).includes('CAL_DOT_COLOURS[i % CAL_DOT_COLOURS.length]'), 'grid dots still map through the same palette');
-ok(studentTab.includes("const CAL_DOT_COLOURS = ['var(--brand, #EA580C)', '#0D9488', '#4F46E5', '#D97706', '#DB2777', '#0284C7'];"), 'the palette still leads with the facility brand colour');
-ok(studentTab.slice(legIdx, legIdx + 500).includes('{programmes.map((p, i) => ('), 'the legend walks the same programme order the dots do');
+ok(dotIdx > -1 && studentTab.slice(dotIdx, dotIdx + 400).includes("colourMap[label] || '#94A3B8'"), 'grid dots still map through the same colour map');
+ok(studentTab.includes("from '../../../lib/programmeDotColours'"), 'the dot colours come from the shared programme helper');
+ok(studentTab.slice(legIdx, legIdx + 500).includes('{programmes.map((p) => ('), 'the legend walks the student\'s programme list directly');
 
 // 3. The legend reads the student's own registered programmes.
 ok(studentTab.includes('programmes={progOptions.map((p) => p.name)}'), 'the calendar still receives the student\'s registered programmes');

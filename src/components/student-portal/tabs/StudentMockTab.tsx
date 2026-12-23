@@ -9,6 +9,7 @@ import { subjectTileFor } from '../../../lib/subjectTile';
 // Batch 316: the per-question clock's shared math (one definition, two
 // readers: the phone and the server routes agree on every rule).
 import { PqState, pqAdvance, pqCatchUp, PQ_BLINK_FRACTION } from '../../../lib/mockTimer';
+import { programmeDotColourMap } from '../../../lib/programmeDotColours';
 import { MathText, cleanOptionText } from '../../common/MathText';
 import { QbTable } from '../../common/QbTable';
 // Batch 978: the mock exam borrows the practice session's floating calculator
@@ -1148,7 +1149,6 @@ export interface CalCycle { cycleIndex: number; startMonday: string; lastDay: st
 type CalMonthCache = Map<string, { days: Record<string, CalDayRow[]>; cycles: CalCycle[]; clock?: { hour: number; minute: number } | null; at?: number }>;
 const CAL_FRESH_MS = 5 * 60 * 1000;
 
-const CAL_DOT_COLOURS = ['var(--brand, #EA580C)', '#0D9488', '#4F46E5', '#D97706', '#DB2777', '#0284C7'];
 
 const MockTimetableCalendar: React.FC<{
   value: string;
@@ -1177,10 +1177,16 @@ const MockTimetableCalendar: React.FC<{
     while (out.length % 7 !== 0) out.push(null);
     return out;
   }, [month]);
-  const dotColour = (label: string) => {
-    const i = programmes.indexOf(label);
-    return i >= 0 ? CAL_DOT_COLOURS[i % CAL_DOT_COLOURS.length] : '#94A3B8';
-  };
+  // Batch 1051: every exam programme carries its own dot colour keyed on
+  // the programme name itself (JAMB blue, WAEC violet, NECO amber, IJMB
+  // pink, anything else a stable picked colour). The map is built over the
+  // legend programmes and every day's row labels together, so a dot never
+  // falls back to one shared grey and two programmes never share a colour.
+  const colourMap = useMemo(() => programmeDotColourMap(Array.from(new Set<string>([
+    ...(programmes || []),
+    ...(Object.values(days || {}) as CalDayRow[][]).flat().map((r) => r.label),
+  ]))), [programmes, days]);
+  const dotColour = (label: string) => colourMap[label] || '#94A3B8';
   const moveMonth = (delta: number) => {
     const t = new Date(Date.UTC(month.y, month.m + delta, 1));
     onMonth(t.getUTCFullYear(), t.getUTCMonth());
@@ -1232,9 +1238,9 @@ const MockTimetableCalendar: React.FC<{
         </div>
         {programmes.length > 0 && (
           <div className="flex flex-wrap gap-x-3 gap-y-1.5 mb-2.5">
-            {programmes.map((p, i) => (
+            {programmes.map((p) => (
               <span key={p} className="flex items-center gap-1 min-w-0">
-                <span className="w-2 h-2 rounded-full shrink-0" style={{ background: CAL_DOT_COLOURS[i % CAL_DOT_COLOURS.length] }} />
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ background: colourMap[p] || '#94A3B8' }} />
                 <span className={`text-[10px] font-bold truncate ${dark ? 'text-slate-300' : 'text-slate-500'}`}>{p}</span>
               </span>
             ))}
