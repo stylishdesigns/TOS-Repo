@@ -1131,49 +1131,21 @@ export function registerFoDbProxy(app: express.Express): void {
         currentVersion: Number(md?.currentVersion) || 0,
         currentPublishedAt: md?.currentPublishedAt ? String(md.currentPublishedAt) : null,
       };
-      const added: any[] = [];
-      const edited: any[] = [];
-      const removed: any[] = [];
-      const live: any[] = [];
-      let cursor: any = undefined;
-      for (;;) {
-        let page: any = adminDb.collection("qbQuestions").where("kind", "==", "practice").orderBy("__name__").limit(500);
-        if (cursor) page = page.startAfter(cursor);
-        const snap = await page.get();
-        if (!snap.empty) {
-          for (const s of snap.docs) {
-            const d = s.data() as any;
-            const status = String(d.status || "draft");
-            const after = !m.currentPublishedAt || String(d.updatedAt || "") > m.currentPublishedAt;
-            if (status === "draft") {
-              if (after || !m.currentPublishedAt) added.push(s);
-            } else if (status === "published") {
-              if (after) edited.push(s);
-            } else if (status === "removed") {
-              const pv = Number(d.publishedVersion) || 0;
-              // A removed question only counts against the live version it
-              // once appeared in, exactly like the console route.
-              if (m.currentVersion > 0 && pv > 0 && pv <= m.currentVersion && after) removed.push(s);
-            }
-            if (status === "published" || status === "draft") live.push(s);
-          }
-        }
-        if (snap.empty || snap.size < 500) break;
-        cursor = snap.docs[snap.docs.length - 1];
-      }
-      if (added.length + edited.length + removed.length === 0) {
-        return reject(res, 400, `Nothing to publish: no practice question was added, edited or removed since version ${m.currentVersion}.`);
-      }
-      const version = m.currentVersion + 1;
-      const publishedAt = new Date().toISOString();
-      const questionsOut = live.map((s: any) => {
-        const d = s.data() as any;
+      // Batch 1047: the scan no longer holds every question's full Firestore
+      // snapshot in memory. At 26,000+ live questions the snapshot array, the
+      // two payload strings and the round-trip parse of the biggest file
+      // together pushed the confirm run past the server's memory ceiling, and
+      // every publish died after the uploads with nothing recorded. The scan
+      // now builds each live row as it reads and keeps only the fields the
+      // stamp and the change log need.
+      const stampOf = (s: any, d: any) => ({ ref: s.ref, subject: String(d.subject || ""), title: String(d.text || "").slice(0, 120) });
+      const rowOf = (id: string, d: any) => {
         const opts: Record<string, string> = {};
         (Array.isArray(d.options) ? d.options : []).forEach((o: any) => {
           if (o && typeof o.key === "string") opts[o.key.toUpperCase()] = String(o.text ?? "");
         });
         const row: any = {
-          id: s.id,
+          id,
           examType: String(d.examType || "jamb"),
           use: String(d.use || "both"),
           subject: String(d.subject || ""),
@@ -1210,7 +1182,42 @@ export function registerFoDbProxy(app: express.Express): void {
         if (row.marks == null) delete row.marks;
         if (row.table == null) delete row.table;
         return row;
-      });
+      };
+      const added: Array<{ ref: any; subject: string; title: string }> = [];
+      const edited: Array<{ ref: any; subject: string; title: string }> = [];
+      const removed: Array<{ ref: any; subject: string; title: string }> = [];
+      const questionsOut: any[] = [];
+      let cursor: any = undefined;
+      for (;;) {
+        let page: any = adminDb.collection("qbQuestions").where("kind", "==", "practice").orderBy("__name__").limit(500);
+        if (cursor) page = page.startAfter(cursor);
+        const snap = await page.get();
+        if (!snap.empty) {
+          for (const s of snap.docs) {
+            const d = s.data() as any;
+            const status = String(d.status || "draft");
+            const after = !m.currentPublishedAt || String(d.updatedAt || "") > m.currentPublishedAt;
+            if (status === "draft") {
+              if (after || !m.currentPublishedAt) added.push(stampOf(s, d));
+            } else if (status === "published") {
+              if (after) edited.push(stampOf(s, d));
+            } else if (status === "removed") {
+              const pv = Number(d.publishedVersion) || 0;
+              // A removed question only counts against the live version it
+              // once appeared in, exactly like the console route.
+              if (m.currentVersion > 0 && pv > 0 && pv <= m.currentVersion && after) removed.push(stampOf(s, d));
+            }
+            if (status === "published" || status === "draft") questionsOut.push(rowOf(s.id, d));
+          }
+        }
+        if (snap.empty || snap.size < 500) break;
+        cursor = snap.docs[snap.docs.length - 1];
+      }
+      if (added.length + edited.length + removed.length === 0) {
+        return reject(res, 400, `Nothing to publish: no practice question was added, edited or removed since version ${m.currentVersion}.`);
+      }
+      const version = m.currentVersion + 1;
+      const publishedAt = new Date().toISOString();
       const bySubject: Record<string, number> = {};
       questionsOut.forEach((q: any) => { bySubject[q.subject] = (bySubject[q.subject] || 0) + 1; });
       const liveByExamType: Record<string, number> = {};
@@ -1248,10 +1255,15 @@ export function registerFoDbProxy(app: express.Express): void {
         }
         // The preset never overwrites: a dead earlier attempt at this version
         // becomes an orphan, so the retry lands on an r-suffixed name.
+        // Batch 1047: walk the suffix instead of stopping at one "r" - a
+        // version whose earlier attempt died mid-upload can already hold dead
+        // files under several names, and the upload preset never overwrites.
         let publicId = `questionbank_practice_v${version}_${et}`;
-        const targetUrl = `https://res.cloudinary.com/${cloud}/raw/upload/tos/${publicId}.json`;
-        const preexisting = await fetch(targetUrl, { method: "HEAD" }).then((r) => r.ok).catch(() => false);
-        if (preexisting) publicId = `questionbank_practice_v${version}_${et}r`;
+        for (;;) {
+          const exists = await fetch(`https://res.cloudinary.com/${cloud}/raw/upload/tos/${publicId}.json`, { method: "HEAD" }).then((r) => r.ok).catch(() => false);
+          if (!exists) break;
+          publicId = `${publicId}r`;
+        }
         payloads.push({ examType: et, bodyText, publicId, count: group.length, bytes: bodyBytes });
       }
       if (!confirmed) {
@@ -1290,22 +1302,51 @@ export function registerFoDbProxy(app: express.Express): void {
         if (!verify || !verify.ok) {
           throw new Error(`The published ${p.examType} file was uploaded but the verification read failed (${verify ? verify.status : "no response"}). Nothing was recorded; try publishing again.`);
         }
-        const verifyBody: any = await verify.json().catch(() => null);
-        if (!verifyBody || verifyBody.version !== version || verifyBody.count !== p.count) {
+        // Batch 1047: the round-trip check no longer downloads and parses the
+        // whole file back. Parsing the biggest practice file alone ran to tens
+        // of megabytes of live objects and crashed the publish after the
+        // uploads. The check now reads only the first chunk: the version and
+        // the count are stamped in the header's first bytes, and the served
+        // byte length is compared with what was sent.
+        const encoding = String(verify.headers.get("content-encoding") || "identity").toLowerCase();
+        const servedBytes = Number(verify.headers.get("content-length") || 0);
+        let head = "";
+        if (verify.body) {
+          const reader = verify.body.getReader();
+          try {
+            while (head.length < 2048) {
+              const next = await reader.read();
+              if (next.done || !next.value) break;
+              head += Buffer.from(next.value).toString("utf8");
+            }
+          } catch {
+            // A short read still checked what it got.
+          }
+          await reader.cancel().catch(() => undefined);
+        }
+        head = head.slice(0, 4096);
+        if (
+          !head.includes(`"version":${version}`) ||
+          !head.includes(`"count":${p.count}`) ||
+          (encoding === "identity" && servedBytes > 0 && servedBytes !== p.bytes)
+        ) {
           throw new Error(`The uploaded ${p.examType} practice file did not round-trip with the expected contents. Nothing was recorded; try publishing again.`);
         }
         filesOut.push({ examType: p.examType, publicId: p.publicId, fileUrl, count: p.count });
       }
+      // Batch 1047: the payload strings are dead weight once every file is
+      // uploaded and verified; release them before stamping and recounting.
+      payloads.forEach((p) => { p.bodyText = ""; });
       const publicId = filesOut[0].publicId;
       const fileUrl = filesOut[0].fileUrl;
       const filesMap: Record<string, string> = {};
       filesOut.forEach((f) => { filesMap[f.examType] = f.fileUrl; });
       const changes = [
-        ...added.map((s: any) => ({ subject: String((s.data() as any).subject || ""), action: "added", title: String((s.data() as any).text || "").slice(0, 120) })),
-        ...edited.map((s: any) => ({ subject: String((s.data() as any).subject || ""), action: "edited", title: String((s.data() as any).text || "").slice(0, 120) })),
-        ...removed.map((s: any) => ({ subject: String((s.data() as any).subject || ""), action: "removed", title: String((s.data() as any).text || "").slice(0, 120) })),
+        ...added.map((c) => ({ subject: c.subject, action: "added", title: c.title })),
+        ...edited.map((c) => ({ subject: c.subject, action: "edited", title: c.title })),
+        ...removed.map((c) => ({ subject: c.subject, action: "removed", title: c.title })),
       ];
-      const stampRefs = [...added, ...edited].map((s: any) => s.ref);
+      const stampRefs = [...added, ...edited].map((c) => c.ref);
       const stampChunk = (refs: any[], includeRecords: boolean) => {
         const b = adminDb.batch();
         if (includeRecords) {

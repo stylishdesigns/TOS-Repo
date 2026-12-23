@@ -13,9 +13,9 @@ const ok = (c: boolean, msg: string) => { if (c) passed++; else { failed++; cons
 const sp = read('src/components/student-portal/tabs/StudentPractice.tsx');
 const chainState = read('src/components/tos/chainState.test.ts');
 
-ok(chainState.includes('const NEWEST = 1046;'), 'the chain horizon records batch 1044');
+ok(chainState.includes('const NEWEST = 1047;'), 'the chain horizon records batch 1044');
 let stale = 0;
-for (let n = 1047; n <= 1065; n++) { if (existsSync(join(root, `src/components/tos/batch${n}.test.ts`))) stale++; }
+for (let n = 1048; n <= 1066; n++) { if (existsSync(join(root, `src/components/tos/batch${n}.test.ts`))) stale++; }
 ok(stale === 0, 'no batch number beyond 1045 exists yet');
 
 ok(!sp.includes('rankOf'), 'the analytics review no longer ranks wrong answers first');

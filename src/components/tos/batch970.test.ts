@@ -37,7 +37,7 @@ ok(!practice.includes('${n} questions'), 'no option appends the word questions')
 ok(practice.includes('const lengthDropdownOptions = useMemo('), 'the adaptive dropdown itself survives');
 
 // ---- 3. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1046;'), 'the chain horizon records batch 971');
+ok(chainState.includes('const NEWEST = 1047;'), 'the chain horizon records batch 971');
 ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(existsSync('src/components/tos/batch967.test.ts'), 'the batch 967 test file exists');
 ok(existsSync('src/components/tos/batch969.test.ts'), 'the batch 969 test file exists');

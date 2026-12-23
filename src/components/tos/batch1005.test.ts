@@ -28,7 +28,7 @@ ok(door.includes('for (const k of ["klass", "explanation", "imageLink", "marking
 ok(door.includes('if (row.year == null) delete row.year;'), 'an empty year no longer rides the file');
 ok(door.includes('if (row.marks == null) delete row.marks;'), 'a marks field with no marks no longer rides the file');
 ok(door.includes('if (row.table == null) delete row.table;'), 'a row with no data table no longer carries the empty table');
-ok(door.includes('        return row;\n      });'), 'the door builder returns the slimmed row');
+ok(door.includes('        return row;\n      };'), 'the door builder returns the slimmed row');
 
 // --- 2. the essay fields ride the door publish exactly as the console one does ---
 ok(door.includes('type: String(d.type || "mcq"),'), 'the door publish stamps the question type');
@@ -50,7 +50,7 @@ ok(strippedFields.every((f) => !stripLine.includes(f)), 'the strip never touches
 
 // --- 5. the chain horizon ---
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1046;'), 'the chain horizon stands at 1006');
+ok(chainState.includes('const NEWEST = 1047;'), 'the chain horizon stands at 1006');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1005.test.ts')), 'batch1005.test.ts exists');
 ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 
