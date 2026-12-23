@@ -30,8 +30,8 @@ const neutralAt = boot.indexOf("el.classList.add('neutral')");
 const tosAt = boot.indexOf("el.classList.add('tos')");
 check('the neutral state comes before the TOS wordmark fallback',
   neutralAt > -1 && tosAt > neutralAt);
-check('the facility boot still paints the remembered name and logo (colour waits for the live lookup, batch 1036)',
-  boot.includes("localStorage.getItem('tos:launch-brand')") && boot.includes('if (db998.name) nm.textContent'));
+check('the facility boot still paints the remembered brand (batch 1048)',
+  boot.includes("localStorage.getItem('tos:launch-brand')") && boot.includes('if (name998) nm.textContent'));
 
 // The splash: the facility's own animation, from the lookup, first launch.
 check('the splash accepts the facility branding directly',

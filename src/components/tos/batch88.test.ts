@@ -16,7 +16,7 @@ let failures = 0;
 const check = (name: string, ok: boolean) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`); if (!ok) failures++; };
 
 const index = readFileSync(`${root}/index.html`, 'utf8');
-check('the boot paints no remembered colour; the live lookup paints with the same var mix (batch 1036)', !index.includes("'tos:accent:'") && index.includes('color-mix(in oklab'));
+check('the boot paints the remembered facility colour (batch 1048 restores batch 88)', index.includes("'tos:accent:'") && index.includes('color-mix(in oklab'));
 check('the boot colours a facility door only, never a TOS surface', index.includes('wantFacility88') && index.includes('tosRoute88'));
 check('the boot colours the ?centre= door and the facility path door', index.includes("[?&]centre=([^&]+)") && index.includes('pFacility88'));
 
@@ -26,8 +26,8 @@ check('the cache is keyed per facility, lowercase', cache.includes("tos:accent:$
 check('the root paint computes the same brand vars as a facility wrapper', cache.includes("'--color-orange-500': a") && cache.includes("'--on-brand'"));
 
 const main = readFileSync(`${root}/src/main.tsx`, 'utf8');
-check('the boot never paints a remembered colour before the app renders (batch 1036: the live lookup paints)', !main.includes('applyAccentToRoot(cachedAccentFor'));
-check('the boot paint comment explains why the memory is gone', main.includes('the boot no longer paints a remembered colour'));
+check('the app paints the cached colour before it renders (batch 1048)', main.includes('applyAccentToRoot(cachedAccentFor(doorSlug()))'));
+check('the paint runs before the React root mounts', main.indexOf('applyAccentToRoot(cachedAccentFor(doorSlug()))') < main.indexOf('createRoot('));
 
 const app = readFileSync(`${root}/src/App.tsx`, 'utf8');
 check('the app remembers each door colour when the centre is known', app.includes('rememberAccent(slug, rememberedAccent)') && app.includes('applyAccentToRoot(rememberedAccent)'));

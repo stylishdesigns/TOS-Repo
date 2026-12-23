@@ -59,14 +59,7 @@ export function LaunchSplash({ tos, plain, neutral, persistOff, facility }: { to
     // app paints its own splash from the lookup, first launch included.
     const base: LaunchBranding = (facility && /^#[0-9a-fA-F]{6}$/.test(String(facility.accent || '')))
       ? { centreId: '', logo: String(facility.logoUrl || ''), name: String(facility.centreName || ''), accent: String(facility.accent) }
-      : (() => {
-          // Batch 1036: the remembered brand dresses the splash with its name
-          // and logo only, never its colour. A facility that changed its
-          // colour left this memory holding the old one, and the splash must
-          // not flash it before the live accent lands.
-          const r = readPersisted();
-          return r ? { centreId: r.centreId, logo: r.logo, name: r.name, accent: '' } : { logo: '', name: '', accent: '' };
-        })();
+      : readPersisted() || { logo: '', name: '', accent: '' };
     const next: LaunchBranding = {
       centreId: String(activeCentre?.id || '') || base.centreId,
       logo: String(activeCentre?.logoUrl || activeCentre?.branding?.logo || activeCentre?.branding?.logoUrl || '') || base.logo,
@@ -82,8 +75,7 @@ export function LaunchSplash({ tos, plain, neutral, persistOff, facility }: { to
           const r = JSON.parse(raw);
           next.logo = next.logo || String(r.logoUrl || r.logo || '');
           next.name = next.name || String(r.name || r.centreName || '');
-          // Batch 1036: the install flow's remembered colour is history too;
-          // only the live accent may colour the splash.
+          next.accent = next.accent || (/^#[0-9a-fA-F]{6}$/.test(String(r.accent || '')) ? String(r.accent) : '');
         }
       } catch { /* private mode */ }
     }

@@ -47,9 +47,8 @@ check('the facility website loads on a neutral splash, then the facility splash'
   plp.includes('persistOff') &&
   plp.includes('window.setTimeout(() => setSplashHold(false), 1100)'));
 check('the boot splash treats a facility-landing address as a facility door',
-  boot.includes('var pFacility') && boot.includes('var wantFacility = facilityRoute || pFacility'));
-check('the boot splash paints no remembered colour (batch 1036: the live lookup paints instead)',
-  boot.includes("var hex = '';") && !boot.includes('dbHex998 || dbAcc998'));
+  boot.includes('var pFacility') && boot.includes('var wantFacility = facilityRoute || pFacility') &&
+  boot.includes("var hex = dbHex998 || dbAcc998 || (wantFacility && brandOk && !pFacility && !qFacility ? String(b.accent) : '')")); // batch 998: ?centre= doors paint their own remembered brand first, then fall back; batch 1048 restores it
 check('the reserved addresses still load on the TOS splash',
   boot.includes("['app', 'start', 'api', 'tos', 'login', 'admin', 'support', 'preview', 'terms', 'privacy']"));
 if (failed) { console.log(`batch 71: ${failed} check(s) failed`); process.exit(1); }

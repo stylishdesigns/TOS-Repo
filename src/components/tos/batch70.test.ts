@@ -21,7 +21,7 @@ check('the boot splash knows the installed-app window',
   boot.includes("(display-mode: standalone)") && boot.includes('navigator.standalone'));
 check('the boot splash paints facility memory only inside the installed app',
   boot.includes("var wantFacility = facilityRoute || pFacility || qFacility || (!tosRoute && appLike && (hint === 'facility' || (hint === null && brandOk)));") &&
-  boot.includes('wantFacility && brandOk && (b.name || b.logo)'));
+  boot.includes('!pFacility && !qFacility ? String(b.accent)'));
 check('a facility door still paints its facility in any browser',
   boot.includes('var wantFacility = facilityRoute ||'));
 check('the React splash refuses app memory in a browser tab',
@@ -30,6 +30,6 @@ check('the React splash refuses app memory in a browser tab',
 check('the app-context splash is untouched',
   app.includes('if (isAppContext) return false;'));
 check('the launch splash component keeps its memory path for the app',
-  splash.includes("const r = readPersisted();") && splash.includes("name: r.name, accent: '' }"));
+  splash.includes("readPersisted() || { logo: '', name: '', accent: '' }"));
 if (failed) { console.log(`batch 70: ${failed} check(s) failed`); process.exit(1); }
 console.log('batch 70: all checks pass');
