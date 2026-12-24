@@ -46,7 +46,7 @@ ok(mt.includes("style={{ verticalAlign: '-0.45em' }}"), 'fractions stack inline'
 // The console surfaces now render through it.
 const lib = src('src/components/tos/TosQuestionLibrary.tsx');
 ok(lib.includes("import { MathText } from '../student-portal/tabs/MathText';"), 'library import');
-ok((lib.match(/<MathText as="span"/g) || []).length === 4, 'library stem, guide, options, explanation');
+ok((lib.match(/<MathText as="span"/g) || []).length === 5, 'library stem, guide, options, explanation and the grouped passage');
 const mocks = src('src/components/tos/TosMocks.tsx');
 ok(mocks.includes("from '../student-portal/tabs/MathText'"), 'mock bank import');
 ok((mocks.match(/<MathText as="span" text=\{q\.text\}/g) || []).length === 2, 'both mock bank rows');

@@ -42,7 +42,7 @@ ok(ui.includes("const essayAllowed = kind === 'practice' && activeExamQType !== 
 ok(ui.includes("activeExamQType === 'theory' ? 'essay' : essayAllowed ? essayView : 'mcq'"), 'essay-only programmes show essays without a toggle');
 ok(ui.includes("{essayAllowed && ("), 'the split only appears when the programme serves both');
 ok(ui.includes("onClick={() => setEssayView('mcq')}") && ui.includes("onClick={() => setEssayView('essay')}"), 'the topic view has the MCQ and Essay toggle');
-ok(ui.includes("shownTopicQs.map((q: any, i: number) =>"), 'the topic list filters by the picked mode');
+ok(ui.includes("const qs = shownTopicQs as any[];"), 'the topic list filters by the picked mode (the filtered list feeds the passage-grouped render)');
 ok(ui.split("activeEssayView === 'essay' ||").length - 1 >= 2, 'bulk edit and bulk delete stay in the MCQ view');
 ok(ui.includes('bg-violet-500/15 text-violet-300">Essay</span>'), 'essay rows carry the Essay chip');
 ok(ui.includes('{q.marks} marks'), 'essay rows show their marks');
