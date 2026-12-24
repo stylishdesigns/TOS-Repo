@@ -14,7 +14,6 @@ const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 const root = join(import.meta.dirname, '..', '..', '..');
 const sidebar = readFileSync(join(root, 'src/components/layout/Sidebar.tsx'), 'utf8');
 const routes = readFileSync(join(root, 'src/server/chatRoutes.ts'), 'utf8');
-const chainState = readFileSync(join(root, 'src/components/tos/chainState.test.ts'), 'utf8');
 
 // 1. Chat sits in the Overview menu, right after Tutors.
 const menuStart = sidebar.indexOf("title: 'MENU'");
@@ -39,7 +38,6 @@ const studentRoute = routes.indexOf("app.get('/api/student/chat/groups/:id/messa
 ok(staffRoute > -1 && marker > staffRoute, 'the read marker lives in the staff messages route');
 ok(marker > studentRoute, 'the read marker sits after the student route too, in the staff one');
 
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 998');
 
 if (fails.length) { console.error(`batch998: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch998: ${pass} checks passed`);

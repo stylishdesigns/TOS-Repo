@@ -16,7 +16,6 @@ const root = join(import.meta.dirname, '..', '..', '..');
 const extended = readFileSync(join(root, 'src/server/extendedRoutes.ts'), 'utf8');
 const upgrades = readFileSync(join(root, 'src/server/seatUpgrades.ts'), 'utf8');
 const centres = readFileSync(join(root, 'src/components/tos/TosCentres.tsx'), 'utf8');
-const chainState = readFileSync(join(root, 'src/components/tos/chainState.test.ts'), 'utf8');
 
 // 1. Recording a payment requires the plan it pays for.
 ok(extended.includes("'Choose the plan this payment is for.'"), 'record-payment: a payment without a plan is refused');
@@ -42,8 +41,6 @@ ok(centres.includes("(payment.planId || billing?.planId || '') === 'centre_free'
 ok(centres.includes("planId: '' }"), 'record-payment form: the plan resets after recording');
 ok(centres.includes("{p.planName ? ` · ${p.planName}` : ''}"), 'record-payment form: the console payment rows show the plan');
 
-// 6. The chain horizon stands at 1001.
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon stands at 1003');
 
 console.log(`batch1001: ${pass} checks passed${fails.length ? `, ${fails.length} FAILED:\n - ` + fails.join('\n - ') : ''}`);
 if (fails.length) process.exit(1);

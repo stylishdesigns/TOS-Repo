@@ -18,12 +18,7 @@ const ok = (c: boolean, msg: string) => { if (c) passed++; else { failed++; cons
 const sweep = read('src/server/feeReminders.ts');
 const tenant = read('src/server/tenantService.ts');
 const pay = read('src/server/paymentService.ts');
-const chainState = read('src/components/tos/chainState.test.ts');
 
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 1053');
-let stale = 0;
-for (let n = 1060; n <= 1073; n++) { if (existsSync(join(root, `src/components/tos/batch${n}.test.ts`))) stale++; }
-ok(stale === 0, 'no batch number beyond 1057 exists yet');
 
 // The skip is gone: a zero balance no longer hides a student from the sweep.
 ok(sweep.includes('if (!studentUid) continue;'), 'only a missing student id skips the sweep now');

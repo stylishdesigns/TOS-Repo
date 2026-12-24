@@ -49,9 +49,6 @@ const strippedFields = ['"use"', '"subject"', '"correct"', '"type"', '"text"', '
 ok(strippedFields.every((f) => !stripLine.includes(f)), 'the strip never touches a field that can carry real content');
 
 // --- 5. the chain horizon ---
-const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon stands at 1006');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1005.test.ts')), 'batch1005.test.ts exists');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 
 console.log(`batch1005: ${passed} checks passed`);

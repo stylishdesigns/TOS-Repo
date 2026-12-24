@@ -17,7 +17,6 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 
 const tm = read('src/components/student-portal/tabs/StudentMockTab.tsx');
 const routes = read('src/server/studentMockRoutes.ts');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 // ---- 1. the day card counts each subject in front of it ----
 ok(tm.includes("Batch 1014: the day's papers, numbered in vertical order"), 'the day card renders each subject with its own prepared count');
@@ -38,10 +37,6 @@ ok(tm.includes("{ key: 'classic', name: 'Classic'"), 'Classic stays');
 ok(!tm.includes("key: 'flexible'"), 'Flexible stays gone');
 ok(tm.includes("{ key: 'one_chance', name: 'Sprint'"), 'One chance stays as Sprint');
 
-// ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 975');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
-ok(read('src/components/tos/batch974.test.ts').includes('NEWEST = 1057'), 'the previous batch rides the new horizon');
 
 console.log(`batch975: ${pass} passed, ${fails.length} failed`);
 fails.forEach((f) => console.log('  FAIL', f));

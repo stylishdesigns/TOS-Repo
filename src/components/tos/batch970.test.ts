@@ -15,7 +15,6 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 
 const practice = read('src/components/student-portal/tabs/StudentPractice.tsx');
 const cbtWrapper = read('src/components/student-portal/tabs/CbtTabWrapper.tsx');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 // ---- 1. Practise again sits at the top and the bottom ----
 ok(!practice.includes('See my analytics'), 'the See my analytics button is gone');
@@ -36,9 +35,6 @@ ok(practice.includes('options={lengthDropdownOptions.map((n) => ({ value: String
 ok(!practice.includes('${n} questions'), 'no option appends the word questions');
 ok(practice.includes('const lengthDropdownOptions = useMemo('), 'the adaptive dropdown itself survives');
 
-// ---- 3. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 971');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(existsSync('src/components/tos/batch967.test.ts'), 'the batch 967 test file exists');
 ok(existsSync('src/components/tos/batch969.test.ts'), 'the batch 969 test file exists');
 

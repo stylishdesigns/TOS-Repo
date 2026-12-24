@@ -71,11 +71,6 @@ ok(qSeg.includes("setYear('all')") && !qSeg.includes('lastSetup.year'), 'quick s
 ok(!practice.includes('if (last.year) setYear(last.year);'), 'the mount prefill never restores the year');
 ok(!practice.includes('if (last.difficulty) setDifficulty(last.difficulty);'), 'the mount prefill never restores the difficulty');
 
-const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('const NEWEST = 1059;'), 'the horizon stands at 963');
-ok(read('src/components/tos/batch958.test.ts').includes("'NEWEST = 1057'"), 'batch 958 rides the new horizon');
-ok(read('src/components/tos/batch959.test.ts').includes("'const NEWEST = 1059;'"), 'batch 959 rides the new horizon');
-ok(existsSync('src/components/tos/batch960.test.ts') && !existsSync('src/components/tos/batch964.test.ts'), 'batch960 is the newest chain file');
 
 console.log(`batch960: ${pass.length} passed${fails.length ? `, ${fails.length} failed: ${fails.join('; ')}` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

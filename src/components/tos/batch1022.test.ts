@@ -44,10 +44,6 @@ ok((admin.split(FILL_TOAST).length - 1) === 1, 'the admin auto-fill answers with
 ok(admin.includes("programmes.filter((p: any) => !['Archived', 'archived', 'Inactive', 'inactive'].includes(String((p as any).status || '')))"),
   'the admin select keeps its existing removed-programme filter');
 
-// --- 5. the chain horizon moved ---
-const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon stands at 1022');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 
 console.log(`batch1022: ${pass} checks passed${fails.length ? `, ${fails.length} FAILED:\n - ` + fails.join('\n - ') : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

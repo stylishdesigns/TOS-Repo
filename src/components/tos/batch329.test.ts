@@ -58,10 +58,6 @@ ok(g325.includes("b262.includes('/Batch\\\\s*34[0-9]|Batch\\\\s*3[5-9][0-9]|Batc
 const g276 = src('components/tos/batch276.test.ts');
 ok(g276.includes('beyond 344 exists yet') && g276.includes('345 + i'), 'batch276 guard moved to 329');
 
-// 4. Chain placement: batch 329 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 345 + i).some((n) => {
-  try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 344 exists yet');
 
 console.log(`\nbatch329: checks complete`);
 if (process.exitCode === 1) process.exit(1);

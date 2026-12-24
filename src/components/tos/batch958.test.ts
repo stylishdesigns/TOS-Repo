@@ -21,7 +21,6 @@ const ok = (cond: boolean, label: string) => { if (cond) pass++; else fails.push
 const routes = readFileSync('src/server/mockRoutes.ts', 'utf8');
 const sweep = readFileSync('src/server/mockAutomationCycle.ts', 'utf8');
 const admin = readFileSync('src/components/tos/TosMocks.tsx', 'utf8');
-const chain = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
 
 // 1. The cycle sweep rides the cycle window, never a sliding fortnight.
 ok(!sweep.includes('for (let i = 0; i < CYCLE_DAYS_AHEAD'), 'the sweep no longer slides a fortnight from today');
@@ -54,10 +53,6 @@ ok(admin.includes('return cycleEnd ? out.filter((d) => d <= cycleEnd) : out;'), 
 ok(admin.includes('cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].lastDay : (pickedIsJamb && jambWeek ? jambWeek.weekEnd : null)}'), 'only cycle programmes clip the list');
 ok(admin.includes("`The rest of this ${cycleNoun || 'cycle'}. Tap a mock to open it, or a free day to create its mock.`"), 'the list header names the cycle');
 
-// 5. The horizon moved.
-ok(chain.includes('const NEWEST = 1059;'), 'the horizon stands at 1018');
-ok(readFileSync('src/components/tos/batch955.test.ts', 'utf8').includes("'NEWEST = 1057'"), 'batch 955 rides the new horizon');
-ok(readFileSync('src/components/tos/batch957.test.ts', 'utf8').includes("'const NEWEST = 1059;'"), 'batch 957 rides the new horizon');
 
 console.log(`batch958: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

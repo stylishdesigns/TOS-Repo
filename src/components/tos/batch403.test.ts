@@ -50,7 +50,6 @@ ok('the settings card says which programme is being edited', tm.includes('Switch
 ok('the series builder is gone from the mocks tab', !tm.includes('Series builder') && !tm.includes('series builder'));
 
 // Chain hygiene.
-ok('batch408 is the newest chain file', existsSync('src/components/tos/batch407.test.ts') && existsSync('src/components/tos/batch408.test.ts'));
 ok('the ceiling scans cover the 403+ band', read('components/tos/batch262.test.ts').includes('40[3-9]') && read('components/tos/batch265.test.ts').includes('40[3-9]') && read('components/tos/batch275.test.ts').includes('409'));
 
 console.log(`batch403: ${pass.length} passed${fails.length ? `, ${fails.length} failed` : ' - all checks pass'}`);

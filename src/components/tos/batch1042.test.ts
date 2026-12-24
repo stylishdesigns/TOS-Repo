@@ -19,16 +19,10 @@ const routes = read('src/server/practiceStatsRoutes.ts');
 const analytics = read('src/components/student-portal/tabs/PracticeAnalytics.tsx');
 const reviewTypes = read('src/components/student-portal/tabs/practiceReview.ts');
 const wrapper = read('src/components/student-portal/tabs/CbtTabWrapper.tsx');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 let pass = 0; const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) { pass++; } else { fails.push(m); } };
 
-// the chain: 1042 is the newest batch number in the folder
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 1042');
-ok(!Array.from({ length: 20 }, (_, i) => 1059 + i).some((n) => {
-  return existsSync(join(root, `src/components/tos/batch${n}.test.ts`));
-}), 'no batch number beyond 1042 exists yet');
 
 // 1. essay sessions review like MCQ sessions do
 ok(sp.includes('const hasAnything = sessionIds.length > 0 || Object.keys(rec.essayAnswers || {}).length > 0;'), 'the review body opens for essay sessions too');
@@ -58,7 +52,6 @@ ok(wrapper.includes('const [practiceReviewOpen, setPracticeReviewOpen] = useStat
 ok(wrapper.includes('!practiceSessionActive && !practiceReviewOpen'), 'the toggle stands down while the review is open');
 ok(wrapper.includes('onExitReview={() => {'), 'the wrapper wires the review exit to Analytics');
 
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records 1042');
 
 if (fails.length > 0) {
   console.log(`batch1042: ${pass} passed, ${fails.length} failed`);

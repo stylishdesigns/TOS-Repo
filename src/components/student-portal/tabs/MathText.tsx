@@ -10,6 +10,8 @@ import React from 'react';
 // the symbol set exam questions use. No typesetting dependency: the bank's
 // maths is exam-level, and anything the reader cannot place stays as the
 // raw text it came in as, never garbled.
+// Batch 1060: brace powers ("x^{2}") render as superscripts in the plain
+// stretches too, and backslash-free $...$ runs no longer print raw.
 
 export type MathNode =
   | { t: string }
@@ -159,7 +161,7 @@ function renderNodes(nodes: MathNode[], keyBase: string): React.ReactNode[] {
 }
 
 // Batch 170's caret powers, unchanged, for the plain stretches.
-const SUP_RE = /\^\(([^()]{1,12})\)|\^([-+]?[0-9a-zA-Z]{1,6})/g;
+const SUP_RE = /\^\(([^()]{1,12})\)|\^\{([^{}]{1,12})\}|\^([-+]?[0-9a-zA-Z]{1,6})/g;
 
 type Piece = string | { sup: string };
 
@@ -170,7 +172,7 @@ function splitPowers(raw: string): Piece[] {
   let m: RegExpExecArray | null;
   while ((m = SUP_RE.exec(raw))) {
     if (m.index > last) out.push(raw.slice(last, m.index));
-    out.push({ sup: m[1] ?? m[2] });
+    out.push({ sup: m[1] ?? m[2] ?? m[3] });
     last = m.index + m[0].length;
   }
   if (last < raw.length) out.push(raw.slice(last));
@@ -196,6 +198,12 @@ const PlainPiece: React.FC<{ raw: string }> = ({ raw }) => {
 // dollar amount ("$5,000") keeps its sign and reads as money, not maths.
 const MATH_RUN = /\$([^$]+)\$/g;
 
+// Batch 1060: a $...$ run without a backslash command is maths too —
+// "$x^{2}+7x+12$" and "$(x+6)(x+2)$" reached the screen raw because the
+// old money fallback swallowed them. Only a pure money amount
+// ("$5,000") keeps its dollar sign now; every other run parses.
+const MONEY_RUN = /^\d[\d,]*(?:\.\d+)?$/;
+
 export const MathText: React.FC<{
   text: string;
   className?: string;
@@ -217,8 +225,14 @@ export const MathText: React.FC<{
           {renderNodes(parseMathNodes(m[1]), `m${seq}`)}
         </span>,
       );
-    } else {
+    } else if (MONEY_RUN.test(m[1].trim())) {
       parts.push(<PlainPiece key={`d${seq}`} raw={m[0]} />);
+    } else {
+      parts.push(
+        <span key={`m${seq}`} className="whitespace-nowrap">
+          {renderNodes(parseMathNodes(m[1]), `m${seq}`)}
+        </span>,
+      );
     }
     last = m.index + m[0].length;
     seq += 1;

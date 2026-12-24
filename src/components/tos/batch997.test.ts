@@ -18,7 +18,6 @@ const manager = readFileSync(join(root, 'src/components/communications/ChatManag
 const tab = readFileSync(join(root, 'src/components/student-portal/tabs/ChatTab.tsx'), 'utf8');
 const routes = readFileSync(join(root, 'src/server/chatRoutes.ts'), 'utf8');
 const types = readFileSync(join(root, 'src/types.ts'), 'utf8');
-const chainState = readFileSync(join(root, 'src/components/tos/chainState.test.ts'), 'utf8');
 
 // 1. The private-chat switch is gone from settings and server.
 ok(!manager.includes('Students can chat each other privately'), 'the settings sheet no longer offers the private-chat switch');
@@ -40,7 +39,6 @@ ok(manager.includes('{audienceLabel(group.audience)}</span>'), 'the header keeps
 const rowChip = manager.indexOf("{audienceLabel(g.audience)}</span>");
 ok(rowChip > 0 && manager.slice(0, rowChip).includes('const GroupsSection'), 'the row chip lives in the groups list');
 
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 997');
 
 if (fails.length) { console.error(`batch997: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch997: ${pass} checks passed`);

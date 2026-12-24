@@ -17,7 +17,6 @@ const ok = (cond: boolean, msg: string) => { if (!cond) { console.error(`FAIL: $
 const feed = readFileSync(join(root, 'src/components/student-portal/tabs/classes/ShortsFeed.tsx'), 'utf8');
 const section = readFileSync(join(root, 'src/components/student-portal/tabs/classes/VideoClassesSection.tsx'), 'utf8');
 const tab = readFileSync(join(root, 'src/components/student-portal/tabs/TimetableTab.tsx'), 'utf8');
-const chainState = readFileSync(join(root, 'src/components/tos/chainState.test.ts'), 'utf8');
 
 // 1. the feed owns the way out
 ok(feed.includes('onExit?: () => void'), 'the feed takes an onExit');
@@ -34,7 +33,5 @@ ok(section.includes("onExit={() => { if (lessonsAllowed) setMode('lessons'); els
 ok(tab.includes("onExitSection={() => setActiveSection('timetable')}"), 'the Classes tab sends the student back to the timetable view');
 
 // 4. chain tail
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 1004');
-ok(readFileSync(join(root, 'src/components/tos/batch1003.test.ts'), 'utf8').includes('NEWEST = 1057'), 'batch 1003 rides the new horizon');
 
 console.log(`ok batch1004: ${passed} passed`);

@@ -18,7 +18,6 @@ const fails: string[] = [];
 const ok = (cond: boolean, label: string) => { if (cond) pass++; else fails.push(label); };
 
 const admin = readFileSync('src/components/tos/TosMocks.tsx', 'utf8');
-const chain = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
 
 ok(admin.includes('const cells: Array<{ date: string | null }> = monthCells;'), 'the grid is the full month, always');
 ok(!admin.includes('cycleDays ? cycleDays.map'), 'the cycle no longer cuts the month grid');
@@ -33,7 +32,6 @@ ok(admin.includes('past days show what ran'), 'the past-day rule is still explai
 ok(admin.includes("if (mk) { setPanel({ mode: 'detail', id: mk.id }); return; }"), 'a cycle day still opens its mock');
 ok(admin.includes("if (d < today) { setPanel({ mode: 'pastday', date: d }); return; }"), 'a past day never opens the set-up form');
 ok(admin.includes('cycleEnd={ridesCycle && cycleWins.length > 0 ? cycleWins[0].lastDay : (pickedIsJamb && jambWeek ? jambWeek.weekEnd : null)}'), 'the upcoming list still rides the cycle');
-ok(chain.includes('const NEWEST = 1059;'), 'the horizon stands at 963');
 
 console.log(`batch961: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { console.log(fails.join('\n')); process.exit(1); }

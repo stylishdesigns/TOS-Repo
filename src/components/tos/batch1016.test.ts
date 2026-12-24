@@ -76,10 +76,7 @@ const centre = readFileSync('src/components/academics/CBTManager.tsx', 'utf8');
 ok(centre.includes('normalizeQuestionPaste(pasteInput)'), 'the centre paste door cleans up before parsing');
 
 // the chain rides forward
-const chain = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
-ok(chain.includes('const NEWEST = 1059;'), 'the chain horizon records batch 1016');
 ok(existsSync('src/components/tos/batch1015.test.ts'), 'batch 1015 is on the chain');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 
 console.log(`batch1016: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

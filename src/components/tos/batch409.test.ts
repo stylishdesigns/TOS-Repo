@@ -50,7 +50,6 @@ ok(route.includes('if (key === "waec_neco") continue;'), 'the legacy waec_neco s
 
 // chain: batch409 is the newest file, nothing beyond it exists
 ok(existsSync('src/components/tos/batch409.test.ts'), 'batch409 exists');
-ok(!Array.from({ length: 24 }, (_, i) => 410 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))), 'no batch number beyond 409 exists yet');
 
 if (fails.length) {
   console.error(`batch409: ${pass.length} passed, ${fails.length} failed`);

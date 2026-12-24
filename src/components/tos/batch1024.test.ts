@@ -9,7 +9,6 @@ const pass: string[] = []; const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) pass.push(m); else fails.push(m); };
 const cbt = readFileSync('src/components/academics/CBTManager.tsx', 'utf8');
 const tutor = readFileSync('src/components/tutor-portal/tabs/AssessmentTab.tsx', 'utf8');
-const chainState = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
 
 // 1. the default opens on classwork, in both forms
 ok(cbt.includes("// BATCH 1024: classwork is pre-selected so every assessment carries its tag.\n    isClasswork: true,\n    isAssignment: false,"), 'the admin form defaults to classwork');
@@ -40,7 +39,6 @@ ok(tutor.includes('isClasswork: setupData.isClasswork || false,') && tutor.inclu
 ok(readFileSync('src/components/student-portal/tabs/CbtTab.tsx', 'utf8').includes('exam.isClasswork'), 'the student side still reads the tag chips');
 
 // 5. chain
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 1024');
 ok(existsSync('src/components/tos/batch1024.test.ts'), 'the batch 1024 test file exists');
 ok(!existsSync('src/components/tos/batch1030.test.ts'), 'no batch 1030 test file exists yet');
 

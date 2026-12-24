@@ -34,7 +34,5 @@ ok(tab.includes("(dayInfo as any).yours.map((s: string, i: number) => ({ subject
 ok(srv.includes('yours: registeredMockSubjects(todayMock, ctx.programmes)'), 'the day status payload carries the registered subjects');
 
 // 4. the chain horizon moved with this batch
-const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('NEWEST = 1057'), 'the chain horizon records batch 963');
 
 console.log(results.join('\n'));

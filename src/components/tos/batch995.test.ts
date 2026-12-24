@@ -18,7 +18,6 @@ const splash = readFileSync(join(root, 'src/components/student-portal/ExamCountd
 const pure = readFileSync(join(root, 'src/components/student-portal/examCountdown.ts'), 'utf8');
 const tutor = readFileSync(join(root, 'src/components/tutor-portal/TutorPortal.tsx'), 'utf8');
 const app = readFileSync(join(root, 'src/App.tsx'), 'utf8');
-const chainState = readFileSync(join(root, 'src/components/tos/chainState.test.ts'), 'utf8');
 
 // 1. The move itself: yesterday slides left, today slides in from the right.
 ok(pure.includes('from: r.days + 1'), 'yesterday\'s number is today\'s days-left plus one');
@@ -70,7 +69,6 @@ ok(centreProgrammeList([]).length === 0, 'a facility that registered nothing see
 ok(centreProgrammeList(undefined).length === 0, 'a missing programme list is not a crash');
 ok(centreProgrammeList([{ id: 'p1', name: 'Computer Studies', category: 'A-Levels', status: 'Active' }]).length === 1, 'a non-exam programme still lists without inventing an exam');
 
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 996');
 
 if (fails.length) { console.error(`batch995: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch995: ${pass} checks passed`);

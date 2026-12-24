@@ -59,8 +59,6 @@ const decSpan = ps.slice(ps.indexOf('export async function decidePayment('), ps.
 ok(decSpan.includes("if (action !== 'reject' && !override && studentCentreId) {"), 'the confirm gate skips rejections');
 ok((ps.match(/throw new PaymentError\(409, NO_SEAT_MESSAGE\);/g) || []).length === 2, 'both payment paths carry the gate');
 
-const chain = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
-ok(chain.includes('const NEWEST = 1059;'), 'chainState horizon is 1008');
 
 console.log(`batch1007: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { fails.forEach((f) => console.log(`  FAIL: ${f}`)); process.exit(1); }

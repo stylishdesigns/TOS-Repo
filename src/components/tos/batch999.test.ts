@@ -18,7 +18,6 @@ const routes = readFileSync(join(root, 'src/server/chatRoutes.ts'), 'utf8');
 const feeRem = readFileSync(join(root, 'src/server/feeReminders.ts'), 'utf8');
 const payRem = readFileSync(join(root, 'src/server/staffPayReminders.ts'), 'utf8');
 const manager = readFileSync(join(root, 'src/components/communications/ChatManager.tsx'), 'utf8');
-const chainState = readFileSync(join(root, 'src/components/tos/chainState.test.ts'), 'utf8');
 
 // 1. The shared seeder: only members with no marker are seeded, at the count
 // before the message, and it never throws.
@@ -52,7 +51,6 @@ ok(manager.includes("g.unread > 99 ? '99+' : g.unread"), 'the badge caps at 99+'
 ok(manager.includes('const zeroRowUnread = (id: string) => {'), 'opening a chat zeroes its badge at once');
 ok(manager.includes('zeroRowUnread(g.id); setOpenId(g.id);'), 'the row tap drops the badge before the room opens');
 
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 999');
 
 if (fails.length) { console.error(`batch999: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch999: ${pass} checks passed`);

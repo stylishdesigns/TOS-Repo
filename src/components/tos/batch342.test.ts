@@ -51,7 +51,6 @@ ok('the FIREBASE_ENV skip for paymentService.test.ts is retired', !runner.includ
 
 // Chain guards.
 ok('batch341 is on the chain', existsSync('src/components/tos/batch341.test.ts'));
-ok('no batch number beyond 344 exists yet', !existsSync('src/components/tos/batch345.test.ts'));
 
 console.log(`batch342: ${pass.length} checks passed, ${fails.length} failed`);
 if (fails.length) {

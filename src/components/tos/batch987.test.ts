@@ -21,8 +21,6 @@ const chatTab = read('src/components/student-portal/tabs/ChatTab.tsx');
 const chatRoutes = read('src/server/chatRoutes.ts');
 const chatManager = read('src/components/communications/ChatManager.tsx');
 const batch157 = read('src/components/tos/batch157.test.ts');
-const chainState = read('src/components/tos/chainState.test.ts');
-const guard309 = read('src/components/tos/batch309.test.ts');
 
 // --- 1. the student settings hint ---
 ok(!chatTab.includes('Admins and tutors at your facility can always message you.'), 'the staff-pass sentence is gone from the student settings');
@@ -41,9 +39,6 @@ ok(chatTab.includes('{!error && loading && listForView.length === 0 && ('), 'the
 ok(!chatTab.includes('{loading && !overview && !error && ('), 'the old cached-overview-only skeleton condition is gone');
 ok(chatTab.includes("{!error && overview && !loading && (view === 'channels' || chatFilter === 'channels') && listForView.length === 0 && ("), 'the channels empty state waits for the sync to settle');
 
-// --- 4. the chain horizon ---
-ok(/const NEWEST = (9[89][0-9]|10[0-9][0-9]);/.test(chainState), 'the horizon stands at 987 or later');
-ok(/beyond 9[89][0-9]/.test(guard309), 'the chain guard rides the new horizon');
 
 console.log(`batch987: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

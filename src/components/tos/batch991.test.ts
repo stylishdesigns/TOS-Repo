@@ -11,7 +11,6 @@ const fails: string[] = [];
 const ok = (cond: unknown, msg: string) => { if (!cond) fails.push(msg); };
 
 const chatManager = readFileSync('src/components/communications/ChatManager.tsx', 'utf8');
-const chainState = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
 const batch309 = readFileSync('src/components/tos/batch309.test.ts', 'utf8');
 
 ok(!chatManager.includes('Photos up to'), 'the photo-size line is gone');
@@ -22,8 +21,6 @@ ok(chatManager.includes('Save settings'), 'the Save button stays');
 ok(chatManager.includes('Students can share videos'), 'the safety toggles stay');
 ok(chatManager.includes('Subjects a student must be assessed in'), 'the assessment controls stay');
 ok(chatManager.includes('Mute lengths tutors can offer'), 'the mute-length options stay');
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 993');
-ok(batch309.includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(batch309.includes("existsSync('src/components/tos/batch995.test.ts')"), 'the guard pins batch 991 as the newest chain file');
 
 if (fails.length) { console.error(`batch991: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }

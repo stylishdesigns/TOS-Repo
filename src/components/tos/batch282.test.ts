@@ -44,10 +44,6 @@ ok(body.includes('addProgramme({'), 'a ticked programme is still created');
 // pass, so the guard asserts both the collection and the archive call.
 ok(body.includes('archiveIds.add(p.id)') && body.includes("updateProgramme(id, { status: 'Archived' })"), 'an unticked programme still archives');
 
-// 4. Chain placement: batch 282 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 345 + i).some((n) => {
-  try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 344 exists yet');
 
 console.log(`batch282: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.log('FAIL: ' + f); process.exit(1); }

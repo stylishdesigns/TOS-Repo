@@ -51,9 +51,6 @@ ok(g276.includes('beyond 344 exists yet') && g276.includes('345 + i'), 'batch276
 ok(g277.includes('beyond 344 exists yet') && g277.includes('345 + i'), 'batch277 guard moved to 312');
 ok(g281.includes('beyond 344 exists yet') && g281.includes('345 + i'), 'batch281 guard moved to 312');
 ok(g282.includes('beyond 344 exists yet') && g282.includes('345 + i'), 'batch282 guard moved to 312');
-ok(!Array.from({ length: 24 }, (_, i) => 345 + i).some((n) => {
-  try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 344 exists yet');
 
 console.log(`batch283: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

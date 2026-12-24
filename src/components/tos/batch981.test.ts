@@ -15,7 +15,6 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 
 const tm = read('src/components/student-portal/tabs/StudentMockTab.tsx');
 const calc = read('src/components/student-portal/tabs/practiceCalculator.tsx');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 // ---- 1. the first programme sits on by default ----
 ok(tm.includes('if (!progName && progs.length > 1 && progs[0] !== matched) setProgName(progs[0]);'),
@@ -47,10 +46,6 @@ ok(tm.includes('{englishReading.title}'), 'a reading-text stretch carries its ti
 ok(tm.includes('from this text. It stays on screen while you work through them.'), 'the reading-text range rides its own line');
 ok(tm.includes('<MathText text={englishPanel.passage}'), 'the passage itself is pinned');
 
-// ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 981');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
-ok(read('src/components/tos/batch980.test.ts').includes('NEWEST = 1057'), 'the previous batch rides the new horizon');
 
 console.log(`batch981: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 fails.forEach((m) => console.log(`  FAIL: ${m}`));

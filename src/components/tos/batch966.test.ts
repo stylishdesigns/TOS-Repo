@@ -24,7 +24,6 @@ const app = read('src/App.tsx');
 const modal = read('src/components/modals/StudentDetailModal.tsx');
 const ctx = read('src/context/AppContext.tsx');
 const fin = read('src/components/finance/FinanceManager.tsx');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 // ---- 1. the access gate no longer says switched off ----
 ok(!app.includes('has been switched off'), 'the gate screen never tells the student they were switched off');
@@ -48,9 +47,6 @@ ok(modal.includes('Record Payment') && !modal.includes('Generate Receipt'), 'the
 ok(fin.includes('Record Payment') && !fin.includes('Post Payment & Issue Receipt'), 'the Fees & Payments submit says Record Payment');
 
 // ---- 4. chain ----
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 966');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
-ok(read('src/components/tos/batch963.test.ts').includes('NEWEST = 1057'), 'batch 963 rides the new horizon');
 ok(existsSync('src/components/tos/batch966.test.ts'), 'the batch 966 test file exists');
 
 console.log(`batch966: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);

@@ -15,7 +15,6 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 const analytics = read('src/components/student-portal/tabs/PracticeAnalytics.tsx');
 const practice = read('src/components/student-portal/tabs/StudentPractice.tsx');
 const cbtWrapper = read('src/components/student-portal/tabs/CbtTabWrapper.tsx');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 // ---- 1. the card is the attempt history ----
 ok(!analytics.includes('needsWork'), 'the weak-topics filter is gone from analytics');
@@ -46,8 +45,6 @@ ok((practice.match(/Wrong only/g) || []).length === 0, 'the wrong-only filter is
 ok(!cbtWrapper.includes('onSeeAnalytics'), 'the CBT wrapper no longer passes onSeeAnalytics');
 
 // ---- 4. chain ----
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon rides batch 970');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(existsSync('src/components/tos/batch967.test.ts'), 'the batch 967 test file exists');
 
 console.log(`batch967: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);

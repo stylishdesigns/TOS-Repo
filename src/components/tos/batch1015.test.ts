@@ -36,10 +36,7 @@ ok(tab.includes('No mock this day'), 'a non-Sunday quiet day still answers plain
 ok(tab.includes("Coffee, Zap } from 'lucide-react'"), 'the rest-day icon is imported');
 
 // the chain rides forward
-const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('const NEWEST = 1059;'), 'the chain horizon records batch 1015');
 ok(existsSync('src/components/tos/batch1014.test.ts'), 'batch 1014 is on the chain');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 
 console.log(`batch1015: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

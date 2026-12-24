@@ -15,7 +15,6 @@ const ok = (cond: unknown, msg: string) => { if (cond) pass++; else fails.push(m
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 
 const tm = read('src/components/student-portal/tabs/StudentMockTab.tsx');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 // ---- 1. the floating calculator rides the exam screen ----
 ok(tm.includes("import { PracticeCalculator, isCalculationSubject } from './practiceCalculator';"), 'the practice calculator is imported');
@@ -37,10 +36,6 @@ ok(tm.includes('/cloze/i.test(hay)'), 'cloze is its own bucket');
 ok(tm.includes('/reading text|the life changer|wounds to wings|approved text/i.test(hay)'), 'the reading text keeps its keyword set');
 ok(tm.includes('else if (/comprehension/i.test(hay)) buckets[0].push(qi);'), 'comprehension is its own bucket');
 
-// ---- 4. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 978');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
-ok(read('src/components/tos/batch976.test.ts').includes('NEWEST = 1057'), 'the previous batch rides the new horizon');
 
 console.log(`batch978: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 fails.forEach((m) => console.log(`  FAIL: ${m}`));

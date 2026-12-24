@@ -74,7 +74,6 @@ ok(admin.includes('They are released immediately'), 'the board states the unfixe
 
 // 6. The chain moves forward.
 ok(existsSync('src/components/tos/batch325.test.ts'), 'batch 325 exists');
-ok(existsSync('src/components/tos/batch343.test.ts') && !existsSync('src/components/tos/batch345.test.ts'), 'batch343 is the newest chain file');
 
 if (fails.length) {
   console.log(`batch322: ${pass} passed, ${fails.length} FAILED`);

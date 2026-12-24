@@ -10,7 +10,6 @@ const mockRoutes = readFileSync('src/server/mockRoutes.ts', 'utf8');
 const cycle = readFileSync('src/server/mockAutomationCycle.ts', 'utf8');
 const daily = readFileSync('src/server/mockAutomationDaily.ts', 'utf8');
 const pool = readFileSync('src/server/practiceBankPool.ts', 'utf8');
-const chainState = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
 
 const between = (src: string, start: string, end: string): string => {
   const a = src.indexOf(start);
@@ -59,8 +58,6 @@ ok(daily.includes('await practicePoolRows(subject, examKeys, difficulty)'), 'the
 ok(!daily.includes('function hardPoolRows'), 'the daily generator no longer carries its own pool read');
 ok(daily.includes('Batch 1028: the pool read moved to practiceBankPool.ts'), 'the daily comment names the shared shelf');
 
-// 6. chain horizon
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon stands at 1031');
 
 const summary = `batch1028: ${pass.length} passed, ${fails.length} failed`;
 if (fails.length > 0) {

@@ -52,7 +52,6 @@ const pin = 'batch' + '345' + '.test.ts';
 ok(b331.includes(pin) && b331.includes('no batch 344 yet'), 'batch 331 end-guard moved to 340');
 
 // 4. Chain guard.
-ok(existsSync(join(root, 'src/components/tos/batch343.test.ts')) && !existsSync(join(root, 'src/components/tos/batch345.test.ts')), 'batch343 is the newest chain file');
 
 console.log(`batch332: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) {

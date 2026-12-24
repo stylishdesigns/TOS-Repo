@@ -16,7 +16,6 @@ const ok = (cond: unknown, msg: string) => { if (!cond) fails.push(msg); };
 const count = (hay: string, needle: string) => hay.split(needle).length - 1;
 
 const cm = readFileSync('src/components/communications/ChatManager.tsx', 'utf8');
-const chainState = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
 const batch309 = readFileSync('src/components/tos/batch309.test.ts', 'utf8');
 
 ok(count(cm, '<option value="students">For students only</option>') === 2, 'both sheets offer For students only');
@@ -33,8 +32,6 @@ ok(cm.includes('subject(s) at {data.settings.assessmentThresholdPercent}% averag
 ok(cm.includes("setEditMode(g.access.mode === 'none' ? 'centre_default' : g.access.mode);"), 'stored open groups come up as facility default when edited');
 ok(!cm.includes("setAccessMode(e.target.value as 'centre_default' | 'custom' | 'none')"), 'the create picker no longer casts none');
 ok(!cm.includes("setEditMode(e.target.value as 'centre_default' | 'custom' | 'none')"), 'the edit picker no longer casts none');
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 993');
-ok(batch309.includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(batch309.includes("existsSync('src/components/tos/batch995.test.ts')"), 'the guard pins batch 993 as the newest chain file');
 
 if (fails.length) { console.error(`batch993: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }

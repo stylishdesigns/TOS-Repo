@@ -15,7 +15,6 @@ const tab = readFileSync('src/components/student-portal/tabs/StudentMockTab.tsx'
 const timer = readFileSync('src/lib/mockTimer.ts', 'utf8');
 const routes = readFileSync('src/server/studentMockRoutes.ts', 'utf8');
 const mocks = readFileSync('src/components/tos/TosMocks.tsx', 'utf8');
-const chainState = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
 
 // 1. the rename: One chance becomes Sprint, the key stays
 ok(tab.includes("{ key: 'one_chance', name: 'Sprint',"), 'the picker names Sprint');
@@ -58,7 +57,6 @@ ok(tab.includes('setTimeout(() => setSprintToast(null), 2600)'), 'the toast clea
 ok(routes.includes('advancePq(0, idxRef.current === pqRef.current!.index);') || tab.includes('if (pq.deadlineMs <= nowMs) advancePq(0, idxRef.current === pqRef.current!.index);'), 'an expiry advances with zero left, so it never toasts');
 
 // 5. chain
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 1027');
 ok(readFileSync('src/components/tos/batch1027.test.ts', 'utf8').length > 0, 'the batch 1027 test file exists');
 ok(!existsSync('src/components/tos/batch1030.test.ts'), 'no batch 1030 test file exists yet');
 

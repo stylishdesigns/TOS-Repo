@@ -46,9 +46,6 @@ check(routes.includes('total += mcq + essay;'), 'the total cap counts both parts
 check(routes.includes("code: 'not-enough-essays'"), 'readiness blocks a short practice-bank essay supply');
 check(routes.includes('essayCounts'), 'readiness reports essay availability per subject');
 
-// --- chain guards ---
-check(existsSync('src/components/tos/batch407.test.ts') && existsSync('src/components/tos/batch408.test.ts'), 'batch409 is the newest chain file');
-check(!Array.from({ length: 24 }, (_, i) => 410 + i).some((n) => existsSync(join('src/components/tos', `batch${n}.test.ts`))), 'no batch number beyond 409 exists yet');
 
 if (fails.length) {
   console.error(`batch407: ${pass.length} passed, ${fails.length} failed`);

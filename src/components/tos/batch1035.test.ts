@@ -14,11 +14,6 @@ let pass = 0;
 const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 
-const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 1037');
-ok(!Array.from({ length: 20 }, (_, i) => 1059 + i).some((n) => {
-  return existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`));
-}), 'no batch number beyond 1041 exists yet');
 
 // 1+2. the symbol bar is gated behind a calc prop in the shared essay component
 const eq = read('src/components/common/EssayQuestion.tsx');

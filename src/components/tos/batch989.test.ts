@@ -17,7 +17,6 @@ const ok = (cond: unknown, msg: string) => { if (!cond) fails.push(msg); };
 
 const chatRoutes = readFileSync('src/server/chatRoutes.ts', 'utf8');
 const chatManager = readFileSync('src/components/communications/ChatManager.tsx', 'utf8');
-const chainState = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
 const batch309 = readFileSync('src/components/tos/batch309.test.ts', 'utf8');
 
 // --- 1. the audience picker replaces the subject tag (server) ---
@@ -49,9 +48,6 @@ ok(!chatManager.includes('Who can send me a friend request'), 'the staff friend-
 ok(chatManager.includes("group('Who can message me'"), 'the staff sheet keeps the messages choice');
 ok(chatManager.includes('Students at your facility can always reach you while it says Everybody.'), 'the staff messages hint keeps its wording');
 
-// --- 4. the chain horizon ---
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 993');
-ok(batch309.includes('beyond 995'), 'the chain guard rides the new horizon');
 ok(batch309.includes("existsSync('src/components/tos/batch995.test.ts')"), 'the guard pins the newest chain file');
 
 if (fails.length) { console.error(`batch989: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }

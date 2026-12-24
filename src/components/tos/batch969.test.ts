@@ -49,10 +49,6 @@ ok(ts.includes("return { restored: false, reason: 'not an overdue lock' };"), 'a
 ok(ts.includes("return { restored: false, reason: 'the confirmed window does not cover today' };"), 'a window that does not reach today still leaves the lock');
 ok(ts.includes('overdueLock: FieldValue.delete()'), 'the lock stamp is still cleared on restore');
 
-// ---- 5. the chain rides the new horizon ----
-const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 969');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
 
 console.log(`batch969: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }

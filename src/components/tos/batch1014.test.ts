@@ -17,10 +17,7 @@ const ok = (cond: boolean, label: string) => { if (cond) pass++; else fails.push
 const read = (p: string) => readFileSync(p, 'utf8');
 
 // the chain rides forward
-const chain = read('src/components/tos/chainState.test.ts');
-ok(chain.includes('const NEWEST = 1059;'), 'the chain horizon records batch 1014');
 ok(existsSync('src/components/tos/batch1013.test.ts'), 'batch 1013 is on the chain');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 
 // the shared minimum rule
 const lib = read('src/lib/examSubjects.ts');

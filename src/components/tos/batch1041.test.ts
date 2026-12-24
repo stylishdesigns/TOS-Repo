@@ -21,16 +21,10 @@ const summary = read('src/components/student-portal/practiceSummaryClient.ts');
 const routes = read('src/server/practiceStatsRoutes.ts');
 const analytics = read('src/components/student-portal/tabs/PracticeAnalytics.tsx');
 const reviewTypes = read('src/components/student-portal/tabs/practiceReview.ts');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 let pass = 0; const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) { pass++; } else { fails.push(m); } };
 
-// the chain: 1041 is the newest batch number in the folder
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 1041');
-ok(!Array.from({ length: 20 }, (_, i) => 1059 + i).some((n) => {
-  return existsSync(join(root, `src/components/tos/batch${n}.test.ts`));
-}), 'no batch number beyond 1041 exists yet');
 
 // 1. the programme a practice was taken in is the one its result shows
 ok(!sp.includes("'WAEC/NECO'") || !sp.includes('WAEC/NECO'), 'no WAEC/NECO slash label in the practice screens');

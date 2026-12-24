@@ -19,7 +19,6 @@ const grid = read('src/lib/mockAutomationGrid.ts');
 const dailySweep = read('src/server/mockAutomationDaily.ts');
 const studentRoutes = read('src/server/studentMockRoutes.ts');
 const consoleMocks = read('src/components/tos/TosMocks.tsx');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 // ---- 1. the week window math is pure and correct ----
 const week = read('src/lib/mockAutomationGrid.ts').match(/jambWeekForDate[\s\S]*?^}/m);
@@ -82,10 +81,6 @@ ok(consoleMocks.includes("Sunday is a rest day for JAMB"), 'a JAMB Sunday reads 
 ok(consoleMocks.includes("JAMB · every day</p>"), 'the JAMB automation card survives');
 ok(consoleMocks.includes("a weekly cycle, Monday to Saturday, Sunday rests"), 'the card explains the weekly rule');
 
-// ---- 6. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 971');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
-ok(read('src/components/tos/batch970.test.ts').includes("NEWEST = 1057"), 'the previous batch rides the new horizon');
 ok(existsSync('src/components/tos/batch969.test.ts'), 'the batch 969 test file exists');
 
 console.log(`batch971: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);

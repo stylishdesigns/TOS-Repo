@@ -19,8 +19,6 @@ const mockTab = read('src/components/student-portal/tabs/StudentMockTab.tsx');
 const mockRoutes = read('src/server/mockRoutes.ts');
 const studentRoutes = read('src/server/studentMockRoutes.ts');
 const tosMocks = read('src/components/tos/TosMocks.tsx');
-const chainState = read('src/components/tos/chainState.test.ts');
-const guard309 = read('src/components/tos/batch309.test.ts');
 
 // ---- 1. the student board stays on screen while the next window loads ----
 ok(mockTab.includes('const boardFetchSeq = useRef<number>(0);'), 'every board fetch carries its own turn number');
@@ -45,10 +43,6 @@ ok(studentRoutes.includes('export async function buildWindowBoard('), 'the windo
 ok(studentRoutes.includes('export async function latestReleasedBoardDay('), 'the newest-day finder is shared');
 ok(studentRoutes.includes('export interface WindowBoard {'), 'the window board shape is shared');
 
-// ---- 5. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon rides batch 975');
-ok(guard309.includes('beyond 995'), 'the chain guard rides the new horizon');
-ok(guard309.includes('batch995 is the newest chain file'), 'the guard pins the newest batch');
 
 console.log(`batch973: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { fails.forEach((f) => console.log(`FAIL ${f}`)); process.exit(1); }

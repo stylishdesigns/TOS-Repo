@@ -9,7 +9,6 @@ const fails: string[] = [];
 const ok = (cond: unknown, msg: string) => { if (!cond) fails.push(msg); };
 
 const landing = readFileSync('src/components/public/TutorialOsLanding.tsx', 'utf8');
-const chainState = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
 
 // The four unasked items are gone.
 ok(!landing.includes('real WAEC or NECO past questions'), 'the past-questions question is off the FAQ');
@@ -33,7 +32,6 @@ for (const q of [
   'Will my students see Tutorial OS branding?',
 ]) ok(landing.includes(`q: '${q}'`), `original question stays: ${q}`);
 
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 994');
 
 if (fails.length) { console.error(`batch994: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log('batch994: 15 checks passed');

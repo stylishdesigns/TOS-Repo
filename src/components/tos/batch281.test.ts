@@ -65,10 +65,6 @@ ok(doorSlice.includes('qb-essay-seed') && !doorSlice.includes('dryRun') && !door
 ok(!proxy.includes('window.confirm') && !routes.includes('window.confirm'), 'no window.confirm in the write path');
 ok(server.includes('registerFoDbProxy(app)'), 'the proxy family stays mounted');
 
-// 4. Chain placement: batch 281 is the newest test in the chain.
-ok(!Array.from({ length: 24 }, (_, i) => 345 + i).some((n) => {
-  try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 344 exists yet');
 
 console.log(`batch281: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

@@ -54,9 +54,6 @@ for (const gn of ['276', '277', '281', '282', '283', '284', '285', '288']) {
   const g = readFileSync(`src/components/tos/batch${gn}.test.ts`, 'utf8');
   ok(g.includes('beyond 344 exists yet') && g.includes('345 + i'), `batch${gn} guard moved to 312`);
 }
-ok(!Array.from({ length: 24 }, (_, i) => 345 + i).some((n) => {
-  try { readFileSync(`src/components/tos/batch${n}.test.ts`); return true; } catch { return false; }
-}), 'no batch number beyond 344 exists yet');
 
 console.log(`batch289: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

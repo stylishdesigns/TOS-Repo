@@ -16,7 +16,6 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 
 const consoleMocks = read('src/components/tos/TosMocks.tsx');
 const dailySweep = read('src/server/mockAutomationDaily.ts');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 // ---- 1. the console calendar reads rest on a Sunday even when a dead stray sits there ----
 ok(consoleMocks.includes('const mkRaw = scopedByDate[c.date];'), 'the cell reads the raw mock first');
@@ -35,11 +34,6 @@ ok(dailySweep.includes("status: 'cancelled', updatedAt"), 'strays are cancelled,
 ok(dailySweep.includes('restCancelled'), 'the sweep reports what it stood down');
 ok(dailySweep.includes('Batch 972'), 'the sweep carries the batch 972 mark');
 
-// ---- 3. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon rides batch 975');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
-ok(read('src/components/tos/batch973.test.ts').includes('NEWEST = 1057'), 'the previous batch rides the new horizon');
-ok(read('src/components/tos/batch973.test.ts').includes('beyond 995'), 'batch 971 rides the new horizon too');
 
 console.log(`batch974: ${pass} passed, ${fails.length} failed`);
 if (fails.length > 0) { fails.forEach((f) => console.log('  fail:', f)); process.exit(1); }

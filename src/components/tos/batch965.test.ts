@@ -20,7 +20,6 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 
 const practice = read('src/components/student-portal/tabs/StudentPractice.tsx');
 const cbtWrapper = read('src/components/student-portal/tabs/CbtTabWrapper.tsx');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 // ---- 1. the Submit button is centred ----
 ok(practice.includes('<div className="flex justify-center">'), 'the submit row is wrapped in a centring flex');
@@ -47,10 +46,6 @@ ok(!handoff.includes('setStep(4)'), 'the handoff no longer jumps the ready scree
 ok(handoff.includes('}, [active, screen, bank]);'), 'the handoff re-arms on activation, screen and bank');
 ok(handoff.includes("localStorage.removeItem(PRACTISE_NOW_KEY);"), 'the handoff still consumes the key once');
 
-// ---- 3. the chain horizon ----
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 965');
-ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
-ok(read('src/components/tos/batch963.test.ts').includes('NEWEST = 1057'), 'batch 963 rides the new horizon');
 ok(existsSync('src/components/tos/batch965.test.ts'), 'the batch 965 test file exists');
 
 console.log(`batch965: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);

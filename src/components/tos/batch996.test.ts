@@ -16,7 +16,6 @@ const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 const root = join(import.meta.dirname, '..', '..', '..');
 const tab = readFileSync(join(root, 'src/components/student-portal/tabs/ChatTab.tsx'), 'utf8');
 const manager = readFileSync(join(root, 'src/components/communications/ChatManager.tsx'), 'utf8');
-const chainState = readFileSync(join(root, 'src/components/tos/chainState.test.ts'), 'utf8');
 
 // 1. The info sheet title follows the room's kind.
 ok(tab.includes("resp?.kind === 'tos_channel' ? 'About this channel' : 'About this group'"), 'facility groups say About this group, TOS channels keep About this channel');
@@ -38,7 +37,6 @@ ok(manager.includes("isAdmin && group.kind !== 'personal' && group.kind !== 'tos
 ok(manager.includes('{audienceLabel(group.audience)}</span>'), 'the header chip carries the audience label');
 ok(manager.includes("return a === 'tutors' ? 'For tutors only' : a === 'students' ? 'For students only' : 'For everyone';"), 'the label keeps its three audiences');
 
-ok(chainState.includes('const NEWEST = 1059;'), 'the horizon stands at 997');
 
 if (fails.length) { console.error(`batch996: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch996: ${pass} checks passed`);

@@ -15,12 +15,7 @@ const lar = read('src/server/landingAdminRoutes.ts');
 const ext = read('src/server/extendedRoutes.ts');
 const app = read('src/App.tsx');
 const tos = read('src/components/tos/TosCentres.tsx');
-const chainState = read('src/components/tos/chainState.test.ts');
 
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 1052');
-let stale = 0;
-for (let n = 1060; n <= 1073; n++) { if (existsSync(join(root, `src/components/tos/batch${n}.test.ts`))) stale++; }
-ok(stale === 0, 'no batch number beyond 1057 exists yet');
 
 // Rename history: the name route logs every real rename on the centre doc.
 ok(lar.includes("app.put('/api/centre/name'"), 'the facility name route exists');

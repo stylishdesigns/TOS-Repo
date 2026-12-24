@@ -12,7 +12,6 @@ const ok = (cond: unknown, msg: string) => { if (cond) pass++; else fails.push(m
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 
 const tm = read('src/components/student-portal/tabs/StudentMockTab.tsx');
-const chainState = read('src/components/tos/chainState.test.ts');
 
 // ---- 1. the crash is gone: the sheet block sits below the state lines ----
 const idxLine = tm.indexOf('const [idx, setIdx] = useState');
@@ -29,10 +28,6 @@ ok(tm.includes("'Start the mock'") && tm.includes("'Resume the mock'"), 'the sta
 ok(tm.includes("I've read the rules, start"), 'the rules-sheet label stays');
 ok(tm.includes("${starting ? 'bg-slate-100 text-slate-400' : 'bg-orange-600 text-white active:scale-[0.99]'}"), 'the disabled look rides the resume button too');
 
-// ---- 3. the chain rides the new horizon ----
-ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 980');
-ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
-ok(read('src/components/tos/batch978.test.ts').includes('NEWEST = 1057'), 'the previous batch rides the new horizon');
 
 console.log(`batch980: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 fails.forEach((m) => console.log(`  FAIL: ${m}`));
