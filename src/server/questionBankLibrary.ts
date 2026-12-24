@@ -1539,6 +1539,7 @@ export function registerQuestionBankLibraryRoutes(
             options: Array.isArray(d.options) ? d.options : [],
             correct: String(d.correct || ''),
             explanation: String(d.explanation || ''),
+            imageLink: String(d.imageLink || ''),
             type: String(d.type || 'mcq'),
             markingGuide: String(d.markingGuide || ''),
             marks: d.marks ?? null,
