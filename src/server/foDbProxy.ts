@@ -1854,6 +1854,9 @@ export function registerFoDbProxy(app: express.Express): void {
 // name. The student practice list groups by the stored topic string, so two
 // spellings of one chapter split into two tiles (43 + 20 for Measurement);
 // this door merges them by rewriting topic + topicKey on the matched docs.
+// Batch 1068: an optional docIds list moves only those documents (one exam
+// programme inside a shared topic), and every confirmed write also swaps the
+// t:<topicKey> entry in the doc's paths so search paths follow the move.
 // Dry run by default; confirm:"RENAME-TOPIC" applies. It never creates,
 // deletes, or publishes anything, and stamps each write updatedBy
 // "fo-db-proxy" like the other doors.
@@ -1868,6 +1871,22 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
   }
   const toTopicKey = mapKey(toTopic);
   const confirmed = body.confirm === "RENAME-TOPIC";
+  // Batch 1068: an optional docIds list narrows the move to a subset (one
+  // exam programme inside a shared topic). Fail-closed: every given id must
+  // exist AND carry fromTopicKey, or the whole call is rejected.
+  const rawIds: unknown = body.docIds;
+  let wanted: Set<string> | null = null;
+  if (Array.isArray(rawIds)) {
+    const ids = (rawIds as unknown[]).map((x) => String(x ?? "").trim())
+      .filter((x) => x && x.length <= 150 && ID_RE.test(x));
+    if (ids.length === 0) {
+      return reject(res, 400, "docIds, when given, must list question document ids.");
+    }
+    if (ids.length > 200) {
+      return reject(res, 400, "This door renames at most 200 questions per call.");
+    }
+    wanted = new Set(ids);
+  }
   try {
     let q: FirebaseFirestore.Query = adminDb.collection("qbQuestions").where("topicKey", "==", fromTopicKey);
     if (examType) q = q.where("examType", "==", examType);
@@ -1879,7 +1898,11 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
     if (snap.size > 200) {
       return reject(res, 400, `This door renames at most 200 questions per call; ${snap.size} matched.`);
     }
-    const docs = snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }));
+    const matched = snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }));
+    const docs = wanted ? matched.filter((d) => wanted.has(d.id)) : matched;
+    if (wanted && docs.length !== wanted.size) {
+      return reject(res, 400, `${wanted.size - docs.length} of the given document ids are missing or do not carry this topicKey.`);
+    }
     const byExam = docs.reduce<Record<string, number>>((acc, d) => {
       const k = `${String(d.data.examType || "?")}/${String(d.data.kind || "?")}/${String(d.data.status || "?")}`;
       acc[k] = (acc[k] || 0) + 1;
@@ -1898,8 +1921,14 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
     for (let i = 0; i < docs.length; i += 400) {
       const batch = adminDb.batch();
       for (const d of docs.slice(i, i + 400)) {
+        const oldPaths = Array.isArray(d.data.paths) ? (d.data.paths as unknown[]).map(String) : [];
+        const oldPath = `t:${fromTopicKey}`;
+        const newPath = `t:${toTopicKey}`;
+        const paths = oldPaths.includes(oldPath) && !oldPaths.includes(newPath)
+          ? oldPaths.map((p) => (p === oldPath ? newPath : p))
+          : oldPaths;
         batch.update(adminDb.collection("qbQuestions").doc(d.id), {
-          topic: toTopic, topicKey: toTopicKey, updatedAt: now, updatedBy: "fo-db-proxy",
+          topic: toTopic, topicKey: toTopicKey, paths, updatedAt: now, updatedBy: "fo-db-proxy",
         });
         ids.push(d.id);
       }

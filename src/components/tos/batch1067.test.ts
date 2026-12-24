@@ -14,7 +14,7 @@ const proxy = readFileSync('src/server/foDbProxy.ts', 'utf8');
 
 ok(proxy.includes('app.post("/api/internal/fs/qb-rename-topic"'), 'the rename door exists');
 ok(proxy.includes('const confirmed = body.confirm === "RENAME-TOPIC"'), 'the door writes only on confirm RENAME-TOPIC');
-ok(proxy.includes('topic: toTopic, topicKey: toTopicKey, updatedAt: now, updatedBy: "fo-db-proxy"'), 'the rename stamps updatedBy fo-db-proxy and rewrites topicKey');
+ok(proxy.includes('topic: toTopic, topicKey: toTopicKey, paths, updatedAt: now, updatedBy: "fo-db-proxy"'), 'the rename stamps updatedBy fo-db-proxy and rewrites topicKey');
 ok(proxy.includes('renames at most 200 questions per call'), 'the rename is capped at 200 questions per call');
 ok(proxy.includes('Dry run: nothing written. Call again with confirm:"RENAME-TOPIC"'), 'the door dry-runs by default');
 ok(!proxy.includes('qb-rename-topic", async (req, res) => {\n  const body = (req.body || {}) as Record<string, unknown>;\n  const uid'), 'the door touches only topics, not memberships');
