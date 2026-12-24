@@ -223,6 +223,7 @@ class CounterAcc {
       this.bump(entry.f, `byExamType.${raw.examType}.total`, sign * n);
       if (raw.tKey) {
         this.bump(entry.f, `byTopic.${raw.tKey}.total`, sign * n);
+        this.bump(entry.f, `byTopic.${raw.tKey}.byExamType.${raw.examType}.total`, sign * n);
         const tl = this.tLabels[raw.sKey] || {};
         tl[raw.tKey] = raw.tLabel;
         this.tLabels[raw.sKey] = tl;
@@ -678,6 +679,7 @@ export function registerQuestionBankLibraryRoutes(
           label: String(t.label || tKey),
           total: Number(t.total) || 0,
           byYear: t.byYear || {},
+          byExamType: t.byExamType || {},
         })),
         }))
         .map((x) => ({ ...x, topics: (x.topics as any[]).sort((a: any, b: any) => a.label.localeCompare(b.label)) }))
@@ -861,7 +863,7 @@ export function registerQuestionBankLibraryRoutes(
         if (ops >= 400) await flush();
         const ref = adminDb.collection(QB_COUNTS).doc(`${kind}__s__${s.key}`);
         const byTopic: Record<string, any> = {};
-        for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
+        for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear, byExamType: t.byExamType };
         batch.set(ref, {
           kind, subjectKey: s.key, label: s.label, total: s.total,
           byStatus: s.byStatus, byExamType: s.byExamType,
@@ -1868,7 +1870,7 @@ export async function buildCounters(kind: Kind) {
   const subjects = new Map<string, {
     key: string; label: string; total: number; byStatus: Record<string, number>;
     byExamType: Record<string, { total: number }>; byYear: Record<string, number>;
-    topics: Map<string, { key: string; label: string; total: number; byYear: Record<string, number> }>;
+    topics: Map<string, { key: string; label: string; total: number; byYear: Record<string, number>; byExamType: Record<string, { total: number }> }>;
   }>();
   let total = 0;
   let changed = 0;
@@ -1897,9 +1899,10 @@ export async function buildCounters(kind: Kind) {
       if (active) entry.byExamType[examType] = { total: (Number(entry.byExamType[examType]?.total) || 0) + 1 };
       const tKey = mapKey(d.topic);
       if (tKey && active) {
-        const t = entry.topics.get(tKey) || { key: tKey, label: String(d.topic || ''), total: 0, byYear: {} as Record<string, number> };
+        const t = entry.topics.get(tKey) || { key: tKey, label: String(d.topic || ''), total: 0, byYear: {} as Record<string, number>, byExamType: {} as Record<string, { total: number }> };
         t.label = String(d.topic || '');
         t.total += 1;
+        t.byExamType[examType] = { total: (Number(t.byExamType[examType]?.total) || 0) + 1 };
         const y = d.year == null || d.year === '' ? null : Number(d.year) || null;
         if (y != null) { t.byYear[y] = (t.byYear[y] || 0) + 1; entry.byYear[y] = (entry.byYear[y] || 0) + 1; }
         entry.topics.set(tKey, t);

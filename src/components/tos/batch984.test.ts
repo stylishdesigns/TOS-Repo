@@ -69,7 +69,7 @@ ok(liveMockTitle(null) === '', 'a missing doc maps to nothing');
 
 const routes = read('src/server/studentMockRoutes.ts');
 ok(routes.includes("replace(/^\\s*automated\\s+/i, 'Live ')"), 'the student title mapper sends Automated to Live');
-ok(routes.includes("import { liveMockTitle } from '../lib/mockTitles';"), 'the mock routes import the title rule');
+ok(routes.includes("import { liveMockTitle, mockTitleOnDay } from '../lib/mockTitles';"), 'the mock routes import the title rule');
 ok(routes.includes('title: liveMockTitle(m) || \'Mock\',') && routes.includes('title: liveMockTitle(mock) || \'Mock\','), 'the admin section and paper titles read Live');
 ok(!routes.includes('admin screens keep the stored wording'), 'the old admin-keeps-Automated comment is gone');
 const mRoutes = read('src/server/mockRoutes.ts');

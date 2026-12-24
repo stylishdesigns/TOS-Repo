@@ -36,6 +36,21 @@ const DIFF_LABELS: Record<string, string> = { easy: 'Easy', hard: 'Hard' };
 const examKeyOf = (raw: unknown): string =>
   String(raw ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
+// BATCH 1058: the topic screen's programme chips match the way the student's
+// own list matches: only the legacy combined WAEC/NECO tag bridges both
+// exams, a specific tag serves only its own exam.
+const examCandidateKeysOf = (key: string): string[] => {
+  const k = examKeyOf(key);
+  if (k === 'waec_neco') return ['waec', 'neco', 'waec_neco'];
+  return [k];
+};
+const examCovers = (chipKey: string, topicByExam: unknown): boolean => {
+  if (!chipKey) return true;
+  const chipKeys = examCandidateKeysOf(chipKey);
+  return Object.keys((topicByExam || {}) as Record<string, unknown>).some((k) =>
+    examCandidateKeysOf(k).some((tk) => chipKeys.includes(tk)));
+};
+
 const qTypeLabel = (t: string): string =>
   t === 'mcq' ? 'MCQ only' : t === 'theory' ? 'Essay only' : 'MCQ + essay';
 
@@ -86,6 +101,8 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   // opens the subject screen (topics, years, breadcrumbs), built entirely from
   // the tree counts already in memory, so opening it costs no extra reads.
   const [activeSubject, setActiveSubject] = useState<string | null>(null);
+  // BATCH 1058: the programme chip picked inside the topic screen; '' = all.
+  const [topicExamPick, setTopicExamPick] = useState<string>('');
   const [openTopicsInScreen, setOpenTopicsInScreen] = useState<Set<string>>(new Set());
   const [listOpen, setListOpen] = useState(false); // kept: the imports tab still toggles it
 
@@ -159,7 +176,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
 
   // A stream switch from the shared header clears the tree scope, exactly as
   // the old in-tab toggle did.
-  useEffect(() => { setScope(null); setActiveSubject(null); setDifficulty(''); setEssayView('mcq'); if (sort === 'year') setSort('updated'); }, [kind, examPick]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setScope(null); setActiveSubject(null); setTopicExamPick(''); setDifficulty(''); setEssayView('mcq'); if (sort === 'year') setSort('updated'); }, [kind, examPick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadTree = useCallback(async () => {
     const examQ = examPick ? `&exam=${encodeURIComponent(examPick)}` : '';
@@ -543,6 +560,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   const openSubjectScreen = (sKey: string) => {
     setActiveSubject(sKey);
     setOpenTopicsInScreen(new Set());
+    setTopicExamPick('');
   };
 
   const pickFromScreen = (type: 'subject' | 'topic' | 'year', key: string, label: string, subjectKey?: string, subjectLabel?: string) => {
@@ -878,6 +896,40 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   // refresh dropped it, the shelf shows again instead of a blank page.
   const screenSubject = activeSubject ? activeSubjectData : null;
 
+  // BATCH 1058: the topic screen carries the same programme chips the
+  // student's own list has. The chips come from the exam tags the counter
+  // tree already holds for this subject, so switching chips costs no read.
+  const drawerExamChips = (() => {
+    if (!screenSubject) return [] as { key: string; label: string; total: number }[];
+    const byExam = (screenSubject.byExamType || {}) as Record<string, any>;
+    return Object.keys(byExam)
+      .filter((k) => (Number(byExam[k]?.total) || 0) > 0)
+      .map((k) => {
+        const found = (exams as any[]).find((e: any) => examKeyOf(e.name) === k);
+        const label = k === 'waec_neco' ? 'WAEC / NECO' : (found ? String(found.name) : k.toUpperCase());
+        return { key: k, label, total: Number(byExam[k]?.total) || 0 };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label));
+  })();
+  const drawerTopics = (() => {
+    const all = (screenSubject?.topics || []) as any[];
+    if (!topicExamPick) return all;
+    return all.filter((t: any) => examCovers(topicExamPick, t.byExamType));
+  })();
+  // Under a chip the row shows that programme's own count, never the
+  // subject-wide total, so the numbers read like the student's list.
+  const drawerTopicCountOf = (t: any): number => {
+    if (!topicExamPick) return Number(t.total) || 0;
+    const m = (t.byExamType || {}) as Record<string, any>;
+    const pick = examKeyOf(topicExamPick);
+    return Object.keys(m).reduce((n: number, k: string) => (examCandidateKeysOf(k).includes(pick) ? n + (Number(m[k]?.total) || 0) : n), 0);
+  };
+  const drawerQuestionTotal = (() => {
+    if (!topicExamPick) return 0;
+    return (drawerTopics as any[]).reduce((n: number, t: any) => n + drawerTopicCountOf(t), 0);
+  })();
+  const drawerChipLabel = drawerExamChips.find((c) => c.key === topicExamPick)?.label || '';
+
   const subjectShelf = (
     <Card title="Subjects">
       <p className="text-xs text-slate-500 mb-3">Tap a subject to open its topics and questions.</p>
@@ -1113,25 +1165,41 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{kind === 'mock' ? 'Mock bank' : 'Practice bank'}</p>
                   <h3 className="text-lg font-extrabold text-white">{screenSubject.label}</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {countsHidden ? '–' : `${Number(screenSubject.total) || 0} question${Number(screenSubject.total) === 1 ? '' : 's'} · ${(screenSubject.topics || []).length} topic${(screenSubject.topics || []).length === 1 ? '' : 's'}`}
+                    {countsHidden ? '–' : topicExamPick
+                      ? `${drawerQuestionTotal} question${drawerQuestionTotal === 1 ? '' : 's'} · ${drawerTopics.length} topic${drawerTopics.length === 1 ? '' : 's'} under ${drawerChipLabel}`
+                      : `${Number(screenSubject.total) || 0} question${Number(screenSubject.total) === 1 ? '' : 's'} · ${(screenSubject.topics || []).length} topic${(screenSubject.topics || []).length === 1 ? '' : 's'}`}
                   </p>
                 </div>
                 <button onClick={() => setActiveSubject(null)} className="p-2 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
               </div>
               
-              {(screenSubject.topics || []).length > 0 ? (
+              {drawerExamChips.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => setTopicExamPick('')}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors min-h-[38px] ${!topicExamPick ? 'bg-orange-500 text-white border-orange-500' : 'border-slate-700/60 text-slate-300 hover:text-white'}`}>
+                    All programmes
+                  </button>
+                  {drawerExamChips.map((c) => (
+                    <button key={c.key} type="button" onClick={() => setTopicExamPick(c.key)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors min-h-[38px] ${topicExamPick === c.key ? 'bg-orange-500 text-white border-orange-500' : 'border-slate-700/60 text-slate-300 hover:text-white'}`}>
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {drawerTopics.length > 0 ? (
                 <div className="space-y-2">
-                  <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Topics</p>
-                  {(screenSubject.topics || []).map((t: any) => (
+                  <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{topicExamPick ? `${drawerChipLabel} topics` : 'Topics'}</p>
+                  {drawerTopics.map((t: any) => (
                     <button key={t.key} onClick={() => openTopicPreview(t)}
                       className="w-full flex items-center justify-between gap-2 px-3.5 py-3 rounded-xl border border-slate-700/50 bg-slate-900/40 hover:border-orange-500/40 text-left min-h-[52px]">
                       <span className="text-sm font-semibold text-slate-200 truncate">{t.label}</span>
-                      <span className="text-xs text-slate-500 shrink-0">{countsHidden ? '–' : t.total}</span>
+                      <span className="text-xs text-slate-500 shrink-0">{countsHidden ? '–' : drawerTopicCountOf(t)}</span>
                     </button>
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-slate-500">No topics here yet.</p>
+                <p className="text-sm text-slate-500">{topicExamPick ? `No ${drawerChipLabel} topics in this subject yet.` : 'No topics here yet.'}</p>
               )}
               <button onClick={() => { openTopics(); setTopicSubject(screenSubject.key); }} className="w-full px-3 py-2.5 rounded-xl border border-slate-700/60 text-xs font-bold text-slate-300 hover:text-white min-h-[44px]">
                 Manage topics (rename or merge)

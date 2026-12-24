@@ -40,7 +40,7 @@ ok(tutor.includes('isClasswork: setupData.isClasswork || false,') && tutor.inclu
 ok(readFileSync('src/components/student-portal/tabs/CbtTab.tsx', 'utf8').includes('exam.isClasswork'), 'the student side still reads the tag chips');
 
 // 5. chain
-ok(chainState.includes('const NEWEST = 1057;'), 'the chain horizon records batch 1024');
+ok(chainState.includes('const NEWEST = 1058;'), 'the chain horizon records batch 1024');
 ok(existsSync('src/components/tos/batch1024.test.ts'), 'the batch 1024 test file exists');
 ok(!existsSync('src/components/tos/batch1030.test.ts'), 'no batch 1030 test file exists yet');
 
