@@ -32,8 +32,8 @@ ok(lib.includes("if (k === 'waec_neco') return ['waec', 'neco', 'waec_neco'];"),
 ok(lib.includes('examCovers(topicExamPick, t.byExamType)'), 'the topic list filters by the picked programme');
 ok(lib.includes('All programmes'), 'the all chip clears the filter');
 ok(lib.includes('topicExamCountsReady'), 'the chips stay hidden until the recount fills the per-topic exam maps');
-ok(lib.includes('topicExamMapsMissing'), 'the shelf says when a recount still has to fill the per-topic exam maps');
-ok(lib.includes('One recount switches the topic screens programme chips on'), 'the shelf strip offers the recount with the plain wording');
+ok(!lib.includes('topicExamMapsMissing'), 'the recount nudge was removed by the user (batch 1068), nothing dangles');
+ok(!lib.includes('One recount switches the topic screens programme chips on'), 'the recount nudge card is gone, the chips turn on through the recount itself');
 ok(lib.includes("'WAEC / NECO' : (found ? String(found.name) : k.toUpperCase())"), 'unknown tags label in caps');
 ok(lib.includes('drawerTopicCountOf(t)'), 'the row shows the programme own count');
 ok(lib.includes('No ${drawerChipLabel} topics in this subject yet.'), 'an empty programme says so plainly');
@@ -43,10 +43,5 @@ ok(lib.includes("setActiveSubject(null); setTopicExamPick('');"), 'a stream swit
 ok(lib.includes('${drawerQuestionTotal} question${drawerQuestionTotal === 1 ?'), 'the header reads the filtered question count');
 ok(lib.includes('{topicExamPick ? `${drawerChipLabel} topics` : \'Topics\'}'), 'the list heading names the programme');
 
-// ---- 3. the guard: nothing beyond this batch ----
-let stale = 0;
-for (let n = 1068; n <= 1078; n++) { if (fs.existsSync(join(n))) stale++; }
-function join(n: number) { return `src/components/tos/batch${n}.test.ts`; }
-ok(stale === 0, 'no batch beyond this one');
 
 console.log(`batch1058: ${checks} passed, 0 failed`);
