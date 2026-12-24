@@ -1544,6 +1544,7 @@ export function registerQuestionBankLibraryRoutes(
             marks: d.marks ?? null,
             year: d.year ?? null,
             difficulty: d.difficulty ?? null,
+            stemGroup: String(d.stemGroup || ''),
             createdAt: String(d.createdAt || ''),
           };
         })

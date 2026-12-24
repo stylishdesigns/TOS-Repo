@@ -839,6 +839,112 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
     () => (topicQuestions || []).filter((q: any) => activeEssayView === 'essay' ? String(q.type || 'mcq') === 'essay' : String(q.type || 'mcq') !== 'essay'),
     [topicQuestions, activeEssayView]
   );
+
+  // BATCH 1062: the passage shows once. Cloze and comprehension questions
+  // each carry the passage on their own text, so the topic screen used to
+  // repeat it on every card. Questions now group into passage families: the
+  // passage renders once and the family's questions follow underneath.
+  // Grouping is display-only: stemGroup is the exact key when an import
+  // carries one; otherwise a family forms when every member shares a long
+  // verbatim leading block (the passage itself). Nothing in storage moves.
+  const PASSAGE_MIN_CHARS = 80;
+  const longestCommonPrefix = (texts: string[]): string => {
+    if (!texts.length) return '';
+    let p = texts[0];
+    for (let k = 1; k < texts.length; k += 1) {
+      const t = texts[k];
+      let i = 0;
+      const n = Math.min(p.length, t.length);
+      while (i < n && p[i] === t[i]) i += 1;
+      p = p.slice(0, i);
+      if (!p) break;
+    }
+    return p;
+  };
+  const [passageHidden, setPassageHidden] = useState<string[]>([]);
+  const togglePassage = (id: string) => setPassageHidden((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const topicPassageGroups = useMemo(() => {
+    const qs = shownTopicQs as any[];
+    const keyed = new Map<string, number[]>();
+    qs.forEach((q: any, i: number) => {
+      const sg = String(q.stemGroup || '').trim();
+      const key = sg ? `sg:${sg}` : `pre:${String(q.text || '').replace(/\s+/g, ' ').slice(0, 100)}`;
+      const arr = keyed.get(key);
+      if (arr) arr.push(i); else keyed.set(key, [i]);
+    });
+    const fams = new Map<number, { id: string; passage: string; members: number[] }>();
+    keyed.forEach((idxs, key) => {
+      if (idxs.length < 2) return;
+      const bySg = key.startsWith('sg:');
+      const passage = longestCommonPrefix(idxs.map((i) => String(qs[i].text || ''))).replace(/\s+$/, '');
+      if (!bySg && passage.length < PASSAGE_MIN_CHARS) return;
+      fams.set(idxs[0], { id: key, passage, members: idxs });
+    });
+    const out: { id: string; kind: 'family' | 'one'; passage: string; members: any[] }[] = [];
+    const consumed = new Set<number>();
+    qs.forEach((q: any, i: number) => {
+      if (consumed.has(i)) return;
+      const f = fams.get(i);
+      if (f) {
+        f.members.forEach((j) => consumed.add(j));
+        out.push({
+          id: f.id, kind: 'family', passage: f.passage,
+          members: f.members.map((j) => {
+            const rest = String(qs[j].text || '').slice(f.passage.length).replace(/^\s+/, '');
+            return { q: qs[j], idx: j, stem: rest.length < 5 ? String(qs[j].text || '') : rest };
+          }),
+        });
+      } else {
+        out.push({ id: `one-${q.id || i}`, kind: 'one', passage: '', members: [{ q, idx: i, stem: '' }] });
+      }
+    });
+    return out;
+  }, [shownTopicQs]);
+  const renderTopicQuestionCard = (q: any, idx: number, stemText: string, nested: boolean, keyId?: string) => (
+    <div key={keyId || q.id} className={nested ? 'rounded-xl border border-slate-700/40 bg-slate-950/40 p-3 space-y-2' : 'rounded-2xl border border-slate-700/50 bg-slate-900/40 p-4 space-y-2'}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-sm font-semibold text-slate-100"><span className="text-orange-300 font-bold mr-1">Q{idx + 1}.</span><MathText as="span" text={stemText || q.text} /></p>
+        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${q.status === 'published' ? 'bg-emerald-500/15 text-emerald-300' : q.status === 'draft' ? 'bg-sky-500/15 text-sky-300' : 'bg-amber-500/15 text-amber-300'}`}>{q.status}</span>
+      </div>
+      {String(q.type || 'mcq') === 'essay' ? (
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap gap-1.5 items-center">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">Essay</span>
+            {q.marks != null && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{q.marks} marks</span>}
+            {kind !== 'mock' && q.difficulty && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{DIFF_LABELS[q.difficulty] || q.difficulty}</span>}
+          </div>
+          {String(q.markingGuide || '') && (
+            <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Marking guide: </span><MathText as="span" text={q.markingGuide} /></p>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {(q.options || []).map((o: any) => {
+              const good = o.key === q.correct;
+              return (
+                <div key={o.key} className={`flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 border ${good ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200 font-semibold' : 'border-slate-700/60 text-slate-300'}`}>
+                  <span className="font-bold shrink-0">{o.key}.</span><MathText as="span" text={o.text} />
+                  {good && <Check className="w-3.5 h-3.5 ml-auto shrink-0" />}
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[11px] font-bold text-emerald-300">Answer: {q.correct}</p>
+          {String(q.explanation || '') && (
+            <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Explanation: </span><MathText as="span" text={q.explanation} /></p>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-1.5 items-center">
+        {kind !== 'mock' && q.year != null && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{q.year}</span>}
+        {kind !== 'mock' && q.difficulty && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{DIFF_LABELS[q.difficulty] || q.difficulty}</span>}
+        <button onClick={() => openEditor(q.id)} className="ml-auto text-[11px] font-semibold text-orange-300/90 hover:text-orange-200 flex items-center gap-1">
+          <Pencil className="w-3 h-3" /> Edit alone
+        </button>
+      </div>
+    </div>
+  );
   const showingLine = scopeParamActive
     ? `Showing ${items.length}${hasMore ? ' (more available)' : ''}`
     : countsHidden
@@ -1359,50 +1465,25 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                     )}
                   </div>
                 )}
-                {topicQState === 'ready' && shownTopicQs.map((q: any, i: number) => (
-                  <div key={q.id} className="rounded-2xl border border-slate-700/50 bg-slate-900/40 p-4 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-semibold text-slate-100"><span className="text-orange-300 font-bold mr-1">Q{i + 1}.</span><MathText as="span" text={q.text} /></p>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${q.status === 'published' ? 'bg-emerald-500/15 text-emerald-300' : q.status === 'draft' ? 'bg-sky-500/15 text-sky-300' : 'bg-amber-500/15 text-amber-300'}`}>{q.status}</span>
-                    </div>
-                    {String(q.type || 'mcq') === 'essay' ? (
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap gap-1.5 items-center">
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">Essay</span>
-                          {q.marks != null && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{q.marks} marks</span>}
-                          {kind !== 'mock' && q.difficulty && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{DIFF_LABELS[q.difficulty] || q.difficulty}</span>}
-                        </div>
-                        {String(q.markingGuide || '') && (
-                          <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Marking guide: </span><MathText as="span" text={q.markingGuide} /></p>
-                        )}
+                {topicQState === 'ready' && topicPassageGroups.map((g: any) => (
+                  g.kind === 'family' ? (
+                    <div key={`passage-${g.id}`} className="rounded-2xl border border-orange-500/25 bg-slate-900/40 p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-300 shrink-0">Passage · {g.members.length} question{g.members.length === 1 ? '' : 's'}</span>
+                        <button onClick={() => togglePassage(g.id)} className="text-[11px] font-semibold text-slate-400 hover:text-white shrink-0">{passageHidden.includes(g.id) ? 'Show questions' : 'Hide questions'}</button>
                       </div>
-                    ) : (
-                      <div className="space-y-1.5">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          {(q.options || []).map((o: any) => {
-                            const good = o.key === q.correct;
-                            return (
-                              <div key={o.key} className={`flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 border ${good ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200 font-semibold' : 'border-slate-700/60 text-slate-300'}`}>
-                                <span className="font-bold shrink-0">{o.key}.</span><MathText as="span" text={o.text} />
-                                {good && <Check className="w-3.5 h-3.5 ml-auto shrink-0" />}
-                              </div>
-                            );
-                          })}
-                        </div>
-                        <p className="text-[11px] font-bold text-emerald-300">Answer: {q.correct}</p>
-                        {String(q.explanation || '') && (
-                          <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Explanation: </span><MathText as="span" text={q.explanation} /></p>
-                        )}
+                      <div className="rounded-xl border border-slate-700/40 bg-slate-950/50 p-3">
+                        <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap"><MathText as="span" text={g.passage} /></p>
                       </div>
-                    )}
-                    <div className="flex flex-wrap gap-1.5 items-center">
-                      {kind !== 'mock' && q.year != null && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{q.year}</span>}
-                      {kind !== 'mock' && q.difficulty && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{DIFF_LABELS[q.difficulty] || q.difficulty}</span>}
-                      <button onClick={() => openEditor(q.id)} className="ml-auto text-[11px] font-semibold text-orange-300/90 hover:text-orange-200 flex items-center gap-1">
-                        <Pencil className="w-3 h-3" /> Edit alone
-                      </button>
+                      {!passageHidden.includes(g.id) && (
+                        <div className="space-y-2">
+                          {g.members.map((m: any) => renderTopicQuestionCard(m.q, m.idx, m.stem, true, m.q.id))}
+                        </div>
+                      )}
                     </div>
-                  </div>
+                  ) : (
+                    renderTopicQuestionCard(g.members[0].q, g.members[0].idx, '', false)
+                  )
                 ))}
               </div>
             )}
