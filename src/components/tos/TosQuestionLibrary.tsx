@@ -903,6 +903,12 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   // per-topic exam maps: an empty map would read as "no topics" and lie.
   const topicExamCountsReady = ((screenSubject?.topics || []) as any[]).length > 0
     && ((screenSubject?.topics || []) as any[]).every((t: any) => Object.keys(t.byExamType || {}).length > 0);
+  // BATCH 1058 follow-up: the same gap seen from the shelf. When any topic's
+  // counter still lacks its exam map, the topic screen's chips stay hidden
+  // everywhere, so the shelf says so and offers the recount that fills them.
+  // The maps ride the tree the drawer already reads: no extra read.
+  const topicExamMapsMissing = ((tree?.subjects || []) as any[]).some((s: any) =>
+    ((s.topics || []) as any[]).some((t: any) => Object.keys(t.byExamType || {}).length === 0));
   const drawerExamChips = (() => {
     if (!screenSubject || !topicExamCountsReady) return [] as { key: string; label: string; total: number }[];
     const byExam = (screenSubject.byExamType || {}) as Record<string, any>;
@@ -1072,6 +1078,22 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                 {setupBusy ? 'Working...' : 'Preview backfill'}
               </button>
             )}
+            <button onClick={() => openSetupPreview('recount')} disabled={setupBusy} className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white text-sm font-bold min-h-[44px]">
+              {setupBusy ? 'Working...' : 'Preview recount'}
+            </button>
+          </div>
+          {setupMsg && <p className="text-amber-100">{setupMsg}</p>}
+        </div>
+      )}
+
+      {!setupNeeded && topicExamMapsMissing && (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200 space-y-3">
+          <p className="font-bold text-amber-100">One recount switches the topic screens programme chips on</p>
+          <p className="text-amber-200/90">
+            The chips filter topics by exam programme, and the counters do not yet say which programme each topic serves.
+            A recount rebuilds the counter documents from the questions themselves; your questions and published files are untouched.
+          </p>
+          <div className="flex flex-wrap gap-2">
             <button onClick={() => openSetupPreview('recount')} disabled={setupBusy} className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white text-sm font-bold min-h-[44px]">
               {setupBusy ? 'Working...' : 'Preview recount'}
             </button>
