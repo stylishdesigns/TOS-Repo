@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// Batch 1057: bank maths renders as maths everywhere it shows, not as raw LaTeX.
+import { MathText } from '../student-portal/tabs/MathText';
 import { Loader2, Search, X, ChevronRight, Check, Pencil, Trash2 } from 'lucide-react';
 import { api, Json, Card, inputCls, btnPrimary, btnGhost, fmtDate } from './tosShared';
 import { BANK_YEARS } from '../../data/seniorSubjects';
@@ -1266,7 +1268,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                 {topicQState === 'ready' && shownTopicQs.map((q: any, i: number) => (
                   <div key={q.id} className="rounded-2xl border border-slate-700/50 bg-slate-900/40 p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-semibold text-slate-100"><span className="text-orange-300 font-bold mr-1">Q{i + 1}.</span>{q.text}</p>
+                      <p className="text-sm font-semibold text-slate-100"><span className="text-orange-300 font-bold mr-1">Q{i + 1}.</span><MathText as="span" text={q.text} /></p>
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${q.status === 'published' ? 'bg-emerald-500/15 text-emerald-300' : q.status === 'draft' ? 'bg-sky-500/15 text-sky-300' : 'bg-amber-500/15 text-amber-300'}`}>{q.status}</span>
                     </div>
                     {String(q.type || 'mcq') === 'essay' ? (
@@ -1277,7 +1279,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                           {kind !== 'mock' && q.difficulty && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{DIFF_LABELS[q.difficulty] || q.difficulty}</span>}
                         </div>
                         {String(q.markingGuide || '') && (
-                          <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Marking guide: </span>{q.markingGuide}</p>
+                          <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Marking guide: </span><MathText as="span" text={q.markingGuide} /></p>
                         )}
                       </div>
                     ) : (
@@ -1287,7 +1289,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                             const good = o.key === q.correct;
                             return (
                               <div key={o.key} className={`flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 border ${good ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200 font-semibold' : 'border-slate-700/60 text-slate-300'}`}>
-                                <span className="font-bold shrink-0">{o.key}.</span><span>{o.text}</span>
+                                <span className="font-bold shrink-0">{o.key}.</span><MathText as="span" text={o.text} />
                                 {good && <Check className="w-3.5 h-3.5 ml-auto shrink-0" />}
                               </div>
                             );
@@ -1295,7 +1297,7 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
                         </div>
                         <p className="text-[11px] font-bold text-emerald-300">Answer: {q.correct}</p>
                         {String(q.explanation || '') && (
-                          <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Explanation: </span>{q.explanation}</p>
+                          <p className="text-xs text-slate-400 leading-relaxed"><span className="font-bold text-slate-500">Explanation: </span><MathText as="span" text={q.explanation} /></p>
                         )}
                       </div>
                     )}

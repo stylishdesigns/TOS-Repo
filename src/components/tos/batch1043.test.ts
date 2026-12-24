@@ -15,8 +15,8 @@ let pass = 0; const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) { pass++; } else { fails.push(m); } };
 
 // the chain: 1043 is the newest batch number in the folder
-ok(chainState.includes('const NEWEST = 1056;'), 'the horizon stands at 1043');
-ok(!Array.from({ length: 20 }, (_, i) => 1057 + i).some((n) => {
+ok(chainState.includes('const NEWEST = 1057;'), 'the horizon stands at 1043');
+ok(!Array.from({ length: 20 }, (_, i) => 1058 + i).some((n) => {
   return existsSync(join(root, `src/components/tos/batch${n}.test.ts`));
 }), 'no batch number beyond 1043 exists yet');
 
@@ -31,7 +31,7 @@ ok(cbt.includes('const total = mcqTotal + essayTotal;'), 'the score recount stil
 ok(cbt.includes('{reviewScore.score}'), 'the review screen still renders the score banner');
 ok(cbt.includes("import React, { useState, useEffect, useMemo } from 'react';"), 'the useMemo import stays');
 
-ok(chainState.includes('const NEWEST = 1056;'), 'the chain horizon records 1043');
+ok(chainState.includes('const NEWEST = 1057;'), 'the chain horizon records 1043');
 
 if (fails.length > 0) {
   console.log(`batch1043: ${pass} passed, ${fails.length} failed`);

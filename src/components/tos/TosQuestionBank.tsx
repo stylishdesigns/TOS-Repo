@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+// Batch 1057: bank maths renders as maths everywhere it shows.
+import { MathText } from '../student-portal/tabs/MathText';
 import {
   Loader2, X, AlertTriangle,
   CheckCircle2, Send, Image as ImageIcon, ClipboardPaste, FileText, Copy, Eye, SlidersHorizontal,
@@ -585,7 +587,7 @@ export const QuestionBankTab: React.FC<{ refreshKey: number; view?: 'edit' | 'pu
               {parsed.questions.map((q, i) => (
                 <div key={i} className="bg-slate-950/50 border border-white/10 rounded-xl p-3.5">
                   <div className="flex items-start justify-between gap-3">
-                    <p className="text-sm text-white font-semibold">Q{i + 1}. {q.text}</p>
+                    <p className="text-sm text-white font-semibold">Q{i + 1}. <MathText as="span" text={q.text} /></p>
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${q.correct ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}>
                       {q.correct ? `Answer ${q.correct}` : 'No answer'}
                     </span>

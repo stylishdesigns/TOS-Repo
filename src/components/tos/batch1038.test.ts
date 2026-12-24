@@ -45,7 +45,7 @@ ok((proxy.match(/readCacheDrop\('centre-by-slug:'\)/g) || []).length === 1, 'the
 ok(read('index.html').includes("localStorage.getItem('tos:accent:'"), 'the boot paints the remembered colour again (batch 1049); the 60s cache still makes the live correction fast');
 
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1056;'), 'the chain horizon records batch 1038');
+ok(chainState.includes('const NEWEST = 1057;'), 'the chain horizon records batch 1038');
 ok(existsSync(join(process.cwd(), 'src/components/tos/batch1037.test.ts')), 'batch 1037 sits directly below');
 let stale = 0;
 for (let n = 1055; n <= 1056; n++) { if (existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`))) stale++; }

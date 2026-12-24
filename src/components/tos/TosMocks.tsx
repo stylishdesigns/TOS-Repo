@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// Batch 1057: bank maths renders as maths everywhere it shows.
+import { MathText } from '../student-portal/tabs/MathText';
 import {
   CalendarDays, ChevronLeft, ChevronRight, Loader2, Plus, Trash2,
   AlertTriangle, CheckCircle2, FileText, RefreshCw, Rocket, Trophy, X,
@@ -470,7 +472,7 @@ const PaperPreview: React.FC<{ mockId: string }> = ({ mockId }) => {
       {questions.map((q: Json, i: number) => (
         <div key={q.id} className="bg-slate-950/40 border border-white/5 rounded-xl p-3">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{i + 1} · {q.subject}{q.topic ? ` · ${q.topic}` : ''}{q.year ? ` · ${q.year}` : ''}</p>
-          <p className="text-sm text-white whitespace-pre-wrap">{q.text}</p>
+          <p className="text-sm text-white whitespace-pre-wrap"><MathText as="span" text={q.text} /></p>
           {q.imageLink && <p className="text-[11px] text-slate-500 mt-1">Has an image</p>}
           <div className="grid grid-cols-2 gap-1.5 mt-2">
             {q.options.map((o: string, j: number) => (
@@ -1268,7 +1270,7 @@ const CorrectPanel: React.FC<{ mockId: string; released: boolean }> = ({ mockId,
             {pageSlice.map(({ q, i }: Json) => (
               <button key={q.id} onClick={() => pick(i)} className="w-full text-left bg-slate-950/40 border border-white/5 rounded-xl px-3 py-2 hover:border-orange-500/40">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">{i + 1} · {q.subject}{q.topic ? ` · ${q.topic}` : ''}</p>
-                <p className="text-sm text-white truncate">{q.text}</p>
+                <p className="text-sm text-white truncate"><MathText as="span" text={q.text} /></p>
               </button>
             ))}
             {pageSlice.length === 0 && <p className="text-sm text-slate-400">Nothing matches that search.</p>}
