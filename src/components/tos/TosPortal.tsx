@@ -19,7 +19,6 @@ import { CentresTab, CentreDetail, CentreSlideOver, ConfirmBulkDelete } from './
 import { firestoreRulesText as rulesRaw } from '../../lib/firestoreRulesText';
 import { QuestionBankTab } from './TosQuestionBank';
 import { QuestionLibraryTab } from './TosQuestionLibrary';
-import { QuestionBankHub, MockPapersTab } from './TosQuestionHub';
 import { MocksTab } from './TosMocks';
 import { TosChat } from './TosChat';
 import { TosVideos } from './TosVideos';
@@ -1278,38 +1277,26 @@ const TABS = [
   { id: 'account', label: 'Account', mlabel: 'Account', icon: UserRound, group: 'System' },
 ] as const;
 
-// Question Bank shell (MB1 Step 1): Question Bank opens on the bank hub
-// (design screen 1). Opening a bank enters that bank's workspace: it wears
-// the bank's colour (Practice sky, Mock amber) and a banner that always says
-// which bank you are in, with a Switch bank link back to the hub. Each bank
-// has its own tabs and every screen below the banner lists only that bank's
-// questions; nothing in the UI moves a question across.
+// Question Bank shell: with the mock bank retired, Question Bank has one
+// stream. The tab opens the practice bank directly: a sky banner carrying
+// the live version, then the practice tabs. Every screen below the banner
+// lists only practice questions.
 //   Practice: Library, Import & edit, Publish (badge = changes ready to go out)
-//   Mock:     Library, Import, Publish (badge = drafts waiting to go live),
-//             Mock papers (the mock list)
-const QB_STREAM_KEY = 'TOS_qb_stream';
 const QB_SUBS_PRACTICE = [
   { id: 'library', label: 'Library' },
   { id: 'edit', label: 'Import & edit' },
   { id: 'publish', label: 'Publish' },
 ] as const;
-const QB_SUBS_MOCK = [
-  { id: 'library', label: 'Library' },
-  { id: 'import', label: 'Import' },
-  { id: 'publish', label: 'Publish' },
-  { id: 'papers', label: 'Mock papers' },
-] as const;
 
 
-type BankMode = 'hub' | 'practice' | 'mock';
-
-const QuestionBankShell: React.FC<{ refreshKey: number; onNewMock?: () => void }> = ({ refreshKey, onNewMock }) => {
-  // The hub is the landing screen every time Question Bank opens.
-  const [mode, setMode] = useState<BankMode>('hub');
+// Batch 1058: the mock bank is retired, so Question Bank has one stream.
+// The old hub-and-switch shell (hub landing, mock mode, bank switcher) is
+// gone: the tab always opens the practice bank.
+const QuestionBankShell: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
   const [sub, setSub] = useState<string>('library');
   const [localRefresh, setLocalRefresh] = useState(0);
-  // One small server read serves the hub cards, the tab badges and the
-  // banner's live-version line. It loads on entry and on Refresh.
+  // One small server read serves the tab badges and the banner's
+  // live-version line. It loads on entry and on Refresh.
   const [summary, setSummary] = useState<Json | null>(null);
   const [summaryError, setSummaryError] = useState('');
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -1327,56 +1314,27 @@ const QuestionBankShell: React.FC<{ refreshKey: number; onNewMock?: () => void }
     return () => { alive = false; };
   }, [fullKey]);
 
-  const openBank = (k: 'practice' | 'mock') => {
-    setMode(k);
-    setSub('library');
-    try { localStorage.setItem(QB_STREAM_KEY, k); } catch { /* storage unavailable */ }
-  };
   const refresh = () => setLocalRefresh((n) => n + 1);
 
-  if (mode === 'hub') {
-    return (
-      <div className="space-y-5">
-        <QuestionBankHub
-          summary={summary as { practice: any; mock: any } | null}
-          loading={summaryLoading}
-          error={summaryError}
-          onOpen={openBank}
-        />
-
-      </div>
-    );
-  }
-
-  const isMock = mode === 'mock';
-  const kind = isMock ? 'mock' : 'practice';
-  const subs = isMock ? QB_SUBS_MOCK : QB_SUBS_PRACTICE;
+  const subs = QB_SUBS_PRACTICE;
   const liveVersion = Number((summary as any)?.practice?.currentVersion) || 0;
-  const badge = isMock
-    ? Number((summary as any)?.mock?.pending) || 0
-    : Number((summary as any)?.practice?.pending) || 0;
+  const badge = Number((summary as any)?.practice?.pending) || 0;
 
   return (
-    <div className={`space-y-4 ${isMock ? 'bank-scope-mock' : 'bank-scope-practice'}`}>
-      {/* The banner always says which bank this is (design screens 2-7). */}
-      <div className={`rounded-2xl border px-4 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 ${isMock ? 'border-amber-400/50 bg-amber-400/10' : 'border-sky-400/50 bg-sky-400/10'}`}>
-        <span className={`inline-flex items-center px-3 py-1.5 rounded-full text-[10px] sm:text-[11px] font-black tracking-wide ${isMock ? 'bg-amber-400 text-slate-950' : 'bg-sky-400 text-slate-950'}`}>
-          YOU ARE IN THE {isMock ? 'MOCK' : 'PRACTICE'} BANK
+    <div className="space-y-4 bank-scope-practice">
+      {/* The banner names the one bank and carries its live version. */}
+      <div className="rounded-2xl border px-4 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 border-sky-400/50 bg-sky-400/10">
+        <span className="inline-flex items-center px-3 py-1.5 rounded-full text-[10px] sm:text-[11px] font-black tracking-wide bg-sky-400 text-slate-950">
+          YOU ARE IN THE PRACTICE BANK
         </span>
         <p className="text-xs text-slate-300 flex-1 min-w-[220px] leading-relaxed">
-          {isMock
-            ? 'Daily mocks are built from this bank. Papers are private; answers never leave the server.'
-            : `Students practise from this bank${liveVersion ? `: live version ${liveVersion}` : ''}.`}
+          {`Students practise from this bank${liveVersion ? `: live version ${liveVersion}` : ''}.`}
         </p>
-        <button onClick={() => setMode('hub')}
-          className="text-xs font-bold text-slate-300 hover:text-white inline-flex items-center gap-0.5 min-h-[44px]">
-          Switch bank <ChevronRight className="w-4 h-4" />
-        </button>
       </div>
 
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-black text-white mr-auto">{isMock ? 'Mock Bank' : 'Practice Bank'}</h2>
+          <h2 className="text-lg font-black text-white mr-auto">Practice Bank</h2>
           <button onClick={refresh} aria-label="Refresh this bank" title="Refresh"
             className="p-2.5 rounded-xl border border-slate-700/60 text-slate-300 hover:text-white min-h-[44px] min-w-[44px]">
             <RefreshCw className="w-4 h-4" />
@@ -1386,27 +1344,25 @@ const QuestionBankShell: React.FC<{ refreshKey: number; onNewMock?: () => void }
           {subs.map((t) => (
             <button key={t.id} onClick={() => setSub(t.id)}
               className={`min-h-[44px] px-5 py-2 rounded-xl text-sm font-bold border transition-all whitespace-nowrap inline-flex items-center gap-2 ${sub === t.id
-                ? (isMock ? 'bg-orange-500/15 text-orange-300 border-orange-500/30' : 'bg-orange-500/15 text-orange-300 border-orange-500/30')
+                ? 'bg-orange-500/15 text-orange-300 border-orange-500/30'
                 : 'text-slate-400 border-white/10 hover:text-white'}`}>
               {t.label}
               {t.id === 'publish' && badge > 0 && (
-                <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-black ${isMock ? 'bg-amber-400 text-slate-950' : 'bg-orange-500 text-white'}`}>{badge}</span>
+                <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-black bg-orange-500 text-white">{badge}</span>
               )}
             </button>
           ))}
         </div>
       </div>
 
-      {sub === 'library' && <QuestionLibraryTab refreshKey={fullKey} kind={kind} onKindChange={openBank} />}
-      {isMock && sub === 'import' && <QuestionBankTab refreshKey={fullKey} view="edit" kind={kind} onKindChange={openBank} />}
-      {isMock && sub === 'publish' && <QuestionBankTab refreshKey={fullKey} view="publish" kind={kind} onKindChange={openBank} />}
-      {isMock && sub === 'papers' && <MockPapersTab refreshKey={fullKey} onNewMock={onNewMock} />}
-      {!isMock && sub === 'edit' && <QuestionBankTab refreshKey={fullKey} view="edit" kind={kind} onKindChange={openBank} />}
-      {!isMock && sub === 'publish' && <QuestionBankTab refreshKey={fullKey} view="publish" kind={kind} onKindChange={openBank} />}
+      {sub === 'library' && <QuestionLibraryTab refreshKey={fullKey} kind="practice" />}
+      {sub === 'edit' && <QuestionBankTab refreshKey={fullKey} view="edit" kind="practice" />}
+      {sub === 'publish' && <QuestionBankTab refreshKey={fullKey} view="publish" kind="practice" />}
 
     </div>
   );
 };
+
 
 export const TosPortal: React.FC = () => {
   // Refresh persistence: the dashboard reopens on the tab (and facility) the
@@ -1593,7 +1549,7 @@ export const TosPortal: React.FC = () => {
         {tab === 'overview' && <OverviewTab onOpenCentre={(id) => { setOpenCentreId(id); setTab('centres'); }} refreshKey={refreshKey} onDataLoaded={() => setRefreshKey((k) => k)} />}
         {tab === 'leads' && <LeadsTab refreshKey={refreshKey} />}
         {tab === 'centres' && <CentresTab refreshKey={refreshKey} openCentreId={openCentreId} onClearOpenCentre={() => setOpenCentreId('')} onDataChanged={() => setRefreshKey((k) => k + 1)} />}
-        {tab === 'questions' && <QuestionBankShell refreshKey={refreshKey} onNewMock={() => { setTab('mocks'); setMocksCreateKey((k) => k + 1); }} />}
+        {tab === 'questions' && <QuestionBankShell refreshKey={refreshKey} />}
         {tab === 'library' && <QuestionLibraryTab refreshKey={refreshKey} />}
         {tab === 'mocks' && <MocksTab refreshKey={refreshKey} openCreateSignal={mocksCreateKey} />}
         {tab === 'videos' && <TosVideos refreshKey={refreshKey} />}

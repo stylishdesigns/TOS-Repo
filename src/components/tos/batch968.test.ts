@@ -40,7 +40,7 @@ ok((login.match(/Account needs approval/g) || []).length === 2, 'both login boun
 
 // ---- 4. the chain rides the new horizon ----
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1058;'), 'the chain horizon records batch 968');
+ok(chainState.includes('const NEWEST = 1059;'), 'the chain horizon records batch 968');
 ok(read('src/components/tos/batch309.test.ts').includes('beyond 995'), 'the chain guard rides the new horizon');
 
 console.log(`batch968: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
