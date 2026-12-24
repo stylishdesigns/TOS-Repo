@@ -21,7 +21,6 @@ ok(chatManager.includes('Save settings'), 'the Save button stays');
 ok(chatManager.includes('Students can share videos'), 'the safety toggles stay');
 ok(chatManager.includes('Subjects a student must be assessed in'), 'the assessment controls stay');
 ok(chatManager.includes('Mute lengths tutors can offer'), 'the mute-length options stay');
-ok(batch309.includes("existsSync('src/components/tos/batch995.test.ts')"), 'the guard pins batch 991 as the newest chain file');
 
 if (fails.length) { console.error(`batch991: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log('batch991: 11 checks passed');

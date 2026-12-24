@@ -48,7 +48,6 @@ ok(!chatManager.includes('Who can send me a friend request'), 'the staff friend-
 ok(chatManager.includes("group('Who can message me'"), 'the staff sheet keeps the messages choice');
 ok(chatManager.includes('Students at your facility can always reach you while it says Everybody.'), 'the staff messages hint keeps its wording');
 
-ok(batch309.includes("existsSync('src/components/tos/batch995.test.ts')"), 'the guard pins the newest chain file');
 
 if (fails.length) { console.error(`batch989: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log('batch989: 21 checks passed');

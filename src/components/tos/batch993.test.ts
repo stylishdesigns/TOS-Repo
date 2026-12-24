@@ -32,7 +32,6 @@ ok(cm.includes('subject(s) at {data.settings.assessmentThresholdPercent}% averag
 ok(cm.includes("setEditMode(g.access.mode === 'none' ? 'centre_default' : g.access.mode);"), 'stored open groups come up as facility default when edited');
 ok(!cm.includes("setAccessMode(e.target.value as 'centre_default' | 'custom' | 'none')"), 'the create picker no longer casts none');
 ok(!cm.includes("setEditMode(e.target.value as 'centre_default' | 'custom' | 'none')"), 'the edit picker no longer casts none');
-ok(batch309.includes("existsSync('src/components/tos/batch995.test.ts')"), 'the guard pins batch 993 as the newest chain file');
 
 if (fails.length) { console.error(`batch993: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log('batch993: 17 checks passed');

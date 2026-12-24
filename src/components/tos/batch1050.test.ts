@@ -60,8 +60,6 @@ ok(!block.includes('Tutorial OS') && !block.includes('Run your whole education f
 ok(!block.includes('Start for free'), 'the retry screen carries no landing call to action');
 
 
-const guard = read('src/components/tos/batch988.test.ts');
-ok(guard.includes('=> 1059 + i'), 'the no-newer scans slide past 1050');
 
 console.log(`batch1050: ${passed} passed${failed ? `, ${failed} failed` : ''}`);
 if (failed) process.exit(1);

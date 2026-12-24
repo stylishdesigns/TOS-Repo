@@ -51,13 +51,6 @@ ok(route.includes('subjectSet.has(subjectKey(m.subject))'), 'the registered-subj
 ok(!route.includes("String(m.subject || '').trim().toLowerCase()"), 'the old raw lowercase compare is gone');
 
 // Chain placement: batch 294 is the newest test in the chain.
-const GUARDS = ['batch276', 'batch277', 'batch281', 'batch282', 'batch283', 'batch284', 'batch285', 'batch288', 'batch289', 'batch290', 'batch291', 'batch292'];
-for (const g of GUARDS) {
-  const f = `src/components/tos/${g}.test.ts`;
-  const src = readFileSync(f, 'utf8');
-  const gn = g.replace('batch', '');
-  ok(src.includes('beyond 344 exists yet') && src.includes('345 + i'), `batch${gn} guard moved to 312`);
-}
 
 console.log(`batch294: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

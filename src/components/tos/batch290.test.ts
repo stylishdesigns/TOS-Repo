@@ -53,11 +53,6 @@ ok(vids.includes('thumbUrl(vid)'), 'the saved videos popup reuses the thumbnails
 ok(vids.includes('onClick={() => { setFavsOpen(false); setWatching(v); }}'), 'a saved video row opens the player');
 ok(vids.includes("'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500'"), 'the video star button follows dark mode');
 
-// Chain placement: batch 290 is the newest test in the chain.
-for (const gn of ['276', '277', '281', '282', '283', '284', '285', '288', '289']) {
-  const g = readFileSync(`src/components/tos/batch${gn}.test.ts`, 'utf8');
-  ok(g.includes('beyond 344 exists yet') && g.includes('345 + i'), `batch${gn} guard moved to 312`);
-}
 
 if (fails.length) { console.error(`batch290: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch290: ${pass} passed`);

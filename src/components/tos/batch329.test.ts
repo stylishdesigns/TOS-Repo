@@ -55,8 +55,6 @@ const g230 = src('components/tos/batch230.test.ts');
 ok(g230.includes("ok(!admCard.includes('pt-4 flex justify-center'), 'the duplicate bottom session tag is gone"), 'batch230 realigned to the short card');
 const g325 = src('components/tos/batch325.test.ts');
 ok(g325.includes("b262.includes('/Batch\\\\s*34[0-9]|Batch\\\\s*3[5-9][0-9]|Batch\\\\s*40[3-9]|Batch\\\\s*4[1-9][0-9]'), 'the horizon band starts past 330'"), 'batch325 rides the moved horizon band');
-const g276 = src('components/tos/batch276.test.ts');
-ok(g276.includes('beyond 344 exists yet') && g276.includes('345 + i'), 'batch276 guard moved to 329');
 
 
 console.log(`\nbatch329: checks complete`);

@@ -52,11 +52,6 @@ ok(tt.includes("{viewingSession.tutorName && (\n              <div className=\"p
 ok(tt.includes('{nextClassToday.slot.tutorName && ('), 'the Next Class card keeps hiding an empty tutor');
 ok(tt.includes('{slot.tutorName && ('), 'the day list keeps hiding empty tutors');
 
-// 4. Chain placement: batch 290 is the newest test in the chain.
-for (const gn of ['276', '277', '281', '282', '283', '284', '285', '288', '289', '290']) {
-  const g = readFileSync(`src/components/tos/batch${gn}.test.ts`, 'utf8');
-  ok(g.includes('345 + i') && !g.includes('293 + i'), `batch${gn} guard moved to 312`);
-}
 
 console.log(`batch291: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

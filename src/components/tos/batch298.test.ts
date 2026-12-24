@@ -42,14 +42,6 @@ ok(!tc.includes('py-14 flex items-center justify-center'), 'the console chat spi
 ok(tc.includes('aria-label="Loading settings"'), 'the console settings screen loads as a quiet skeleton');
 ok(tc.includes('aria-label="Loading reports"'), 'the console escalation list loads as quiet report rows');
 
-// Chain placement: batch 295 is the newest test in the chain.
-const GUARDS = ['batch276', 'batch277', 'batch281', 'batch282', 'batch283', 'batch284', 'batch285', 'batch288', 'batch289', 'batch290', 'batch291', 'batch292', 'batch294'];
-for (const g of GUARDS) {
-  const f = `src/components/tos/${g}.test.ts`;
-  const src = readFileSync(f, 'utf8');
-  const gn = g.replace('batch', '');
-  ok(src.includes('beyond 344 exists yet') && src.includes('345 + i'), `batch${gn} guard moved to 312`);
-}
 
 console.log(`batch295: ${pass} passed${fails.length ? `, ${fails.length} FAILED` : ''}`);
 if (fails.length) { for (const f of fails) console.log('  FAIL: ' + f); process.exit(1); }

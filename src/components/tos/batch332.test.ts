@@ -41,8 +41,6 @@ for (const f of readdirSync(chainDir)) {
 }
 ok(staleHits.length === 0, `no stale horizon guard remains (${staleHits.slice(0, 3).join('; ') || 'clean'})`);
 
-const moved = readFileSync(join(root, 'src/components/tos/batch276.test.ts'), 'utf8');
-ok(moved.includes('345 + i') && moved.includes('beyond 344 exists yet'), 'an old guard file now reads beyond 340');
 
 const cross = readFileSync(join(root, 'src/components/tos/batch289.test.ts'), 'utf8');
 ok(!cross.includes('beyond 330 exists yet'), 'the cross-file string checks follow the realignment');

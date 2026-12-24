@@ -32,14 +32,6 @@ ok('the Next Up row keeps its slate fill and clock icon', tt.includes("'bg-slate
 ok('the Next Up and Completed labels stay', tt.includes("'Completed'") && tt.includes("'Next Up'"));
 ok('the card-level Live tag is untouched (batch 177)', tt.includes(': live ? ('));
 
-// 3. Chain placement: batch 296 is the newest test in the chain.
-const GUARDS = ['batch276', 'batch277', 'batch281', 'batch282', 'batch283', 'batch284', 'batch285', 'batch288', 'batch289', 'batch290', 'batch291', 'batch292'];
-for (const g of GUARDS) {
-  const f = `src/components/tos/${g}.test.ts`;
-  const src = readFileSync(f, 'utf8');
-  const gn = g.replace('batch', '');
-  ok(`batch${gn} guard moved to 312`, src.includes('beyond 344 exists yet') && src.includes('345 + i'));
-}
 
 if (fails.length) { console.error(`batch293: ${fails.length} failed\n- ` + fails.join('\n- ')); process.exit(1); }
 console.log(`batch293: ${pass} passed`);

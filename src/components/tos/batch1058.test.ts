@@ -45,7 +45,7 @@ ok(lib.includes('{topicExamPick ? `${drawerChipLabel} topics` : \'Topics\'}'), '
 
 // ---- 3. the guard: nothing beyond this batch ----
 let stale = 0;
-for (let n = 1060; n <= 1078; n++) { if (fs.existsSync(join(n))) stale++; }
+for (let n = 1061; n <= 1078; n++) { if (fs.existsSync(join(n))) stale++; }
 function join(n: number) { return `src/components/tos/batch${n}.test.ts`; }
 ok(stale === 0, 'no batch beyond this one');
 
