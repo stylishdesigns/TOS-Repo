@@ -23,7 +23,7 @@ ok(srv.includes('attempt.rankCorrect != null'), 'the attempt rank counts as rele
 ok(srv.includes('released,\n        result,\n        cycleTotal,'), 'the today body carries released, result and cycleTotal');
 ok(srv.includes('scoreScaled: attempt.scoreScaled == null ? null : Number(attempt.scoreScaled)'), 'the scaled score rides the today response');
 ok(srv.includes('if (recordAttempt && recordAttempt.groupId) {'), 'a cycle attempt accumulates the running total on today');
-ok(srv.includes("String(x.mockId || '').slice(5) <= today"), 'the running total counts only up to today');
+ok(srv.includes("mockIdDateOf(String(x.mockId || '')) <= today"), 'the running total counts only up to today');
 
 // The today card shows the result the moment it is out.
 ok(sm.includes('status.released && status.result ? ('), 'the today card renders the released result');

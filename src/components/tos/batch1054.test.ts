@@ -12,9 +12,9 @@ const ok = (c: boolean, msg: string) => { if (c) passed++; else { failed++; cons
 const more = read('src/components/student-portal/tabs/MoreTab.tsx');
 const chainState = read('src/components/tos/chainState.test.ts');
 
-ok(chainState.includes('const NEWEST = 1054;'), 'the chain horizon records batch 1054');
+ok(chainState.includes('const NEWEST = 1055;'), 'the chain horizon records batch 1054');
 let stale = 0;
-for (let n = 1055; n <= 1073; n++) { if (existsSync(join(root, `src/components/tos/batch${n}.test.ts`))) stale++; }
+for (let n = 1056; n <= 1073; n++) { if (existsSync(join(root, `src/components/tos/batch${n}.test.ts`))) stale++; }
 ok(stale === 0, 'no batch number beyond 1054 exists yet');
 
 ok(more.includes('const [showAllPayments, setShowAllPayments] = useState(false);'), 'the open/closed state exists');

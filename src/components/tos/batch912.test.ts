@@ -46,7 +46,7 @@ ok(smr.includes('cycle: cycleInfo,'), 'the result response carries the cycle inf
 
 // 4. the day strip shows the running total through that day
 ok(smr.includes('cycleTotal,'), 'dayStatus carries the running total');
-ok(smr.includes("String(x.mockId || '').slice(5) <= date"), 'the running total only counts days up to the day viewed');
+ok(smr.includes("mockIdDateOf(String(x.mockId || '')) <= date"), 'the running total only counts days up to the day viewed');
 
 // 5. today carries the "Day X of Y" badge
 ok(smr.includes('const cycleBadge = todayMock'), 'status computes the cycle badge');

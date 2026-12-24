@@ -1375,7 +1375,7 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
               <div className="min-w-0">
                 <span className="text-sm font-extrabold text-slate-900 block leading-tight">Question {qIndex + 1} of {session.length}</span>
                 <span className="text-xs font-semibold text-slate-400 truncate block">
-                  {rowProgrammeLabel(String(q.examType || ''), pipeline) ? `${rowProgrammeLabel(String(q.examType || ''), pipeline)} · ` : ''}{q.subject}{q.year ? ` · ${q.year}` : ''}
+                  {rowProgrammeLabel(String(q.examType || ''), pipeline) ? `${rowProgrammeLabel(String(q.examType || ''), pipeline)} · ` : ''}{q.subject}
                 </span>
               </div>
             </div>
@@ -1426,9 +1426,11 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
 
         {/* Question */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
-          {/* Batch 1031: the question carries its own number. */}
-          <div>
+          {/* Batch 1031: the question carries its own number. Batch 1055:
+              the question's year rides beside it, where the student reads it. */}
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="inline-block px-2.5 py-1 rounded-lg bg-orange-600 text-white text-[11px] font-black">Q {qIndex + 1}</span>
+            {q.year ? <span className="text-[11px] font-black text-slate-400 tracking-wide">Year {String(q.year)}</span> : null}
           </div>
           <MathText text={passageInfo ? (passageInfo.stems[q.id] || q.text) : q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />
           {/* Batch 339: the question's own table renders under its text, a

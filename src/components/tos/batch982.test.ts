@@ -74,7 +74,7 @@ ok(routes.includes('if (recordAttempt && recordAttempt.groupId) {'), 'cycle tota
 ok(routes.includes('const attemptNo = Math.max(1, Math.min(10, Math.floor(Number(req.query.attempt) || 1)));'), 'the result route takes the attempt number');
 ok(routes.includes("const attemptDoc = attemptNo > 1 ? `${mockId}__${ctx.caller.uid}__r${attemptNo}` : `${mockId}__${ctx.caller.uid}`;"), 'the result route opens the asked attempt');
 ok(routes.includes('if (!boardSnap.exists && !(attemptNo > 1 && attemptReleased(attempt, Date.now()))) {'), 'a retake’s review opens on its release stamp; the record keeps the board gate');
-ok(routes.includes('        attemptNo,\n        date: mockId.slice(5),'), 'the result response names the attempt number');
+ok(routes.includes('        attemptNo,\n        date: mockIdDateOf(mockId),'), 'the result response names the attempt number');
 ok(routes.includes('attemptNo: Number(a.attemptNo || 1),'), 'history rows carry the attempt number');
 
 // ---- 8. the phone: the retake button and the retake review ----

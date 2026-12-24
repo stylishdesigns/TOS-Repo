@@ -997,32 +997,6 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
 
       {mode === 'facility' && facilityView === 'facility' && (
         <div className="space-y-6">
-          {/* Accent colour: one colour for the whole facility, saved to the
-              account and the website landing page together. */}
-          <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
-            <div className="border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Accent colour</h3>
-              <p className="text-[13px] text-slate-700">
-                One colour for your facility: the website landing page, portals, login page and the app families install. Saving here updates them all together, no deploy needed.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {ACCENTS.map((a) => (
-                <button key={a} type="button" onClick={() => setAccentDraft(a)} aria-label={`Accent ${a}`} className={`w-9 h-9 rounded-full border-2 transition-transform ${accentDraft === a ? 'border-slate-900 scale-110' : 'border-transparent'}`} style={{ background: a }} />
-              ))}
-              <input
-                type="color"
-                value={/^#[0-9a-fA-F]{6}$/i.test(accentDraft) ? accentDraft : '#F2A93B'}
-                onChange={(e) => setAccentDraft(e.target.value.toUpperCase())}
-                aria-label="Custom colour"
-                title="Pick any colour"
-                className="w-9 h-9 rounded-full border-2 border-dashed border-slate-300 bg-transparent p-0 cursor-pointer"
-              />
-              <span className="text-xs text-slate-400">{accentDraft || 'Pick a colour'}</span>
-              <div className="flex-1" />
-            </div>
-          </div>
-
           {/* Access code (Prompt C Part C): owner-managed, server-verified. */}
           <AccessCodeSettings />
 
@@ -1123,6 +1097,33 @@ export const SettingsView: React.FC<{ mode?: 'profile' | 'facility' }> = ({ mode
             <input ref={welcomeInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleWelcomePick} />
             </div>
           </div>
+          {/* Accent colour: one colour for the whole facility, saved to the
+              account and the website landing page together. Batch 1055: the
+              colour card sits below the facility logo and welcome image. */}
+          <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-4">
+            <div className="border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-slate-900">Accent colour</h3>
+              <p className="text-[13px] text-slate-700">
+                One colour for your facility: the website landing page, portals, login page and the app families install. Saving here updates them all together, no deploy needed.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {ACCENTS.map((a) => (
+                <button key={a} type="button" onClick={() => setAccentDraft(a)} aria-label={`Accent ${a}`} className={`w-9 h-9 rounded-full border-2 transition-transform ${accentDraft === a ? 'border-slate-900 scale-110' : 'border-transparent'}`} style={{ background: a }} />
+              ))}
+              <input
+                type="color"
+                value={/^#[0-9a-fA-F]{6}$/i.test(accentDraft) ? accentDraft : '#F2A93B'}
+                onChange={(e) => setAccentDraft(e.target.value.toUpperCase())}
+                aria-label="Custom colour"
+                title="Pick any colour"
+                className="w-9 h-9 rounded-full border-2 border-dashed border-slate-300 bg-transparent p-0 cursor-pointer"
+              />
+              <span className="text-xs text-slate-400">{accentDraft || 'Pick a colour'}</span>
+              <div className="flex-1" />
+            </div>
+          </div>
+
           <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs space-y-5">
           <div className="border-b border-slate-100 pb-3">
             <h3 className="text-base font-bold text-slate-900">Facility Identity</h3>

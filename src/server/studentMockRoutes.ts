@@ -43,6 +43,17 @@ import { normSubject, essayAttemptFields, foldEssayMarks, EssayGradeRow } from '
 // sweep and older imports read.
 export { normSubject, essayAttemptFields, foldEssayMarks } from './mockEssayMath';
 
+// Batch 1055: a mock id opens with its date (mock-YYYY-MM-DD), and batch
+// 982 may hang a programme suffix off the end (mock-2026-12-23-jamb_5_months).
+// A fixed slice(5) carried the suffix into every date read, so the result
+// page printed Invalid date; every mock-id date read goes through this
+// extractor now.
+const mockIdDateOf = (mockId: string): string => {
+  const m = /^mock-(\d{4}-\d{2}-\d{2})/.exec(String(mockId || ''));
+  return m ? m[1] : '';
+};
+
+
 /**
  * Student Mock (Prompt S, piece S2): the student-facing half of the TOS
  * daily mock. Every route here is for the signed-in student of an active
@@ -538,7 +549,7 @@ async function markMockEssayAttempt(mockId: string, uid: string, attemptDocIdIn?
       const meta = {
         examType: String(mock?.examType || '') || null,
         mockTitle: liveMockTitle(mock),
-        mockDate: String(mock?.date || mockId.slice(5)),
+        mockDate: String(mock?.date || mockIdDateOf(mockId)),
       };
       const groupId = mock && mock.groupId ? String(mock.groupId) : '';
       if (groupId && Array.isArray(mock?.dates) && mock.dates.length > 1) {
@@ -1138,7 +1149,7 @@ async function dayStatus(
         .where('uid', '==', ctx.caller.uid)
         .get();
       const mine = sib.docs.map((d) => d.data() as any)
-        .filter((x) => String(x.status || '') === 'submitted' && String(x.mockId || '').slice(5) <= date);
+        .filter((x) => String(x.status || '') === 'submitted' && mockIdDateOf(String(x.mockId || '')) <= date);
       const acc = accumulateStudentAttempts(mine);
       cycleTotal = {
         correct: acc.correct,
@@ -1920,7 +1931,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
             .where('uid', '==', ctx.caller.uid)
             .get();
           const mine = sib.docs.map((d) => d.data() as any)
-            .filter((x) => String(x.status || '') === 'submitted' && String(x.mockId || '').slice(5) <= today);
+            .filter((x) => String(x.status || '') === 'submitted' && mockIdDateOf(String(x.mockId || '')) <= today);
           const acc = accumulateStudentAttempts(mine);
           cycleTotal = {
             correct: acc.correct,
@@ -3344,7 +3355,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         return {
           mockId: String(a.mockId || ''),
           attemptNo: Number(a.attemptNo || 1),
-          date: String(a.mockId || '').slice(5),
+          date: mockIdDateOf(String(a.mockId || '')),
           title: studentMockTitle(a.mockTitle || 'Mock'),
           examType: String(a.examType || ''),
           scoreCorrect: Number(a.scoreCorrect || 0),
@@ -3762,7 +3773,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         ok: true,
         mockId,
         attemptNo,
-        date: mockId.slice(5),
+        date: mockIdDateOf(mockId),
         title: studentMockTitle(attempt.mockTitle || 'Mock'),
         examType: String(attempt.examType || ''),
         score: acc ? {

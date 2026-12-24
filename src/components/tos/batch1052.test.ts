@@ -17,9 +17,9 @@ const app = read('src/App.tsx');
 const tos = read('src/components/tos/TosCentres.tsx');
 const chainState = read('src/components/tos/chainState.test.ts');
 
-ok(chainState.includes('const NEWEST = 1054;'), 'the chain horizon records batch 1052');
+ok(chainState.includes('const NEWEST = 1055;'), 'the chain horizon records batch 1052');
 let stale = 0;
-for (let n = 1055; n <= 1073; n++) { if (existsSync(join(root, `src/components/tos/batch${n}.test.ts`))) stale++; }
+for (let n = 1056; n <= 1073; n++) { if (existsSync(join(root, `src/components/tos/batch${n}.test.ts`))) stale++; }
 ok(stale === 0, 'no batch number beyond 1054 exists yet');
 
 // Rename history: the name route logs every real rename on the centre doc.

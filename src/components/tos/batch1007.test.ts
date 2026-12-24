@@ -60,7 +60,7 @@ ok(decSpan.includes("if (action !== 'reject' && !override && studentCentreId) {"
 ok((ps.match(/throw new PaymentError\(409, NO_SEAT_MESSAGE\);/g) || []).length === 2, 'both payment paths carry the gate');
 
 const chain = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
-ok(chain.includes('const NEWEST = 1054;'), 'chainState horizon is 1008');
+ok(chain.includes('const NEWEST = 1055;'), 'chainState horizon is 1008');
 
 console.log(`batch1007: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { fails.forEach((f) => console.log(`  FAIL: ${f}`)); process.exit(1); }
