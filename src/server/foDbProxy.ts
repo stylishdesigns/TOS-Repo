@@ -630,7 +630,7 @@ export function registerFoDbProxy(app: express.Express): void {
           if (ops >= 400) await flush();
           const ref = adminDb.collection("qbCounts").doc(`${kind}__s__${s.key}`);
           const byTopic: Record<string, any> = {};
-          for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
+          for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear, byExamType: t.byExamType };
           batch.set(ref, {
             kind, subjectKey: s.key, label: s.label, total: s.total,
             byStatus: s.byStatus, byExamType: s.byExamType,
@@ -815,7 +815,7 @@ export function registerFoDbProxy(app: express.Express): void {
           if (ops >= 400) await flush();
           const ref = adminDb.collection("qbCounts").doc(`${kind}__s__${s.key}`);
           const byTopic: Record<string, unknown> = {};
-          for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
+          for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear, byExamType: t.byExamType };
           batch.set(ref, {
             kind, subjectKey: s.key, label: s.label, total: s.total,
             byStatus: s.byStatus, byExamType: s.byExamType, byTopic, byYear: s.byYear, updatedAt: now,
@@ -1400,7 +1400,7 @@ export function registerFoDbProxy(app: express.Express): void {
         if (opsCount >= 400) { await batch.commit(); batch = adminDb.batch(); opsCount = 0; }
         const ref = adminDb.collection("qbCounts").doc(`practice__s__${s.key}`);
         const byTopic: Record<string, any> = {};
-        for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
+        for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear, byExamType: t.byExamType };
         batch.set(ref, {
           kind: "practice", subjectKey: s.key, label: s.label, total: s.total,
           byStatus: s.byStatus, byExamType: s.byExamType,
@@ -1498,7 +1498,7 @@ export function registerFoDbProxy(app: express.Express): void {
         if (opsCount >= 400) { await batch.commit(); batch = adminDb.batch(); opsCount = 0; }
         const ref = adminDb.collection("qbCounts").doc(`${kindRaw}__s__${s.key}`);
         const byTopic: Record<string, any> = {};
-        for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear };
+        for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear, byExamType: t.byExamType };
         batch.set(ref, {
           kind: kindRaw, subjectKey: s.key, label: s.label, total: s.total,
           byStatus: s.byStatus, byExamType: s.byExamType,
