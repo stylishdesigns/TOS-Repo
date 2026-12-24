@@ -1427,10 +1427,16 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
         {/* Question */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
           {/* Batch 1031: the question carries its own number. Batch 1055:
-              the question's year rides beside it, where the student reads it. */}
+              the question's year rides beside it, where the student reads it.
+              Batch 1061: the question's easy/hard tag rides beside them too
+              on questions that carry no passage or reading panel above. */}
           <div className="flex items-center gap-2 flex-wrap">
             <span className="inline-block px-2.5 py-1 rounded-lg bg-orange-600 text-white text-[11px] font-black">Q {qIndex + 1}</span>
             {q.year ? <span className="text-[11px] font-black text-slate-400 tracking-wide">Year {String(q.year)}</span> : null}
+            {/* Batch 1061: the easy/hard tag sits beside the year, the same
+                chip the passage and reading panels already carry, so every
+                question in the session shows its own level. */}
+            {!passageInfo && !readingInfo && q.difficulty ? <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold capitalize">{String(q.difficulty)}</span> : null}
           </div>
           <MathText text={passageInfo ? (passageInfo.stems[q.id] || q.text) : q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />
           {/* Batch 339: the question's own table renders under its text, a
