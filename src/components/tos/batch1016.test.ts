@@ -77,7 +77,7 @@ ok(centre.includes('normalizeQuestionPaste(pasteInput)'), 'the centre paste door
 
 // the chain rides forward
 const chain = readFileSync('src/components/tos/chainState.test.ts', 'utf8');
-ok(chain.includes('const NEWEST = 1053;'), 'the chain horizon records batch 1016');
+ok(chain.includes('const NEWEST = 1054;'), 'the chain horizon records batch 1016');
 ok(existsSync('src/components/tos/batch1015.test.ts'), 'batch 1015 is on the chain');
 ok(!existsSync(join(process.cwd(), 'src/components/tos/batch1023.test.ts')), 'no batch number beyond 1022 exists yet');
 

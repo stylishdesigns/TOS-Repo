@@ -39,7 +39,7 @@ const studentRoute = routes.indexOf("app.get('/api/student/chat/groups/:id/messa
 ok(staffRoute > -1 && marker > staffRoute, 'the read marker lives in the staff messages route');
 ok(marker > studentRoute, 'the read marker sits after the student route too, in the staff one');
 
-ok(chainState.includes('const NEWEST = 1053;'), 'the horizon stands at 998');
+ok(chainState.includes('const NEWEST = 1054;'), 'the horizon stands at 998');
 
 if (fails.length) { console.error(`batch998: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch998: ${pass} checks passed`);

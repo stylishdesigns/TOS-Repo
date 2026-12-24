@@ -1057,6 +1057,8 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
   const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
   const [activePaymentSubView, setActivePaymentSubView] = useState<'statement' | 'make_payment'>('statement');
   const [previewEvidenceUrl, setPreviewEvidenceUrl] = useState<string | null>(null);
+  // BATCH 1054: the history shows the five newest payments until More is tapped.
+  const [showAllPayments, setShowAllPayments] = useState(false);
 
   // Filter payments for this candidate
   const studentPayments = payments.filter(
@@ -2675,6 +2677,7 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                       <div className="space-y-2.5">
                         {[...studentPayments]
                           .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+                          .slice(0, showAllPayments ? undefined : 5)
                           .map((p) => (
                             <div
                               key={p.id}
@@ -2729,6 +2732,15 @@ export const MoreTab: React.FC<MoreTabProps> = ({ student }) => {
                               )}
                             </div>
                           ))}
+                        {studentPayments.length > 5 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllPayments((v) => !v)}
+                            className="w-full py-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all cursor-pointer"
+                          >
+                            {showAllPayments ? 'Show less' : `More (${studentPayments.length - 5} earlier payments)`}
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">

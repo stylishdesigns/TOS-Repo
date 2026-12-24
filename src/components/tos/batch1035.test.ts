@@ -15,8 +15,8 @@ const fails: string[] = [];
 const ok = (c: boolean, m: string) => { if (c) pass++; else fails.push(m); };
 
 const chainState = read('src/components/tos/chainState.test.ts');
-ok(chainState.includes('const NEWEST = 1053;'), 'the horizon stands at 1037');
-ok(!Array.from({ length: 20 }, (_, i) => 1054 + i).some((n) => {
+ok(chainState.includes('const NEWEST = 1054;'), 'the horizon stands at 1037');
+ok(!Array.from({ length: 20 }, (_, i) => 1055 + i).some((n) => {
   return existsSync(join(process.cwd(), `src/components/tos/batch${n}.test.ts`));
 }), 'no batch number beyond 1041 exists yet');
 

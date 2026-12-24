@@ -34,7 +34,7 @@ ok(section.includes("onExit={() => { if (lessonsAllowed) setMode('lessons'); els
 ok(tab.includes("onExitSection={() => setActiveSection('timetable')}"), 'the Classes tab sends the student back to the timetable view');
 
 // 4. chain tail
-ok(chainState.includes('const NEWEST = 1053;'), 'the chain horizon records batch 1004');
-ok(readFileSync(join(root, 'src/components/tos/batch1003.test.ts'), 'utf8').includes('NEWEST = 1053'), 'batch 1003 rides the new horizon');
+ok(chainState.includes('const NEWEST = 1054;'), 'the chain horizon records batch 1004');
+ok(readFileSync(join(root, 'src/components/tos/batch1003.test.ts'), 'utf8').includes('NEWEST = 1054'), 'batch 1003 rides the new horizon');
 
 console.log(`ok batch1004: ${passed} passed`);
