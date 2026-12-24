@@ -473,7 +473,8 @@ const PaperPreview: React.FC<{ mockId: string }> = ({ mockId }) => {
         <div key={q.id} className="bg-slate-950/40 border border-white/5 rounded-xl p-3">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{i + 1} · {q.subject}{q.topic ? ` · ${q.topic}` : ''}{q.year ? ` · ${q.year}` : ''}</p>
           <p className="text-sm text-white whitespace-pre-wrap"><MathText as="span" text={q.text} /></p>
-          {q.imageLink && <p className="text-[11px] text-slate-500 mt-1">Has an image</p>}
+          {/* Batch 1064: the paper preview draws the question's diagram, not a note about it. */}
+          {q.imageLink ? <img src={q.imageLink} alt="Question diagram" loading="lazy" className="mt-2 max-w-[320px] rounded-lg border border-white/10 bg-white" /> : null}
           <div className="grid grid-cols-2 gap-1.5 mt-2">
             {q.options.map((o: string, j: number) => (
               <p key={j} className="text-xs text-slate-300 bg-white/5 rounded-lg px-2 py-1">{String.fromCharCode(65 + j)}. {o}</p>

@@ -656,6 +656,8 @@ const MockExam: React.FC<{
           {/* Batch 339: an accounting stem's table renders with the question,
               a real table never a text paste. */}
           {(q as any).table ? <QbTable table={(q as any).table} /> : null}
+          {/* Batch 1064: a diagram question shows its drawing, same as practice. */}
+          {(q as any).imageLink ? <img src={(q as any).imageLink} alt="Question diagram" loading="lazy" className="mt-3 w-full max-w-[360px] rounded-xl border border-slate-200" /> : null}
         </div>
         {qIsEssay ? (
           <div className="bg-white rounded-3xl border-2 border-slate-200 focus-within:border-orange-600 p-4">
@@ -1027,6 +1029,8 @@ const ReviewScreen: React.FC<{ mockId: string; attemptNo?: number; onBack: () =>
             })()}
             {/* Batch 339: the review keeps the stem's table with the question. */}
             {(r as any).table ? <QbTable table={(r as any).table} /> : null}
+            {/* Batch 1064: the review keeps the diagram with the question too. */}
+            {(r as any).imageLink ? <img src={(r as any).imageLink} alt="Question diagram" loading="lazy" className="mt-3 w-full max-w-[360px] rounded-xl border border-slate-200" /> : null}
             {r.type === 'essay' ? (
               <div className="space-y-3">
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">

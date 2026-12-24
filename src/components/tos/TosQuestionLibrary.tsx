@@ -906,6 +906,8 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
         <p className="text-sm font-semibold text-slate-100"><span className="text-orange-300 font-bold mr-1">Q{idx + 1}.</span><MathText as="span" text={stemText || q.text} /></p>
         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${q.status === 'published' ? 'bg-emerald-500/15 text-emerald-300' : q.status === 'draft' ? 'bg-sky-500/15 text-sky-300' : 'bg-amber-500/15 text-amber-300'}`}>{q.status}</span>
       </div>
+      {/* Batch 1064: a question's diagram rides its card, the image the bank stored with it. */}
+      {q.imageLink ? <img src={q.imageLink} alt="Question diagram" loading="lazy" className="max-w-[320px] rounded-lg border border-slate-700/60 bg-white" /> : null}
       {String(q.type || 'mcq') === 'essay' ? (
         <div className="space-y-1.5">
           <div className="flex flex-wrap gap-1.5 items-center">
