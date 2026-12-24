@@ -455,18 +455,19 @@ const PracticeReviewRow: React.FC<{ sq: any; i: number; given: string; ok: boole
         </div>
       </div>
     ) : null}
-    <MathText text={passage ? passage.stem : sq.text} className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap" />
-    {/* Batch 339: the review keeps the stem's table with the question. */}
-    {sq.table ? <QbTable table={sq.table} /> : null}
+    {/* Batch 1065: the review draws the diagram above the question too. */}
     {sq.imageLink ? (
       <img
         src={sq.imageLink}
         alt="Question illustration"
         loading="lazy"
-        className="w-full max-h-48 object-contain rounded-xl border border-slate-100 bg-slate-50"
+        className="mb-2 w-full max-h-48 object-contain rounded-xl border border-slate-100 bg-slate-50"
         onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
       />
     ) : null}
+    <MathText text={passage ? passage.stem : sq.text} className="text-sm font-bold text-slate-900 leading-snug whitespace-pre-wrap" />
+    {/* Batch 339: the review keeps the stem's table with the question. */}
+    {sq.table ? <QbTable table={sq.table} /> : null}
     <div className="space-y-1 text-xs font-semibold">
       <MathText
         as="p"
@@ -1438,19 +1439,20 @@ export const StudentPractice: React.FC<StudentPracticeProps> = ({ student, activ
                 question in the session shows its own level. */}
             {!passageInfo && !readingInfo && q.difficulty ? <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold capitalize">{String(q.difficulty)}</span> : null}
           </div>
-          <MathText text={passageInfo ? (passageInfo.stems[q.id] || q.text) : q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />
-          {/* Batch 339: the question's own table renders under its text, a
-              real table never a text paste. */}
-          {q.table ? <QbTable table={q.table} /> : null}
+          {/* Batch 1065: the diagram rides ABOVE the question text, never below it. */}
           {q.imageLink ? (
             <img
               src={q.imageLink}
               alt="Question illustration"
               loading="lazy"
-              className="w-full max-h-64 object-contain rounded-xl border border-slate-100 bg-slate-50"
+              className="mb-2 w-full max-h-64 object-contain rounded-xl border border-slate-100 bg-slate-50"
               onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
             />
           ) : null}
+          <MathText text={passageInfo ? (passageInfo.stems[q.id] || q.text) : q.text} className="text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap" />
+          {/* Batch 339: the question's own table renders under its text, a
+              real table never a text paste. */}
+          {q.table ? <QbTable table={q.table} /> : null}
         </div>
 
         {/* Options; essays (batch 288) render their parts with text boxes

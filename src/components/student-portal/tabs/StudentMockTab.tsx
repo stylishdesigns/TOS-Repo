@@ -652,12 +652,12 @@ const MockExam: React.FC<{
           </div>
         ) : null}
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
+          {/* Batch 1065: the diagram rides above the question text, same as practice. */}
+          {(q as any).imageLink ? <img src={(q as any).imageLink} alt="Question diagram" loading="lazy" className="mb-2 w-full max-w-[360px] rounded-xl border border-slate-200" /> : null}
           <MathText text={englishPanel ? (englishPanel.stems[q.id] || q.text) : q.text} className="text-[17px] font-black text-slate-900 leading-relaxed" />
           {/* Batch 339: an accounting stem's table renders with the question,
               a real table never a text paste. */}
           {(q as any).table ? <QbTable table={(q as any).table} /> : null}
-          {/* Batch 1064: a diagram question shows its drawing, same as practice. */}
-          {(q as any).imageLink ? <img src={(q as any).imageLink} alt="Question diagram" loading="lazy" className="mt-3 w-full max-w-[360px] rounded-xl border border-slate-200" /> : null}
         </div>
         {qIsEssay ? (
           <div className="bg-white rounded-3xl border-2 border-slate-200 focus-within:border-orange-600 p-4">
@@ -1004,6 +1004,8 @@ const ReviewScreen: React.FC<{ mockId: string; attemptNo?: number; onBack: () =>
               <span className="px-2 py-0.5 rounded-md bg-orange-50 text-orange-600 text-[11px] font-black uppercase">{r.subject}</span>
               {r.topic && <span className="text-[11px] font-bold text-slate-400 uppercase">{r.topic}</span>}
             </div>
+            {/* Batch 1065: the review draws the diagram above the question too. */}
+            {(r as any).imageLink ? <img src={(r as any).imageLink} alt="Question diagram" loading="lazy" className="mb-2 w-full max-w-[360px] rounded-xl border border-slate-200" /> : null}
             {(() => {
               const pk = passageKeyOf(r as { subject?: unknown; topic?: unknown; year?: unknown });
               const fam = pk ? passageStems.get(pk) : undefined;
@@ -1029,8 +1031,7 @@ const ReviewScreen: React.FC<{ mockId: string; attemptNo?: number; onBack: () =>
             })()}
             {/* Batch 339: the review keeps the stem's table with the question. */}
             {(r as any).table ? <QbTable table={(r as any).table} /> : null}
-            {/* Batch 1064: the review keeps the diagram with the question too. */}
-            {(r as any).imageLink ? <img src={(r as any).imageLink} alt="Question diagram" loading="lazy" className="mt-3 w-full max-w-[360px] rounded-xl border border-slate-200" /> : null}
+
             {r.type === 'essay' ? (
               <div className="space-y-3">
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
