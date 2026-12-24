@@ -112,6 +112,8 @@ export const StudentPortal: React.FC = () => {
   // Batch 211: the top bar (facility name + bell) stands down while an
   // assessment is running, same trigger as the bottom nav.
   const [hideTopBar, setHideTopBar] = useState(false);
+  // Batch 1056: the mock result page hides the facility name in the header.
+  const [mockReviewActive, setMockReviewActive] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   // Orb badge: seeded from the chat overview's last good copy (no new reads);
   // ChatTab reports each fresh total through onUnreadTotal after its loads.
@@ -840,9 +842,14 @@ export const StudentPortal: React.FC = () => {
           <div className="flex items-center justify-start gap-2 min-w-0">
             <RetryButton dark />
           </div>
+          {/* Batch 1055: on the mock result page the facility name steps
+              aside, so the student reads their outcome on a clean rail; the
+              retry button and the bell stay. */}
+          {!mockReviewActive && (
           <span className="block text-center break-words text-balance leading-tight font-black text-sm uppercase tracking-[0.2em] pointer-events-none min-w-0 max-w-[24rem]">
             {centreName}
           </span>
+          )}
 
           {/* Right side: notifications (work continues) + install */}
           <div className="flex items-center justify-end gap-2 min-w-0">
@@ -1009,6 +1016,7 @@ export const StudentPortal: React.FC = () => {
                 practiceView={practiceView}
                 onPracticeViewChange={setPracticeView}
                 onHideBottomNav={setHideBottomNav}
+                onMockReviewActive={setMockReviewActive}
                 cbtSubjectFilter={cbtSubjectFilter}
                 cbtReviewTarget={cbtReviewTarget}
                 onExitReview={() => {

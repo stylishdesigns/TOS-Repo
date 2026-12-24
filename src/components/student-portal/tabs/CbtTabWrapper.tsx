@@ -7,6 +7,9 @@ import { useApp } from '../../../context/AppContext';
 import type { PracticeReviewRequest } from './practiceReview';
 
 interface CbtTabWrapperProps {
+  // Batch 1056: the mock result page hides the facility name in the portal
+  // header; the tab signals when it opens and closes.
+  onMockReviewActive?: (active: boolean) => void;
   student: Student;
   subPage: 'mock' | 'practice';
   onSubPageChange: (subPage: 'mock' | 'practice') => void;
@@ -37,6 +40,7 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
   cbtReviewTarget,
   onExitReview,
   onGoToProfile,
+  onMockReviewActive,
 }) => {
   const { bgTheme } = useApp();
   const dark = bgTheme === 'dark';
@@ -107,6 +111,7 @@ export const CbtTabWrapper: React.FC<CbtTabWrapperProps> = ({
             onHideBottomNav?.(hide);
           }}
           onSessionActiveChange={setMockSessionActive}
+          onReviewActiveChange={onMockReviewActive}
         />
       </div>
     );

@@ -36,3 +36,25 @@ export function liveMockTitle(
   if (!isAutomatedMockDoc(doc)) return title;
   return `Live ${cleanMockTitle(title)}`;
 }
+
+// BATCH 1055: the prefix reads the calendar, not the clock. The user's
+// ruling: only the day a mock runs reads "Live"; a day already gone reads
+// "Past", a day still to come reads "Upcoming". Manual mocks keep their own
+// title exactly as stored (the batch 984 ruling stands). Days compare as
+// YYYY-MM-DD strings, so the ordering is plain text.
+export function mockTitleOnDay(
+  doc: { automated?: unknown; createdBy?: unknown; createdById?: unknown; title?: unknown } | null | undefined,
+  dayISO?: unknown,
+  todayISO?: unknown,
+): string {
+  if (!doc) return '';
+  const title = String(doc.title || '');
+  if (!isAutomatedMockDoc(doc)) return title;
+  const clean = cleanMockTitle(title);
+  const day = String(dayISO || '');
+  const today = String(todayISO || '');
+  if (!day || !today) return `Live ${clean}`;
+  if (day < today) return `Past ${clean}`;
+  if (day > today) return `Upcoming ${clean}`;
+  return `Live ${clean}`;
+}

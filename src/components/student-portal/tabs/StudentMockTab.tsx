@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   ChevronLeft, ChevronRight, ChevronDown, Clock, Timer, Play, Trophy,
   CheckCircle2, XCircle, LayoutGrid, Check, AlertTriangle, Hourglass,
-  CalendarX2, X, Send, Medal, BookOpen, PencilLine, UserPlus, Loader2, Coffee, Zap } from 'lucide-react';
+  BadgeCheck, CalendarX2, X, Send, Medal, BookOpen, PencilLine, UserPlus, Loader2, Coffee, Zap } from 'lucide-react';
 import { api } from '../../tos/tosShared';
 import { initialsAvatar } from '../../../lib/avatar';
 import { subjectTileFor } from '../../../lib/subjectTile';
@@ -1118,6 +1118,26 @@ const ttClock = (hour: number, minute: number) => {
 
 // Batch 957: a past day the student sat reads the result the day earned,
 // in the calendar sheet's day card and the full-month listing alike.
+
+// Batch 1056: a released result no longer reads as a plain line of text.
+// The row carries a living pill instead: a soft emerald glow breathes
+// around it and a light sweeps across it, so a mock whose day has passed
+// and whose result is out reads at a glance as done and marked.
+const ReleasedPill = ({ mine, dark }: { mine: { correct: number; total: number }; dark?: boolean }) => (
+  <span
+    className={`relative inline-flex items-center gap-1.5 mt-1.5 px-3 py-1.5 rounded-full text-xs font-black overflow-hidden w-fit ${dark ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/30' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}`}
+    style={{ animation: 'resGlow 1.9s ease-in-out infinite' }}
+  >
+    <span
+      aria-hidden
+      className="absolute inset-y-0 w-1/3 pointer-events-none"
+      style={{ background: 'linear-gradient(100deg, transparent, rgba(255,255,255,0.45), transparent)', animation: 'resShimmer 1.7s ease-in-out infinite' }}
+    />
+    <BadgeCheck className="w-3.5 h-3.5 shrink-0 relative" />
+    <span className="relative">Result released · {mine.correct}/{mine.total}</span>
+  </span>
+);
+
 const calResultLine = (r: CalDayRow, clock: { hour: number; minute: number } | null): string | null => {
   if (!r.mine) return null;
   if (r.mine.released) return `Result released · ${r.mine.correct}/${r.mine.total}`;
@@ -1317,8 +1337,11 @@ const MockTimetableCalendar: React.FC<{
                   {picked <= today && (() => {
                     const line = calResultLine(r, releaseClock);
                     if (!line) return null;
-                    return (
-                      <p className={`text-xs font-black mt-1 ${r.mine && r.mine.released ? (dark ? 'text-emerald-300' : 'text-emerald-700') : (dark ? 'text-amber-300' : 'text-amber-700')}`}>{line}</p>
+                    // Batch 1056: the released result rides the animated pill.
+                    return r.mine && r.mine.released ? (
+                      <ReleasedPill mine={r.mine} dark={dark} />
+                    ) : (
+                      <p className={`text-xs font-black mt-1 ${dark ? 'text-amber-300' : 'text-amber-700'}`}>{line}</p>
                     );
                   })()}
                 </button>
@@ -1490,7 +1513,11 @@ const FortnightTimetable: React.FC<{ today: string; dark: boolean; onClose: () =
                             )}
                           </div>
                           {line && (
-                            <p className={`text-xs font-black mt-1.5 ${r.mine && r.mine.released ? (dark ? 'text-emerald-300' : 'text-emerald-700') : (dark ? 'text-amber-300' : 'text-amber-700')}`}>{line}</p>
+                            r.mine && r.mine.released ? (
+                              <ReleasedPill mine={r.mine} dark={dark} />
+                            ) : (
+                              <p className={`text-xs font-black mt-1.5 ${dark ? 'text-amber-300' : 'text-amber-700'}`}>{line}</p>
+                            )
                           )}
                         </div>
                       );
@@ -1513,9 +1540,13 @@ export const StudentMockTab: React.FC<{
   // Batch 916: while the exam screen is up the CBT tab's Mock | Leaderboard
   // toggle stands down, the same guard the practice tab already has.
   onSessionActiveChange?: (active: boolean) => void;
+  // Batch 1056: the mock result page alone. While it is open the portal
+  // hides the facility name in the header, so the student reads their
+  // outcome on a clean rail; writing a paper changes nothing.
+  onReviewActiveChange?: (active: boolean) => void;
   // Batch 117: the student record drives the per-programme subject gate.
   student?: Student | null;
-}> = ({ initialTab, onHideBottomNav, onGoToProfile, onSessionActiveChange, student }) => {
+}> = ({ initialTab, onHideBottomNav, onGoToProfile, onSessionActiveChange, onReviewActiveChange, student }) => {
   const { bgTheme } = useApp();
   const dark = bgTheme === 'dark';
   const [tab, setTab] = useState<'day' | 'board'>(initialTab === 'board' ? 'board' : 'day');
@@ -1599,14 +1630,20 @@ export const StudentMockTab: React.FC<{
   // stable across renders.
   const sessionActiveRef = useRef(onSessionActiveChange);
   sessionActiveRef.current = onSessionActiveChange;
+  // Batch 1056: the header's facility-name guard, ref-held the same way.
+  const reviewActiveRef = useRef(onReviewActiveChange);
+  reviewActiveRef.current = onReviewActiveChange;
   useEffect(() => {
     onHideBottomNav?.(Boolean(exam || reviewId));
     // Batch 320: the result page stands the toggle down too - while the
     // student reads their outcome, the Mock | Leaderboard toggle goes.
     sessionActiveRef.current?.(Boolean(exam || reviewId));
+    // Batch 1056: the facility name steps aside on the result page only.
+    reviewActiveRef.current?.(Boolean(reviewId));
     return () => {
       onHideBottomNav?.(false);
       sessionActiveRef.current?.(false);
+      reviewActiveRef.current?.(false);
     };
   }, [exam, reviewId, onHideBottomNav]);
 

@@ -2,7 +2,7 @@ import express from 'express';
 import * as crypto from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin';
-import { liveMockTitle } from '../lib/mockTitles';
+import { liveMockTitle, mockTitleOnDay } from '../lib/mockTitles';
 import { addDaysYmd, buildCycleGrid, cycleForDate, DEFAULT_AUTOMATION_SETTINGS, jambWeekForDate, normalizeAutomationSettings, weekdayOfYmd } from '../lib/mockAutomationGrid';
 import { centreMockGate, examKeyOf, examMatchesProgramme, programmeChipsFor, programmeMockIdFor } from './examProgrammeGate';
 import { postMockOpenOnce } from './chatAutoPosts';
@@ -1110,7 +1110,8 @@ async function dayStatus(
     // Batch 1031: the day card answers with the settings' live duration.
     const mock = usable && allowed ? {
       id: String(m.id),
-      title: liveMockTitle(m),
+      // Batch 1056: the day card reads the calendar: Past/Live/Upcoming.
+      title: mockTitleOnDay(m, date, today),
       examType: String(m.examType || ''),
       subjects: (m.subjects || []).map((x: any) => String(x.subject || x)),
       questionCount: Number(m.questionCount || 0),
@@ -1210,7 +1211,7 @@ async function dayStatus(
         );
         return {
           mockId: f.mockId,
-          title: liveMockTitle(md) || studentMockTitle(f.attempt.mockTitle || ''),
+          title: mockTitleOnDay(md, date, today) || studentMockTitle(f.attempt.mockTitle || ''),
           examType,
           programme: labelFor(examType),
           subjects: (md.subjects || []).map((x: any) => String(x.subject || x)),
@@ -1769,7 +1770,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
           // today card and the window maths at once.
           m.durationMinutes = liveDurationMinutes(settings, String(m.examType || ''), m);
           return {
-          id: m.id, date: m.date, title: liveMockTitle(m), examType: m.examType, status: m.status,
+          id: m.id, date: m.date, title: mockTitleOnDay(m, m.date, today), examType: m.examType, status: m.status,
           durationMinutes: m.durationMinutes, subjects: m.subjects, questionCount: m.questionCount,
           // Batch 316: the per-question clock rides the week row so the
           // today card can show the style picker.
@@ -1979,7 +1980,7 @@ export function registerStudentMockRoutes(app: express.Express): void {
         canStart,
         mock: todayMock ? {
           id: todayMock.id,
-          title: liveMockTitle(todayMock),
+          title: mockTitleOnDay(todayMock, today, today),
           examType: todayMock.examType,
           subjects: (todayMock.subjects || []).map((s: any) => s.subject),
           // Batch 953: the registered subjects of that day's paper, so the
