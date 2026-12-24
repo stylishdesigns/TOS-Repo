@@ -31,6 +31,7 @@ ok(lib.includes("const [topicExamPick, setTopicExamPick] = useState<string>('');
 ok(lib.includes("if (k === 'waec_neco') return ['waec', 'neco', 'waec_neco'];"), 'the chips match with the legacy WAEC/NECO bridge');
 ok(lib.includes('examCovers(topicExamPick, t.byExamType)'), 'the topic list filters by the picked programme');
 ok(lib.includes('All programmes'), 'the all chip clears the filter');
+ok(lib.includes('topicExamCountsReady'), 'the chips stay hidden until the recount fills the per-topic exam maps');
 ok(lib.includes("'WAEC / NECO' : (found ? String(found.name) : k.toUpperCase())"), 'unknown tags label in caps');
 ok(lib.includes('drawerTopicCountOf(t)'), 'the row shows the programme own count');
 ok(lib.includes('No ${drawerChipLabel} topics in this subject yet.'), 'an empty programme says so plainly');

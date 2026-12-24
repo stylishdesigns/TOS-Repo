@@ -899,8 +899,12 @@ export const QuestionLibraryTab: React.FC<{ refreshKey: number; kind?: 'practice
   // BATCH 1058: the topic screen carries the same programme chips the
   // student's own list has. The chips come from the exam tags the counter
   // tree already holds for this subject, so switching chips costs no read.
+  // The chips stay hidden until the counter recount has filled the
+  // per-topic exam maps: an empty map would read as "no topics" and lie.
+  const topicExamCountsReady = ((screenSubject?.topics || []) as any[]).length > 0
+    && ((screenSubject?.topics || []) as any[]).every((t: any) => Object.keys(t.byExamType || {}).length > 0);
   const drawerExamChips = (() => {
-    if (!screenSubject) return [] as { key: string; label: string; total: number }[];
+    if (!screenSubject || !topicExamCountsReady) return [] as { key: string; label: string; total: number }[];
     const byExam = (screenSubject.byExamType || {}) as Record<string, any>;
     return Object.keys(byExam)
       .filter((k) => (Number(byExam[k]?.total) || 0) > 0)
