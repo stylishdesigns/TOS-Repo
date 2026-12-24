@@ -1850,4 +1850,66 @@ export function registerFoDbProxy(app: express.Express): void {
       reject(res, 500, "The question edit failed on the server.");
     }
   });
+// qb-rename-topic: moves a whole topic's questions to one canonical topic
+// name. The student practice list groups by the stored topic string, so two
+// spellings of one chapter split into two tiles (43 + 20 for Measurement);
+// this door merges them by rewriting topic + topicKey on the matched docs.
+// Dry run by default; confirm:"RENAME-TOPIC" applies. It never creates,
+// deletes, or publishes anything, and stamps each write updatedBy
+// "fo-db-proxy" like the other doors.
+app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  const fromTopicKey = typeof body.fromTopicKey === "string" ? body.fromTopicKey.trim().toLowerCase() : "";
+  const toTopic = typeof body.toTopic === "string" ? body.toTopic.trim() : "";
+  const examType = typeof body.examType === "string" ? body.examType.trim().toLowerCase() : "";
+  const kind = typeof body.kind === "string" ? body.kind.trim().toLowerCase() : "";
+  if (!fromTopicKey || fromTopicKey.length > 120 || !toTopic || toTopic.length > 120) {
+    return reject(res, 400, "A fromTopicKey and a toTopic name are required.");
+  }
+  const toTopicKey = mapKey(toTopic);
+  const confirmed = body.confirm === "RENAME-TOPIC";
+  try {
+    let q: FirebaseFirestore.Query = adminDb.collection("qbQuestions").where("topicKey", "==", fromTopicKey);
+    if (examType) q = q.where("examType", "==", examType);
+    if (kind) q = q.where("kind", "==", kind);
+    const snap = await q.get();
+    if (snap.empty) {
+      return res.json({ ok: true, dryRun: !confirmed, matched: 0, note: "No questions carry that topicKey." });
+    }
+    if (snap.size > 200) {
+      return reject(res, 400, `This door renames at most 200 questions per call; ${snap.size} matched.`);
+    }
+    const docs = snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }));
+    const byExam = docs.reduce<Record<string, number>>((acc, d) => {
+      const k = `${String(d.data.examType || "?")}/${String(d.data.kind || "?")}/${String(d.data.status || "?")}`;
+      acc[k] = (acc[k] || 0) + 1;
+      return acc;
+    }, {});
+    if (!confirmed) {
+      return res.json({
+        ok: true, dryRun: true, matched: docs.length, byExam,
+        fromTopicKey, toTopic, toTopicKey,
+        docIds: docs.map((d) => d.id),
+        note: 'Dry run: nothing written. Call again with confirm:"RENAME-TOPIC" to apply the rename.',
+      });
+    }
+    const now = new Date().toISOString();
+    const ids: string[] = [];
+    for (let i = 0; i < docs.length; i += 400) {
+      const batch = adminDb.batch();
+      for (const d of docs.slice(i, i + 400)) {
+        batch.update(adminDb.collection("qbQuestions").doc(d.id), {
+          topic: toTopic, topicKey: toTopicKey, updatedAt: now, updatedBy: "fo-db-proxy",
+        });
+        ids.push(d.id);
+      }
+      await batch.commit();
+    }
+    console.log(`[fo-db-proxy] qb-rename-topic ${fromTopicKey} -> ${toTopicKey}: ${ids.length} renamed`);
+    res.json({ ok: true, renamed: ids.length, byExam, fromTopicKey, toTopic, toTopicKey, updatedAt: now, docIds: ids });
+  } catch (err: any) {
+    console.error("[fo-db-proxy] qb-rename-topic failed:", err?.message || err);
+    reject(res, 500, "The topic rename failed on the server.");
+  }
+});
 }
