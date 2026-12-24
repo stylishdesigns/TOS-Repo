@@ -1474,6 +1474,7 @@ export async function lockStudentAccessForOverdue(params: {
   centreId: string;
   ownerUid: string;
   due?: string;
+  lockReason?: 'fee_overdue' | 'period_ended';
   studentName: string;
 }): Promise<{ locked: boolean; reason?: string }> {
   try {
@@ -1492,7 +1493,7 @@ export async function lockStudentAccessForOverdue(params: {
         // BATCH 956: a lock with no due date is the no-record pause: the
         // student has no confirmed payment window at all.
         overdueLock: params.due
-          ? { due: params.due, at: new Date().toISOString(), reason: 'fee_overdue' }
+          ? { due: params.due, at: new Date().toISOString(), ...(params.lockReason === 'period_ended' ? { reason: 'period_ended' } : { reason: 'fee_overdue' }) }
           : { at: new Date().toISOString(), reason: 'no_record' },
       },
       auditExtra: {

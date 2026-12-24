@@ -110,6 +110,19 @@ function emailFor(centreName: string, studentName: string, balance: string, due:
   };
 }
 
+/** BATCH 1053: the paid-period expiry notice. Nothing is owed, so the copy
+ *  speaks about the window that ended rather than a balance. */
+function expiryEmailFor(centreName: string, studentName: string, due: string) {
+  const facility = centreName || 'your facility';
+  const firstName = studentName.split(' ')[0] || studentName;
+  const dueText = new Date(`${due}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const lede = `Your paid period at <strong>${facility}</strong> ended <strong>today</strong>. To keep your access to the app, make your next payment now; once the centre confirms it, your access continues without a break. If your payment is not confirmed by tomorrow, your access to the app will be paused.`;
+  const text = `Your paid period at ${facility} ended today. To keep your access to the app, make your next payment now; once the centre confirms it, your access continues without a break. If your payment is not confirmed by tomorrow, your access to the app will be paused.\n\nPaid period ended: ${dueText}\n\nYou can settle your next payment by bank transfer or in cash at the centre. When you pay, submit it in the app so the centre can confirm it and your access continues. If you have already paid, please disregard this notice or reach out to us at the centre.`;
+  const mergeFields = { student_name: firstName, facility_name: facility, due_date: dueText, outstanding_balance: 'Paid in full' };
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your paid period ended (${facility})</title></head><body style="margin:0;padding:0;background:#F1F5F9;font-family:Arial,Helvetica,sans-serif;color:#0F172A;"><div style="max-width:560px;margin:0 auto;padding:24px 16px;"><div style="background:#0F172A;border-radius:16px 16px 0 0;padding:20px 24px;"><span style="font-size:18px;font-weight:bold;color:#FFFFFF;">${facility}</span><span style="float:right;font-size:11px;letter-spacing:2px;color:#94A3B8;">PAID PERIOD ENDED</span></div><div style="background:#FFFFFF;border-radius:0 0 16px 16px;padding:28px 24px;"><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">Hi ${firstName},</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${lede}</p><div style="border:1px solid #E2E8F0;border-radius:12px;padding:14px 16px;margin:0 0 18px;"><p style="margin:0 0 10px;font-size:14px;"><strong>Paid period ended:</strong> ${dueText}</p><p style="margin:0;font-size:14px;"><strong>Next step:</strong> make your next payment so the centre can confirm it</p></div><p style="margin:0 0 14px;font-size:15px;line-height:1.6;">You can settle your next payment by bank transfer or in cash at the centre. When you pay, submit it in the app so the centre can confirm it and your access continues.</p><p style="margin:0 0 4px;font-size:13px;color:#475569;">If you have already paid, please disregard this notice or reach out to us at the centre.</p></div><p style="margin:14px 4px 0;font-size:11px;color:#94A3B8;">You are receiving this email because you are enrolled at ${facility}.</p></div></body></html>`;
+  return { html, text, mergeFields };
+}
+
 /** Find (or open) the personal chat between the facility owner and the student. */
 async function ensurePersonalChat(centreId: string, adminUid: string, studentUid: string): Promise<string> {
   const pair = [adminUid, studentUid].sort();
@@ -220,7 +233,7 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult, force = 
     const s = stu.data() as Record<string, any>;
     const outstanding = Number(s.outstandingBalance || 0);
     const studentUid = String(s.uid || '');
-    if (outstanding <= 0 || !studentUid) continue;
+    if (!studentUid) continue;
     const studentName = String(s.name || 'there');
     const balance = money(outstanding);
 
@@ -232,6 +245,91 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult, force = 
 
     const history = byStudent.get(stu.id) || [];
     const due = nextPaymentDue(history);
+
+    // BATCH 1053: a fully-paid student is no longer invisible. The old
+    // balance test above skipped every zero-balance student before their
+    // due date was ever read, so a student who paid a window in full and
+    // then stopped paying kept access forever: nothing was owed, so
+    // nothing looked past due. The latest confirmed window's expiry date
+    // is still on record, so the paid period itself can expire. On the
+    // day it ends the student hears it once on every channel, and the
+    // next day their access pauses on the same autoLock switch as fee
+    // defaulters, stamped period_ended so the record reads the same way;
+    // a newly confirmed window releases it through the same path.
+    if (outstanding <= 0) {
+      if (settings.autoLock && due) {
+        const firstName = studentName.split(' ')[0] || studentName;
+        if (due === today) {
+          const expiryChat = `Hello ${firstName}, your paid period at ${centreName} ended today. To keep using the app, make your next payment; once the centre confirms it, your access continues without a break. If it is not confirmed by tomorrow, your access will be paused. Thank you.`;
+          const expiryEmail = String(s.email || '').trim();
+          if (expiryEmail && /.+@.+\..+/.test(expiryEmail)) {
+            const key = `${centreId}__${studentUid}__expiry-${due}__email`;
+            if (await markOnce(key, force)) {
+              const built = expiryEmailFor(centreName, studentName, due);
+              const sent = await sendEmail({
+                to: expiryEmail,
+                subject: `Your paid period ends today (${centreName})`,
+                html: built.html,
+                text: built.text,
+                mergeFields: built.mergeFields,
+                templateKey: (process.env.ZEPTOMAIL_FEE_REMINDER_TEMPLATE_KEY || '').trim(),
+              });
+              if (sent.delivered) out.emailed += 1;
+              else out.reasons.push(`expiry email to ${studentName} failed: ${sent.error || 'no email provider is configured yet'}`);
+            }
+          }
+          const expiryPushKey = `${centreId}__${studentUid}__expiry-${due}__push`;
+          if (await markOnce(expiryPushKey, force)) {
+            await adminDb.collection('pushQueue').doc(`fee-${expiryPushKey}`).set({
+              kind: 'fee_period_ending',
+              uid: studentUid,
+              centreId,
+              pushTitle: `${centreName}: paid period ends today`,
+              pushBody: 'Your paid period ends today. To keep your access, make your next payment now; if it is not confirmed by tomorrow, your access will be paused.',
+              sendAt: Date.now(),
+              sent: false,
+              attempts: 0,
+            });
+            out.pushed += 1;
+          }
+          if (ownerUid && ownerUid !== studentUid) {
+            const expiryChatKey = `${centreId}__${studentUid}__expiry-${due}__chat`;
+            if (await markOnce(expiryChatKey, force)) {
+              try {
+                const chatId = await ensurePersonalChat(centreId, ownerUid, studentUid);
+                await postChatMessage(chatId, ownerUid, centreName, expiryChat, studentUid);
+                out.chatted += 1;
+              } catch (e: any) {
+                out.reasons.push(`expiry chat to ${studentName} failed: ${e?.message || 'unknown reason'}`);
+              }
+            }
+          }
+        }
+        const duePassed = Date.parse(`${due}T12:00:00Z`) < Date.parse(`${today}T12:00:00Z`);
+        if (duePassed) {
+          const lockRes = await lockStudentAccessForOverdue({ studentUid, centreId, ownerUid, due, studentName, lockReason: 'period_ended' });
+          if (lockRes.locked) {
+            out.locked += 1;
+            const lockKey = `${centreId}__${studentUid}__lock-${due}__expired__push`;
+            if (await markOnce(lockKey, force)) {
+              await adminDb.collection('pushQueue').doc(`fee-${lockKey}`).set({
+                kind: 'fee_lock',
+                uid: studentUid,
+                centreId,
+                pushTitle: `${centreName}: access paused`,
+                pushBody: 'Your paid period has ended, so your access is paused. Make your next payment and ask the centre to confirm it; access comes back on by itself once it is confirmed.',
+                sendAt: Date.now(),
+                sent: false,
+                attempts: 0,
+              });
+            }
+          } else if (lockRes.reason && lockRes.reason !== 'already off') {
+            out.reasons.push(`expiry access lock for ${studentName} skipped: ${lockRes.reason}`);
+          }
+        }
+      }
+      continue;
+    }
 
     // BATCH 933: a day after the due date an unpaid seat pauses itself. The
     // lock runs even when reminders are off; a later confirmed payment
