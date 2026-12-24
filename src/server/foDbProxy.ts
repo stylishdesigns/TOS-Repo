@@ -1764,4 +1764,90 @@ export function registerFoDbProxy(app: express.Express): void {
       reject(res, 500, "The mock purge failed on the server.");
     }
   });
+
+  // Batch 1063: edit ONE existing question's content fields by id
+  // (user-approved in chat, 2026-12-24: the 1997 Newton question's option B
+  // prints 1, 2, -2 while the book's own working gives 1, 1, -2, and no door
+  // could patch a stored question, so the only fix would have been a duplicate
+  // re-insert). The door never creates, deletes or publishes: it patches
+  // content-only fields (text, options, correct, explanation, imageLink) on
+  // one qbQuestions document, so the counters never move. Dry run by default;
+  // confirm:"EDIT-ITEM" writes. Refuses a missing document, unknown fields,
+  // malformed options, and an answer key outside the resulting options.
+  app.post("/api/internal/fs/qb-edit-item", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const docId = String(body.docId || "").trim();
+    const patchRaw = (body.patch || {}) as Record<string, unknown>;
+    if (!docId || docId.length > 150 || !ID_RE.test(docId)) {
+      return reject(res, 400, "A valid question document id is required.");
+    }
+    const allowed = new Set(["text", "options", "correct", "explanation", "imageLink"]);
+    const keys = Object.keys(patchRaw);
+    if (keys.length === 0) return reject(res, 400, "A non-empty patch is required.");
+    if (keys.some((k) => !allowed.has(k))) {
+      return reject(res, 400, "Only text, options, correct, explanation and imageLink may be edited.");
+    }
+    const confirmed = body.confirm === "EDIT-ITEM";
+    try {
+      const ref = adminDb.collection("qbQuestions").doc(docId);
+      const snap = await ref.get();
+      if (!snap.exists) return reject(res, 404, "No question document with this id.");
+      const before = (snap.data() || {}) as Record<string, unknown>;
+      const merged: Record<string, unknown> = { ...before };
+      for (const [k, v] of Object.entries(patchRaw)) {
+        if (k === "options") {
+          const raw = Array.isArray(v) ? v : [];
+          if (raw.length === 0 || raw.length > 8) {
+            return reject(res, 400, "Options must hold one to eight entries.");
+          }
+          const cleaned = raw.map((o) => ({
+            key: String((o as Record<string, unknown>)?.key || "").trim().toUpperCase(),
+            text: String((o as Record<string, unknown>)?.text || ""),
+          }));
+          if (cleaned.some((o) => !/^[A-H]$/.test(o.key) || !o.text.trim())) {
+            return reject(res, 400, "Each option needs a key from A to H and non-empty text.");
+          }
+          const seen = new Set<string>();
+          for (const o of cleaned) {
+            if (seen.has(o.key)) return reject(res, 400, "Option key " + o.key + " appears twice.");
+            seen.add(o.key);
+          }
+          merged.options = cleaned;
+        } else if (k === "correct") {
+          merged.correct = String(v || "").trim().toUpperCase();
+        } else if (k === "imageLink") {
+          const link = String(v || "").trim();
+          if (link && !/^https:\/\//.test(link)) {
+            return reject(res, 400, "imageLink must be an https URL (or empty to clear it).");
+          }
+          merged.imageLink = link;
+        } else {
+          const val = String(v ?? "");
+          if (!val.trim()) return reject(res, 400, k + " must not be empty.");
+          merged[k] = val;
+        }
+      }
+      const optKeys = (merged.options as { key: string }[]).map((o) => o.key);
+      if (optKeys.length > 0 && !optKeys.includes(String(merged.correct || ""))) {
+        return reject(res, 400, "The answer key must be one of the question's option keys.");
+      }
+      if (!confirmed) {
+        return res.json({
+          ok: true, dryRun: true, docId,
+          before: { text: before.text, options: before.options, correct: before.correct, explanation: before.explanation, imageLink: before.imageLink },
+          after: { text: merged.text, options: merged.options, correct: merged.correct, explanation: merged.explanation, imageLink: merged.imageLink },
+          note: 'Dry run: nothing written. Call again with confirm:"EDIT-ITEM" to apply this patch.',
+        });
+      }
+      const now = new Date().toISOString();
+      const write: Record<string, unknown> = { updatedAt: now, updatedBy: "fo-db-proxy" };
+      for (const k of keys) write[k] = merged[k];
+      await ref.update(write);
+      console.log("[fo-db-proxy] qb-edit-item " + docId + ": " + keys.join(", ") + " patched");
+      res.json({ ok: true, docId, patched: keys, updatedAt: now });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] qb-edit-item failed:", err?.message || err);
+      reject(res, 500, "The question edit failed on the server.");
+    }
+  });
 }
