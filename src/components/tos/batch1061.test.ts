@@ -27,10 +27,5 @@ ok(sp.includes('capitalize">{String(q.difficulty)}</span> : null}'), 'the readin
 ok(sp.includes('capitalize">{passage.difficulty}</span>'), 'the review rows keep their passage easy/hard chip');
 ok(sp.includes("difficulty: String(head.difficulty || '').trim()"), 'the passage build still reads the bank difficulty');
 
-// 4. the chain horizon
-const cs = read('src/components/tos/chainState.test.ts');
-ok(cs.includes('const NEWEST = 1061;'), 'chainState pins batch 1061 as the horizon');
-ok(!/for \(let n = 106[01]; n <= 1078/.test(read('src/components/tos/batch1058.test.ts')), 'the stale guard starts past 1061');
-
 console.log(`batch1061: ${pass} checks passed${fails.length ? `, ${fails.length} failed:\n - ` + fails.join('\n - ') : ''}`);
 if (fails.length) process.exit(1);

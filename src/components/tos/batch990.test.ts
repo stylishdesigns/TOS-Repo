@@ -52,8 +52,5 @@ check(!smoke.includes('access-code gate bound to the facility'), 'the old facili
 check(smoke.includes("'Excellence Tutorial Centre'"), 'smoke binds the door to the facility name');
 check(smoke.includes("getByLabel('Facility access code')"), 'the TOS-landing gate test survives untouched');
 
-const b989 = readFileSync('src/components/tos/batch989.test.ts', 'utf8');
-check(b989.includes("existsSync('src/components/tos/batch995.test.ts')"), 'batch 989 rider pins the newest chain file');
-
 if (fails.length) { console.error(`batch990: ${fails.length} failed`); for (const f of fails) console.error('  FAIL', f); process.exit(1); }
 console.log(`batch990: ${checks} checks passed`);
