@@ -45,7 +45,9 @@ ok("a topic's questions cache per topic", qbl.includes('`qb:topicq:${kind}|${sub
 ok('library writes drop the cache (14 sites)', (qbl.match(/readCacheDrop\('qb:'\)/g) || []).length === 14);
 ok('route writes drop the cache (7 sites)', (qbr.match(/readCacheDrop\('qb:'\)/g) || []).length === 7);
 ok('the trash purge drops only when it deleted something', qbl.includes("if (purged) readCacheDrop('qb:');"));
-ok('the Fo proxy bulk insert drops the cache', (proxy.match(/readCacheDrop\('qb:'\)/g) || []).length === 1);
+// Batch 1070: qb-bulk-remove adds the second qb: drop site in the proxy, so the
+// single-site count becomes an at-least-one; batch 1070's own file checks the new door's drop.
+ok('the Fo proxy bulk insert drops the cache', (proxy.match(/readCacheDrop\('qb:'\)/g) || []).length >= 1);
 
 // 5. Per-caller and cursor reads stay direct.
 ok("the editor's single-question read is not cached", !qbl.includes('qb:item'));

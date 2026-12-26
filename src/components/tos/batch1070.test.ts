@@ -21,6 +21,7 @@ ok(proxy.includes('status: "removed", removedAt: now, removedByUid: "fo-db-proxy
 ok(proxy.includes('This door removes at most 200 questions per call'), 'the door is capped at 200 questions per call');
 ok(proxy.includes('Dry run: nothing written. Call again with confirm:"BULK-REMOVE"'), 'the door dry-runs by default');
 ok(proxy.includes('const [computed] = await buildCounters("practice");'), 'the door recounts the practice stream');
+ok((proxy.match(/readCacheDrop\('qb:'\)/g) || []).length >= 2, 'the remove drops the qb cache like bulk insert does');
 ok(proxy.includes('kind !== "practice"'), 'mock and other-kind documents are refused');
 ok(proxy.includes('where(FieldPath.documentId(), "in", ids.slice(i, i + 30))'), 'the door reads the given docs by id');
 ok(proxy.includes('qb-restore-removed still restores it'), 'the removed state stays restorable by the existing door');
