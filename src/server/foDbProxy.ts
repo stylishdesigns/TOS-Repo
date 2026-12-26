@@ -1940,6 +1940,7 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
     console.error("[fo-db-proxy] qb-rename-topic failed:", err?.message || err);
     reject(res, 500, "The topic rename failed on the server.");
   }
+});
   // BATCH 1070: user-requested bulk remove door for the practice bank. On
   // 2026-12-26 an accidental double insert left every chapter-13 question
   // twice (138 copies of 69), and 69 one-by-one console removals is not
@@ -2045,5 +2046,4 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
       reject(res, 500, "The bulk remove failed on the server.");
     }
   });
-});
 }
