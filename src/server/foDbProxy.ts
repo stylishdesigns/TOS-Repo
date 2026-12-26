@@ -1,7 +1,7 @@
 import express from "express";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminDb, adminAuth } from "./firebaseAdmin";
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import { buildCounters, enrichFields, examCandidateKeys, mapKey } from "./questionBankLibrary";
 import { readCacheDrop } from "./readCache";
 import { BULK_MAX_ITEMS, bulkPairKey, dedupeBulkItems, planBulkPairs, validateBulkItems } from "../lib/qbBulk";
@@ -1940,5 +1940,110 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
     console.error("[fo-db-proxy] qb-rename-topic failed:", err?.message || err);
     reject(res, 500, "The topic rename failed on the server.");
   }
+  // BATCH 1070: user-requested bulk remove door for the practice bank. On
+  // 2026-12-26 an accidental double insert left every chapter-13 question
+  // twice (138 copies of 69), and 69 one-by-one console removals is not
+  // workable. This door sets the console's own removed state (status
+  // "removed" with removedAt/removedByUid, the same write the question
+  // library's remove performs, so qb-restore-removed still restores it) on
+  // the given question documents. Dry run by default; confirm
+  // "BULK-REMOVE" applies. It serves kind practice only (mocks keep their
+  // own purge door), is capped at 200 per call, recounts the practice
+  // stream, and never publishes, edits content or creates anything.
+  app.post("/api/internal/fs/qb-bulk-remove", async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const confirmed = body.confirm === "BULK-REMOVE";
+    const doRecount = body.recount !== false;
+    const rawIds: unknown = body.docIds;
+    if (!Array.isArray(rawIds) || rawIds.length === 0) {
+      return reject(res, 400, "docIds must list the question document ids to remove.");
+    }
+    const ids = Array.from(new Set((rawIds as unknown[]).map((x) => String(x ?? "").trim())
+      .filter((x) => x && x.length <= 150 && ID_RE.test(x))));
+    if (ids.length === 0) {
+      return reject(res, 400, "No valid question document ids were given.");
+    }
+    if (ids.length > 200) {
+      return reject(res, 400, `This door removes at most 200 questions per call; ${ids.length} given.`);
+    }
+    try {
+      // Firestore "in" queries accept at most 30 document ids per call.
+      const found = new Map<string, Record<string, unknown>>();
+      for (let i = 0; i < ids.length; i += 30) {
+        const snap = await adminDb.collection("qbQuestions")
+          .where(FieldPath.documentId(), "in", ids.slice(i, i + 30))
+          .get();
+        for (const d of snap.docs) found.set(d.id, d.data() as Record<string, unknown>);
+      }
+      const removable: Array<{ id: string; subject: string; topic: string; status: string }> = [];
+      const missing: string[] = [];
+      const alreadyRemoved: string[] = [];
+      const wrongKind: Array<{ id: string; kind: string }> = [];
+      for (const id of ids) {
+        const data = found.get(id);
+        if (!data) { missing.push(id); continue; }
+        const kind = String(data.kind || "practice");
+        if (kind !== "practice") { wrongKind.push({ id, kind }); continue; }
+        const status = String(data.status || "draft");
+        if (status === "removed") { alreadyRemoved.push(id); continue; }
+        removable.push({ id, subject: String(data.subject || ""), topic: String(data.topic || ""), status });
+      }
+      if (!confirmed) {
+        console.log(`[fo-db-proxy] qb-bulk-remove preview: ${removable.length} removable of ${ids.length} asked`);
+        return res.json({
+          ok: true, dryRun: true, wouldRemove: removable.length,
+          removable, missing, alreadyRemoved, wrongKind,
+          note: 'Dry run: nothing written. Call again with confirm:"BULK-REMOVE" to remove these questions.',
+        });
+      }
+      const now = new Date().toISOString();
+      let batch = adminDb.batch();
+      let ops = 0;
+      const flush = async () => { await batch.commit(); batch = adminDb.batch(); ops = 0; };
+      for (const r of removable) {
+        if (ops >= 400) await flush();
+        batch.update(adminDb.collection("qbQuestions").doc(r.id), {
+          status: "removed", removedAt: now, removedByUid: "fo-db-proxy", updatedAt: now,
+        });
+        ops += 1;
+      }
+      if (ops > 0) await flush();
+      readCacheDrop('qb:');
+
+      // Recount the practice stream only; the mock stream is untouched.
+      let recounted = false;
+      if (removable.length > 0 && doRecount) {
+        const [computed] = await buildCounters("practice");
+        batch = adminDb.batch();
+        ops = 0;
+        batch.set(adminDb.collection("qbCounts").doc("practice"), {
+          kind: "practice", total: computed.total, byStatus: computed.byStatus,
+          changed: computed.changed, byExamType: computed.byExamType,
+          subjects: Object.fromEntries(computed.subjects.map((s: any) => [s.key, { total: s.total, label: s.label }])),
+          setup: { backfilled: true, recounted: true, updatedAt: now },
+          updatedAt: now,
+        });
+        ops += 1;
+        for (const s of computed.subjects) {
+          if (ops >= 400) await flush();
+          const ref = adminDb.collection("qbCounts").doc(`practice__s__${s.key}`);
+          const byTopic: Record<string, unknown> = {};
+          for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear, byExamType: t.byExamType };
+          batch.set(ref, {
+            kind: "practice", subjectKey: s.key, label: s.label, total: s.total,
+            byStatus: s.byStatus, byExamType: s.byExamType, byTopic, byYear: s.byYear, updatedAt: now,
+          });
+          ops += 1;
+        }
+        await batch.commit();
+        recounted = true;
+      }
+      console.log(`[fo-db-proxy] qb-bulk-remove: removed ${removable.length} question(s), recounted=${recounted}`);
+      res.json({ ok: true, removed: removable.length, missing, alreadyRemoved, wrongKind, recounted });
+    } catch (err: any) {
+      console.error("[fo-db-proxy] qb-bulk-remove failed:", err?.message || err);
+      reject(res, 500, "The bulk remove failed on the server.");
+    }
+  });
 });
 }
