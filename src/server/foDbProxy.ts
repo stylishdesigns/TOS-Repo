@@ -1169,12 +1169,12 @@ export function registerFoDbProxy(app: express.Express): void {
           table: d.table ?? null,
           stemGroup: String(d.stemGroup || ""),
         };
-        // Batch 1072: the library list reads the published file instead of
-        // scanning the collection, so rows carry their timestamps for the
-        // updated sort and the date columns. Added only when present, like
-        // the other fillers, to stay under Cloudinary's file-size cap.
-        if (d.createdAt) row.createdAt = String(d.createdAt);
-        if (d.updatedAt) row.updatedAt = String(d.updatedAt);
+        // Batch 1073: the library reads only the updated sort from the file,
+        // so only updatedAt rides it, and in a 12-digit minute form
+        // ("202612281302") that still sorts correctly as text. The two full
+        // ISO stamps of batch 1072 cost 77 bytes a row and pushed the rebuilt
+        // waec/neco practice file past the 9.5 guard; this keeps it under.
+        if (d.updatedAt) row.updatedAt = String(d.updatedAt).replace(/[^0-9]/g, "").slice(0, 12);
         // Batch 1005: empty filler fields no longer ride the published file.
         // At ~21,000 live questions the pure padding (about 115 bytes per row)
         // pushed the practice bank past Cloudinary's 10 MB free-plan file cap.

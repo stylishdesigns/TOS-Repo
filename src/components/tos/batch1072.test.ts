@@ -36,8 +36,8 @@ ok(lib.includes("typeof start.i === 'string') page = page.startAfter"), 'the Fir
 ok(lib.includes('status: \'published\','), 'file rows report the published status');
 ok(lib.includes('currentVersion: meta.currentVersion,'), 'the file payload carries the same meta block');
 
-ok(proxy.includes('if (d.createdAt) row.createdAt = String(d.createdAt);'), 'the publish writes createdAt into the file rows');
-ok(proxy.includes('if (d.updatedAt) row.updatedAt = String(d.updatedAt);'), 'the publish writes updatedAt into the file rows');
+ok(proxy.includes('row.updatedAt = String(d.updatedAt).replace(/[^0-9]/g, "").slice(0, 12);'), 'the publish writes a compact updatedAt into the file rows (batch 1073 slimmed the stamps)');
+ok(!proxy.includes('row.createdAt'), 'createdAt no longer rides the file rows (batch 1073)');
 
 console.log(`batch1072: ${pass} checks passed${fails.length ? `, ${fails.length} failed` : ''}`);
 if (fails.length) { for (const f of fails) console.error('FAIL ' + f); process.exit(1); }
