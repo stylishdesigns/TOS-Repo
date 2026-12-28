@@ -1866,7 +1866,13 @@ function auditSafe(caller: Caller, action: string, after: Record<string, unknown
   }).catch((err) => console.error('[questionBank] audit write failed:', err?.message || err));
 }
 
-export async function buildCounters(kind: Kind) {
+// Batch 1071: the counter accumulation lives here on its own so a caller that
+// already holds the question docs in memory can build the same counters
+// without a second full-collection scan. buildCounters keeps its exact
+// behavior (it still scans, and the changed count still uses the kind's
+// published time); the practice publish feeds the same accumulator from the
+// scan it already runs to build the files.
+export function createCounterAccumulator(publishedAt: string | null) {
   const byStatus: Record<string, number> = { draft: 0, published: 0, removed: 0 };
   const byExamType: Record<string, { total: number }> = {};
   const subjects = new Map<string, {
@@ -1876,49 +1882,54 @@ export async function buildCounters(kind: Kind) {
   }>();
   let total = 0;
   let changed = 0;
-  const meta = await readKindMeta(kind);
-  const publishedAt = meta.currentPublishedAt;
-  const count = await scanKind(kind, (docs) => {
-    for (const s of docs) {
-      const d = s.data() as any;
-      const status = String(d.status || 'draft');
-      const active = status !== 'removed';
-      const sKey = mapKey(d.subject);
-      if (!sKey) continue;
-      if (active) total += 1;
-      byStatus[status] = (byStatus[status] || 0) + 1;
-      const examType = String(d.examType || 'jamb');
-      if (active) byExamType[examType] = { total: (Number(byExamType[examType]?.total) || 0) + 1 };
-      if (publishedAt && String(d.updatedAt || '') > publishedAt) changed += 1;
-      const entry = subjects.get(sKey) || {
-        key: sKey, label: String(d.subject || ''), total: 0,
-        byStatus: { draft: 0, published: 0, removed: 0 },
-        byExamType: {}, byYear: {}, topics: new Map(),
-      };
-      entry.label = String(d.subject || '');
-      if (active) entry.total += 1;
-      entry.byStatus[status] = (entry.byStatus[status] || 0) + 1;
-      if (active) entry.byExamType[examType] = { total: (Number(entry.byExamType[examType]?.total) || 0) + 1 };
-      const tKey = mapKey(d.topic);
-      if (tKey && active) {
-        const t = entry.topics.get(tKey) || { key: tKey, label: String(d.topic || ''), total: 0, byYear: {} as Record<string, number>, byExamType: {} as Record<string, { total: number }> };
-        t.label = String(d.topic || '');
-        t.total += 1;
-        t.byExamType[examType] = { total: (Number(t.byExamType[examType]?.total) || 0) + 1 };
-        const y = d.year == null || d.year === '' ? null : Number(d.year) || null;
-        if (y != null) { t.byYear[y] = (t.byYear[y] || 0) + 1; entry.byYear[y] = (entry.byYear[y] || 0) + 1; }
-        entry.topics.set(tKey, t);
-      }
-      subjects.set(sKey, entry);
+  const add = (d: any) => {
+    const status = String(d.status || 'draft');
+    const active = status !== 'removed';
+    const sKey = mapKey(d.subject);
+    if (!sKey) return;
+    if (active) total += 1;
+    byStatus[status] = (byStatus[status] || 0) + 1;
+    const examType = String(d.examType || 'jamb');
+    if (active) byExamType[examType] = { total: (Number(byExamType[examType]?.total) || 0) + 1 };
+    if (publishedAt && String(d.updatedAt || '') > publishedAt) changed += 1;
+    const entry = subjects.get(sKey) || {
+      key: sKey, label: String(d.subject || ''), total: 0,
+      byStatus: { draft: 0, published: 0, removed: 0 },
+      byExamType: {}, byYear: {}, topics: new Map(),
+    };
+    entry.label = String(d.subject || '');
+    if (active) entry.total += 1;
+    entry.byStatus[status] = (entry.byStatus[status] || 0) + 1;
+    if (active) entry.byExamType[examType] = { total: (Number(entry.byExamType[examType]?.total) || 0) + 1 };
+    const tKey = mapKey(d.topic);
+    if (tKey && active) {
+      const t = entry.topics.get(tKey) || { key: tKey, label: String(d.topic || ''), total: 0, byYear: {} as Record<string, number>, byExamType: {} as Record<string, { total: number }> };
+      t.label = String(d.topic || '');
+      t.total += 1;
+      t.byExamType[examType] = { total: (Number(t.byExamType[examType]?.total) || 0) + 1 };
+      const y = d.year == null || d.year === '' ? null : Number(d.year) || null;
+      if (y != null) { t.byYear[y] = (t.byYear[y] || 0) + 1; entry.byYear[y] = (entry.byYear[y] || 0) + 1; }
+      entry.topics.set(tKey, t);
     }
-  });
-  return [{
+    subjects.set(sKey, entry);
+  };
+  const finalize = () => ({
     total,
     byStatus,
     changed,
     byExamType,
     subjects: Array.from(subjects.values()).map((e) => ({ ...e, topics: Array.from(e.topics.values()) })),
-  }, count] as const;
+  });
+  return { add, finalize };
+}
+
+export async function buildCounters(kind: Kind) {
+  const meta = await readKindMeta(kind);
+  const acc = createCounterAccumulator(meta.currentPublishedAt ?? null);
+  const count = await scanKind(kind, (docs) => {
+    for (const s of docs) acc.add((s.data() as any));
+  });
+  return [acc.finalize(), count] as const;
 }
 
 type Kind = 'practice' | 'mock';

@@ -2,7 +2,7 @@ import express from "express";
 import { createHash, timingSafeEqual } from "crypto";
 import { adminDb, adminAuth } from "./firebaseAdmin";
 import { FieldPath, FieldValue } from "firebase-admin/firestore";
-import { buildCounters, enrichFields, examCandidateKeys, mapKey } from "./questionBankLibrary";
+import { buildCounters, createCounterAccumulator, enrichFields, examCandidateKeys, mapKey } from "./questionBankLibrary";
 import { readCacheDrop } from "./readCache";
 import { BULK_MAX_ITEMS, bulkPairKey, dedupeBulkItems, planBulkPairs, validateBulkItems } from "../lib/qbBulk";
 import { planEssayTopics } from "../lib/qbEssay";
@@ -1187,6 +1187,14 @@ export function registerFoDbProxy(app: express.Express): void {
       const edited: Array<{ ref: any; subject: string; title: string }> = [];
       const removed: Array<{ ref: any; subject: string; title: string }> = [];
       const questionsOut: any[] = [];
+      // Batch 1071: the counter shelf is built from the docs this scan already
+      // reads, so the publish stops paying a second full-collection scan just
+      // to recompute numbers this pass already saw. The buildCounters scan
+      // read every doc in the collection (both kinds, drafts and the removed
+      // pile); this scan reads exactly the practice docs. A practice doc that
+      // somehow lacks the kind field never reaches this scan, and it never
+      // reaches the published file either, so the shelf now matches the file.
+      const acc = createCounterAccumulator(m.currentPublishedAt);
       let cursor: any = undefined;
       for (;;) {
         let page: any = adminDb.collection("qbQuestions").where("kind", "==", "practice").orderBy("__name__").limit(500);
@@ -1195,6 +1203,7 @@ export function registerFoDbProxy(app: express.Express): void {
         if (!snap.empty) {
           for (const s of snap.docs) {
             const d = s.data() as any;
+            acc.add(d);
             const status = String(d.status || "draft");
             const after = !m.currentPublishedAt || String(d.updatedAt || "") > m.currentPublishedAt;
             if (status === "draft") {
@@ -1384,9 +1393,10 @@ export function registerFoDbProxy(app: express.Express): void {
       if (stampRefs.length === 0) {
         await stampChunk([], true).commit();
       }
-      // Recount the practice stream so the shelves see the new bank.
+      // Batch 1071: the shelf counters come from the accumulator the scan above
+      // already fed; no second full-collection scan runs here.
       const now = new Date().toISOString();
-      const [computed] = await buildCounters("practice");
+      const computed = acc.finalize();
       let batch = adminDb.batch();
       batch.set(adminDb.collection("qbCounts").doc("practice"), {
         kind: "practice", total: computed.total, byStatus: computed.byStatus,
@@ -1412,6 +1422,7 @@ export function registerFoDbProxy(app: express.Express): void {
       console.log(`[fo-db-proxy] qb-publish-practice: version ${version}, ${questionsOut.length} live questions, added ${added.length}, edited ${edited.length}`);
       res.json({
         ok: true, version, fileUrl, publicId, files: filesMap,
+        countersMode: "stream",
         counts: { added: added.length, edited: edited.length, removed: removed.length, live: questionsOut.length },
         byExamType: liveByExamType,
       });
