@@ -400,6 +400,181 @@ async function markSetup(kind: Kind, field: 'backfilled' | 'recounted', value: b
 // Routes
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Batch 1072: the library's published list reads the published bank file
+// ---------------------------------------------------------------------------
+
+// The published file is the same source the student side reads, so serving the
+// library's published tab from it costs zero question-document reads. The
+// Firestore scan above stays for everything the file cannot answer honestly:
+// the draft and removed piles, the changed tab, a batchId scope, and a sort or
+// search that needs timestamps the file does not carry yet. Rows are fetched
+// per request (the list cache absorbs repeats) so no instance holds the whole
+// parsed bank between requests.
+async function loadPublishedBankRows(): Promise<{ version: number; rows: any[] } | null> {
+  try {
+    const metaDoc = await adminDb.collection(QB_META).doc('practice').get();
+    const m = (metaDoc.exists ? metaDoc.data() : {}) as any;
+    const version = Number(m?.currentVersion) || 0;
+    if (!version) return null;
+    const fileMap = (m?.currentFiles && typeof m.currentFiles === 'object' ? m.currentFiles : {}) as Record<string, unknown>;
+    const urls = Object.values(fileMap).filter((u): u is string => typeof u === 'string' && u.startsWith('https://'));
+    if (!urls.length && typeof m?.currentFileUrl === 'string' && m.currentFileUrl.startsWith('https://')) urls.push(m.currentFileUrl);
+    if (!urls.length) return null;
+    const payloads = await Promise.all(urls.map(async (u) => {
+      try {
+        const r = await fetch(u);
+        if (!r.ok) return null;
+        return await r.json();
+      } catch { return null; }
+    }));
+    const rows: any[] = [];
+    for (const p of payloads) {
+      if (p && Array.isArray((p as any).questions)) rows.push(...(p as any).questions);
+    }
+    if (!rows.length) return null;
+    return { version, rows };
+  } catch {
+    return null;
+  }
+}
+
+type FileListArgs = {
+  kind: Kind;
+  status: string;
+  sort: string;
+  difficulty: string;
+  klass: string;
+  examKeys: string[] | null;
+  scope: Array<[string, string | number]>;
+  words: string[];
+  limit: number;
+  start: { v?: unknown[]; i?: string; fv?: number; off?: number } | null;
+};
+
+async function tryListFromPublishedFile(a: FileListArgs): Promise<any | null> {
+  if (a.kind !== 'practice') return null;
+  if (a.status !== 'published' && a.status !== 'all') return null;
+  if (a.scope.some(([k]) => k === 'batchId')) return null;
+  // An all tab may only come from the file when nothing outside the published
+  // file exists; live counts, not a possibly stale summary, decide.
+  if (a.status === 'all') {
+    const base = adminDb.collection(QB_QUESTIONS).where('kind', '==', 'practice');
+    const [draftSnap, removedSnap] = await Promise.all([
+      base.where('status', '==', 'draft').count().get(),
+      base.where('status', '==', 'removed').count().get(),
+    ]);
+    if ((Number(draftSnap.data().count) || 0) > 0 || (Number(removedSnap.data().count) || 0) > 0) return null;
+  }
+  const bank = await loadPublishedBankRows();
+  if (!bank) return null;
+  const rows = bank.rows;
+
+  const yearNum = (r: any) => {
+    const y = r.year == null || r.year === '' ? null : Number(r.year);
+    return y != null && !Number.isNaN(y) ? y : null;
+  };
+  const idOf = (r: any) => String(r.id || '');
+  const stampOf = (r: any) => String(r.updatedAt || '');
+
+  const matched = rows.filter((r) => {
+    if (a.examKeys && !examMatches(String(r.examType || 'jamb'), a.examKeys)) return false;
+    if (a.klass && String(r.klass || '') !== a.klass) return false;
+    if (a.difficulty && String(r.difficulty || '').toLowerCase() !== a.difficulty) return false;
+    for (const [k, v] of a.scope) {
+      if (k === 'subjectKey') { if (mapKey(r.subject) !== v) return false; }
+      else if (k === 'topicKey') { if (mapKey(r.topic) !== v) return false; }
+      else if (k === 'year') { const y = yearNum(r); if (y == null || y !== v) return false; }
+      else if (k === 'examType') { if (String(r.examType || 'jamb') !== v) return false; }
+    }
+    if (a.words.length) {
+      const hay = `${String(r.text || '')} ${String(r.explanation || '')} ${String(r.subject || '')} ${String(r.topic || '')}`.toLowerCase();
+      if (!a.words.every((w) => hay.includes(w))) return false;
+    }
+    return true;
+  });
+  // The updated sort and search order by updatedAt; when the matched rows do
+  // not carry timestamps yet the Firestore scan answers instead. The publish
+  // writes them into the file from batch 1072 onward.
+  if ((a.words.length > 0 || a.sort === 'updated') && !matched.every((r) => r.updatedAt)) return null;
+
+  const byUpdatedDesc = (x: any, y: any) => stampOf(y).localeCompare(stampOf(x)) || idOf(y).localeCompare(idOf(x));
+  if (a.words.length || a.sort === 'updated') matched.sort(byUpdatedDesc);
+  else if (a.sort === 'year') {
+    matched.sort((x, y) => {
+      const l = yearNum(x);
+      const r = yearNum(y);
+      if (l == null && r == null) return idOf(y).localeCompare(idOf(x));
+      if (l == null) return 1;
+      if (r == null) return -1;
+      return r - l || idOf(y).localeCompare(idOf(x));
+    });
+  } else if (a.sort === 'subject') {
+    matched.sort((x, y) => String(x.subject || '').localeCompare(String(y.subject || '')) || byUpdatedDesc(x, y));
+  }
+
+  let offset = 0;
+  if (a.start && typeof a.start.fv === 'number' && typeof a.start.off === 'number' && a.start.fv === bank.version) {
+    offset = Math.max(0, a.start.off);
+  }
+  const slice = matched.slice(offset, offset + a.limit + 1);
+  const hasMore = slice.length > a.limit;
+  const nextCursor = hasMore
+    ? Buffer.from(JSON.stringify({ fv: bank.version, off: offset + a.limit })).toString('base64')
+    : null;
+  const items = slice.slice(0, a.limit).map((r, i) => ({
+    id: idOf(r) || `file-${i}`,
+    kind: a.kind,
+    examType: String(r.examType || 'jamb'),
+    subject: String(r.subject || ''),
+    subjectKey: mapKey(r.subject),
+    topic: String(r.topic || ''),
+    topicKey: mapKey(r.topic),
+    klass: String(r.klass || ''),
+    year: yearNum(r),
+    difficulty: String(r.difficulty || ''),
+    use: String(r.use || 'both'),
+    type: String(r.type || 'mcq'),
+    markingGuide: String(r.markingGuide || ''),
+    marks: r.marks ?? null,
+    status: 'published',
+    textPreview: String(r.text || '').slice(0, 240),
+    correct: String(r.correct || ''),
+    optionCount: Array.isArray(r.options) ? r.options.length : (r.options && typeof r.options === 'object' ? Object.keys(r.options).length : 0),
+    batchId: r.batchId ? String(r.batchId) : null,
+    publishedVersion: r.publishedVersion ?? null,
+    createdAt: String(r.createdAt || ''),
+    updatedAt: String(r.updatedAt || ''),
+  }));
+
+  const summary = await readSummary('practice');
+  const meta = await readKindMeta('practice');
+  const setupNeeded = !summary?.setup?.backfilled || !summary?.setup?.recounted;
+  const repairNeeded = Boolean(summary) && Object.keys(summary).some((k) => k.includes('.'));
+  return {
+    ok: true,
+    kind: a.kind,
+    items,
+    nextCursor,
+    hasMore,
+    setupNeeded,
+    repairNeeded,
+    publishedAt: meta.currentPublishedAt,
+    meta: {
+      currentVersion: meta.currentVersion,
+      currentFileUrl: meta.currentFileUrl,
+      currentPublishedAt: meta.currentPublishedAt,
+    },
+    tabs: {
+      total: Number(summary?.total) || 0,
+      draft: Number(summary?.byStatus?.draft) || 0,
+      published: Number(summary?.byStatus?.published) || 0,
+      removed: Number(summary?.byStatus?.removed) || 0,
+      changed: Number(summary?.changed) || 0,
+    },
+  };
+}
+
 export function registerQuestionBankLibraryRoutes(
   app: express.Express,
   requireTos: (req: express.Request) => Caller
@@ -490,11 +665,14 @@ export function registerQuestionBankLibraryRoutes(
       }
 
       // Cursor: base64 of the order-by values plus the last document id.
-      let start: { v: unknown[]; i: string } | null = null;
+      // Cursor: base64 of the order-by values plus the last document id. The
+      // file-served pages (batch 1072) carry their own {fv, off} cursor.
+      let start: { v?: unknown[]; i?: string; fv?: number; off?: number } | null = null;
       if (req.query.cursor) {
         try {
           const decoded = JSON.parse(Buffer.from(String(req.query.cursor), 'base64').toString('utf8'));
           if (decoded && Array.isArray(decoded.v) && typeof decoded.i === 'string') start = decoded;
+          else if (decoded && typeof decoded.fv === 'number' && typeof decoded.off === 'number') start = decoded;
         } catch { throw httpError(400, 'Bad cursor. Clear it and start from the first page.'); }
       }
 
@@ -508,6 +686,20 @@ export function registerQuestionBankLibraryRoutes(
         : null;
       const cachedList = listCacheKey ? readCacheGetPayload(listCacheKey, MATERIALS_CACHE_TTL_MS) : null;
       if (cachedList) { res.json(cachedList); return; }
+
+      // Batch 1072: the tabs the published file can answer honestly (the
+      // published tab, and an all tab with nothing outside the file) read
+      // straight from that file, the same source the student side reads, so
+      // the library's open costs no Firestore question reads. Everything
+      // else falls through to the scan below.
+      try {
+        const fromFile = await tryListFromPublishedFile({ kind, status, sort, difficulty, klass, examKeys, scope, words, limit, start });
+        if (fromFile) {
+          if (listCacheKey) readCacheSetPayload(listCacheKey, fromFile);
+          res.json(fromFile);
+          return;
+        }
+      } catch { /* the file path is best effort: the Firestore scan answers */ }
 
       const matches = (d: any) => {
         if (examKeys && !examMatches(d.examType, examKeys)) return false;
@@ -530,7 +722,7 @@ export function registerQuestionBankLibraryRoutes(
         // the order-by values off it, so the value list must NOT be spread
         // in front of it (values + document = more cursor values than the
         // query's orderBy fields -> "Too many cursor values specified").
-        if (start) page = page.startAfter(adminDb.collection(QB_QUESTIONS).doc(start.i));
+        if (start && typeof start.i === 'string') page = page.startAfter(adminDb.collection(QB_QUESTIONS).doc(start.i));
         const snap = await page.get();
         if (snap.empty) break;
         for (const s of snap.docs) {

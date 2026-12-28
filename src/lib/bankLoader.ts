@@ -58,7 +58,7 @@ export function mapPublicBankQuestion(q: PublicBankQuestion, index: number): Ban
 
 let publicBankPromise: Promise<PublicBankQuestion[] | null> | null = null;
 
-async function loadPublicBankQuestions(): Promise<PublicBankQuestion[] | null> {
+export async function loadPublicBankQuestions(): Promise<PublicBankQuestion[] | null> {
   if (!publicBankPromise) {
     publicBankPromise = (async (): Promise<PublicBankQuestion[] | null> => {
       const readCacheBank = (): { version?: number; questions?: PublicBankQuestion[] } | null => {
