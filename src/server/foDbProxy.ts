@@ -1970,7 +1970,6 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
   // stream, and never publishes, edits content or creates anything.
   app.post("/api/internal/fs/qb-bulk-remove", async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
-    const confirmed = body.confirm === "BULK-REMOVE";
     // Batch 1074: the never-published mock drafts the Fo bulk insert
     // created by mistake could never leave the mock bank: the kind check
     // below refuses everything that is not practice and no door edits the
@@ -1980,8 +1979,13 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
     // still refused, these rows are hard-deleted instead of soft-removed
     // so the mock bank carries no removed pile, and the mock stream is
     // recounted.
-    const mockWipe = body.confirm === "REMOVE-MOCK-DRAFTS";
-    const recountKind = mockWipe ? "mock" : "practice";
+    // Dry run: mockLane:true with no confirm classifies and writes nothing.
+    // Commit: the same body plus confirm:"REMOVE-MOCK-DRAFTS".
+    const mockLane = body.mockLane === true;
+    const confirmed =
+      body.confirm === "BULK-REMOVE" ||
+      (mockLane && body.confirm === "REMOVE-MOCK-DRAFTS");
+    const recountKind = mockLane ? "mock" : "practice";
     const doRecount = body.recount !== false;
     const rawIds: unknown = body.docIds;
     if (!Array.isArray(rawIds) || rawIds.length === 0) {
@@ -2013,7 +2017,7 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
         if (!data) { missing.push(id); continue; }
         const kind = String(data.kind || "practice");
         const status = String(data.status || "draft");
-        if (mockWipe) {
+        if (mockLane) {
           // The mock lane takes never-published kind-mock drafts only.
           if (kind !== "mock" || status !== "draft") { wrongKind.push({ id, kind }); continue; }
         } else {
@@ -2027,7 +2031,7 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
         return res.json({
           ok: true, dryRun: true, wouldRemove: removable.length,
           removable, missing, alreadyRemoved, wrongKind,
-          note: mockWipe
+          note: mockLane
             ? 'Dry run: nothing written. Call again with confirm:"REMOVE-MOCK-DRAFTS" to delete these mock drafts.'
             : 'Dry run: nothing written. Call again with confirm:"BULK-REMOVE" to remove these questions.',
         });
@@ -2038,7 +2042,7 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
       const flush = async () => { await batch.commit(); batch = adminDb.batch(); ops = 0; };
       for (const r of removable) {
         if (ops >= 400) await flush();
-        if (mockWipe) batch.delete(adminDb.collection("qbQuestions").doc(r.id));
+        if (mockLane) batch.delete(adminDb.collection("qbQuestions").doc(r.id));
         else batch.update(adminDb.collection("qbQuestions").doc(r.id), {
           status: "removed", removedAt: now, removedByUid: "fo-db-proxy", updatedAt: now,
         });

@@ -15,10 +15,11 @@ const ok = (cond: boolean, label: string) => { if (cond) pass++; else fails.push
 
 const proxy = readFileSync('src/server/foDbProxy.ts', 'utf8');
 
-ok(proxy.includes('const mockWipe = body.confirm === "REMOVE-MOCK-DRAFTS";'), 'the mock lane opens only on the REMOVE-MOCK-DRAFTS token');
-ok(proxy.includes('const recountKind = mockWipe ? "mock" : "practice";'), 'the recount follows the stream the call targeted');
-ok(proxy.includes('if (mockWipe) {'), 'the lane classifies its ids separately from the practice path');
-ok(/if \(mockWipe\) \{[\s\S]{0,300}?kind !== "mock" \|\| status !== "draft"/.test(proxy), 'the lane refuses anything that is not a kind-mock draft, published mocks included');
+ok(proxy.includes('const mockLane = body.mockLane === true;'), 'the lane opens only on mockLane:true');
+ok(proxy.includes('(mockLane && body.confirm === "REMOVE-MOCK-DRAFTS")'), 'the lane commits only on confirm REMOVE-MOCK-DRAFTS');
+ok(proxy.includes('const recountKind = mockLane ? "mock" : "practice";'), 'the recount follows the stream the call targeted');
+ok(proxy.includes('if (mockLane) {'), 'the lane classifies its ids separately from the practice path');
+ok(/if \(mockLane\) \{[\s\S]{0,300}?kind !== "mock" \|\| status !== "draft"/.test(proxy), 'the lane refuses anything that is not a kind-mock draft, published mocks included');
 ok(proxy.includes('if (kind !== "practice") { wrongKind.push({ id, kind }); continue; }'), 'the practice path still refuses non-practice kinds');
 ok(proxy.includes('batch.delete(adminDb.collection("qbQuestions").doc(r.id))'), 'mock drafts are hard-deleted, not soft-removed');
 ok(proxy.includes('status: "removed", removedAt: now, removedByUid: "fo-db-proxy", updatedAt: now'), 'practice removes still write the console removed state');

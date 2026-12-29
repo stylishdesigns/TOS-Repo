@@ -16,7 +16,7 @@ const ok = (cond: boolean, label: string) => { if (cond) pass++; else fails.push
 const proxy = readFileSync('src/server/foDbProxy.ts', 'utf8');
 
 ok(proxy.includes('app.post("/api/internal/fs/qb-bulk-remove"'), 'the bulk-remove door exists');
-ok(proxy.includes('const confirmed = body.confirm === "BULK-REMOVE"'), 'the door writes only on confirm BULK-REMOVE');
+ok(proxy.includes('body.confirm === "BULK-REMOVE" ||'), 'the door writes only on its confirm tokens (batch 1074 added the mock lane token)');
 ok(proxy.includes('status: "removed", removedAt: now, removedByUid: "fo-db-proxy", updatedAt: now'), 'the remove writes the console removed state and stamps fo-db-proxy');
 ok(proxy.includes('This door removes at most 200 questions per call'), 'the door is capped at 200 questions per call');
 ok(proxy.includes('Dry run: nothing written. Call again with confirm:"BULK-REMOVE"'), 'the door dry-runs by default');
