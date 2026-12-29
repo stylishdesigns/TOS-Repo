@@ -20,7 +20,7 @@ ok(proxy.includes('const confirmed = body.confirm === "BULK-REMOVE"'), 'the door
 ok(proxy.includes('status: "removed", removedAt: now, removedByUid: "fo-db-proxy", updatedAt: now'), 'the remove writes the console removed state and stamps fo-db-proxy');
 ok(proxy.includes('This door removes at most 200 questions per call'), 'the door is capped at 200 questions per call');
 ok(proxy.includes('Dry run: nothing written. Call again with confirm:"BULK-REMOVE"'), 'the door dry-runs by default');
-ok(proxy.includes('const [computed] = await buildCounters("practice");'), 'the door recounts the practice stream');
+ok(proxy.includes('const [computed] = await buildCounters(recountKind);'), 'the door recounts the stream the call targets (batch 1074: practice or mock)');
 ok((proxy.match(/readCacheDrop\('qb:'\)/g) || []).length >= 2, 'the remove drops the qb cache like bulk insert does');
 ok(proxy.includes('kind !== "practice"'), 'mock and other-kind documents are refused');
 ok(proxy.includes('where(FieldPath.documentId(), "in", ids.slice(i, i + 30))'), 'the door reads the given docs by id');

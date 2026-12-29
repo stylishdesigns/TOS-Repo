@@ -1971,6 +1971,17 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
   app.post("/api/internal/fs/qb-bulk-remove", async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const confirmed = body.confirm === "BULK-REMOVE";
+    // Batch 1074: the never-published mock drafts the Fo bulk insert
+    // created by mistake could never leave the mock bank: the kind check
+    // below refuses everything that is not practice and no door edits the
+    // kind field. A second, distinct confirm token opens a narrow lane:
+    // given ids only, kind mock, status draft (never published to
+    // students), the same 200 cap. Published mocks and practice rows are
+    // still refused, these rows are hard-deleted instead of soft-removed
+    // so the mock bank carries no removed pile, and the mock stream is
+    // recounted.
+    const mockWipe = body.confirm === "REMOVE-MOCK-DRAFTS";
+    const recountKind = mockWipe ? "mock" : "practice";
     const doRecount = body.recount !== false;
     const rawIds: unknown = body.docIds;
     if (!Array.isArray(rawIds) || rawIds.length === 0) {
@@ -2001,9 +2012,14 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
         const data = found.get(id);
         if (!data) { missing.push(id); continue; }
         const kind = String(data.kind || "practice");
-        if (kind !== "practice") { wrongKind.push({ id, kind }); continue; }
         const status = String(data.status || "draft");
-        if (status === "removed") { alreadyRemoved.push(id); continue; }
+        if (mockWipe) {
+          // The mock lane takes never-published kind-mock drafts only.
+          if (kind !== "mock" || status !== "draft") { wrongKind.push({ id, kind }); continue; }
+        } else {
+          if (kind !== "practice") { wrongKind.push({ id, kind }); continue; }
+          if (status === "removed") { alreadyRemoved.push(id); continue; }
+        }
         removable.push({ id, subject: String(data.subject || ""), topic: String(data.topic || ""), status });
       }
       if (!confirmed) {
@@ -2011,7 +2027,9 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
         return res.json({
           ok: true, dryRun: true, wouldRemove: removable.length,
           removable, missing, alreadyRemoved, wrongKind,
-          note: 'Dry run: nothing written. Call again with confirm:"BULK-REMOVE" to remove these questions.',
+          note: mockWipe
+            ? 'Dry run: nothing written. Call again with confirm:"REMOVE-MOCK-DRAFTS" to delete these mock drafts.'
+            : 'Dry run: nothing written. Call again with confirm:"BULK-REMOVE" to remove these questions.',
         });
       }
       const now = new Date().toISOString();
@@ -2020,7 +2038,8 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
       const flush = async () => { await batch.commit(); batch = adminDb.batch(); ops = 0; };
       for (const r of removable) {
         if (ops >= 400) await flush();
-        batch.update(adminDb.collection("qbQuestions").doc(r.id), {
+        if (mockWipe) batch.delete(adminDb.collection("qbQuestions").doc(r.id));
+        else batch.update(adminDb.collection("qbQuestions").doc(r.id), {
           status: "removed", removedAt: now, removedByUid: "fo-db-proxy", updatedAt: now,
         });
         ops += 1;
@@ -2028,14 +2047,15 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
       if (ops > 0) await flush();
       readCacheDrop('qb:');
 
-      // Recount the practice stream only; the mock stream is untouched.
+      // Recount only the stream the call targeted (practice, or mock under
+      // the REMOVE-MOCK-DRAFTS lane).
       let recounted = false;
       if (removable.length > 0 && doRecount) {
-        const [computed] = await buildCounters("practice");
+        const [computed] = await buildCounters(recountKind);
         batch = adminDb.batch();
         ops = 0;
-        batch.set(adminDb.collection("qbCounts").doc("practice"), {
-          kind: "practice", total: computed.total, byStatus: computed.byStatus,
+        batch.set(adminDb.collection("qbCounts").doc(recountKind), {
+          kind: recountKind, total: computed.total, byStatus: computed.byStatus,
           changed: computed.changed, byExamType: computed.byExamType,
           subjects: Object.fromEntries(computed.subjects.map((s: any) => [s.key, { total: s.total, label: s.label }])),
           setup: { backfilled: true, recounted: true, updatedAt: now },
@@ -2044,11 +2064,11 @@ app.post("/api/internal/fs/qb-rename-topic", async (req, res) => {
         ops += 1;
         for (const s of computed.subjects) {
           if (ops >= 400) await flush();
-          const ref = adminDb.collection("qbCounts").doc(`practice__s__${s.key}`);
+          const ref = adminDb.collection("qbCounts").doc(`${recountKind}__s__${s.key}`);
           const byTopic: Record<string, unknown> = {};
           for (const t of s.topics) byTopic[t.key] = { label: t.label, total: t.total, byYear: t.byYear, byExamType: t.byExamType };
           batch.set(ref, {
-            kind: "practice", subjectKey: s.key, label: s.label, total: s.total,
+            kind: recountKind, subjectKey: s.key, label: s.label, total: s.total,
             byStatus: s.byStatus, byExamType: s.byExamType, byTopic, byYear: s.byYear, updatedAt: now,
           });
           ops += 1;
