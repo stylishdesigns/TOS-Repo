@@ -26,7 +26,7 @@ ok(proxy.includes('adminDb.collection("qbMeta").doc("practice")'), 'qbMeta pract
 ok(proxy.includes('currentFileUrl: fileUrl'), 'qbMeta stores currentFileUrl');
 ok(proxy.includes('currentPublicId: publicId'), 'qbMeta stores currentPublicId');
 ok(proxy.includes('liveCount: questionsOut.length'), 'qbMeta stores the live count');
-ok(proxy.includes('await buildCounters("practice")'), 'the practice stream is recounted after stamping');
+ok(proxy.includes('await buildCounters(kindRaw)'), 'the practice stream is recounted after stamping');
 ok(proxy.includes('publishedByUid: "fo-db-proxy"'), 'the publish record names the proxy as publisher');
 // Same change semantics as the console route: draft adds after the last
 // publish, published edits after it, removed only against a live version.

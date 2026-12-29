@@ -55,7 +55,7 @@ ok(p3.wouldInsert === 2 && p3.skippedPairs === 0, 'practice mode fills subjects 
 ok(proxy.includes('"/api/internal/fs/qb-bulk-insert"'), 'the bulk insert op is registered');
 ok(proxy.includes('confirm === "BULK-INSERT"'), 'the op requires confirm:"BULK-INSERT" to write');
 ok(proxy.includes('dryRun: true, skipMode'), 'dry run is the default and reports the mode');
-ok(proxy.includes('buildCounters("practice")'), 'a confirmed write recounts the practice counters only');
+ok(proxy.includes('const recountKind = mockLane ? "mock" : "practice"') && proxy.includes('buildCounters(recountKind)'), 'a confirmed write recounts the practice counters (the REMOVE-MOCK-DRAFTS lane recounts mock)');
 ok(proxy.includes('is not registered. Register it under Exams first.'), 'unregistered exams are refused');
 ok(proxy.includes('theory questions only. Switch it to MCQ or Both'), 'theory-only exams are refused');
 ok(proxy.includes('BULK_MAX_ITEMS'), 'the payload cap is enforced');
