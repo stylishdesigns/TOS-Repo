@@ -1271,28 +1271,38 @@ export function registerFoDbProxy(app: express.Express): void {
       questionsOut.forEach((q: any) => { bySubject[q.subject] = (bySubject[q.subject] || 0) + 1; });
       const liveByExamType: Record<string, number> = {};
       questionsOut.forEach((q: any) => { liveByExamType[q.examType] = (liveByExamType[q.examType] || 0) + 1; });
-      // Batch 1019: the bank publishes one file per exam type. Cloudinary's
-      // free plan caps a single file at 10 MB and the whole bank now passes
-      // it, so each exam type carries its own
-      // questionbank_practice_v{N}_{examType} file. The meta doc keeps
-      // currentFileUrl (the first file) for older readers and gains
-      // currentFiles, the per-type map the pointer serves.
+      // Batch 1076: the bank publishes one file per exam type AND subject.
+      // Cloudinary's free plan caps a single file at 10 MB and the jamb file
+      // now sits against it, so each subject carries its own
+      // questionbank_practice_v{N}_{examType}_{subject} file. The meta doc
+      // keeps currentFileUrl (the first file) for older readers and gains
+      // currentFiles, the per-exam-type-and-subject map the pointer serves;
+      // every reader merges the files back into one bank, so nothing
+      // changes for them.
       const groups: Record<string, any[]> = {};
       questionsOut.forEach((q: any) => {
-        const et = String(q.examType || "jamb");
-        (groups[et] = groups[et] || []).push(q);
+        const key = `${String(q.examType || "jamb")}::${String(q.subject || "")}`;
+        (groups[key] = groups[key] || []).push(q);
       });
-      const payloads: Array<{ examType: string; bodyText: string; publicId: string; count: number; bytes: number }> = [];
-      for (const et of Object.keys(groups).sort()) {
-        const group = groups[et];
-        const subjectCounts: Record<string, number> = {};
-        group.forEach((q: any) => { subjectCounts[q.subject] = (subjectCounts[q.subject] || 0) + 1; });
+      // Batch 1076: the subject slug carries the file name; two differently
+      // named subjects that slug to the same string get a counter suffix so
+      // neither ever overwrites the other's file.
+      const subjectSlug = (s: string) =>
+        s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+      const usedSlugs: Record<string, Set<string>> = {};
+      const payloads: Array<{ examType: string; subject: string; bodyText: string; publicId: string; count: number; bytes: number }> = [];
+      for (const key of Object.keys(groups).sort()) {
+        const group = groups[key];
+        const et = String(group[0]?.examType || "jamb");
+        const subject = String(group[0]?.subject || "");
+        const subjectCounts: Record<string, number> = { [subject]: group.length };
         const payload = {
           format: "tos-questionbank",
           kind: "practice",
           version,
           publishedAt,
           examType: et,
+          subject,
           count: group.length,
           subjects: subjectCounts,
           questions: group,
@@ -1300,20 +1310,28 @@ export function registerFoDbProxy(app: express.Express): void {
         const bodyText = JSON.stringify(payload);
         const bodyBytes = Buffer.byteLength(bodyText, "utf8");
         if (bodyBytes > 9.5 * 1024 * 1024) {
-          return reject(res, 413, `The ${et} practice file is ${(bodyBytes / 1024 / 1024).toFixed(1)} MB for ${group.length} questions. Cloudinary's free plan caps one file at 10 MB, so this publish would fail mid-upload. Nothing was uploaded.`);
+          return reject(res, 413, `The ${et} ${subject || "(no subject)"} practice file is ${(bodyBytes / 1024 / 1024).toFixed(1)} MB for ${group.length} questions. Cloudinary's free plan caps one file at 10 MB, so this publish would fail mid-upload. Nothing was uploaded.`);
         }
+        let slug = subjectSlug(subject) || "general";
+        const used = usedSlugs[et] || (usedSlugs[et] = new Set<string>());
+        if (used.has(slug)) {
+          let n = 2;
+          while (used.has(`${slug}_${n}`)) n += 1;
+          slug = `${slug}_${n}`;
+        }
+        used.add(slug);
         // The preset never overwrites: a dead earlier attempt at this version
         // becomes an orphan, so the retry lands on an r-suffixed name.
         // Batch 1047: walk the suffix instead of stopping at one "r" - a
         // version whose earlier attempt died mid-upload can already hold dead
         // files under several names, and the upload preset never overwrites.
-        let publicId = `questionbank_practice_v${version}_${et}`;
+        let publicId = `questionbank_practice_v${version}_${et}_${slug}`;
         for (;;) {
           const exists = await fetch(`https://res.cloudinary.com/${cloud}/raw/upload/tos/${publicId}.json`, { method: "HEAD" }).then((r) => r.ok).catch(() => false);
           if (!exists) break;
           publicId = `${publicId}r`;
         }
-        payloads.push({ examType: et, bodyText, publicId, count: group.length, bytes: bodyBytes });
+        payloads.push({ examType: et, subject, bodyText, publicId, count: group.length, bytes: bodyBytes });
       }
       if (!confirmed) {
         const preview = Object.entries(bySubject)
@@ -1325,7 +1343,7 @@ export function registerFoDbProxy(app: express.Express): void {
           counts: { added: added.length, edited: edited.length, removed: removed.length, live: questionsOut.length },
           byExamType: liveByExamType,
           subjectPreview: preview,
-          files: payloads.map((p) => ({ examType: p.examType, publicId: p.publicId, count: p.count, bytes: p.bytes })),
+          files: payloads.map((p) => ({ examType: p.examType, subject: p.subject, publicId: p.publicId, count: p.count, bytes: p.bytes })),
           note: 'Dry run: nothing written or uploaded. Call again with confirm:"PUBLISH-PRACTICE" to publish.',
         });
       }
@@ -1343,13 +1361,13 @@ export function registerFoDbProxy(app: express.Express): void {
         }
         return data;
       };
-      const filesOut: Array<{ examType: string; publicId: string; fileUrl: string; count: number }> = [];
+      const filesOut: Array<{ examType: string; subject: string; publicId: string; fileUrl: string; count: number }> = [];
       for (const p of payloads) {
         const upload = await uploadOnce(p.publicId, p.bodyText);
         const fileUrl = String(upload.secure_url || "");
         const verify = await fetch(fileUrl).catch(() => null);
         if (!verify || !verify.ok) {
-          throw new Error(`The published ${p.examType} file was uploaded but the verification read failed (${verify ? verify.status : "no response"}). Nothing was recorded; try publishing again.`);
+          throw new Error(`The published ${p.examType} ${p.subject || "(no subject)"} file was uploaded but the verification read failed (${verify ? verify.status : "no response"}). Nothing was recorded; try publishing again.`);
         }
         // Batch 1047: the round-trip check no longer downloads and parses the
         // whole file back. Parsing the biggest practice file alone ran to tens
@@ -1379,9 +1397,9 @@ export function registerFoDbProxy(app: express.Express): void {
           !head.includes(`"count":${p.count}`) ||
           (encoding === "identity" && servedBytes > 0 && servedBytes !== p.bytes)
         ) {
-          throw new Error(`The uploaded ${p.examType} practice file did not round-trip with the expected contents. Nothing was recorded; try publishing again.`);
+          throw new Error(`The uploaded ${p.examType} ${p.subject || "(no subject)"} practice file did not round-trip with the expected contents. Nothing was recorded; try publishing again.`);
         }
-        filesOut.push({ examType: p.examType, publicId: p.publicId, fileUrl, count: p.count });
+        filesOut.push({ examType: p.examType, subject: p.subject, publicId: p.publicId, fileUrl, count: p.count });
       }
       // Batch 1047: the payload strings are dead weight once every file is
       // uploaded and verified; release them before stamping and recounting.
@@ -1389,7 +1407,7 @@ export function registerFoDbProxy(app: express.Express): void {
       const publicId = filesOut[0].publicId;
       const fileUrl = filesOut[0].fileUrl;
       const filesMap: Record<string, string> = {};
-      filesOut.forEach((f) => { filesMap[f.examType] = f.fileUrl; });
+      filesOut.forEach((f) => { filesMap[`${f.examType}::${f.subject}`] = f.fileUrl; });
       const changes = [
         ...added.map((c) => ({ subject: c.subject, action: "added", title: c.title })),
         ...edited.map((c) => ({ subject: c.subject, action: "edited", title: c.title })),
@@ -1409,7 +1427,7 @@ export function registerFoDbProxy(app: express.Express): void {
             publishedByEmail: "Fo (assistant) via fo-db-proxy",
             counts: { added: added.length, edited: edited.length, removed: removed.length, live: questionsOut.length },
             subjects: bySubject,
-            files: filesOut.map((f) => ({ examType: f.examType, publicId: f.publicId, fileUrl: f.fileUrl, count: f.count })),
+            files: filesOut.map((f) => ({ examType: f.examType, subject: f.subject, publicId: f.publicId, fileUrl: f.fileUrl, count: f.count })),
             changes: changes.slice(0, 300),
             changesTruncated: changes.length > 300,
           });

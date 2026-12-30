@@ -98,10 +98,11 @@ export async function loadPublicBankQuestions(): Promise<PublicBankQuestion[] | 
   return publicBankPromise;
 }
 
-// Batch 1019: the published bank ships one file per exam type
-// (questionbank_practice_v{N}_{jamb|waec_neco}). The pointer carries the
-// per-file map; readers merge the files back into one bank, and a publish
-// without the map keeps working through the single fileUrl fallback.
+// Batch 1076: the published bank ships one file per exam type AND subject
+// (questionbank_practice_v{N}_{examType}_{subject}). The pointer carries
+// the per-file map; readers merge the files back into one bank, and a
+// publish without the map keeps working through the single fileUrl
+// fallback.
 export interface BankPointer {
   version?: number;
   fileUrl?: string;
