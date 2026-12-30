@@ -4,7 +4,7 @@ import { adminDb, adminAuth } from "./firebaseAdmin";
 import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import { buildCounters, createCounterAccumulator, enrichFields, examCandidateKeys, mapKey } from "./questionBankLibrary";
 import { readCacheDrop } from "./readCache";
-import { BULK_MAX_ITEMS, bulkPairKey, dedupeBulkItems, planBulkPairs, validateBulkItems } from "../lib/qbBulk";
+import { BULK_MAX_ITEMS, BulkCounterSubjectDoc, bulkPairKey, bulkShelfReady, dedupeBulkItems, existingFromCounterShelf, planBulkPairs, validateBulkItems } from "../lib/qbBulk";
 import { planEssayTopics } from "../lib/qbEssay";
 import { seedEssaysForTopic, seedMcqsForTopic } from "./questionBankRoutes";
 import { validateEssayBlock } from "./aiClient";
@@ -713,11 +713,45 @@ export function registerFoDbProxy(app: express.Express): void {
         }
       }
 
-      // Existing questions per subject, one single-field examType query per
-      // exam (no composite index needed), paged, with soft-removed questions
-      // excluded so a trashed subject is treated as empty.
+      // Existing questions per subject. Batch 1075: the counter shelf answers
+      // this from a handful of one-document reads. The old path below paged
+      // up to 20 x 500 bank rows per exam on every call, which is what made
+      // import days read hundreds of thousands of documents. The shelf
+      // (qbCounts) already carries each subject's active per-exam totals per
+      // kind, so practice, mock and any read straight off it; a subject with
+      // no shelf document of a kind holds zero rows of that kind. The shelf
+      // only answers when both kind summaries say they were recounted;
+      // otherwise the bank scan still runs, unchanged. The recount every
+      // insert commits and every publish runs keep the shelf honest, so the
+      // scan path stays a fallback for a shelf that was never built.
       const existing: Record<string, { practice: number; any: number; mock: number }> = {};
-      for (const key of wanted) {
+      const shelfSubjects = Array.from(
+        new Map(unique.map((q) => [mapKey(q.subject), String(q.subject)])).entries(),
+      ).map(([subjectKey, subject]) => ({ subject, subjectKey }));
+      let shelfAnswered = false;
+      if (wanted.length > 0 && shelfSubjects.length > 0) {
+        const [practiceSummary, mockSummary] = await Promise.all([
+          adminDb.collection("qbCounts").doc("practice").get(),
+          adminDb.collection("qbCounts").doc("mock").get(),
+        ]);
+        if (bulkShelfReady(practiceSummary.data() as any, mockSummary.data() as any)) {
+          const shelfDocs: BulkCounterSubjectDoc[] = [];
+          for (const { subjectKey } of shelfSubjects) {
+            for (const shelfKind of ["practice", "mock"] as const) {
+              const snap = await adminDb.collection("qbCounts").doc(`${shelfKind}__s__${subjectKey}`).get();
+              const data = (snap.data() || {}) as Record<string, unknown>;
+              shelfDocs.push({
+                kind: shelfKind,
+                subjectKey,
+                byExamType: (data.byExamType || {}) as BulkCounterSubjectDoc["byExamType"],
+              });
+            }
+          }
+          Object.assign(existing, existingFromCounterShelf(wanted, shelfSubjects, shelfDocs).existing);
+          shelfAnswered = true;
+        }
+      }
+      if (!shelfAnswered) for (const key of wanted) {
         const counts = new Map<string, { practice: number; any: number; mock: number }>();
         let cursor: any = undefined;
         for (let page = 0; page < 20; page += 1) {

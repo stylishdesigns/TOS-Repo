@@ -243,3 +243,60 @@ export const planBulkPairs = (
     skippedPairs: pairs.filter((p) => p.skipped).length,
   };
 };
+
+// Batch 1075: the counter shelf as a cheap substitute for the insert's
+// per-exam whole-bank scan. Each bulk insert used to page up to 20 x 500
+// documents per exam just to count the rows each (exam, subject) pair
+// already holds; the shelf (qbCounts) already carries exactly those counts,
+// active rows only, per kind. Reading two subject documents per payload
+// subject replaces the scan. Firestore access stays in the op; this half is
+// pure so the test chain can load it directly.
+export interface BulkCounterSubjectDoc {
+  kind: 'practice' | 'mock';
+  subjectKey: string;
+  byExamType: Record<string, { total?: unknown } | undefined>;
+}
+
+// The shelf answers the insert only when both kind summaries say they were
+// recounted. A shelf that was never built (or half of one) sends the insert
+// back to the bank scan instead of deciding on zeros.
+export const bulkShelfReady = (
+  practiceSummary: { setup?: { recounted?: unknown } } | null | undefined,
+  mockSummary: { setup?: { recounted?: unknown } } | null | undefined,
+): boolean =>
+  Boolean(practiceSummary?.setup?.recounted) && Boolean(mockSummary?.setup?.recounted);
+
+// Builds the insert's existing map straight from shelf documents. A subject
+// with no shelf document of a kind holds zero rows of that kind, which is
+// what the bank scan would have counted too. Rows are keyed by the payload's
+// own subject string (trimmed, lowercased), the same key planBulkPairs
+// looks up, so the two paths stay interchangeable.
+export const existingFromCounterShelf = (
+  wantedExams: string[],
+  subjects: Array<{ subject: string; subjectKey: string }>,
+  shelfDocs: BulkCounterSubjectDoc[],
+): { existing: Record<string, { practice: number; any: number; mock: number }>; covered: Set<string> } => {
+  const perSubject = new Map<string, { practice: Map<string, number>; mock: Map<string, number> }>();
+  for (const doc of shelfDocs) {
+    const slot = perSubject.get(doc.subjectKey) || { practice: new Map<string, number>(), mock: new Map<string, number>() };
+    const target = doc.kind === 'mock' ? slot.mock : slot.practice;
+    for (const [exam, value] of Object.entries(doc.byExamType || {})) {
+      const n = Number((value as { total?: unknown } | undefined)?.total) || 0;
+      if (n > 0) target.set(exam, (target.get(exam) || 0) + n);
+    }
+    perSubject.set(doc.subjectKey, slot);
+  }
+  const existing: Record<string, { practice: number; any: number; mock: number }> = {};
+  const covered = new Set<string>();
+  for (const { subject, subjectKey } of subjects) {
+    const slot = perSubject.get(subjectKey);
+    for (const exam of wantedExams) {
+      const practice = slot?.practice.get(exam) || 0;
+      const mock = slot?.mock.get(exam) || 0;
+      const key = bulkPairKey(exam, subject);
+      existing[key] = { practice, any: practice + mock, mock };
+      covered.add(key);
+    }
+  }
+  return { existing, covered };
+};
