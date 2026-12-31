@@ -73,6 +73,9 @@ export interface FeeReminderRunResult {
   chatted: number;
   /** BATCH 933: students whose access was paused for an overdue balance. */
   locked: number;
+  /** BATCH 1077: fully-paid students whose period ended — the finished cycle
+   *  closed and a fresh one opened the same day (balance back to the full fee). */
+  cyclesRestarted: number;
   reasons: string[];
 }
 
@@ -308,6 +311,8 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult, force = 
         const duePassed = Date.parse(`${due}T12:00:00Z`) < Date.parse(`${today}T12:00:00Z`);
         if (duePassed) {
           const lockRes = await lockStudentAccessForOverdue({ studentUid, centreId, ownerUid, due, studentName, lockReason: 'period_ended' });
+          // BATCH 1077: the restart rides the pause's own transaction, so it is counted from the same result.
+          if (lockRes.cycleRestarted) out.cyclesRestarted += 1;
           if (lockRes.locked) {
             out.locked += 1;
             const lockKey = `${centreId}__${studentUid}__lock-${due}__expired__push`;
@@ -609,6 +614,7 @@ export async function runFeeReminderSweep(opts: { centreId?: string; force?: boo
     pushed: 0,
     chatted: 0,
     locked: 0,
+    cyclesRestarted: 0,
     reasons: [],
   };
   try {

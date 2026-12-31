@@ -1301,7 +1301,9 @@ async function disableStudentAccessCore(params: {
   actorUid: string;
   extraMembershipFields?: Record<string, any>;
   auditExtra?: Record<string, any>;
-}): Promise<{ wasActive: boolean; usedBefore: number }> {
+  /** BATCH 1077: the sweep's period-ended lock opens the next payment cycle inside this same transaction. */
+  restartFeeCycle?: boolean;
+}): Promise<{ wasActive: boolean; usedBefore: number; cycleRestarted: boolean }> {
   const { studentUid, centreId } = params;
   const membershipId = `${studentUid}__${centreId}`;
   const nowIso = new Date().toISOString();
@@ -1311,7 +1313,7 @@ async function disableStudentAccessCore(params: {
   // BATCH 956: the paid-seat day length is read before the transaction so
   // banking matches what the sweep and the seats panel show.
   const seatPaidDays = paidSeatTotalFrom(await readSeatConfig());
-  const wasActive = await adminDb.runTransaction(async (tx) => {
+  const { wasActive, cycleRestarted, restartBalance } = await adminDb.runTransaction(async (tx) => {
     const memRef = adminDb.collection('memberships').doc(membershipId);
     const billingRef = adminDb.collection('centreBilling').doc(centreId);
     const memDoc = await tx.get(memRef);
@@ -1326,6 +1328,10 @@ async function disableStudentAccessCore(params: {
     const billingDoc = await tx.get(billingRef);
     const seatRef = seatId ? adminDb.collection('centreSeats').doc(seatId) : null;
     const seatDoc = seatRef ? await tx.get(seatRef) : null;
+    // BATCH 1077: the cycle restart reads the fee fields here, before the
+    // first write (BATCH 954: every read precedes every write).
+    const stuRef = adminDb.collection('students').doc(studentUid);
+    const stuDoc = params.restartFeeCycle ? await tx.get(stuRef) : null;
     tx.set(
       memRef,
       {
@@ -1344,9 +1350,30 @@ async function disableStudentAccessCore(params: {
     }
     // Live stamp for the student portal's banner; the server-side gate on
     // every student endpoint is requireMembership itself.
+    // BATCH 1077: when a paid period ends, the finished cycle closes and a
+    // fresh one opens the same day the pause lands: the balance returns to
+    // the full fee (the completed payment stays in the payments history), so
+    // no record can sit 'fully paid' while the student is paused for a new
+    // unpaid cycle. When the centre confirms the next payment, the fresh
+    // window's due date runs from the day it is confirmed.
+    let cycleRestarted = false;
+    let restartBalance = 0;
+    const studentWrite: Record<string, unknown> = { accessStatus: 'off' };
+    if (params.restartFeeCycle && stuDoc?.exists) {
+      const stu = (stuDoc.data() || {}) as Record<string, any>;
+      const totalFee = Number(stu.totalFee || 0);
+      const paid = Number(stu.paidAmount || 0);
+      if (totalFee > 0 && paid >= totalFee) {
+        cycleRestarted = true;
+        restartBalance = totalFee;
+        studentWrite.paidAmount = 0;
+        studentWrite.outstandingBalance = totalFee;
+        studentWrite.paymentStatus = 'Pending';
+      }
+    }
     tx.set(
-      adminDb.collection('students').doc(studentUid),
-      { accessStatus: 'off' },
+      stuRef,
+      studentWrite,
       { merge: true }
     );
     // Seat-days: switching a student off freezes their used days on the seat
@@ -1377,7 +1404,7 @@ async function disableStudentAccessCore(params: {
         { merge: true }
       );
     }
-    return wasActive;
+    return { wasActive, cycleRestarted, restartBalance };
   });
 
   try {
@@ -1388,13 +1415,14 @@ async function disableStudentAccessCore(params: {
       studentUid,
       at: nowIso,
       ...(params.auditExtra || {}),
+      ...(cycleRestarted ? { feeCycleRestarted: true, newBalance: restartBalance } : {}),
     });
   } catch (err) {
     console.error('[tenantService] Could not write audit log:', err?.message || err);
   }
 
   const usedBefore = billing?.activeStudentCount ?? preSeedCount;
-  return { wasActive, usedBefore };
+  return { wasActive, usedBefore, cycleRestarted };
 }
 
 export async function toggleStudentAccessService(params: {
@@ -1476,7 +1504,7 @@ export async function lockStudentAccessForOverdue(params: {
   due?: string;
   lockReason?: 'fee_overdue' | 'period_ended';
   studentName: string;
-}): Promise<{ locked: boolean; reason?: string }> {
+}): Promise<{ locked: boolean; reason?: string; cycleRestarted?: boolean }> {
   try {
     const memRef = adminDb.collection('memberships').doc(`${params.studentUid}__${params.centreId}`);
     const mem = await memRef.get();
@@ -1484,11 +1512,13 @@ export async function lockStudentAccessForOverdue(params: {
     if (String((mem.data() as any)?.status || '') !== 'active') {
       return { locked: false, reason: 'already off' };
     }
-    const { wasActive } = await disableStudentAccessCore({
+    const { wasActive, cycleRestarted } = await disableStudentAccessCore({
       studentUid: params.studentUid,
       centreId: params.centreId,
       auditAction: 'STUDENT_ACCESS_AUTO_LOCKED',
       actorUid: params.ownerUid,
+      // BATCH 1077: only the period-ended pause opens the next payment cycle.
+      restartFeeCycle: params.lockReason === 'period_ended',
       extraMembershipFields: {
         // BATCH 956: a lock with no due date is the no-record pause: the
         // student has no confirmed payment window at all.
@@ -1502,7 +1532,7 @@ export async function lockStudentAccessForOverdue(params: {
         auto: true,
       },
     });
-    return { locked: wasActive };
+    return { locked: wasActive, ...(params.lockReason === 'period_ended' ? { cycleRestarted } : {}) };
   } catch (e: any) {
     return { locked: false, reason: e?.message || 'lock failed' };
   }
