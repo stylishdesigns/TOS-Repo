@@ -28,6 +28,7 @@
     "lucide-react": "^1.47.0",
     "motion": "^12.23.24",
     "pdfjs-dist": "^4.10.38",
+    "posthog-js": "^1.468.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "serverless-http": "^4.0.0",

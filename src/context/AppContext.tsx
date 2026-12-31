@@ -1,4 +1,5 @@
 import { allowedSectionsFor, isSectionInList } from '../lib/roleAccess';
+import { tosFacility, tosIdentify, tosReset } from '../lib/posthog';
 import { warmStudentOfflineCache } from '../lib/offlineWarmup';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { initialsAvatar } from '../lib/avatar';
@@ -711,6 +712,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [loginHandoffPending, setLoginHandoffPending] = useState(false);
 
 
+
   const addStudyMaterial = async (materialData: Omit<StudyMaterial, 'id' | 'uploadedAt'>) => {
     try {
       const newId = `mat-${Date.now()}`;
@@ -1286,6 +1288,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [user, setUser] = useState<User | null>(firebaseAuth.currentUser);
+
+  // Batch 1077: analytics identity. Sessions tie to the signed-in account
+  // and the active facility, so usage reads per student per facility.
+  // No emails, names or answers go out: only the uid, the role and the
+  // facility. Fire-and-forget: analytics must never block the app.
+  const tosRole = viewMode === 'student' ? 'student' : viewMode === 'tutor' ? 'tutor' : 'admin';
+  useEffect(() => {
+    const uid = user?.uid || '';
+    if (!uid) { tosReset(); return; }
+    tosIdentify(uid, { role: tosRole });
+    tosFacility(activeCentreId, activeCentre?.name || undefined);
+  }, [user?.uid, tosRole, activeCentreId, activeCentre?.name]);
   const [isAdmin, setIsAdmin] = useState(false);
   // Batch 1012: the signed-in account is TOS platform staff (the server-stamped
   // `tos` claim). Facility staff-directory listeners and the admins email

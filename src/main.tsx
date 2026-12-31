@@ -11,6 +11,7 @@ import {registerSW} from 'virtual:pwa-register';
 import { installServerApiFetch } from './utils/serverApi';
 import './components/public/landing/design.css';
 import { applyAccentToRoot, cachedAccentFor, doorSlug } from './lib/brandCache';
+import { initPostHog } from './lib/posthog';
 
 // Batch 88: paint the facility's remembered colour before the app renders, so
 // a returning visitor on a facility door never sees Tutorial OS orange first.
@@ -124,6 +125,14 @@ const rootLandingMatch = (() => {
   if (!m) return null;
   return RESERVED_ROOT.includes(m[1].toLowerCase()) ? null : m;
 })();
+
+// Batch 1077: analytics (PostHog) runs in the app shell only: the login
+// screen and the student, tutor and admin portals. Facility landing pages,
+// the install page and the signup flow stay untracked.
+const appShell = !landingMatch && !appInstallMatch && !startMatch && !confirmMatch
+  && !appFlowMatch && !previewOnboardingMatch && !termsMatch && !privacyMatch
+  && !rootLandingMatch;
+if (appShell) initPostHog();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
