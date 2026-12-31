@@ -25,7 +25,7 @@ if (fnStart !== -1 && fnEnd > fnStart) {
   // Core rule of this fix: inside the transaction, the last read comes before
   // the first write. Find the transaction body, then compare indexes.
   const txStart = span.indexOf('runTransaction');
-  const txEnd = span.indexOf('return wasActive;', txStart);
+  const txEnd = span.indexOf('return { wasActive', txStart);
   ok(txStart !== -1 && txEnd > txStart, 'transaction body found');
   if (txStart !== -1 && txEnd > txStart) {
     const body = span.slice(txStart, txEnd);
