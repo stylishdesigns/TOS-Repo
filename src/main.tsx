@@ -12,6 +12,7 @@ import { installServerApiFetch } from './utils/serverApi';
 import './components/public/landing/design.css';
 import { applyAccentToRoot, cachedAccentFor, doorSlug } from './lib/brandCache';
 import { initPostHog } from './lib/posthog';
+import { initSentry } from './lib/sentry';
 
 // Batch 88: paint the facility's remembered colour before the app renders, so
 // a returning visitor on a facility door never sees Tutorial OS orange first.
@@ -132,6 +133,8 @@ const rootLandingMatch = (() => {
 const appShell = !landingMatch && !appInstallMatch && !startMatch && !confirmMatch
   && !appFlowMatch && !previewOnboardingMatch && !termsMatch && !privacyMatch
   && !rootLandingMatch;
+// Batch 1079: Sentry error tracking rides the same app-shell guard.
+if (appShell) initSentry();
 if (appShell) initPostHog();
 
 createRoot(document.getElementById('root')!).render(
