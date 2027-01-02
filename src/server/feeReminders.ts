@@ -40,7 +40,7 @@
 import { adminDb, adminRtdb } from './firebaseAdmin';
 import { sendEmail } from './email';
 import { nextPaymentDue, todayISO } from '../lib/paymentDates';
-import { lockStudentAccessForOverdue } from './tenantService';
+import { lockStudentAccessForOverdue, restartExpiredPaidCycle } from './tenantService';
 import { preSeedUnread } from './chatUnreadSeed';
 import {
   FeeReminderSettings,
@@ -243,7 +243,22 @@ async function sweepCentre(centreId: string, out: FeeReminderRunResult, force = 
     // An access-disabled student is not being chased for fees.
     try {
       const mem = await adminDb.collection('memberships').doc(`${studentUid}__${centreId}`).get();
-      if (mem.exists && String((mem.data() as any)?.status || '') !== 'active') continue;
+      if (mem.exists && String((mem.data() as any)?.status || '') !== 'active') {
+        // BATCH 1080: a student paused under the old code, before the restart
+        // rode the pause (batch 1077), never closed their paid cycle: their
+        // record sat 'fully paid' while access stayed off. The sweep meets
+        // such a student here and closes the cycle with the same restart the
+        // pause itself runs, so no locked student can keep a paid window that
+        // already ended. Owing students keep their balance untouched.
+        if (settings.autoLock && outstanding <= 0) {
+          const catchupDue = nextPaymentDue(byStudent.get(stu.id) || []);
+          if (catchupDue && Date.parse(`${catchupDue}T12:00:00Z`) < Date.parse(`${today}T12:00:00Z`)) {
+            const catchup = await restartExpiredPaidCycle({ studentUid, centreId, actorUid: ownerUid });
+            if (catchup.cycleRestarted) out.cyclesRestarted += 1;
+          }
+        }
+        continue;
+      }
     } catch { /* a missing membership row reads as active */ }
 
     const history = byStudent.get(stu.id) || [];

@@ -1303,7 +1303,7 @@ async function disableStudentAccessCore(params: {
   auditExtra?: Record<string, any>;
   /** BATCH 1077: the sweep's period-ended lock opens the next payment cycle inside this same transaction. */
   restartFeeCycle?: boolean;
-}): Promise<{ wasActive: boolean; usedBefore: number; cycleRestarted: boolean }> {
+}): Promise<{ wasActive: boolean; usedBefore: number; cycleRestarted: boolean; restartBalance: number }> {
   const { studentUid, centreId } = params;
   const membershipId = `${studentUid}__${centreId}`;
   const nowIso = new Date().toISOString();
@@ -1422,7 +1422,7 @@ async function disableStudentAccessCore(params: {
   }
 
   const usedBefore = billing?.activeStudentCount ?? preSeedCount;
-  return { wasActive, usedBefore, cycleRestarted };
+  return { wasActive, usedBefore, cycleRestarted, restartBalance };
 }
 
 export async function toggleStudentAccessService(params: {
@@ -1536,6 +1536,28 @@ export async function lockStudentAccessForOverdue(params: {
   } catch (e: any) {
     return { locked: false, reason: e?.message || 'lock failed' };
   }
+}
+
+/** BATCH 1080: closes a fully-paid cycle for a student whose access is
+ *  already off — the pre-1077 pauses the sweep meets on its daily run. It is
+ *  the same restart transaction the pause itself runs (batch 1077), with no
+ *  billing decrement and no seat release: nothing is active, so there is
+ *  nothing to bank. The sweep only calls it on a zero balance, so owing
+ *  students never reach it. */
+export async function restartExpiredPaidCycle(params: {
+  studentUid: string;
+  centreId: string;
+  actorUid: string;
+}): Promise<{ cycleRestarted: boolean; newBalance: number }> {
+  const { cycleRestarted, restartBalance } = await disableStudentAccessCore({
+    studentUid: params.studentUid,
+    centreId: params.centreId,
+    auditAction: 'FEE_CYCLE_RESTARTED',
+    actorUid: params.actorUid,
+    restartFeeCycle: true,
+    auditExtra: { catchup: true, reason: 'period_ended' },
+  });
+  return { cycleRestarted, newBalance: restartBalance };
 }
 
 /** Called when a payment window is confirmed: clear an overdue fee lock the

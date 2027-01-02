@@ -38,7 +38,7 @@ ok('an explicit false is the only way off', lib.includes('autoLock: v.autoLock !
 ok('the default template warns about the pause', lib.includes('unpaid fees pause access a day after the due date'));
 
 // 2. The sweep's lock pass: own toggle, strictly a day after, one push per due date.
-ok('the sweep imports the lock', sweep.includes("import { lockStudentAccessForOverdue } from './tenantService';"));
+ok('the sweep imports the lock', sweep.includes("import { lockStudentAccessForOverdue, restartExpiredPaidCycle } from './tenantService';")); // batch 1080 adds the catch-up import beside it
 ok('the lock runs even when reminders are off', sweep.includes('!settings.enabled && !settings.autoLock'));
 ok('the lock fires a day AFTER the due date, never on it', sweep.includes('Date.parse(`${due}T12:00:00Z`) < Date.parse(`${today}T12:00:00Z`)'));
 ok('the lock is gated on autoLock', sweep.includes('if (settings.autoLock && due &&'));

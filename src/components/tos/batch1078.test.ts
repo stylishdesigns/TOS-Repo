@@ -20,7 +20,7 @@ const sweep = read('src/server/feeReminders.ts');
 
 // The disable transaction carries the restart.
 ok(tenant.includes('restartFeeCycle?: boolean;'), 'the disable core accepts the restart switch');
-ok(tenant.includes('cycleRestarted: boolean }'), 'the disable core reports whether the cycle restarted');
+ok(tenant.includes('cycleRestarted: boolean; restartBalance: number }'), 'the disable core reports whether the cycle restarted (and the new balance)');
 const txStart = tenant.indexOf("const { wasActive, cycleRestarted, restartBalance } = await adminDb.runTransaction");
 ok(txStart >= 0, 'the disable transaction returns the restart outcome');
 const txBody = txStart >= 0 ? tenant.slice(txStart, tenant.indexOf('return { wasActive, cycleRestarted, restartBalance };')) : '';
