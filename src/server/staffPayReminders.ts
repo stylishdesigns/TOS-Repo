@@ -89,10 +89,17 @@ async function postChatMessage(chatId: string, ownerUid: string, facilityName: s
     at: Date.now(),
     removed: null,
   });
-  await adminRtdb.ref(`chat/groups/${chatId}/meta`).transaction((m: any) => ({
-    ...(m || {}),
-    msgCount: (Number(m?.msgCount) || 0) + 1,
-  }));
+  const metaRef = adminRtdb.ref(`chat/groups/${chatId}/meta`);
+  const bumped = await metaRef.transaction((m: any) => ({ ...(m || {}), msgCount: (Number(m?.msgCount) || 0) + 1 }));
+  // BATCH 1081: the pay reminder is the facility's automated voice, so it
+  // marks the owner as read the same way writeMessage marks a sender (batch
+  // 998). The owner's own badge never counts these automated sends; the
+  // staff member's unread badge comes from the seed above and stays intact.
+  const after: any = bumped?.snapshot && typeof bumped.snapshot.val === 'function' ? bumped.snapshot.val() : null;
+  if (after) {
+    const readable = Math.max(0, (Number(after.msgCount) || 0) - (Number(after.pruned) || 0));
+    await adminRtdb.ref(`chat/groups/${chatId}/counters/${ownerUid}/lastReadCount`).set(readable);
+  }
 }
 
 function messageFor(centreName: string, staffName: string, dueText: string, daysLate: number): string {

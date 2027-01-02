@@ -162,7 +162,8 @@ async function ensurePersonalChat(centreId: string, adminUid: string, studentUid
 
 /** Post one facility-voiced message into that chat, mirroring writeMessage.
  *  BATCH 999: the student is seeded before the post so the reminder shows as
- *  their unread badge even in a chat they have never opened. */
+ *  their unread badge even in a chat they have never opened.
+ *  BATCH 1081: the admin's own badge stays read on these automated sends. */
 async function postChatMessage(chatId: string, adminUid: string, facilityName: string, text: string, studentUid: string): Promise<void> {
   await preSeedUnread(chatId, [studentUid]);
   const msgRef = adminRtdb.ref(`chat/groups/${chatId}/messages`).push();
@@ -175,10 +176,17 @@ async function postChatMessage(chatId: string, adminUid: string, facilityName: s
     at: Date.now(),
     removed: null,
   });
-  await adminRtdb.ref(`chat/groups/${chatId}/meta`).transaction((m: any) => ({
-    ...(m || {}),
-    msgCount: (Number(m?.msgCount) || 0) + 1,
-  }));
+  const metaRef = adminRtdb.ref(`chat/groups/${chatId}/meta`);
+  const bumped = await metaRef.transaction((m: any) => ({ ...(m || {}), msgCount: (Number(m?.msgCount) || 0) + 1 }));
+  // BATCH 1081: the reminder is the facility's automated voice, so it marks
+  // the admin as read the same way writeMessage marks a sender (batch 998).
+  // The admin's own badge never counts these automated sends; the student's
+  // unread badge comes from the seed above and stays untouched.
+  const after: any = bumped?.snapshot && typeof bumped.snapshot.val === 'function' ? bumped.snapshot.val() : null;
+  if (after) {
+    const readable = Math.max(0, (Number(after.msgCount) || 0) - (Number(after.pruned) || 0));
+    await adminRtdb.ref(`chat/groups/${chatId}/counters/${adminUid}/lastReadCount`).set(readable);
+  }
 }
 
 /** One send marker per centre, student, trigger and channel. BATCH 988: a
